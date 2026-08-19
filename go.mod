@@ -1,4 +1,4 @@
-module changeme
+module ipg
 
 go 1.25.0
 

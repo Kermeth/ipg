@@ -8,8 +8,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 desktop app** with a Go backend and a Svelte 5 + TypeScript + Vite frontend. It tracks
 `origin` at https://github.com/Kermeth/ipg.git on branch `main`.
 
-The code is still the stock `wails3 init` Svelte-TS template: the Go module is literally named
-`changeme`, `greetservice.go` is the demo service, and `App.svelte` is the template's greeter
+The code is still the stock `wails3 init` Svelte-TS template apart from naming: the module is
+`ipg`, `greetservice.go` is the demo service, and `App.svelte` is the template's greeter
 demo. Intended direction is a local AI chatbot RPG with agents, so most template code is
 expected to be replaced rather than extended.
 
@@ -43,7 +43,7 @@ There are no Go tests yet. When they exist: `go test ./...`, single test `go tes
 **Go → JS bridge.** `main.go` constructs `application.New` with a `Services` list; every exported
 method on a registered service struct becomes callable from the frontend. `wails3 generate bindings`
 statically analyses the Go source and writes TypeScript wrappers into `frontend/bindings/<go-module-name>/`
-— currently `frontend/bindings/changeme/`, because the module is `changeme`. Those files are
+— currently `frontend/bindings/ipg/`, because the module is `ipg`. Those files are
 generated (`-clean=true` wipes the directory first) — **never hand-edit them**, and remember that
 renaming the Go module renames the import path every `.svelte` file uses.
 
