@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-`D:\AI\ipg` is not a git repository. It contains a single project, `rpg/` — a **Wails 3
-(v3.0.0-beta.10) desktop app** with a Go backend and a Svelte 5 + TypeScript + Vite frontend.
-Everything below refers to paths relative to `rpg/`.
+`D:\AI\ipg` is the repository root and the project root — a **Wails 3 (v3.0.0-beta.10)
+desktop app** with a Go backend and a Svelte 5 + TypeScript + Vite frontend. It tracks
+`origin` at https://github.com/Kermeth/ipg.git on branch `main`.
 
 The code is still the stock `wails3 init` Svelte-TS template: the Go module is literally named
 `changeme`, `greetservice.go` is the demo service, and `App.svelte` is the template's greeter
@@ -16,7 +16,7 @@ expected to be replaced rather than extended.
 ## Commands
 
 `task` is not on PATH; the Task runner is embedded in the Wails CLI, so always drive builds with
-`wails3 task <name>` (run from `rpg/`).
+`wails3 task <name>` (run from the repo root).
 
 ```
 wails3 dev                        # dev mode: Vite HMR on :9245 + Go rebuild/restart on *.go change
@@ -28,7 +28,7 @@ wails3 task common:generate:bindings   # regenerate frontend/bindings from Go se
 wails3 task common:update:build-assets # regenerate build assets after editing build/config.yml
 ```
 
-Frontend-only (run from `rpg/frontend`):
+Frontend-only (run from `frontend/`):
 
 ```
 npm run check       # svelte-check type check — the only "test" command that exists today
