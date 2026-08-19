@@ -20,9 +20,9 @@ expected to be replaced rather than extended.
 
 ```
 wails3 dev                        # dev mode: Vite HMR on :9245 + Go rebuild/restart on *.go change
-wails3 task build                 # debug build -> bin/rpg.exe (dispatches to build/windows/Taskfile.yml)
+wails3 task build                 # debug build -> bin/ipg.exe (dispatches to build/windows/Taskfile.yml)
 wails3 task build DEV=false       # production build (-tags production, -trimpath, -ldflags "-w -s -H windowsgui")
-wails3 task run                   # run bin/rpg.exe
+wails3 task run                   # run bin/ipg.exe
 wails3 task package               # NSIS installer (FORMAT=msix for MSIX)
 wails3 task common:generate:bindings   # regenerate frontend/bindings from Go services
 wails3 task common:update:build-assets # regenerate build assets after editing build/config.yml
