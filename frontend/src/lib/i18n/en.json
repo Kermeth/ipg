@@ -258,5 +258,9 @@
   "sheet.narrativeLang": "Story language",
   "sheet.narrativeLangWarning": "Changing this only affects what is written from now on. Everything already remembered stays in the language it was written in.",
   "sheet.saveCampaign": "Save campaign",
-  "sheet.clearCondition": "Clear this condition"
+  "sheet.clearCondition": "Clear this condition",
+  "cast.walkOn": "walk-on",
+  "cast.walkOnHint": "The story invented this one. They will be forgotten when the scene ends unless something remembers them, or you keep them.",
+  "cast.keep": "Keep",
+  "play.forgotten": "{names} left the story."
 }

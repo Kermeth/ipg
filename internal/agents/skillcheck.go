@@ -52,7 +52,13 @@ func handleFor(i int) string { return fmt.Sprintf("t%d", i+1) }
 // states the stakes without knowing the outcome and cannot soften a failure after the fact.
 // It also collapses a skill check to two model calls instead of three.
 type CheckPlan struct {
-	Target     string   `json:"target"`
+	Target string `json:"target"`
+	// NewTarget is a character the referee named who is not in the scene yet.
+	//
+	// Derived, never parsed: the Narrator introduces people in prose, and until the player
+	// acts on one there is nothing in the world holding their name. Without this the first
+	// blow against anyone the story invented landed on nobody at all.
+	NewTarget  string   `json:"-"`
 	ActorTags  []string `json:"actor_tags"`
 	TargetTags []string `json:"target_tags"`
 
@@ -119,7 +125,17 @@ func (s *SkillCheck) Plan(ctx context.Context, in SkillCheckInput) (CheckPlan, e
 
 		plan, err := parsePlan(out, in.NarrativeLang)
 		if err == nil {
-			plan.Target = resolveTarget(plan.Target, in.Scene)
+			answer := plan.Target
+			plan.Target = resolveTarget(answer, in.Scene)
+			if plan.Target == "" {
+				// Nobody present matches, so this is either someone the story introduced in
+				// prose or it is nonsense. ProposedName decides which; the caller decides
+				// whether to bring them into being.
+				plan.NewTarget = ProposedName(answer)
+				if SameName(plan.NewTarget, in.ActorName) {
+					plan.NewTarget = "" // the player is not their own target
+				}
+			}
 			return plan, nil
 		}
 		lastErr = err

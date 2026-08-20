@@ -46,6 +46,9 @@ type Character struct {
 	// cast stays a few hundred bytes rather than a few hundred kilobytes.
 	HasPortrait     bool `json:"hasPortrait"`
 	PortraitVersion int  `json:"portraitVersion"`
+	// Ephemeral marks a walk-on: a character the story invented mid-scene that nothing has
+	// committed to keeping. Forgotten at scene end unless it left a trace in memory.
+	Ephemeral bool `json:"ephemeral"`
 }
 
 // NewCampaign is the input for creating a campaign together with its player character.
@@ -187,13 +190,14 @@ func scanCampaign(sc scanner) (Campaign, error) {
 // PlayerCharacter returns the campaign's PC.
 func (s *Store) PlayerCharacter(ctx context.Context, campaignID string) (Character, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, campaign_id, name, kind, persona, voice, portrait_mime <> '', portrait_version
+		`SELECT id, campaign_id, name, kind, persona, voice, portrait_mime <> '', portrait_version, ephemeral
 		 FROM characters WHERE campaign_id = ? AND kind = ? ORDER BY id LIMIT 1`,
 		campaignID, KindPC)
 
 	var ch Character
 	err := row.Scan(&ch.ID, &ch.CampaignID, &ch.Name, &ch.Kind, &ch.Persona, &ch.Voice,
-		&ch.HasPortrait, &ch.PortraitVersion)
+		&ch.HasPortrait, &ch.PortraitVersion, &ch.Ephemeral) //nolint
+
 	if errors.Is(err, sql.ErrNoRows) {
 		return Character{}, ErrNotFound
 	}

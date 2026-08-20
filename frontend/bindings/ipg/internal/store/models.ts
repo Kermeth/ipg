@@ -49,6 +49,12 @@ export interface Character {
      */
     "hasPortrait": boolean;
     "portraitVersion": number;
+
+    /**
+     * Ephemeral marks a walk-on: a character the story invented mid-scene that nothing has
+     * committed to keeping. Forgotten at scene end unless it left a trace in memory.
+     */
+    "ephemeral": boolean;
 }
 
 /**

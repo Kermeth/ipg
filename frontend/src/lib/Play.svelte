@@ -324,6 +324,13 @@
           {t('play.sceneEnded', { n: (sceneReport.recorded ?? []).length })}
         {/if}
       </span>
+      {#if (sceneReport.forgotten ?? []).length > 0}
+        <!-- Characters the story invented and did not keep. Said out loud, because a face
+             quietly disappearing from the cast reads as a bug. -->
+        <span class="forgotten">
+          {t('play.forgotten', { names: (sceneReport.forgotten ?? []).join(', ') })}
+        </span>
+      {/if}
       <div class="notice-actions">
         {#if (sceneReport.recorded ?? []).length > 0}
           <button class="link" onclick={() => (showRecorded = !showRecorded)}>
@@ -472,6 +479,8 @@
     font-size: 0.78rem;
     color: color-mix(in srgb, var(--accent) 70%, var(--fg-muted));
   }
+
+  .forgotten { color: var(--fg-faint); font-size: 0.82rem; font-style: italic; }
 
   .addressing {
     display: flex;

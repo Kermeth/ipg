@@ -159,6 +159,12 @@ func (s *CastService) Save(ctx context.Context, in NPCInput) (CastView, error) {
 		}); err != nil {
 			return CastView{}, codedStorageErr(err)
 		}
+		// Editing a walk-on keeps them. Someone who has been given a persona, a goal or a
+		// faction is plainly not a passing stranger, and losing that work at scene end
+		// because a flag was never cleared would be indefensible.
+		if err := s.st.KeepCharacter(ctx, in.CampaignID, id); err != nil {
+			return CastView{}, codedStorageErr(err)
+		}
 	}
 
 	if err := s.st.SetNPCState(ctx, store.NPCState{
@@ -188,6 +194,15 @@ func (s *CastService) Save(ctx context.Context, in NPCInput) (CastView, error) {
 	}
 
 	return s.View(ctx, in.CampaignID)
+}
+
+// Keep promotes a walk-on the story invented into a permanent member of the cast, so it
+// survives the scene that produced it.
+func (s *CastService) Keep(ctx context.Context, campaignID, npcID string) (CastView, error) {
+	if err := s.st.KeepCharacter(ctx, campaignID, npcID); err != nil {
+		return CastView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, campaignID)
 }
 
 // Delete removes an NPC and everything attached to them.

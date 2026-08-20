@@ -53,6 +53,17 @@ end with a plot checker validating it against canon; and the world advances off-
   in parallel, so LLM calls per turn are a budget and background work never runs during a turn.
 - **Go rolls the dice, the LLM only classifies and narrates.** All dice math lives in
   `internal/rules` — pure, deterministic, seeded per campaign, testable with zero LLM calls.
+- **The story may invent characters; they are ephemeral until something keeps them.** A
+  bandit the Narrator describes exists only in prose, and prose cannot carry a wound. When
+  the referee names a target nobody holds, or the player speaks to someone outside the cast,
+  a **walk-on** is created — a normal NPC with `ephemeral = 1`. Neither path costs an extra
+  LLM call: both reuse an answer an agent was already giving. At scene end, after the
+  chronicler has run, walk-ons with no witnessed fact, no episode and no goal or disposition
+  are forgotten, and `SceneReport.Forgotten` tells the player who left. Pruning is **skipped
+  when the chronicle pass failed**: with no record written every walk-on looks forgettable,
+  and an unreachable model must not quietly empty the cast. `agents.ProposedName` is the only
+  thing between free text and a permanent row — it strips articles so "the bandit" and
+  "Bandit" are one character, and refuses descriptions, placeholders and non-names.
 - **The skill check is offered the CAST, not the tag owners.** `resolveCheck` once built its
   list of possible targets by grouping `AllActiveTags` by owner, so an NPC with no tags yet
   never appeared — and `resolveOps` drops any op owned by `target` when there is no target.

@@ -53,7 +53,7 @@ func (s *Store) CreateNPC(ctx context.Context, campaignID, name, persona, voice 
 // NPCs lists a campaign's non-player characters.
 func (s *Store) NPCs(ctx context.Context, campaignID string) ([]Character, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, campaign_id, name, kind, persona, voice, portrait_mime <> '', portrait_version
+		`SELECT id, campaign_id, name, kind, persona, voice, portrait_mime <> '', portrait_version, ephemeral
 		 FROM characters WHERE campaign_id = ? AND kind = ? ORDER BY name`,
 		campaignID, KindNPC)
 	if err != nil {
@@ -65,7 +65,7 @@ func (s *Store) NPCs(ctx context.Context, campaignID string) ([]Character, error
 	for rows.Next() {
 		var ch Character
 		if err := rows.Scan(&ch.ID, &ch.CampaignID, &ch.Name, &ch.Kind, &ch.Persona, &ch.Voice,
-			&ch.HasPortrait, &ch.PortraitVersion); err != nil {
+			&ch.HasPortrait, &ch.PortraitVersion, &ch.Ephemeral); err != nil {
 			return nil, fmt.Errorf("scanning npc: %w", err)
 		}
 		out = append(out, ch)
@@ -76,11 +76,11 @@ func (s *Store) NPCs(ctx context.Context, campaignID string) ([]Character, error
 // Character loads one character of either kind.
 func (s *Store) Character(ctx context.Context, id string) (Character, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, campaign_id, name, kind, persona, voice, portrait_mime <> '', portrait_version
+		`SELECT id, campaign_id, name, kind, persona, voice, portrait_mime <> '', portrait_version, ephemeral
 		 FROM characters WHERE id = ?`, id)
 	var ch Character
 	err := row.Scan(&ch.ID, &ch.CampaignID, &ch.Name, &ch.Kind, &ch.Persona, &ch.Voice,
-		&ch.HasPortrait, &ch.PortraitVersion)
+		&ch.HasPortrait, &ch.PortraitVersion, &ch.Ephemeral)
 	if isNoRows(err) {
 		return Character{}, ErrNotFound
 	}

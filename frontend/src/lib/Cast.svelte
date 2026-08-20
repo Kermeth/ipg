@@ -206,6 +206,9 @@
           name={m.character.name}
         />
         <strong>{m.character.name}</strong>
+        {#if m.character.ephemeral}
+          <span class="badge walk-on" title={t('cast.walkOnHint')}>{t('cast.walkOn')}</span>
+        {/if}
         <span class="badge feel" class:pos={m.state.disposition > 0} class:neg={m.state.disposition < 0}>
           {t(`disposition.${m.state.disposition}`)}
         </span>
@@ -235,6 +238,12 @@
                 onclick={() => (inspecting = inspecting === m.character.id ? '' : m.character.id)}>
           {inspecting === m.character.id ? t('cast.hideDigest') : t('cast.showDigest')}
         </button>
+        {#if m.character.ephemeral}
+          <button class="ghost small" disabled={busy} title={t('cast.walkOnHint')}
+                  onclick={() => run(() => CastService.Keep(campaignId, m.character.id))}>
+            {t('cast.keep')}
+          </button>
+        {/if}
         <button class="ghost small danger" disabled={busy}
                 onclick={() => confirm(t('cast.confirmDelete')) && run(() => CastService.Delete(campaignId, m.character.id))}>
           {t('cast.delete')}
@@ -257,6 +266,13 @@
 
 <style>
   .panel { display: flex; flex-direction: column; gap: 0.9rem; max-inline-size: 52rem; }
+
+  /* A walk-on is real but provisional, so it reads as a note rather than a status. */
+  .badge.walk-on {
+    font-style: italic;
+    color: var(--fg-faint);
+    border-color: color-mix(in srgb, var(--fg-faint) 40%, var(--border));
+  }
 
   .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
   h2 { margin: 0; font-size: 1.25rem; font-weight: 600; }

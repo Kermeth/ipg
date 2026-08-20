@@ -22,6 +22,14 @@ export function Delete(campaignID: string, npcID: string): $CancellablePromise<$
 }
 
 /**
+ * Keep promotes a walk-on the story invented into a permanent member of the cast, so it
+ * survives the scene that produced it.
+ */
+export function Keep(campaignID: string, npcID: string): $CancellablePromise<$models.CastView> {
+    return $Call.ByID(1779564159, campaignID, npcID);
+}
+
+/**
  * Save creates or updates an NPC together with their goals, disposition and membership.
  */
 export function Save($in: $models.NPCInput): $CancellablePromise<$models.CastView> {

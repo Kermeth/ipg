@@ -34,7 +34,8 @@ failure would matter: fighting, sneaking, climbing, picking a lock, persuading s
 reluctant, casting a difficult spell. Set "target" to who or what they act upon.
 
 Answer "npc_talk" when the player speaks to, questions, or greets a specific character who is
-present. Set "target" to that character's exact name from the list.
+present. Set "target" to that character's exact name from the list. If they speak to someone
+who is plainly there but not listed — someone the story has just introduced — name them anyway.
 
 Answer "narrate" for everything else: looking around, moving somewhere safe, waiting, or
 acting on the world at large. Leave "target" empty.
@@ -46,6 +47,9 @@ type Decision struct {
 	Kind string `json:"type"`
 	// Target is who the player acts upon or speaks to; empty for plain narration.
 	Target string `json:"target"`
+	// NewTarget is someone the player addressed who is not in the cast yet — a character the
+	// Narrator introduced in prose. Derived from Target, never parsed.
+	NewTarget string `json:"-"`
 }
 
 // Route classifies the input against the characters present.
@@ -87,10 +91,19 @@ func (r *Router) Route(ctx context.Context, input string, present []string) (Dec
 		return parsed, nil
 	case KindNPCTalk:
 		// An npc_talk naming nobody has no one to answer; narrate instead of guessing.
-		if parsed.Target == "" || !containsFold(present, parsed.Target) {
+		if parsed.Target == "" {
 			return Decision{Kind: KindNarrate}, nil
 		}
-		return parsed, nil
+		if containsFold(present, parsed.Target) {
+			return parsed, nil
+		}
+		// Someone the story introduced but the cast has never held. If the name is usable
+		// they can be brought into being and answer for themselves; if it is not, narrating
+		// is still the safe fallback.
+		if name := ProposedName(parsed.Target); name != "" {
+			return Decision{Kind: KindNPCTalk, Target: parsed.Target, NewTarget: name}, nil
+		}
+		return Decision{Kind: KindNarrate}, nil
 	default:
 		return Decision{Kind: KindNarrate, Target: parsed.Target}, nil
 	}

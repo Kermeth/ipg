@@ -173,6 +173,15 @@ export interface SceneReport {
      * ErrorCode is set when the pass failed or was skipped; the scene still closed.
      */
     "errorCode": string;
+
+    /**
+     * Forgotten names the walk-ons the story did not keep.
+     * 
+     * Reported rather than done quietly: characters vanishing from the cast without a word
+     * is precisely the kind of unexplained change that makes a game feel broken, even when
+     * it is the correct thing to have happened.
+     */
+    "forgotten": string[] | null;
 }
 
 /**

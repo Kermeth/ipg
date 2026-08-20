@@ -69,6 +69,12 @@ type SceneReport struct {
 	Recorded []string `json:"recorded"`
 	// ErrorCode is set when the pass failed or was skipped; the scene still closed.
 	ErrorCode string `json:"errorCode"`
+	// Forgotten names the walk-ons the story did not keep.
+	//
+	// Reported rather than done quietly: characters vanishing from the cast without a word
+	// is precisely the kind of unexplained change that makes a game feel broken, even when
+	// it is the correct thing to have happened.
+	Forgotten []string `json:"forgotten"`
 }
 
 // ConnectionState is a trimmed connection report for the play screen, so it can explain
@@ -225,11 +231,17 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		}
 
 		var decision agents.Decision
-		if named, ok := findByName(npcs, addressee); ok {
+		switch named, known := findByName(npcs, addressee); {
+		case known:
 			// Skipping the router is not only about honouring the choice: it also removes
 			// the routing call from the turn, which is about a second on local hardware.
 			decision = agents.Decision{Kind: agents.KindNPCTalk, Target: named.Name}
-		} else {
+		case agents.ProposedName(addressee) != "":
+			// The player addressed someone the cast has never held — the innkeeper the
+			// Narrator mentioned two lines ago. Pointing at a person is the most deliberate
+			// signal there is, so they are brought into being rather than second-guessed.
+			decision = agents.Decision{Kind: agents.KindNPCTalk, NewTarget: agents.ProposedName(addressee)}
+		default:
 			decision, _ = agents.NewRouter(client).Route(runCtx, input, names)
 		}
 
@@ -251,6 +263,14 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		speakerName := ""
 		var npcIn *agents.NPCInput
 		if decision.Kind == agents.KindNPCTalk {
+			// Someone the story introduced and the player then spoke to. They have to exist
+			// before they can answer, and answering is what makes them worth existing.
+			if _, known := findByName(npcs, decision.Target); !known && decision.NewTarget != "" {
+				if created, err := s.walkOn(runCtx, campaignID, decision.NewTarget); err == nil {
+					npcs = append(npcs, created)
+					decision.Target = created.Name
+				}
+			}
 			if npc, ok := findByName(npcs, decision.Target); ok {
 				if built, buildErr := s.npcInput(runCtx, campaignID, c, pc, npc, in, input); buildErr == nil {
 					npcIn = &built
@@ -517,6 +537,20 @@ func (s *SessionService) EndScene(ctx context.Context, campaignID string) (Scene
 	if _, err := s.st.ExpireBoundary(ctx, campaignID, rules.BoundaryScene, c.TurnCounter); err != nil {
 		return SceneReport{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
+
+	// Forget the walk-ons nothing kept — but only once the chronicler has had its say, since
+	// its output IS the test of whether a character mattered. Running this before the record
+	// was written would delete everyone the scene had just made memorable.
+	//
+	// Skipped entirely when the chronicle pass failed: with no record written, every walk-on
+	// looks forgettable, and a model being unreachable must not quietly empty the cast.
+	if report.ErrorCode == "" {
+		forgotten, err := s.st.ForgetWalkOns(ctx, campaignID)
+		if err != nil {
+			return SceneReport{}, apperr.Wrap(apperr.CodeStorage, err)
+		}
+		report.Forgotten = forgotten
+	}
 	if err := s.st.EndScene(ctx, campaignID); err != nil {
 		return SceneReport{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
@@ -775,6 +809,15 @@ func (s *SessionService) resolveCheck(
 		return "", err
 	}
 
+	// The referee named someone the cast has never held — a character the Narrator introduced
+	// in prose. Bring them into being now, so the blow has somewhere to land. They are marked
+	// ephemeral and forgotten at scene end unless the story keeps them.
+	if plan.Target == "" && plan.NewTarget != "" {
+		if walkOn, err := s.walkOn(ctx, campaignID, plan.NewTarget); err == nil {
+			plan.Target = walkOn.ID
+		}
+	}
+
 	target := &rules.Participant{ID: plan.Target, Tags: byOwner[plan.Target]}
 	if plan.Target == "" {
 		target = nil // an action on nobody in particular, like forcing a door
@@ -799,6 +842,34 @@ func (s *SessionService) resolveCheck(
 		return "", apperr.Wrap(apperr.CodeStorage, err)
 	}
 	return rules.Readout(res), nil
+}
+
+// walkOn returns the character of this name, creating them if the cast has none.
+//
+// Deduplicated by name because the two callers see the same road-thief differently: the
+// referee is answering the player's "the bandit" while the router is answering "bandit", and
+// creating one character per phrasing would fill a scene with strangers who are all the same
+// person.
+func (s *SessionService) walkOn(ctx context.Context, campaignID, name string) (store.Character, error) {
+	npcs, err := s.st.NPCs(ctx, campaignID)
+	if err != nil {
+		return store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	for _, npc := range npcs {
+		if agents.SameName(npc.Name, name) {
+			return npc, nil
+		}
+	}
+	if pc, err := s.st.PlayerCharacter(ctx, campaignID); err == nil && agents.SameName(pc.Name, name) {
+		// The story does not get to invent a second version of the player.
+		return store.Character{}, apperr.New(apperr.CodeInvalidInput, "that is the player")
+	}
+
+	walkOn, err := s.st.CreateWalkOn(ctx, campaignID, name)
+	if err != nil {
+		return store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	return walkOn, nil
 }
 
 // vocabulary is the campaign's slugs plus the built-in catalog, deduplicated.

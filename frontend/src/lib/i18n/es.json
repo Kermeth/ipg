@@ -258,5 +258,9 @@
   "sheet.narrativeLang": "Idioma del relato",
   "sheet.narrativeLangWarning": "Cambiar esto solo afecta a lo que se escriba a partir de ahora. Todo lo ya recordado se queda en el idioma en que se escribió.",
   "sheet.saveCampaign": "Guardar campaña",
-  "sheet.clearCondition": "Quitar esta condición"
+  "sheet.clearCondition": "Quitar esta condición",
+  "cast.walkOn": "figurante",
+  "cast.walkOnHint": "La historia se inventó a este. Se olvidará al terminar la escena, salvo que algo lo recuerde o decidas conservarlo.",
+  "cast.keep": "Conservar",
+  "play.forgotten": "{names} salieron de la historia."
 }
