@@ -134,3 +134,27 @@ func TestEmptySceneRendersCleanly(t *testing.T) {
 		t.Error("a character with no tags should say so rather than render an empty list")
 	}
 }
+
+// A model saying "nothing happens" by naming a tag "none" would attach a meaningless tag.
+// An empty list is the correct way to say a band costs nothing.
+func TestPlaceholderSlugsAreRejected(t *testing.T) {
+	raw := `{"target":"bandit","actor_tags":[],"target_tags":[],
+	 "on_miss":[{"owner":"actor","slug":"none","polarity":1}],
+	 "on_partial":[{"owner":"actor","slug":"nada","polarity":1}],
+	 "on_full":[{"owner":"target","slug":"disarmed","polarity":-1}]}`
+
+	plan, err := parsePlan(raw, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.OnMiss) != 0 {
+		t.Errorf("placeholder slug survived: %+v", plan.OnMiss)
+	}
+	if len(plan.OnPartial) != 0 {
+		t.Errorf("Spanish placeholder survived: %+v", plan.OnPartial)
+	}
+	// A real consequence is untouched.
+	if len(plan.OnFull) != 1 || plan.OnFull[0].Slug != "disarmed" {
+		t.Errorf("real consequence lost: %+v", plan.OnFull)
+	}
+}

@@ -32,9 +32,8 @@ body {
 body {
   background: var(--bg);
   color: var(--fg);
-  /* System stack, as the template used. frontend/public/Inter-Medium.ttf ships with the
-     project but was never wired up via @font-face, and a single 500 weight cannot carry a
-     UI that needs regular and bold. */
+  /* System stack, as the template used. It renders natively on each platform and costs
+     nothing to embed, which matters for a binary that ships its whole frontend. */
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 15px;
   line-height: 1.5;

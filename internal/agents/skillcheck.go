@@ -76,7 +76,7 @@ Consequence rules:
 - "owner" is "actor" for the acting character, "target" for what they act upon.
 - Prefer a slug from the known vocabulary over inventing one.
 - Use "polarity" -1 for something bad for that owner, 1 for something good for them.
-- A lasting injury uses scope "until-healed"; a momentary state uses "exchange".
+- A band that costs nothing gets an empty list. Never invent a tag meaning "nothing".
 
 Reply with JSON only.`
 
@@ -177,13 +177,25 @@ func normalizeOps(ops []rules.TagOp, lang string) []rules.TagOp {
 			op.Op = rules.OpAdd // the grammar only produces additions
 		}
 		op = rules.NormalizeOp(op, lang)
-		if !op.Valid() {
+		if !op.Valid() || isPlaceholderSlug(op.Slug) {
 			continue
 		}
 		out = append(out, op)
 	}
 	return out
 }
+
+// placeholderSlugs are what a model reaches for when it means "nothing happens here".
+//
+// Measured: a real skill check returned slug "none" for a full success, which would have
+// attached a meaningless tag named "none" to the character. An empty list is the correct way
+// to say a band costs nothing.
+var placeholderSlugs = map[string]bool{
+	"none": true, "null": true, "nil": true, "na": true, "n-a": true,
+	"nothing": true, "no-change": true, "empty": true, "ninguno": true, "nada": true,
+}
+
+func isPlaceholderSlug(slug string) bool { return placeholderSlugs[slug] }
 
 func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
 	var scene []string

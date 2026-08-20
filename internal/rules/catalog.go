@@ -139,6 +139,10 @@ func Normalize(t Tag, lang string) Tag {
 }
 
 // NormalizeOp corrects an agent-proposed operation the same way.
+//
+// Agents no longer send a scope: the catalog knows it for every condition worth naming, and
+// leaving it out of the grammar removes a field from every generated consequence. An invented
+// slug falls back to DefaultScope.
 func NormalizeOp(op TagOp, lang string) TagOp {
 	op.Slug = NormalizeSlug(op.Slug)
 	if c, ok := catalog[op.Slug]; ok {
@@ -150,5 +154,15 @@ func NormalizeOp(op TagOp, lang string) TagOp {
 	if op.Label == "" {
 		op.Label = op.Slug
 	}
+	if !op.Scope.Valid() {
+		op.Scope = DefaultScope
+	}
 	return op
 }
+
+// DefaultScope is the lifetime given to a condition the catalog does not know.
+//
+// Scene rather than exchange or until-healed: an invented condition that vanished instantly
+// would never matter, and one that persisted forever would accumulate unremovable state from
+// a slug nobody chose deliberately.
+const DefaultScope = ScopeScene

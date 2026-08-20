@@ -12,23 +12,22 @@ import (
 
 // ChroniclerGrammar constrains the scene-end extraction.
 //
-// Every string uses a positive class for the reason set out in grammar.go: a character class
-// containing an escaped backslash silently disables the grammar entirely. Prose here allows
-// ordinary punctuation and accented letters so a Spanish campaign can be summarised properly.
-const ChroniclerGrammar = `root ::= "{" ws "\"summary\":" ws prose "," ws "\"facts\":" ws facts "," ws "\"episodes\":" ws episodes "," ws "\"updates\":" ws updates ws "}"
-facts    ::= "[" ws (fact (ws "," ws fact)*)? ws "]"
-fact     ::= "{" ws "\"text\":" ws prose "," ws "\"witnesses\":" ws names "," ws "\"salience\":" ws sal ws "}"
-episodes ::= "[" ws (episode (ws "," ws episode)*)? ws "]"
-episode  ::= "{" ws "\"entity\":" ws name "," ws "\"text\":" ws prose "," ws "\"salience\":" ws sal ws "}"
-updates  ::= "[" ws (update (ws "," ws update)*)? ws "]"
-update   ::= "{" ws "\"entity\":" ws name "," ws "\"disposition_delta\":" ws delta "," ws "\"reason\":" ws prose "," ws "\"short_term_goal\":" ws prose "," ws "\"goal_status\":" ws status ws "}"
-names    ::= "[" ws (name (ws "," ws name)*)? ws "]"
+// Positive classes and no whitespace rule, for the reasons set out in grammar.go. This is the
+// longest generation in the app, so compactness matters most here. Prose allows ordinary
+// punctuation and accented letters so a Spanish campaign can be summarised properly.
+const ChroniclerGrammar = `root ::= "{\"summary\":" prose ",\"facts\":" facts ",\"episodes\":" episodes ",\"updates\":" updates "}"
+facts    ::= "[" (fact ("," fact)*)? "]"
+fact     ::= "{\"text\":" prose ",\"witnesses\":" names ",\"salience\":" sal "}"
+episodes ::= "[" (episode ("," episode)*)? "]"
+episode  ::= "{\"entity\":" name ",\"text\":" prose ",\"salience\":" sal "}"
+updates  ::= "[" (update ("," update)*)? "]"
+update   ::= "{\"entity\":" name ",\"disposition_delta\":" delta ",\"reason\":" prose ",\"short_term_goal\":" prose ",\"goal_status\":" status "}"
+names    ::= "[" (name ("," name)*)? "]"
 status   ::= "\"active\"" | "\"blocked\"" | "\"achieved\"" | "\"abandoned\""
 delta    ::= "-2" | "-1" | "0" | "1" | "2"
 sal      ::= "1" | "2" | "3" | "4" | "5"
 name     ::= "\"" [a-zA-Z0-9 '-]* "\""
-prose    ::= "\"" [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""
-ws       ::= [ \t\n]*`
+prose    ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""`
 
 // ChronicleInput is one scene handed to the chronicler.
 type ChronicleInput struct {

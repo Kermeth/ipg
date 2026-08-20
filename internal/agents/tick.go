@@ -13,11 +13,10 @@ import (
 //
 // Deliberately small. A tick runs once per active goal, and the world may hold many, so on a
 // sequential server every extra token is multiplied by however many things are moving.
-const TickGrammar = `root ::= "{" ws "\"event\":" ws prose "," ws "\"short_term_goal\":" ws prose "," ws "\"goal_status\":" ws status "," ws "\"next_step\":" ws prose "," ws "\"involves_player\":" ws bool ws "}"
+const TickGrammar = `root ::= "{\"event\":" prose ",\"short_term_goal\":" prose ",\"goal_status\":" status ",\"next_step\":" prose ",\"involves_player\":" bool "}"
 status ::= "\"active\"" | "\"blocked\"" | "\"achieved\"" | "\"abandoned\""
 bool   ::= "true" | "false"
-prose  ::= "\"" [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""
-ws     ::= [ \t\n]*`
+prose  ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""`
 
 // TickKind distinguishes what is being advanced.
 const (

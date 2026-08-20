@@ -2,19 +2,27 @@ package agents
 
 // GBNF grammars constraining structured agent output.
 //
-// Two hard-won constraints, measured against KoboldCpp 1.119:
+// Three hard-won constraints, all measured against KoboldCpp 1.119:
 //
 //  1. An escaped backslash inside a character class — `[^"\\]` — makes the parser reject the
 //     grammar, and KoboldCpp then generates COMPLETELY UNCONSTRAINED with no error at all.
 //     Use `[^"]` or a positive class instead. Because that failure is silent, parsed output
 //     must always be validated as if no grammar had been applied.
 //
-//  2. Every string here uses a tight positive class, so the grammar itself enforces
-//     normalised slugs: the model cannot emit "Wounded" or "OFF BALANCE".
+//  2. Every string uses a tight positive class, so the grammar itself enforces normalised
+//     slugs: the model cannot emit "Wounded" or "OFF BALANCE".
 //
-// Labels are deliberately absent. They come from the catalog in the campaign's language, so
-// the model never picks display text — which shrinks the generation and stops an English
-// label leaking into a Spanish campaign.
+//  3. NO WHITESPACE RULE. A permissive `ws ::= [ \t\n]*` lets the model pretty-print, and on
+//     a sequential local server every space and newline is a generated token. Removing it
+//     cut a skill check from 208 completion tokens to 145, and 10.5s to 7.5s — a 29%
+//     saving for output nothing reads by eye.
+//
+// Prose rules require a leading alphanumeric. A rule of the form `"\"" [chars]* "\""`
+// accepts both "" and ",", and a real tick did once return an event of exactly ",". Making a
+// degenerate sample structurally impossible beats validating for it afterwards.
+//
+// Labels and scopes are absent too. Both come from the catalog in the campaign's language, so
+// the model never picks display text and never decides what being wounded means.
 
 // RouterGrammar constrains the router to a single classification. Tiny by design: it runs on
 // every turn, so it must cost almost nothing.
@@ -27,13 +35,11 @@ name ::= [a-zA-Z0-9- ]*`
 //
 // Committing to consequences before the dice are rolled is the point: the model states the
 // stakes without knowing the result, so it cannot quietly soften a failure.
-const SkillCheckGrammar = `root   ::= "{" ws "\"target\":" ws name "," ws "\"actor_tags\":" ws slugs "," ws "\"target_tags\":" ws slugs "," ws "\"on_miss\":" ws ops "," ws "\"on_partial\":" ws ops "," ws "\"on_full\":" ws ops ws "}"
-slugs  ::= "[" ws (slug (ws "," ws slug)*)? ws "]"
-ops    ::= "[" ws (op (ws "," ws op)*)? ws "]"
-op     ::= "{" ws "\"owner\":" ws owner "," ws "\"slug\":" ws slug "," ws "\"polarity\":" ws pol "," ws "\"scope\":" ws scope ws "}"
-owner  ::= "\"actor\"" | "\"target\""
-pol    ::= "-1" | "1"
-scope  ::= "\"exchange\"" | "\"scene\"" | "\"until-healed\"" | "\"campaign\""
-slug   ::= "\"" [a-z0-9-]+ "\""
-name   ::= "\"" [a-z0-9- ]* "\""
-ws     ::= [ \t\n]*`
+const SkillCheckGrammar = `root  ::= "{\"target\":" name ",\"actor_tags\":" slugs ",\"target_tags\":" slugs ",\"on_miss\":" ops ",\"on_partial\":" ops ",\"on_full\":" ops "}"
+slugs ::= "[" (slug ("," slug)*)? "]"
+ops   ::= "[" (op ("," op)*)? "]"
+op    ::= "{\"owner\":" owner ",\"slug\":" slug ",\"polarity\":" pol "}"
+owner ::= "\"actor\"" | "\"target\""
+pol   ::= "-1" | "1"
+slug  ::= "\"" [a-z0-9-]+ "\""
+name  ::= "\"" [a-z0-9- ]* "\""`

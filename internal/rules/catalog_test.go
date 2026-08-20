@@ -125,3 +125,30 @@ func TestCatalogSlugsIsSorted(t *testing.T) {
 		}
 	}
 }
+
+// Agents no longer send a scope, so an invented condition must still land somewhere sane.
+func TestUnknownSlugGetsDefaultScope(t *testing.T) {
+	got := NormalizeOp(TagOp{
+		Op: OpAdd, Owner: OwnerActor, Slug: "moon-touched", Polarity: 1,
+	}, "en")
+
+	if got.Scope != DefaultScope {
+		t.Errorf("scope %q, want the default %q", got.Scope, DefaultScope)
+	}
+	if !got.Valid() {
+		t.Errorf("an op with no scope from the model must still be usable: %+v", got)
+	}
+
+	// A known slug still takes the catalog's lifetime, not the default.
+	wounded := NormalizeOp(TagOp{Op: OpAdd, Owner: OwnerTarget, Slug: "wounded"}, "en")
+	if wounded.Scope != ScopeUntilHealed {
+		t.Errorf("known slug scope %q", wounded.Scope)
+	}
+	// An explicit scope on an unknown slug is respected.
+	explicit := NormalizeOp(TagOp{
+		Op: OpAdd, Owner: OwnerActor, Slug: "moon-touched", Polarity: 1, Scope: ScopeCampaign,
+	}, "en")
+	if explicit.Scope != ScopeCampaign {
+		t.Errorf("explicit scope overridden: %q", explicit.Scope)
+	}
+}

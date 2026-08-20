@@ -63,3 +63,44 @@ func TestTickCapIsSane(t *testing.T) {
 		t.Fatalf("MaxTicksPerAdvance = %d", MaxTicksPerAdvance)
 	}
 }
+
+// Bare names are ambiguous: given "Torvin" beside a next step mentioning "the caravan
+// master", a real model merged the two into "the caravan master, Torvin".
+func TestDescribeKeepsEntitiesDistinct(t *testing.T) {
+	if got := describe("Torvin", "A greying smith who lost his forge"); got != "Torvin (A greying smith who lost his forge)" {
+		t.Errorf("describe: %q", got)
+	}
+	// Nothing to say means just the name, not an empty bracket.
+	if got := describe("Torvin", "   "); got != "Torvin" {
+		t.Errorf("empty detail: %q", got)
+	}
+	// A faction says so even when no ideology was written for it.
+	if got := describe("Warriors of Winda", "a faction"); got != "Warriors of Winda (a faction)" {
+		t.Errorf("faction without ideology: %q", got)
+	}
+	// A long persona is trimmed rather than crowding the prompt.
+	long := describe("Torvin", string(make([]rune, 200)))
+	if len([]rune(long)) > 110 {
+		t.Errorf("description not trimmed: %d runes", len([]rune(long)))
+	}
+}
+
+func TestNamesExceptMatchesDescribedEntities(t *testing.T) {
+	all := []string{
+		"Torvin (A greying smith)",
+		"Barkeep (A tired publican)",
+		"Warriors of Winda (a faction — sworn to a sorceress)",
+	}
+	got := namesExcept(all, "Torvin")
+	if len(got) != 2 {
+		t.Fatalf("expected the described Torvin to be excluded, got %v", got)
+	}
+	for _, g := range got {
+		if nameOf(g) == "Torvin" {
+			t.Errorf("Torvin survived exclusion: %q", g)
+		}
+	}
+	if nameOf("Plain Name") != "Plain Name" {
+		t.Error("a name with no description should pass through")
+	}
+}

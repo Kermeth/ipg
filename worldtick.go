@@ -177,7 +177,12 @@ func applyGoal(goal, status, next *string, res agents.TickResult) {
 	}
 }
 
-// tickTargets returns entities whose goals are still open, plus every name in the world.
+// tickTargets returns entities whose goals are still open, plus a description of everyone in
+// the world.
+//
+// Descriptions, not bare names: given only "Torvin" alongside a next step mentioning "the
+// caravan master", the model merged the two into "the caravan master, Torvin". Saying who
+// each one is keeps them distinct.
 //
 // Achieved and abandoned goals are skipped: an entity with nothing left to want has nothing
 // to advance, and ticking them would only invent busywork.
@@ -190,7 +195,7 @@ func (s *SessionService) tickTargets(ctx context.Context, campaignID string) ([]
 		return nil, nil, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	for _, npc := range npcs {
-		names = append(names, npc.Name)
+		names = append(names, describe(npc.Name, npc.Persona))
 		st, err := s.st.NPCState(ctx, npc.ID)
 		if err != nil {
 			continue
@@ -210,7 +215,11 @@ func (s *SessionService) tickTargets(ctx context.Context, campaignID string) ([]
 		return nil, nil, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	for _, f := range factions {
-		names = append(names, f.Name)
+		detail := "a faction"
+		if f.Ideology != "" {
+			detail += " — " + f.Ideology
+		}
+		names = append(names, describe(f.Name, detail))
 		if !goalIsOpen(f.GoalStatus) || (f.ShortTermGoal == "" && f.LongTermGoal == "") {
 			continue
 		}
@@ -229,14 +238,37 @@ func goalIsOpen(status string) bool {
 	return status == "" || status == store.GoalActive || status == store.GoalBlocked
 }
 
+// describe renders an entity as "Name (who they are)", trimmed so a long persona does not
+// crowd the prompt.
+func describe(name, detail string) string {
+	detail = strings.TrimSpace(detail)
+	if detail == "" {
+		return name
+	}
+	if len([]rune(detail)) > 90 {
+		detail = string([]rune(detail)[:90]) + "…"
+	}
+	return name + " (" + detail + ")"
+}
+
+// namesExcept drops the entry describing the entity being ticked, matching on the name that
+// precedes the parenthesised description.
 func namesExcept(names []string, exclude string) []string {
 	out := make([]string, 0, len(names))
 	for _, n := range names {
-		if n != exclude {
+		if nameOf(n) != exclude {
 			out = append(out, n)
 		}
 	}
 	return out
+}
+
+// nameOf returns the entity name from a description produced by describe.
+func nameOf(described string) string {
+	if i := strings.Index(described, " ("); i > 0 {
+		return described[:i]
+	}
+	return described
 }
 
 // canonBlock assembles the world block, or returns nothing if it cannot.

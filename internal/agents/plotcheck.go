@@ -14,11 +14,18 @@ import (
 // Requiring a citation is what turns "continuity checking" from a hopeful prompt into a
 // checkable operation: an answer naming no rule is discarded, so the checker cannot raise a
 // vague unease about the story.
+// Whitespace is permitted here, unlike every other grammar, and that is deliberate.
+//
+// Measured: with a compact grammar this agent reported ZERO problems on a blatant
+// contradiction, three runs out of three, where the spaced form caught it. Straight after
+// `[` the cheapest continuation is `]`, so compactness quietly biases the model toward the
+// empty list — which for a checker means silently finding nothing. This is also the shortest
+// generation in the app, so compactness saved the least here and cost the most.
 const PlotCheckGrammar = `root  ::= "{" ws "\"problems\":" ws items ws "}"
 items ::= "[" ws (item (ws "," ws item)*)? ws "]"
 item  ::= "{" ws "\"rule\":" ws ref "," ws "\"detail\":" ws prose ws "}"
 ref   ::= "\"" [a-zA-Z0-9_-]* "\""
-prose ::= "\"" [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""
+prose ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""
 ws    ::= [ \t\n]*`
 
 // CanonRule is one rule the checker may cite.

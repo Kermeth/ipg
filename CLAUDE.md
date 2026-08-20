@@ -19,6 +19,14 @@ end with a plot checker validating it against canon; and the world advances off-
 
 ### Load-bearing constraints
 
+- **Grammars are compact — no whitespace rule — except the plot checker.** A permissive
+  `ws ::= [ 	
+]*` lets the model pretty-print, and every space is a generated token: removing
+  it cut a skill check from 208 tokens to 145. The plot checker is the deliberate exception,
+  documented in `plotcheck.go`: compact, it reported zero problems on a blatant contradiction
+  three runs out of three, because straight after `[` the cheapest continuation is `]`.
+- **Prose rules require a leading alphanumeric.** `"\"" [chars]* "\""` accepts `""` and `","`,
+  and a real tick once returned an event of exactly `,`.
 - **GBNF failures are SILENT.** A grammar KoboldCpp cannot parse is discarded and generation
   proceeds completely unconstrained, with no error. An escaped backslash in a character class
   (`[^"\]`) triggers exactly this — use `[^"]` or a positive class. Because of it, agent
