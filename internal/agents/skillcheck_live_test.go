@@ -18,6 +18,7 @@ func TestLiveRouterClassifies(t *testing.T) {
 	defer cancel()
 
 	r := NewRouter(c)
+	present := []string{"Torvin", "the barkeep"}
 	cases := []struct {
 		input string
 		want  string
@@ -25,18 +26,22 @@ func TestLiveRouterClassifies(t *testing.T) {
 		{"I swing my sword at the bandit.", KindSkillCheck},
 		{"I try to pick the lock, quietly.", KindSkillCheck},
 		{"I look around the room.", KindNarrate},
-		{"I wait for the rain to stop.", KindNarrate},
+		{"I ask Torvin about the mine.", KindNPCTalk},
+		{"Torvin, where were you last night?", KindNPCTalk},
 	}
 
 	wrong := 0
 	for _, tc := range cases {
-		got, err := r.Route(ctx, tc.input)
+		got, err := r.Route(ctx, tc.input, present)
 		if err != nil {
 			t.Fatalf("Route(%q): %v", tc.input, err)
 		}
-		if got != tc.want {
+		if got.Kind != tc.want {
 			wrong++
-			t.Logf("routed %q as %s, expected %s", tc.input, got, tc.want)
+			t.Logf("routed %q as %s (target %q), expected %s", tc.input, got.Kind, got.Target, tc.want)
+		}
+		if got.Kind == KindNPCTalk && got.Target == "" {
+			t.Errorf("npc_talk with no target for %q", tc.input)
 		}
 	}
 	// Routing is a judgement call, so a single disagreement is tolerable; wholesale

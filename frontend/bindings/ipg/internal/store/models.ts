@@ -67,6 +67,23 @@ export interface Faction {
 }
 
 /**
+ * NPCState is what an NPC wants and how they feel about the player.
+ * 
+ * Goals are a state machine rather than prose: a long-term drive that rarely changes, plus a
+ * short-term objective with a status and an explicit next step. That shape is what lets the
+ * chronicler advance them mechanically at M7 instead of rewriting a paragraph and hoping.
+ */
+export interface NPCState {
+    "entityId": string;
+    "longTermGoal": string;
+    "shortTermGoal": string;
+    "goalStatus": string;
+    "nextStep": string;
+    "disposition": number;
+    "dispositionReason": string;
+}
+
+/**
  * NewCampaign is the input for creating a campaign together with its player character.
  * The two are created in one transaction: a campaign without a character is not playable,
  * so it should never be possible to end up with one.

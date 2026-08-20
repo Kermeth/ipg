@@ -18,8 +18,9 @@ package agents
 
 // RouterGrammar constrains the router to a single classification. Tiny by design: it runs on
 // every turn, so it must cost almost nothing.
-const RouterGrammar = `root ::= "{\"type\":\"" kind "\"}"
-kind ::= "skill_check" | "narrate"`
+const RouterGrammar = `root ::= "{\"type\":\"" kind "\",\"target\":\"" name "\"}"
+kind ::= "skill_check" | "npc_talk" | "narrate"
+name ::= [a-zA-Z0-9- ]*`
 
 // SkillCheckGrammar constrains the skill check to applicable tags plus pre-committed
 // consequences for all three bands.

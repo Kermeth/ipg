@@ -13,9 +13,10 @@ by stats and tags, and four agents (Narrator, NPCs, Skill Checks, Plot Checker).
 
 The design lives in `C:\Users\denze\.claude\plans\glowing-swinging-mist.md` and is worth
 reading before non-trivial work: it records decisions and the reasoning behind them.
-Milestones run M0–M8; **M0–M5 are complete** — the full turn loop now runs: route, skill
-check with pre-committed consequences, dice, effects, streamed narration. M6 (NPC agent with
-digests, goals and disposition) is next.
+Milestones run M0–M8; **M0–M6 are complete** — the full turn loop runs (route, skill check
+with pre-committed consequences, dice, effects, streamed narration) and NPCs speak from a
+digest carrying goals, disposition and their faction's code. M7 (chronicler, witness-scoped
+facts, retrieval, summaries) is next.
 
 ### Load-bearing constraints
 
@@ -23,6 +24,12 @@ digests, goals and disposition) is next.
   proceeds completely unconstrained, with no error. An escaped backslash in a character class
   (`[^"\]`) triggers exactly this — use `[^"]` or a positive class. Because of it, agent
   output is parsed as untrusted text every time, whatever grammar was sent.
+- **Name the player in prompts; never write "them".** Measured: with an anonymous pronoun a
+  model aimed an NPC's hatred at whichever character the *reason text* mentioned rather than
+  at the person in front of it, because "you" meaning the player and "you" meaning the NPC
+  collide. Naming them, and repeating the name, fixed refusals outright.
+- **Feelings are rendered as words, not numbers.** "you distrust them" drives behaviour;
+  "-2" does not. Same for faction standing.
 - **The catalog overrules the model on tag semantics.** `internal/rules/tags/*.json` holds
   canonical polarity, scope and localized labels. Measured: a real model proposed `wounded`
   as polarity **+1**, scope **exchange** — a wound as a benefit that expires immediately.
@@ -133,6 +140,9 @@ internal/canon     assembles authored canon into the prompt block under a token 
 internal/agents    prompt assembly and output parsing. Prompts are authored in ENGLISH
                    whatever the campaign language, with the output language as a directive
                    at the END of the system prompt where a small model weights it most.
+internal/memory    per-entity digest assembly under a token budget. Pure, like canon.
+                   Memory is WRITTEN, not remembered: the model never recalls anything,
+                   it is handed a block built from the database.
 internal/session   the single work queue every model call passes through. One job at a
                    time per campaign; a second submission is REFUSED, not queued.
 internal/apperr    stable error codes crossing the Go/JS boundary

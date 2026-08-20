@@ -1,0 +1,199 @@
+package main
+
+import (
+	"context"
+	"strings"
+
+	"ipg/internal/apperr"
+	"ipg/internal/memory"
+	"ipg/internal/rules"
+	"ipg/internal/store"
+)
+
+// CastMember is one NPC as the roster renders them: who they are, what they want, how they
+// feel, and what they carry.
+type CastMember struct {
+	Character store.Character `json:"character"`
+	State     store.NPCState  `json:"state"`
+	Tags      []rules.Tag     `json:"tags"`
+	FactionID string          `json:"factionId"`
+	Rank      string          `json:"rank"`
+	// Digest is exactly what this NPC will be handed when they next speak.
+	//
+	// Surfaced deliberately: it is the fastest way to tell whether memory is actually
+	// working, rather than inferring it from dialogue that might just be a good guess.
+	Digest string `json:"digest"`
+	// DigestTokens shows what the NPC costs of the context window.
+	DigestTokens int `json:"digestTokens"`
+}
+
+// CastView is the roster screen.
+type CastView struct {
+	Members      []CastMember    `json:"members"`
+	Factions     []store.Faction `json:"factions"`
+	GoalStatuses []string        `json:"goalStatuses"`
+}
+
+// NPCInput creates or updates an NPC.
+type NPCInput struct {
+	CampaignID string `json:"campaignId"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Persona    string `json:"persona"`
+	Voice      string `json:"voice"`
+
+	LongTermGoal      string `json:"longTermGoal"`
+	ShortTermGoal     string `json:"shortTermGoal"`
+	GoalStatus        string `json:"goalStatus"`
+	NextStep          string `json:"nextStep"`
+	Disposition       int    `json:"disposition"`
+	DispositionReason string `json:"dispositionReason"`
+
+	FactionID string `json:"factionId"`
+	Rank      string `json:"rank"`
+}
+
+// CastService manages a campaign's non-player characters.
+type CastService struct {
+	st *store.Store
+}
+
+// NewCastService builds the service.
+func NewCastService(st *store.Store) *CastService { return &CastService{st: st} }
+
+// View lists the cast with each member's live digest.
+func (s *CastService) View(ctx context.Context, campaignID string) (CastView, error) {
+	c, err := s.st.Campaign(ctx, campaignID)
+	if err != nil {
+		return CastView{}, codedStorageErr(err)
+	}
+	pc, err := s.st.PlayerCharacter(ctx, campaignID)
+	if err != nil {
+		return CastView{}, codedStorageErr(err)
+	}
+	npcs, err := s.st.NPCs(ctx, campaignID)
+	if err != nil {
+		return CastView{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	factions, err := s.st.Factions(ctx, campaignID)
+	if err != nil {
+		return CastView{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	members := make([]CastMember, 0, len(npcs))
+	for _, npc := range npcs {
+		m, err := s.member(ctx, campaignID, pc.Name, c, npc)
+		if err != nil {
+			return CastView{}, err
+		}
+		members = append(members, m)
+	}
+	return CastView{
+		Members: members, Factions: factions, GoalStatuses: store.ValidGoalStatuses(),
+	}, nil
+}
+
+func (s *CastService) member(ctx context.Context, campaignID, playerName string, c store.Campaign, npc store.Character) (CastMember, error) {
+	state, err := s.st.NPCState(ctx, npc.ID)
+	if err != nil {
+		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	tags, err := s.st.ActiveTags(ctx, campaignID, npc.ID)
+	if err != nil {
+		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	factions, err := s.st.FactionsOf(ctx, campaignID, npc.ID)
+	if err != nil {
+		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	mf := make([]memory.Faction, 0, len(factions))
+	factionID := ""
+	for _, f := range factions {
+		if factionID == "" {
+			factionID = f.ID
+		}
+		tenets := make([]string, 0, len(f.Tenets))
+		for _, t := range f.Tenets {
+			tenets = append(tenets, t.Text)
+		}
+		mf = append(mf, memory.Faction{
+			Name: f.Name, Tenets: tenets, Standing: f.Standing, StandingReason: f.StandingReason,
+		})
+	}
+
+	digest, err := memory.Build(memory.DigestInput{
+		Name: npc.Name, Persona: npc.Persona, Voice: npc.Voice,
+		PlayerName:   playerName,
+		LongTermGoal: state.LongTermGoal, ShortTermGoal: state.ShortTermGoal,
+		GoalStatus: state.GoalStatus, NextStep: state.NextStep,
+		Disposition: state.Disposition, DispositionReason: state.DispositionReason,
+		Tags: tags, Factions: mf, CurrentTurn: c.TurnCounter,
+	}, memory.DefaultBudget, nil)
+	if err != nil {
+		return CastMember{}, apperr.Wrap(apperr.CodeInternal, err)
+	}
+
+	return CastMember{
+		Character: npc, State: state, Tags: tags,
+		FactionID: factionID, Digest: digest.Text, DigestTokens: digest.Tokens,
+	}, nil
+}
+
+// Save creates or updates an NPC together with their goals, disposition and membership.
+func (s *CastService) Save(ctx context.Context, in NPCInput) (CastView, error) {
+	if strings.TrimSpace(in.Name) == "" {
+		return CastView{}, apperr.New(apperr.CodeInvalidInput, "npc name is empty")
+	}
+
+	id := in.ID
+	if id == "" {
+		npc, err := s.st.CreateNPC(ctx, in.CampaignID, in.Name, in.Persona, in.Voice)
+		if err != nil {
+			return CastView{}, apperr.Wrap(apperr.CodeInvalidInput, err)
+		}
+		id = npc.ID
+	} else {
+		if err := s.st.UpdateCharacter(ctx, store.Character{
+			ID: id, Name: in.Name, Persona: in.Persona, Voice: in.Voice,
+		}); err != nil {
+			return CastView{}, codedStorageErr(err)
+		}
+	}
+
+	if err := s.st.SetNPCState(ctx, store.NPCState{
+		EntityID:     id,
+		LongTermGoal: in.LongTermGoal, ShortTermGoal: in.ShortTermGoal,
+		GoalStatus: in.GoalStatus, NextStep: in.NextStep,
+		Disposition: in.Disposition, DispositionReason: in.DispositionReason,
+	}); err != nil {
+		return CastView{}, apperr.Wrap(apperr.CodeInvalidInput, err)
+	}
+
+	// Membership is exclusive here for simplicity: choosing a faction replaces any previous
+	// one, and choosing none detaches them.
+	existing, err := s.st.FactionsOf(ctx, in.CampaignID, id)
+	if err != nil {
+		return CastView{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	for _, f := range existing {
+		if f.ID != in.FactionID {
+			_ = s.st.RemoveMembership(ctx, id, f.ID)
+		}
+	}
+	if in.FactionID != "" {
+		if err := s.st.SetMembership(ctx, id, in.FactionID, in.Rank); err != nil {
+			return CastView{}, apperr.Wrap(apperr.CodeStorage, err)
+		}
+	}
+
+	return s.View(ctx, in.CampaignID)
+}
+
+// Delete removes an NPC and everything attached to them.
+func (s *CastService) Delete(ctx context.Context, campaignID, npcID string) (CastView, error) {
+	if err := s.st.DeleteCharacter(ctx, campaignID, npcID); err != nil {
+		return CastView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, campaignID)
+}

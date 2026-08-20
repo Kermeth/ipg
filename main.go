@@ -19,6 +19,8 @@ func init() {
 	application.RegisterEvent[string]("turn.state")
 	// The resolved roll, rendered as its arithmetic so the player can see why it went that way.
 	application.RegisterEvent[string]("turn.roll")
+	// Who is speaking this turn: an NPC's name, or empty for the Narrator.
+	application.RegisterEvent[string]("turn.speaker")
 }
 
 func main() {
@@ -39,6 +41,7 @@ func main() {
 	// CanonService borrows settings for the KoboldCpp client, so canon token counts use the
 	// loaded model's own tokeniser. Settings must therefore start first.
 	canon := NewCanonService(st, settings)
+	cast := NewCastService(st)
 	play := NewSessionService(st, settings)
 
 	app := application.New(application.Options{
@@ -48,6 +51,7 @@ func main() {
 			application.NewService(settings),
 			application.NewService(campaigns),
 			application.NewService(canon),
+			application.NewService(cast),
 			application.NewService(play),
 		},
 		Assets: application.AssetOptions{

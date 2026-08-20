@@ -11,6 +11,7 @@ import (
 	"ipg/internal/agents"
 	"ipg/internal/apperr"
 	"ipg/internal/canon"
+	"ipg/internal/memory"
 	"ipg/internal/rules"
 	"ipg/internal/session"
 	"ipg/internal/store"
@@ -27,6 +28,7 @@ const (
 	EventNarrationDelta = "narration.delta"
 	EventTurnState      = "turn.state"
 	EventRoll           = "turn.roll"
+	EventSpeaker        = "turn.speaker"
 )
 
 // PlayView is the play screen's state.
@@ -154,9 +156,14 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 
 		// Route first so only the agents that are needed run. A sequential server makes
 		// every avoidable call seconds of dead time.
-		kind, _ := agents.NewRouter(client).Route(runCtx, input)
+		npcs, _ := s.st.NPCs(runCtx, campaignID)
+		names := make([]string, 0, len(npcs))
+		for _, n := range npcs {
+			names = append(names, n.Name)
+		}
+		decision, _ := agents.NewRouter(client).Route(runCtx, input, names)
 
-		if kind == agents.KindSkillCheck {
+		if decision.Kind == agents.KindSkillCheck {
 			readout, err := s.resolveCheck(runCtx, campaignID, c, pc, input)
 			if err != nil {
 				// A failed check must not sink the turn: fall through and narrate, so the
@@ -170,21 +177,41 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 
 		var sb strings.Builder
 		q := s.queueFor(campaignID)
-		err = agents.NewNarrator(client).Narrate(runCtx, in, func(chunk string) error {
+		onChunk := func(chunk string) error {
 			if sb.Len() == 0 {
 				q.Streaming() // first fragment: the UI can drop its spinner
 			}
 			sb.WriteString(chunk)
 			s.emit(EventNarrationDelta, chunk)
 			return nil
-		})
+		}
+
+		// Decide who answers. If the router named an NPC we can actually load, they speak;
+		// otherwise the Narrator does, rather than inventing a character to reply.
+		speakerRole := store.RoleNarrator
+		var npcIn *agents.NPCInput
+		if decision.Kind == agents.KindNPCTalk {
+			if npc, ok := findByName(npcs, decision.Target); ok {
+				if built, buildErr := s.npcInput(runCtx, campaignID, c, pc, npc, in, input); buildErr == nil {
+					npcIn = &built
+					speakerRole = store.RoleNPC
+					s.emit(EventSpeaker, npc.Name)
+				}
+			}
+		}
+
+		if npcIn != nil {
+			err = agents.NewNPC(client).Speak(runCtx, *npcIn, onChunk)
+		} else {
+			err = agents.NewNarrator(client).Narrate(runCtx, in, onChunk)
+		}
 
 		text := strings.TrimSpace(sb.String())
 		if err != nil {
 			// Keep whatever streamed before an abort: half a paragraph the player already
 			// read must not vanish from the transcript.
 			if text != "" {
-				narration, _ = s.st.AppendTurn(runCtx, campaignID, scene.ID, store.RoleNarrator, text, 0)
+				narration, _ = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, text, 0)
 			}
 			return err
 		}
@@ -192,7 +219,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 			return apperr.New(apperr.CodeKoboldBadResponse, "the model returned nothing")
 		}
 
-		narration, err = s.st.AppendTurn(runCtx, campaignID, scene.ID, store.RoleNarrator, text, 0)
+		narration, err = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, text, 0)
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
@@ -381,4 +408,84 @@ func (s *SessionService) vocabulary(ctx context.Context, campaignID string) []st
 	}
 	sort.Strings(out)
 	return out
+}
+
+// findByName resolves the router's target to a character, matching case-insensitively
+// because the model echoes the name as it appeared in the player's sentence.
+func findByName(npcs []store.Character, name string) (store.Character, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return store.Character{}, false
+	}
+	for _, n := range npcs {
+		if strings.EqualFold(strings.TrimSpace(n.Name), name) {
+			return n, true
+		}
+	}
+	return store.Character{}, false
+}
+
+// npcInput assembles what one NPC needs to speak: their digest, the world, and the exchange
+// so far.
+//
+// The digest is built fresh each time rather than cached, so an NPC reflects everything that
+// has happened up to this instant — including a tag applied earlier in the same scene.
+func (s *SessionService) npcInput(
+	ctx context.Context, campaignID string, c store.Campaign, pc, npc store.Character,
+	narratorIn agents.NarratorInput, input string,
+) (agents.NPCInput, error) {
+	state, err := s.st.NPCState(ctx, npc.ID)
+	if err != nil {
+		return agents.NPCInput{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	tags, err := s.st.ActiveTags(ctx, campaignID, npc.ID)
+	if err != nil {
+		return agents.NPCInput{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	factions, err := s.st.FactionsOf(ctx, campaignID, npc.ID)
+	if err != nil {
+		return agents.NPCInput{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	// Membership is the leverage: a faction's code and the player's standing with it reach
+	// the member here, so authoring the faction once shapes everyone in it.
+	mf := make([]memory.Faction, 0, len(factions))
+	for _, f := range factions {
+		tenets := make([]string, 0, len(f.Tenets))
+		for _, t := range f.Tenets {
+			tenets = append(tenets, t.Text)
+		}
+		mf = append(mf, memory.Faction{
+			Name: f.Name, Tenets: tenets,
+			Standing: f.Standing, StandingReason: f.StandingReason,
+		})
+	}
+
+	digest, err := memory.Build(memory.DigestInput{
+		Name:              npc.Name,
+		PlayerName:        pc.Name,
+		Persona:           npc.Persona,
+		Voice:             npc.Voice,
+		LongTermGoal:      state.LongTermGoal,
+		ShortTermGoal:     state.ShortTermGoal,
+		GoalStatus:        state.GoalStatus,
+		NextStep:          state.NextStep,
+		Disposition:       state.Disposition,
+		DispositionReason: state.DispositionReason,
+		Tags:              tags,
+		Factions:          mf,
+		CurrentTurn:       c.TurnCounter,
+	}, memory.DefaultBudget, nil)
+	if err != nil {
+		return agents.NPCInput{}, apperr.Wrap(apperr.CodeInternal, err)
+	}
+
+	return agents.NPCInput{
+		NarrativeLang: c.NarrativeLang,
+		Canon:         narratorIn.Canon,
+		Digest:        digest.Text,
+		PlayerName:    pc.Name,
+		History:       narratorIn.History,
+		PlayerInput:   input,
+	}, nil
 }

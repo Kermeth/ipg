@@ -20,6 +20,8 @@
   // The roll arrives before narration begins, so the player sees the arithmetic first and
   // the prose describes a result they already know is honest.
   let roll = $state('');
+  // Who is answering this turn: an NPC's name, or empty for the Narrator.
+  let speaker = $state('');
 
   let transcriptEl: HTMLDivElement | undefined = $state();
 
@@ -52,10 +54,14 @@
       roll = e.data ?? '';
       scrollToEnd();
     });
+    const offSpeaker = Events.On('turn.speaker', (e: any) => {
+      speaker = e.data ?? '';
+    });
     return () => {
       offDelta?.();
       offState?.();
       offRoll?.();
+      offSpeaker?.();
     };
   });
 
@@ -80,6 +86,7 @@
     input = '';
     streaming = '';
     roll = '';
+    speaker = '';
     errorCode = '';
     scrollToEnd();
 
@@ -126,6 +133,13 @@
     }
   }
 
+  // Persisted NPC turns do not carry a speaker name, so the live one is used for the most
+  // recent and a neutral label for older ones. Naming per turn arrives with the chronicler.
+  function speakerFor(turn: Turn): string {
+    const last = turns[turns.length - 1];
+    return turn.id === last?.id && speaker ? speaker : t('play.npc');
+  }
+
   function onKeydown(e: KeyboardEvent) {
     // Enter sends, shift+enter breaks the line: a transcript entry is usually one action.
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -153,7 +167,11 @@
 
     {#each turns as turn (turn.id)}
       <article class="turn {turn.role}">
-        <span class="who">{turn.role === 'player' ? t('play.you') : t('play.narrator')}</span>
+        <span class="who">
+          {#if turn.role === 'player'}{t('play.you')}
+          {:else if turn.role === 'npc'}{speakerFor(turn)}
+          {:else}{t('play.narrator')}{/if}
+        </span>
         <p>{turn.content}</p>
       </article>
     {/each}
@@ -167,7 +185,7 @@
 
     {#if streaming}
       <article class="turn narrator live">
-        <span class="who">{t('play.narrator')}</span>
+        <span class="who">{speaker || t('play.narrator')}</span>
         <p>{streaming}</p>
       </article>
     {:else if turnState === 'thinking'}

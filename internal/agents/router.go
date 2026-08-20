@@ -12,6 +12,7 @@ import (
 const (
 	KindNarrate    = "narrate"
 	KindSkillCheck = "skill_check"
+	KindNPCTalk    = "npc_talk"
 )
 
 // Router classifies a player's input so only the agents that are needed run.
@@ -30,39 +31,77 @@ const routerSystem = `You route a player's input in a tabletop roleplaying game.
 
 Answer "skill_check" when the player attempts something that could plausibly fail and where
 failure would matter: fighting, sneaking, climbing, picking a lock, persuading someone
-reluctant, casting a difficult spell.
+reluctant, casting a difficult spell. Set "target" to who or what they act upon.
 
-Answer "narrate" for everything else: looking around, moving somewhere safe, talking without
-stakes, waiting, or asking a question.
+Answer "npc_talk" when the player speaks to, questions, or greets a specific character who is
+present. Set "target" to that character's exact name from the list.
+
+Answer "narrate" for everything else: looking around, moving somewhere safe, waiting, or
+acting on the world at large. Leave "target" empty.
 
 Reply with JSON only.`
 
-// Route classifies the input. On any failure it returns KindNarrate: narrating is always a
-// safe fallback, whereas a spurious skill check would roll dice the player did not ask for.
-func (r *Router) Route(ctx context.Context, input string) (string, error) {
+// Decision is the router's classification.
+type Decision struct {
+	Kind string `json:"type"`
+	// Target is who the player acts upon or speaks to; empty for plain narration.
+	Target string `json:"target"`
+}
+
+// Route classifies the input against the characters present.
+//
+// On any failure it returns KindNarrate: narrating is always safe, whereas a spurious skill
+// check would roll dice the player never asked for, and a spurious npc_talk would put words
+// in the mouth of someone who is not there.
+func (r *Router) Route(ctx context.Context, input string, present []string) (Decision, error) {
+	system := routerSystem
+	if len(present) > 0 {
+		system += "\n\nCharacters present: " + strings.Join(present, ", ")
+	} else {
+		system += "\n\nNo other characters are present, so never answer npc_talk."
+	}
+
 	out, err := r.client.Chat(ctx, kobold.ChatRequest{
 		Messages: []kobold.Message{
-			{Role: kobold.RoleSystem, Content: routerSystem},
+			{Role: kobold.RoleSystem, Content: system},
 			{Role: kobold.RoleUser, Content: input},
 		},
-		MaxTokens: 24,
+		MaxTokens: 48,
 		// Near-deterministic: routing is a judgement that should not vary run to run.
 		Temperature: 0.1,
 		Grammar:     RouterGrammar,
 	})
 	if err != nil {
-		return KindNarrate, err
+		return Decision{Kind: KindNarrate}, err
 	}
 
-	var parsed struct {
-		Type string `json:"type"`
-	}
 	// The grammar can fail silently, so treat the reply as untrusted text.
+	var parsed Decision
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &parsed); err != nil {
-		return KindNarrate, nil
+		return Decision{Kind: KindNarrate}, nil
 	}
-	if parsed.Type == KindSkillCheck {
-		return KindSkillCheck, nil
+	parsed.Target = strings.TrimSpace(parsed.Target)
+
+	switch parsed.Kind {
+	case KindSkillCheck:
+		return parsed, nil
+	case KindNPCTalk:
+		// An npc_talk naming nobody has no one to answer; narrate instead of guessing.
+		if parsed.Target == "" || !containsFold(present, parsed.Target) {
+			return Decision{Kind: KindNarrate}, nil
+		}
+		return parsed, nil
+	default:
+		return Decision{Kind: KindNarrate, Target: parsed.Target}, nil
 	}
-	return KindNarrate, nil
+}
+
+// containsFold reports whether name matches an entry case-insensitively.
+func containsFold(names []string, name string) bool {
+	for _, n := range names {
+		if strings.EqualFold(strings.TrimSpace(n), strings.TrimSpace(name)) {
+			return true
+		}
+	}
+	return false
 }

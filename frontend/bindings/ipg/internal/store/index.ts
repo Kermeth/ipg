@@ -5,6 +5,7 @@ export type {
     Campaign,
     Character,
     Faction,
+    NPCState,
     NewCampaign,
     Scene,
     Tenet,

@@ -32,6 +32,40 @@ export interface CanonView {
 }
 
 /**
+ * CastMember is one NPC as the roster renders them: who they are, what they want, how they
+ * feel, and what they carry.
+ */
+export interface CastMember {
+    "character": store$0.Character;
+    "state": store$0.NPCState;
+    "tags": rules$0.Tag[] | null;
+    "factionId": string;
+    "rank": string;
+
+    /**
+     * Digest is exactly what this NPC will be handed when they next speak.
+     * 
+     * Surfaced deliberately: it is the fastest way to tell whether memory is actually
+     * working, rather than inferring it from dialogue that might just be a good guess.
+     */
+    "digest": string;
+
+    /**
+     * DigestTokens shows what the NPC costs of the context window.
+     */
+    "digestTokens": number;
+}
+
+/**
+ * CastView is the roster screen.
+ */
+export interface CastView {
+    "members": CastMember[] | null;
+    "factions": store$0.Faction[] | null;
+    "goalStatuses": string[] | null;
+}
+
+/**
  * ConnectionState is a trimmed connection report for the play screen, so it can explain
  * itself when no model is reachable instead of failing on submit.
  */
@@ -56,6 +90,25 @@ export interface ConnectionStatus {
     "version": string;
     "embeddings": boolean;
     "errorCode": string;
+}
+
+/**
+ * NPCInput creates or updates an NPC.
+ */
+export interface NPCInput {
+    "campaignId": string;
+    "id": string;
+    "name": string;
+    "persona": string;
+    "voice": string;
+    "longTermGoal": string;
+    "shortTermGoal": string;
+    "goalStatus": string;
+    "nextStep": string;
+    "disposition": number;
+    "dispositionReason": string;
+    "factionId": string;
+    "rank": string;
 }
 
 /**

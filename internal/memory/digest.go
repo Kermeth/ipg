@@ -1,0 +1,352 @@
+// Package memory assembles what an entity knows into the compact block that precedes their
+// speech.
+//
+// The governing idea: memory is WRITTEN, not remembered. The model never recalls anything —
+// a background pass records structured state, and at speaking time an NPC is handed a digest
+// built from the database. That is the only design that survives a 16k window across a
+// fifty-session campaign.
+//
+// Pure, like internal/canon: it takes data and a token counter and returns text.
+package memory
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"ipg/internal/rules"
+)
+
+// Counter measures text in tokens.
+type Counter func(string) (int, error)
+
+// Faction is the part of a faction that reaches a member's digest.
+type Faction struct {
+	Name string
+	// Tenets are the articles of its code, heaviest first. These are why authoring a
+	// faction once shapes every member without writing each NPC.
+	Tenets []string
+	// Standing is the player's reputation with the faction; members inherit it.
+	Standing       int
+	StandingReason string
+	Rank           string
+}
+
+// Episode is a specific remembered event. Populated by the chronicler from M7.
+type Episode struct {
+	Text     string
+	Salience int
+	Turn     int
+}
+
+// Fact is something the entity witnessed or was told. Witness filtering happens before this
+// point: whatever arrives here, the NPC knows.
+type Fact struct {
+	Text     string
+	Salience int
+	Turn     int
+}
+
+// DigestInput is everything known about one entity.
+type DigestInput struct {
+	Name    string
+	Persona string
+	Voice   string
+
+	// PlayerName is who this entity is speaking to. Named explicitly because "them" is
+	// ambiguous: a model reading "you hate them" beside a reason like "you burned his forge"
+	// cannot tell which "you" is which, and aims the feeling at the wrong character.
+	PlayerName string
+
+	LongTermGoal      string
+	ShortTermGoal     string
+	GoalStatus        string
+	NextStep          string
+	Disposition       int
+	DispositionReason string
+
+	// Tags currently on the entity. Campaign-scoped ones double as relationship memory:
+	// distrusts-you(-1) is both a fact about the NPC and a penalty on persuading them.
+	Tags []rules.Tag
+
+	Factions []Faction
+	Episodes []Episode
+	Facts    []Fact
+
+	// CurrentTurn drives recency decay in ranking.
+	CurrentTurn int
+}
+
+// Digest is the rendered block plus its accounting.
+type Digest struct {
+	Text    string `json:"text"`
+	Tokens  int    `json:"tokens"`
+	Budget  int    `json:"budget"`
+	Omitted int    `json:"omitted"`
+}
+
+// DefaultBudget is the token ceiling for one NPC digest.
+//
+// An NPC's digest competes with canon, the transcript and the player's input for the same
+// window. Roughly 400 tokens is enough for identity, goals, a code and a handful of memories
+// without crowding out the conversation itself.
+const DefaultBudget = 400
+
+// Build renders the digest under a token budget.
+//
+// Sections are added in priority order and the first that does not fit ends the block:
+// identity and goals are what make an NPC themselves, while an extra remembered episode is a
+// bonus. Ranked memories are trimmed individually so a long tail degrades gracefully rather
+// than dropping the section wholesale.
+func Build(in DigestInput, budget int, count Counter) (Digest, error) {
+	if count == nil {
+		count = estimate
+	}
+	d := Digest{Budget: budget}
+	if budget <= 0 {
+		return d, nil
+	}
+
+	var b strings.Builder
+	used := 0
+
+	// add appends a block when it fits, reporting whether it did.
+	add := func(text string) (bool, error) {
+		if strings.TrimSpace(text) == "" {
+			return true, nil
+		}
+		n, err := count(text)
+		if err != nil {
+			return false, fmt.Errorf("counting tokens: %w", err)
+		}
+		if used+n > budget {
+			d.Omitted++
+			return false, nil
+		}
+		b.WriteString(text)
+		used += n
+		return true, nil
+	}
+
+	// 1. Identity — without this the model has nobody to be.
+	if _, err := add(identity(in)); err != nil {
+		return Digest{}, err
+	}
+	// 2. What they want, and 3. how they feel about the player: the two things that make an
+	// NPC act rather than merely answer.
+	if _, err := add(goals(in)); err != nil {
+		return Digest{}, err
+	}
+	if _, err := add(disposition(in)); err != nil {
+		return Digest{}, err
+	}
+	// 4. Their faction's code, which shapes behaviour they never had written for them.
+	if _, err := add(factions(in)); err != nil {
+		return Digest{}, err
+	}
+	// 5. Conditions currently on them.
+	if _, err := add(tags(in)); err != nil {
+		return Digest{}, err
+	}
+
+	// 6. Memories, ranked and added one at a time so the tail degrades gracefully.
+	for _, line := range rankedMemories(in) {
+		if ok, err := add(line); err != nil {
+			return Digest{}, err
+		} else if !ok {
+			break // once the budget is reached, everything after is lighter still
+		}
+	}
+
+	d.Text = strings.TrimRight(b.String(), "\n")
+	d.Tokens = used
+	return d, nil
+}
+
+func identity(in DigestInput) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are %s.\n", in.Name)
+	if in.Persona != "" {
+		fmt.Fprintf(&b, "%s\n", in.Persona)
+	}
+	if in.Voice != "" {
+		fmt.Fprintf(&b, "You speak like this: %s\n", in.Voice)
+	}
+	return b.String()
+}
+
+func goals(in DigestInput) string {
+	if in.LongTermGoal == "" && in.ShortTermGoal == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nWhat you want:\n")
+	if in.LongTermGoal != "" {
+		fmt.Fprintf(&b, "- Above all: %s\n", in.LongTermGoal)
+	}
+	if in.ShortTermGoal != "" {
+		status := in.GoalStatus
+		if status == "" {
+			status = "active"
+		}
+		fmt.Fprintf(&b, "- Right now: %s (%s)\n", in.ShortTermGoal, status)
+	}
+	if in.NextStep != "" {
+		fmt.Fprintf(&b, "- Your next move: %s\n", in.NextStep)
+	}
+	return b.String()
+}
+
+// disposition renders the feeling in words rather than a number: a model acts on "you
+// distrust them" far more reliably than on "-2".
+// The player is named rather than called "them". Measured against a real model: with an
+// anonymous pronoun it aimed the feeling at whichever character the reason mentioned instead
+// of at the person standing in front of it, because "you" in the reason (the player) and
+// "you" in the digest (the NPC) collide.
+func disposition(in DigestInput) string {
+	if in.Disposition == 0 && in.DispositionReason == "" {
+		return ""
+	}
+	who := in.PlayerName
+	if who == "" {
+		who = "the person you are speaking to"
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nHow you feel about %s, and only %s: %s",
+		who, who, dispositionWord(in.Disposition))
+	if in.DispositionReason != "" {
+		fmt.Fprintf(&b, "\nThis is because %s %s.",
+			who, strings.TrimSuffix(strings.TrimSpace(in.DispositionReason), "."))
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+func dispositionWord(v int) string {
+	switch {
+	case v <= -3:
+		return "you hate them"
+	case v == -2:
+		return "you distrust them"
+	case v == -1:
+		return "you are wary of them"
+	case v == 0:
+		return "you have no strong feeling"
+	case v == 1:
+		return "you are warm toward them"
+	case v == 2:
+		return "you trust them"
+	default:
+		return "you are devoted to them"
+	}
+}
+
+func factions(in DigestInput) string {
+	if len(in.Factions) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, f := range in.Factions {
+		b.WriteString("\n")
+		if f.Rank != "" {
+			fmt.Fprintf(&b, "You are %s of %s. Its code:\n", f.Rank, f.Name)
+		} else {
+			fmt.Fprintf(&b, "You belong to %s. Its code:\n", f.Name)
+		}
+		for _, t := range f.Tenets {
+			fmt.Fprintf(&b, "- %s\n", t)
+		}
+		if f.Standing != 0 {
+			fmt.Fprintf(&b, "%s %s", f.Name, standingClause(f.Standing))
+			if f.StandingReason != "" {
+				fmt.Fprintf(&b, " — %s", f.StandingReason)
+			}
+			b.WriteString(".\n")
+		}
+	}
+	return b.String()
+}
+
+// standingClause renders the faction's collective view of the player as a sentence, for the
+// same reason disposition is worded rather than numbered: a model acts on meaning, not on an
+// integer it has to interpret.
+func standingClause(v int) string {
+	switch {
+	case v <= -2:
+		return "considers them an enemy"
+	case v == -1:
+		return "is wary of them"
+	case v == 1:
+		return "thinks well of them"
+	default:
+		return "holds them in high regard"
+	}
+}
+
+func tags(in DigestInput) string {
+	if len(in.Tags) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(in.Tags))
+	for _, t := range in.Tags {
+		sign := "+"
+		if t.Polarity < 0 {
+			sign = "-"
+		}
+		parts = append(parts, sign+t.Label)
+	}
+	return "\nCurrently affecting you: " + strings.Join(parts, ", ") + "\n"
+}
+
+// rankedMemories orders episodes and facts by salience weighted against recency, so an NPC
+// recalls the three things that mattered rather than everything that happened.
+func rankedMemories(in DigestInput) []string {
+	type scored struct {
+		text  string
+		score float64
+	}
+	var all []scored
+
+	for _, e := range in.Episodes {
+		all = append(all, scored{"- " + e.Text + "\n", score(e.Salience, e.Turn, in.CurrentTurn)})
+	}
+	for _, f := range in.Facts {
+		all = append(all, scored{"- " + f.Text + "\n", score(f.Salience, f.Turn, in.CurrentTurn)})
+	}
+	if len(all) == 0 {
+		return nil
+	}
+
+	sort.SliceStable(all, func(i, j int) bool { return all[i].score > all[j].score })
+
+	out := make([]string, 0, len(all)+1)
+	out = append(out, "\nWhat you remember:\n")
+	for _, s := range all {
+		out = append(out, s.text)
+	}
+	return out
+}
+
+// score weights salience against age. Recency decays gently so a vivid memory from twenty
+// turns ago still beats a trivial one from last turn — which is how memory actually works,
+// and what keeps an NPC's defining moments defining.
+func score(salience, turn, now int) float64 {
+	if salience < 1 {
+		salience = 1
+	}
+	age := now - turn
+	if age < 0 {
+		age = 0
+	}
+	return float64(salience) * (1.0 / (1.0 + float64(age)/25.0))
+}
+
+// estimate approximates tokens when no tokeniser is available, erring high for the same
+// reason canon does: under-counting silently overruns the real window.
+func estimate(s string) (int, error) {
+	if s == "" {
+		return 0, nil
+	}
+	return (len(s)*10)/35 + 1, nil
+}

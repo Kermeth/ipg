@@ -1,0 +1,317 @@
+<script lang="ts">
+  import { CastService } from '../../bindings/ipg';
+  import type { CastView, CastMember, NPCInput } from '../../bindings/ipg/models';
+  import { t, tError } from './i18n/index.svelte';
+  import { codeOf } from './errors';
+
+  let { campaignId }: { campaignId: string } = $props();
+
+  let view = $state<CastView | null>(null);
+  let errorCode = $state('');
+  let busy = $state(false);
+  let editing = $state('');
+  let inspecting = $state('');
+
+  let draft = $state<NPCInput>(blank());
+
+  function blank(): NPCInput {
+    return {
+      campaignId, id: '', name: '', persona: '', voice: '',
+      longTermGoal: '', shortTermGoal: '', goalStatus: 'active', nextStep: '',
+      disposition: 0, dispositionReason: '', factionId: '', rank: '',
+    } as NPCInput;
+  }
+
+  function fromMember(m: CastMember): NPCInput {
+    return {
+      campaignId,
+      id: m.character.id,
+      name: m.character.name,
+      persona: m.character.persona,
+      voice: m.character.voice,
+      longTermGoal: m.state.longTermGoal,
+      shortTermGoal: m.state.shortTermGoal,
+      goalStatus: m.state.goalStatus || 'active',
+      nextStep: m.state.nextStep,
+      disposition: m.state.disposition,
+      dispositionReason: m.state.dispositionReason,
+      factionId: m.factionId,
+      rank: m.rank,
+    } as NPCInput;
+  }
+
+  $effect(() => {
+    const id = campaignId;
+    void (async () => {
+      try {
+        view = await CastService.View(id);
+        errorCode = '';
+      } catch (e) {
+        errorCode = codeOf(e);
+      }
+    })();
+  });
+
+  async function run(fn: () => Promise<CastView>) {
+    busy = true;
+    try {
+      view = await fn();
+      errorCode = '';
+      return true;
+    } catch (e) {
+      errorCode = codeOf(e);
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function save(event: Event) {
+    event.preventDefault();
+    if (await run(() => CastService.Save(draft))) editing = '';
+  }
+</script>
+
+<section class="panel">
+  <header class="head">
+    <div>
+      <h2>{t('cast.title')}</h2>
+      <p class="hint">{t('cast.hint')}</p>
+    </div>
+    {#if editing !== 'new'}
+      <button onclick={() => { draft = blank(); editing = 'new'; }}>{t('cast.new')}</button>
+    {/if}
+  </header>
+
+  {#if errorCode}
+    <p class="error">{tError(errorCode)}</p>
+  {/if}
+
+  {#if editing}
+    <form class="editor" onsubmit={save}>
+      <div class="grid">
+        <label class="field grow">
+          <span class="label">{t('cast.name')}</span>
+          <input bind:value={draft.name} placeholder={t('cast.namePlaceholder')} required />
+        </label>
+        <label class="field">
+          <span class="label">{t('cast.faction')}</span>
+          <select bind:value={draft.factionId}>
+            <option value="">{t('cast.noFaction')}</option>
+            {#each view?.factions ?? [] as f (f.id)}
+              <option value={f.id}>{f.name}</option>
+            {/each}
+          </select>
+        </label>
+        {#if draft.factionId}
+          <label class="field">
+            <span class="label">{t('cast.rank')}</span>
+            <input bind:value={draft.rank} placeholder={t('cast.rankPlaceholder')} />
+          </label>
+        {/if}
+      </div>
+
+      <label class="field">
+        <span class="label">{t('cast.persona')}</span>
+        <textarea bind:value={draft.persona} rows="2" placeholder={t('cast.personaPlaceholder')}></textarea>
+      </label>
+
+      <label class="field">
+        <span class="label">{t('cast.voice')}</span>
+        <input bind:value={draft.voice} placeholder={t('cast.voicePlaceholder')} />
+      </label>
+
+      <div class="grid">
+        <label class="field grow">
+          <span class="label">{t('cast.longTermGoal')}</span>
+          <input bind:value={draft.longTermGoal} placeholder={t('cast.longTermGoalPlaceholder')} />
+        </label>
+      </div>
+
+      <div class="grid">
+        <label class="field grow">
+          <span class="label">{t('cast.shortTermGoal')}</span>
+          <input bind:value={draft.shortTermGoal} placeholder={t('cast.shortTermGoalPlaceholder')} />
+        </label>
+        <label class="field">
+          <span class="label">{t('cast.goalStatus')}</span>
+          <select bind:value={draft.goalStatus}>
+            {#each view?.goalStatuses ?? [] as g (g)}
+              <option value={g}>{t(`goal.${g}`)}</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+
+      <label class="field">
+        <span class="label">{t('cast.nextStep')}</span>
+        <input bind:value={draft.nextStep} placeholder={t('cast.nextStepPlaceholder')} />
+      </label>
+
+      <div class="grid">
+        <label class="field">
+          <span class="label">{t('cast.disposition')}</span>
+          <select bind:value={draft.disposition}>
+            {#each [3, 2, 1, 0, -1, -2, -3] as v (v)}
+              <option value={v}>{t(`disposition.${v}`)}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field grow">
+          <span class="label">{t('cast.dispositionReason')}</span>
+          <input bind:value={draft.dispositionReason}
+                 placeholder={t('cast.dispositionReasonPlaceholder')} />
+        </label>
+      </div>
+
+      <div class="actions">
+        <button type="submit" disabled={busy}>{t('cast.save')}</button>
+        <button type="button" class="ghost" onclick={() => (editing = '')}>{t('cast.cancel')}</button>
+      </div>
+    </form>
+  {/if}
+
+  {#if (view?.members ?? []).length === 0 && !editing}
+    <p class="empty">{t('cast.empty')}</p>
+  {/if}
+
+  {#each view?.members ?? [] as m (m.character.id)}
+    <article class="card">
+      <div class="meta">
+        <strong>{m.character.name}</strong>
+        <span class="badge feel" class:pos={m.state.disposition > 0} class:neg={m.state.disposition < 0}>
+          {t(`disposition.${m.state.disposition}`)}
+        </span>
+        {#if m.state.shortTermGoal}
+          <span class="badge">{t(`goal.${m.state.goalStatus || 'active'}`)}</span>
+        {/if}
+      </div>
+
+      {#if m.character.persona}<p class="text">{m.character.persona}</p>{/if}
+      {#if m.state.shortTermGoal}<p class="goal">→ {m.state.shortTermGoal}</p>{/if}
+
+      {#if (m.tags ?? []).length > 0}
+        <ul class="tags">
+          {#each m.tags ?? [] as tag (tag.slug)}
+            <li class:positive={tag.polarity > 0} class:negative={tag.polarity < 0}>
+              {tag.polarity > 0 ? '+' : '−'}{tag.label}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      <div class="row">
+        <button class="ghost small" onclick={() => { draft = fromMember(m); editing = m.character.id; }}>
+          {t('cast.edit')}
+        </button>
+        <button class="ghost small"
+                onclick={() => (inspecting = inspecting === m.character.id ? '' : m.character.id)}>
+          {inspecting === m.character.id ? t('cast.hideDigest') : t('cast.showDigest')}
+        </button>
+        <button class="ghost small danger" disabled={busy}
+                onclick={() => confirm(t('cast.confirmDelete')) && run(() => CastService.Delete(campaignId, m.character.id))}>
+          {t('cast.delete')}
+        </button>
+      </div>
+
+      {#if inspecting === m.character.id}
+        <!-- The literal prompt this character receives. Showing it is the fastest way to
+             tell whether memory works, rather than guessing from their dialogue. -->
+        <div class="digest">
+          <span class="label">{t('cast.digest')}</span>
+          <p class="hint">{t('cast.digestHint')}</p>
+          <pre>{m.digest}</pre>
+          <span class="hint">{t('cast.digestTokens', { n: m.digestTokens })}</span>
+        </div>
+      {/if}
+    </article>
+  {/each}
+</section>
+
+<style>
+  .panel { display: flex; flex-direction: column; gap: 0.9rem; max-inline-size: 52rem; }
+
+  .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+  h2 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+  .hint { margin: 0.15rem 0 0; font-size: 0.8rem; color: var(--fg-faint); line-height: 1.45; max-inline-size: 34rem; }
+  .empty { margin: 0; color: var(--fg-muted); font-size: 0.9rem; }
+  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
+
+  .editor, .card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-raised);
+  }
+
+  .editor { border-color: var(--accent); }
+
+  .grid { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 0.35rem; }
+  .field.grow { flex: 1; min-inline-size: 12rem; }
+  .label { font-size: 0.8rem; font-weight: 600; color: var(--fg-muted); }
+
+  input, textarea, select {
+    inline-size: 100%;
+    padding-block: 0.45rem;
+    padding-inline: 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg-input);
+    color: var(--fg);
+    font: inherit;
+    resize: vertical;
+  }
+
+  .meta { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .badge {
+    padding-block: 0.1rem; padding-inline: 0.4rem;
+    border: 1px solid var(--border); border-radius: 5px;
+    font-size: 0.75rem; color: var(--fg-muted);
+  }
+  .badge.feel.pos { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); color: var(--ok); }
+  .badge.feel.neg { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); color: var(--bad); }
+
+  .text { margin: 0; font-size: 0.9rem; line-height: 1.5; }
+  .goal { margin: 0; font-size: 0.85rem; color: var(--fg-muted); }
+
+  .tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .tags li {
+    padding-block: 0.15rem; padding-inline: 0.5rem;
+    border: 1px solid var(--border); border-radius: 999px;
+    font-size: 0.8rem; background: var(--bg-input);
+  }
+  .tags li.positive { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
+  .tags li.negative { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
+
+  .row, .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+
+  button {
+    padding-block: 0.45rem; padding-inline: 0.85rem;
+    border: 1px solid transparent; border-radius: 7px;
+    background: var(--accent); color: var(--accent-fg);
+    font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  button:disabled { opacity: 0.55; cursor: default; }
+  button.ghost { background: transparent; border-color: var(--border); color: var(--fg); }
+  button.small { font-size: 0.82rem; padding-block: 0.3rem; }
+  button.danger:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
+
+  .digest { display: flex; flex-direction: column; gap: 0.3rem; }
+  .digest pre {
+    margin: 0;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-input);
+    color: var(--fg-muted);
+    font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+    font-size: 0.8rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-x: auto;
+  }
+</style>
