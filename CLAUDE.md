@@ -53,6 +53,15 @@ end with a plot checker validating it against canon; and the world advances off-
   in parallel, so LLM calls per turn are a budget and background work never runs during a turn.
 - **Go rolls the dice, the LLM only classifies and narrates.** All dice math lives in
   `internal/rules` — pure, deterministic, seeded per campaign, testable with zero LLM calls.
+- **The skill check is offered the CAST, not the tag owners.** `resolveCheck` once built its
+  list of possible targets by grouping `AllActiveTags` by owner, so an NPC with no tags yet
+  never appeared — and `resolveOps` drops any op owned by `target` when there is no target.
+  An unmarked enemy could never take its first wound, which meant none ever did. Three faults
+  compounded: the list omitted them, the prompt showed a store id rather than a name, and
+  `parsePlan` ran the answer through `NormalizeSlug`, rewriting `chr_9f2c…` into `chr-9f2c…`
+  — while the grammar's `name` class excluded the underscore, so a correct id was unemittable
+  anyway. Entities are now offered as `Name (id: t1)` and `resolveTarget` maps the answer
+  back; a target matching nobody present resolves to none rather than to a ghost.
 - **A target's tags invert.** They are read from the actor's point of view, so `wounded(-1)`
   on a bandit gives the attacker **+1** and `armoured(+1)` gives **-1**. This is the single
   least obvious rule in the engine; see `TestTargetTagsInvert`.

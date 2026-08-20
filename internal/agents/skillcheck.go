@@ -28,10 +28,23 @@ type SkillCheckInput struct {
 }
 
 // SceneEntity is a participant other than the player character.
+//
+// Name is what the model reads and its handle is what it answers with; the real ID never
+// appears in the prompt at all. A store id is a hex string like `chr_9f2c1a7b40de`, which a
+// small model has no reason to reproduce accurately and which the grammar's tight character
+// class would not even permit it to emit.
 type SceneEntity struct {
 	ID   string
+	Name string
 	Tags []rules.Tag
 }
+
+// handleFor is the short label an entity is offered under, by position.
+//
+// Deliberately tiny and grammar-safe: "t1" costs one token and cannot be misspelled, whereas
+// asking for the name back reintroduces spaces, accents, and the question of what happens
+// when two characters are both called the smith.
+func handleFor(i int) string { return fmt.Sprintf("t%d", i+1) }
 
 // CheckPlan is the agent's pre-committed decision.
 //
@@ -106,6 +119,7 @@ func (s *SkillCheck) Plan(ctx context.Context, in SkillCheckInput) (CheckPlan, e
 
 		plan, err := parsePlan(out, in.NarrativeLang)
 		if err == nil {
+			plan.Target = resolveTarget(plan.Target, in.Scene)
 			return plan, nil
 		}
 		lastErr = err
@@ -142,7 +156,9 @@ func parsePlan(out, lang string) (CheckPlan, error) {
 		return CheckPlan{}, fmt.Errorf("decoding: %w", err)
 	}
 
-	plan.Target = rules.NormalizeSlug(plan.Target)
+	// Target is deliberately NOT run through NormalizeSlug: it is an identifier, not a slug,
+	// and normalising it rewrote every id into something that matched no entity at all.
+	plan.Target = strings.TrimSpace(plan.Target)
 	plan.ActorTags = normalizeSlugs(plan.ActorTags)
 	plan.TargetTags = normalizeSlugs(plan.TargetTags)
 
@@ -198,11 +214,10 @@ var placeholderSlugs = map[string]bool{
 func isPlaceholderSlug(slug string) bool { return placeholderSlugs[slug] }
 
 func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
-	var scene []string
-	for _, e := range in.Scene {
-		scene = append(scene, fmt.Sprintf("- %s: %s", e.ID, renderTags(e.Tags)))
+	scene := make([]string, 0, len(in.Scene))
+	for i, e := range in.Scene {
+		scene = append(scene, fmt.Sprintf("- %s (id: %s) — %s", e.Name, handleFor(i), renderTags(e.Tags)))
 	}
-
 	return join(
 		skillCheckSystem,
 		section("World", in.Canon),
@@ -210,6 +225,29 @@ func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
 		section("Others present", strings.Join(scene, "\n")),
 		section("Known tag slugs", strings.Join(in.Vocabulary, ", ")),
 	)
+}
+
+// resolveTarget turns whatever the model answered into a real entity id, or "" for none.
+//
+// Accepts the handle it was offered, and falls back to the name or the real id, because a
+// model that ignores the handle reaches for the name — and refusing that would drop a
+// target the referee had correctly identified.
+func resolveTarget(answer string, scene []SceneEntity) string {
+	answer = strings.TrimSpace(answer)
+	if answer == "" {
+		return ""
+	}
+	for i, e := range scene {
+		if strings.EqualFold(answer, handleFor(i)) ||
+			strings.EqualFold(answer, e.Name) ||
+			strings.EqualFold(answer, e.ID) {
+			return e.ID
+		}
+	}
+	// A target matching nobody present is a hallucination. Returning "" makes the action
+	// target nothing, exactly as when a player forces a door; the alternative attaches the
+	// turn's consequences to an entity that does not exist.
+	return ""
 }
 
 // renderTags formats tags as the model should refer to them: slug for matching, sign for

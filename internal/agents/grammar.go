@@ -35,6 +35,11 @@ name ::= [a-zA-Z0-9- ]*`
 //
 // Committing to consequences before the dice are rolled is the point: the model states the
 // stakes without knowing the result, so it cannot quietly soften a failure.
+//
+// `name` is the target and is NOT a slug rule: it carries the short handle each present
+// entity is offered under. The class was once `[a-z0-9- ]`, which excluded the underscore in
+// a store id — so at the time the prompt showed ids, the grammar made it impossible to
+// answer with one. It stays permissive because resolveTarget also accepts a character's name.
 const SkillCheckGrammar = `root  ::= "{\"target\":" name ",\"actor_tags\":" slugs ",\"target_tags\":" slugs ",\"on_miss\":" ops ",\"on_partial\":" ops ",\"on_full\":" ops "}"
 slugs ::= "[" (slug ("," slug)*)? "]"
 ops   ::= "[" (op ("," op)*)? "]"
@@ -42,4 +47,4 @@ op    ::= "{\"owner\":" owner ",\"slug\":" slug ",\"polarity\":" pol "}"
 owner ::= "\"actor\"" | "\"target\""
 pol   ::= "-1" | "1"
 slug  ::= "\"" [a-z0-9-]+ "\""
-name  ::= "\"" [a-z0-9- ]* "\""`
+name  ::= "\"" [a-zA-Z0-9_-]* "\""`

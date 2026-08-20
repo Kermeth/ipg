@@ -68,8 +68,11 @@ func TestParsePlanNormalisesAndDeduplicatesSlugs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Target != "the-bandit" {
-		t.Errorf("target %q not normalised", plan.Target)
+	// The target is an identifier, not a slug: it is resolved against the entities actually
+	// present. Normalising it rewrote "chr_9f2c1a7b40de" into "chr-9f2c1a7b40de", which matched
+	// nothing, so no consequence owned by "target" could ever be applied.
+	if plan.Target != "The Bandit" {
+		t.Errorf("target %q — it must survive parsing unchanged", plan.Target)
 	}
 	if len(plan.ActorTags) != 1 || plan.ActorTags[0] != "sword-training" {
 		t.Errorf("actor tags %v — duplicates and blanks should be dropped", plan.ActorTags)
@@ -110,17 +113,49 @@ func TestSkillCheckPromptCarriesSceneAndVocabulary(t *testing.T) {
 		ActorName: "Aria",
 		ActorTags: []rules.Tag{{Slug: "sword-training", Polarity: 1}},
 		Scene: []SceneEntity{
-			{ID: "bandit", Tags: []rules.Tag{{Slug: "guarded", Polarity: 1}}},
+			{ID: "chr_9f2c1a7b40de", Name: "Bandit", Tags: []rules.Tag{{Slug: "guarded", Polarity: 1}}},
 		},
 		Vocabulary: []string{"wounded", "exposed"},
 	})
 
 	for _, want := range []string{
-		"Magic is chaotic", "Aria", "sword-training(+1)", "bandit", "guarded(+1)",
+		"Magic is chaotic", "Aria", "sword-training(+1)", "guarded(+1)",
 		"wounded, exposed", "do NOT", // the pre-commitment instruction
+		// The model is shown a name and a short handle, never a store id: it has no reason to
+		// reproduce hex accurately, and the grammar once could not even emit the underscore.
+		"Bandit", "(id: t1)",
 	} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("prompt missing %q:\n%s", want, sys)
+		}
+	}
+}
+
+// The referee names a target, and that answer has to become a real entity — otherwise every
+// consequence owned by "target" is dropped and an attack leaves no mark on anyone.
+func TestResolveTargetAcceptsHandleNameOrID(t *testing.T) {
+	scene := []SceneEntity{
+		{ID: "chr_aaa", Name: "Bandit"},
+		{ID: "chr_bbb", Name: "Torvin the Smith"},
+	}
+
+	for answer, want := range map[string]string{
+		"t1":               "chr_aaa",
+		"t2":               "chr_bbb",
+		"T2":               "chr_bbb",
+		"Bandit":           "chr_aaa",
+		"bandit":           "chr_aaa",
+		"Torvin the Smith": "chr_bbb",
+		"chr_bbb":          "chr_bbb",
+		"  t1  ":           "chr_aaa",
+		"":                 "",
+		// Better no target at all than one who is not there: the consequences would attach
+		// to an entity that does not exist.
+		"the innkeeper": "",
+		"t3":            "",
+	} {
+		if got := resolveTarget(answer, scene); got != want {
+			t.Errorf("resolveTarget(%q) = %q, want %q", answer, got, want)
 		}
 	}
 }
@@ -132,6 +167,20 @@ func TestEmptySceneRendersCleanly(t *testing.T) {
 	}
 	if !strings.Contains(sys, "no tags") {
 		t.Error("a character with no tags should say so rather than render an empty list")
+	}
+}
+
+// A store id must never reach the prompt: the model is given a name and a handle instead.
+func TestPromptNeverShowsAStoreID(t *testing.T) {
+	sys := (&SkillCheck{}).systemPrompt(SkillCheckInput{
+		ActorName: "Aria",
+		Scene:     []SceneEntity{{ID: "chr_9f2c1a7b40de", Name: "Bandit"}},
+	})
+	if strings.Contains(sys, "chr_9f2c1a7b40de") {
+		t.Errorf("the store id leaked into the prompt:\n%s", sys)
+	}
+	if !strings.Contains(sys, "Bandit (id: t1)") {
+		t.Errorf("entity not offered by name and handle:\n%s", sys)
 	}
 }
 

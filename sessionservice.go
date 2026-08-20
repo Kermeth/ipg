@@ -750,11 +750,18 @@ func (s *SessionService) resolveCheck(
 		}
 		byOwner[t.OwnerID] = append(byOwner[t.OwnerID], t)
 	}
-	scene := make([]agents.SceneEntity, 0, len(byOwner))
-	for id, tags := range byOwner {
-		scene = append(scene, agents.SceneEntity{ID: id, Tags: tags})
+	// The cast, not the tag owners. Building this list from tags meant an NPC who had none
+	// yet never appeared as a possible target — and an op owned by "target" is rejected when
+	// there is no target, so a bandit could never take their FIRST wound. Every attack on
+	// anyone unmarked silently did nothing.
+	npcs, err := s.st.NPCs(ctx, campaignID)
+	if err != nil {
+		return "", apperr.Wrap(apperr.CodeStorage, err)
 	}
-	sort.Slice(scene, func(i, j int) bool { return scene[i].ID < scene[j].ID })
+	scene := make([]agents.SceneEntity, 0, len(npcs))
+	for _, npc := range npcs {
+		scene = append(scene, agents.SceneEntity{ID: npc.ID, Name: npc.Name, Tags: byOwner[npc.ID]})
+	}
 
 	plan, err := agents.NewSkillCheck(client).Plan(ctx, agents.SkillCheckInput{
 		NarrativeLang: c.NarrativeLang,
