@@ -26,5 +26,6 @@ export type {
     Sheet,
     StandingInput,
     TenetInput,
+    TickReport,
     TraitInput
 } from "./models.js";

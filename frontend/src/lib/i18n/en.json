@@ -219,5 +219,17 @@
   "world.dismiss": "Dismiss",
   "world.story": "The story so far",
   "world.storyHint": "Written when a scene ends. This is what the Narrator remembers once the transcript scrolls past.",
-  "world.noStory": "No scenes recorded yet. End a scene to have it remembered."
+  "world.noStory": "No scenes recorded yet. End a scene to have it remembered.",
+  "tick.title": "Let time pass",
+  "tick.hint": "The world moves while you are elsewhere. You will not be told what happened — ask someone who was there.",
+  "tick.elapsed": "How long?",
+  "tick.elapsedPlaceholder": "Three days",
+  "tick.go": "Let it pass",
+  "tick.running": "The world turns…",
+  "tick.moved": "{n} things happened while you were away.",
+  "tick.nothing": "Nothing moved. Give someone a goal first.",
+  "tick.reveal": "Show me anyway",
+  "tick.hide": "Hide",
+  "tick.spoiler": "Only you can see this. Your character does not know any of it.",
+  "tick.skipped": "{n} skipped"
 }

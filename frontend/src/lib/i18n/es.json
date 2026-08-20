@@ -219,5 +219,17 @@
   "world.dismiss": "Descartar",
   "world.story": "La historia hasta ahora",
   "world.storyHint": "Se escribe al terminar una escena. Es lo que el Narrador recuerda cuando la transcripción ya ha pasado.",
-  "world.noStory": "Aún no hay escenas registradas. Termina una escena para que quede recordada."
+  "world.noStory": "Aún no hay escenas registradas. Termina una escena para que quede recordada.",
+  "tick.title": "Dejar pasar el tiempo",
+  "tick.hint": "El mundo avanza mientras estás en otra parte. No se te dirá qué pasó: pregunta a quien estuviera allí.",
+  "tick.elapsed": "¿Cuánto tiempo?",
+  "tick.elapsedPlaceholder": "Tres días",
+  "tick.go": "Dejarlo pasar",
+  "tick.running": "El mundo gira…",
+  "tick.moved": "Han pasado {n} cosas mientras no estabas.",
+  "tick.nothing": "Nada se movió. Dale antes un objetivo a alguien.",
+  "tick.reveal": "Enséñamelo igualmente",
+  "tick.hide": "Ocultar",
+  "tick.spoiler": "Solo tú puedes ver esto. Tu personaje no sabe nada de ello.",
+  "tick.skipped": "{n} omitidos"
 }

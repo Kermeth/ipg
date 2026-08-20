@@ -173,6 +173,28 @@ export interface TenetInput {
 }
 
 /**
+ * TickReport is what one advance did.
+ * 
+ * Events are listed but the UI keeps them hidden by default: the player is not supposed to
+ * know what happened while they were away. Showing the list would spoil the discovery that
+ * witness scoping exists to create.
+ */
+export interface TickReport {
+    "elapsed": string;
+
+    /**
+     * Moved counts goals that advanced, which is all the player sees unless they choose to look.
+     */
+    "moved": number;
+    "events": string[] | null;
+
+    /**
+     * Skipped counts entities passed over because nothing they wanted was still open.
+     */
+    "skipped": number;
+}
+
+/**
  * TraitInput adds a trait — a permanent tag — to the player character.
  */
 export interface TraitInput {

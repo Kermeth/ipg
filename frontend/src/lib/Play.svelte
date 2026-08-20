@@ -5,6 +5,7 @@
   import type { Turn } from '../../bindings/ipg/internal/store/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
+  import TimePasses from './TimePasses.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
@@ -213,6 +214,8 @@
     </div>
   </form>
   <p class="hint">{t('play.endSceneHint')}</p>
+
+  <TimePasses {campaignId} onDone={refresh} />
 </section>
 
 <style>

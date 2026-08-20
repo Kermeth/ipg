@@ -13,9 +13,9 @@ by stats and tags, and four agents (Narrator, NPCs, Skill Checks, Plot Checker).
 
 The design lives in `C:\Users\denze\.claude\plans\glowing-swinging-mist.md` and is worth
 reading before non-trivial work: it records decisions and the reasoning behind them.
-Milestones run M0–M8; **M0–M7 are complete** — the full turn loop runs, NPCs speak from a
-digest, and the chronicler writes witness-scoped memory at scene end with a plot checker
-validating it against canon. M8 (off-screen goal ticks) is the last.
+Milestones run M0–M8 and **all are complete**. The turn loop routes, checks, rolls, applies
+and narrates; NPCs speak from a digest; the chronicler writes witness-scoped memory at scene
+end with a plot checker validating it against canon; and the world advances off-screen.
 
 ### Load-bearing constraints
 
@@ -67,6 +67,13 @@ validating it against canon. M8 (off-screen goal ticks) is the last.
   disposition deltas are capped at ±2 per scene, salience is clamped, updates targeting the
   player character are skipped, and every pass writes to `chronicle_log` with what was
   proposed beside what landed. Without that audit trail a bad pass is undiagnosable.
+- **Off-screen events are witnessed by the entity, not the player.** That is the whole point
+  of `AdvanceWorld`: the world changes unobserved and the player learns of it by asking
+  someone who was there. The UI hides the event list behind a deliberate reveal for the same
+  reason.
+- **A tick must be told what was already tried.** Measured: without prior attempts, five
+  consecutive ticks produced the same beat five times. With them, four ticks produced a chain
+  of distinct escalating beats. `recentAttempts` in `worldtick.go` feeds it.
 - **Contradictions are suggestions, never actions.** The plot checker must cite a real rule
   id or its finding is discarded, and nothing is ever rewritten or blocked on its say-so.
 - **FTS needs stopwords.** Retrieval matched an unrelated memory on the word "the", which

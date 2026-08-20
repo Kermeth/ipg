@@ -26,6 +26,17 @@ export function Abort(campaignID: string): $CancellablePromise<void> {
 }
 
 /**
+ * AdvanceWorld moves the world on while the player is elsewhere.
+ * 
+ * Every event becomes a fact witnessed by the entity it happened to, and NOT by the player
+ * unless the tick says they would plainly have noticed. That is the whole feature: the world
+ * changes unobserved, and the player finds out by asking someone who was there.
+ */
+export function AdvanceWorld(campaignID: string, elapsed: string): $CancellablePromise<$models.TickReport> {
+    return $Call.ByID(3320187519, campaignID, elapsed);
+}
+
+/**
  * EndScene closes the current scene, records what should be remembered, and expires the tags
  * that only lasted the scene.
  * 
