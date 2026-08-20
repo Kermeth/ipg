@@ -212,5 +212,12 @@
   "disposition.1": "Cordial",
   "disposition.2": "Confía en ti",
   "disposition.3": "Devoto",
-  "play.npc": "Alguien"
+  "play.npc": "Alguien",
+  "world.contradictions": "Notas de continuidad",
+  "world.contradictionsHint": "Cosas que el cronista creyó que podrían contradecir tu mundo. Solo sugerencias: no se cambió nada.",
+  "world.contradictionRule": "Contradice",
+  "world.dismiss": "Descartar",
+  "world.story": "La historia hasta ahora",
+  "world.storyHint": "Se escribe al terminar una escena. Es lo que el Narrador recuerda cuando la transcripción ya ha pasado.",
+  "world.noStory": "Aún no hay escenas registradas. Termina una escena para que quede recordada."
 }

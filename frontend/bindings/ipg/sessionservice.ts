@@ -26,7 +26,12 @@ export function Abort(campaignID: string): $CancellablePromise<void> {
 }
 
 /**
- * EndScene closes the current scene and expires its scene-scoped tags.
+ * EndScene closes the current scene, records what should be remembered, and expires the tags
+ * that only lasted the scene.
+ * 
+ * The chronicler runs here rather than during a turn because KoboldCpp is sequential: a
+ * player waiting on bookkeeping is a player watching a spinner. It shares the same queue, so
+ * it can never overlap a turn.
  */
 export function EndScene(campaignID: string): $CancellablePromise<$models.PlayView> {
     return $Call.ByID(768897790, campaignID);

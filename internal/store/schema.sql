@@ -185,6 +185,22 @@ CREATE TABLE IF NOT EXISTS summaries (
     text        TEXT NOT NULL
 );
 
+-- Continuity problems the plot checker raised, as REVIEWABLE SUGGESTIONS.
+--
+-- Never applied automatically: a checker that cites canon will sometimes flag a legitimate
+-- development, and silently rewriting or blocking established play is far worse than showing
+-- the player a note they can dismiss.
+CREATE TABLE IF NOT EXISTS contradictions (
+    id          TEXT PRIMARY KEY,
+    campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+    rule_id     TEXT NOT NULL,              -- the world rule contradicted, or '' for a fact clash
+    detail      TEXT NOT NULL,
+    at_turn     INTEGER NOT NULL,
+    dismissed   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_contradictions_open
+    ON contradictions(campaign_id, dismissed, at_turn DESC);
+
 -- Audit trail for the chronicler, which rewrites world state unattended. Without this a
 -- bad extraction pass is undiagnosable after the fact.
 CREATE TABLE IF NOT EXISTS chronicle_log (

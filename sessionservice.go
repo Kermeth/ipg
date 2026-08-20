@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"sync"
@@ -29,6 +30,7 @@ const (
 	EventTurnState      = "turn.state"
 	EventRoll           = "turn.roll"
 	EventSpeaker        = "turn.speaker"
+	EventChronicle      = "scene.chronicled"
 )
 
 // PlayView is the play screen's state.
@@ -268,6 +270,14 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeInternal, err)
 	}
 
+	// Scene summaries carry what happened before the verbatim window. Without them a long
+	// campaign forgets everything older than HistoryTurns.
+	summaries, _ := s.st.Summaries(ctx, campaignID, store.LevelScene, 6)
+	var story []string
+	for _, sum := range summaries {
+		story = append(story, "- "+sum.Text)
+	}
+
 	exchanges := make([]agents.Exchange, 0, len(history))
 	for _, t := range history {
 		exchanges = append(exchanges, agents.Exchange{Role: t.Role, Content: t.Content})
@@ -277,6 +287,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 		NarrativeLang: c.NarrativeLang,
 		Canon:         block.Text,
 		Brief:         c.Brief,
+		StorySoFar:    strings.Join(story, "\n"),
 		CharacterName: pc.Name,
 		Persona:       pc.Persona,
 		Tags:          tags,
@@ -296,12 +307,31 @@ func (s *SessionService) Abort(ctx context.Context, campaignID string) error {
 	return nil
 }
 
-// EndScene closes the current scene and expires its scene-scoped tags.
+// EndScene closes the current scene, records what should be remembered, and expires the tags
+// that only lasted the scene.
+//
+// The chronicler runs here rather than during a turn because KoboldCpp is sequential: a
+// player waiting on bookkeeping is a player watching a spinner. It shares the same queue, so
+// it can never overlap a turn.
 func (s *SessionService) EndScene(ctx context.Context, campaignID string) (PlayView, error) {
 	c, err := s.st.Campaign(ctx, campaignID)
 	if err != nil {
 		return PlayView{}, codedStorageErr(err)
 	}
+	scene, err := s.st.CurrentScene(ctx, campaignID)
+	if err != nil {
+		return PlayView{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	// Extraction is best-effort: a scene must always be closable, even with no model
+	// reachable or a chronicler returning nonsense. Losing the record of one scene is a far
+	// smaller failure than a campaign that cannot move on.
+	if client := s.settings.koboldClient(); client != nil {
+		_ = s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
+			return s.chronicle(runCtx, campaignID, c, scene)
+		})
+	}
+
 	if _, err := s.st.ExpireBoundary(ctx, campaignID, rules.BoundaryScene, c.TurnCounter); err != nil {
 		return PlayView{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
@@ -309,6 +339,193 @@ func (s *SessionService) EndScene(ctx context.Context, campaignID string) (PlayV
 		return PlayView{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	return s.View(ctx, campaignID)
+}
+
+// chronicle extracts and applies the record of one scene.
+func (s *SessionService) chronicle(ctx context.Context, campaignID string, c store.Campaign, scene store.Scene) error {
+	client := s.settings.koboldClient()
+	if client == nil {
+		return nil
+	}
+	pc, err := s.st.PlayerCharacter(ctx, campaignID)
+	if err != nil {
+		return err
+	}
+	npcs, err := s.st.NPCs(ctx, campaignID)
+	if err != nil {
+		return err
+	}
+	turns, err := s.st.RecentTurns(ctx, campaignID, 60)
+	if err != nil {
+		return err
+	}
+
+	// Only this scene's turns: the previous scene already has its own record.
+	transcript := make([]agents.Exchange, 0, len(turns))
+	for _, t := range turns {
+		if t.Idx < scene.StartedTurn {
+			continue
+		}
+		transcript = append(transcript, agents.Exchange{Role: t.Role, Content: t.Content})
+	}
+	if len(transcript) == 0 {
+		return nil // nothing happened; nothing to remember
+	}
+
+	present := make([]string, 0, len(npcs))
+	byName := map[string]string{strings.ToLower(pc.Name): pc.ID}
+	// Only NPCs have goals and feelings to update. The player is a valid witness and can be
+	// remembered, but writing npc_state for them would create a row nothing ever reads.
+	isNPC := make(map[string]bool, len(npcs))
+	for _, n := range npcs {
+		present = append(present, n.Name)
+		byName[strings.ToLower(n.Name)] = n.ID
+		isNPC[n.ID] = true
+	}
+
+	ch, err := agents.NewChronicler(client).Extract(ctx, agents.ChronicleInput{
+		NarrativeLang: c.NarrativeLang,
+		PlayerName:    pc.Name,
+		Present:       present,
+		Transcript:    transcript,
+	})
+	if err != nil {
+		return err
+	}
+
+	applied := s.applyChronicle(ctx, campaignID, c, scene, ch, byName, isNPC)
+	applied = append(applied, s.checkCanon(ctx, campaignID, c, ch)...)
+
+	// The audit trail records what was proposed alongside what actually landed. Without it a
+	// bad pass is undiagnosable: a corrupted campaign and no way to tell which pass did it.
+	appliedJSON, _ := json.Marshal(applied)
+	_ = s.st.LogChronicle(ctx, campaignID, c.TurnCounter, ch.Raw, string(appliedJSON))
+	s.emit(EventChronicle, strings.Join(applied, "; "))
+	return nil
+}
+
+// checkCanon weighs the scene's new facts against authored world rules and records any
+// contradiction for review.
+//
+// Never blocks and never rewrites: a checker that cites canon will sometimes flag a
+// legitimate development, so the player decides what to do about it.
+func (s *SessionService) checkCanon(ctx context.Context, campaignID string, c store.Campaign, ch agents.Chronicle) []string {
+	client := s.settings.koboldClient()
+	if client == nil || len(ch.Facts) == 0 {
+		return nil
+	}
+	worldRules, err := s.st.WorldRules(ctx, campaignID)
+	if err != nil {
+		return nil
+	}
+
+	rules := make([]agents.CanonRule, 0, len(worldRules))
+	for _, r := range worldRules {
+		if r.Active {
+			rules = append(rules, agents.CanonRule{ID: r.ID, Text: r.Text})
+		}
+	}
+	facts := make([]string, 0, len(ch.Facts))
+	for _, f := range ch.Facts {
+		facts = append(facts, f.Text)
+	}
+
+	var out []string
+	for _, pr := range agents.NewPlotCheck(client).Check(ctx, agents.PlotCheckInput{
+		NarrativeLang: c.NarrativeLang, Rules: rules, NewFacts: facts, Summary: ch.Summary,
+	}) {
+		if _, err := s.st.AddContradiction(ctx, store.Contradiction{
+			CampaignID: campaignID, RuleID: pr.Rule, Detail: pr.Detail, AtTurn: c.TurnCounter,
+		}); err == nil {
+			out = append(out, "flagged: "+pr.Detail)
+		}
+	}
+	return out
+}
+
+// applyChronicle writes the extraction to the store, returning a readable account of what
+// landed and what was refused.
+func (s *SessionService) applyChronicle(
+	ctx context.Context, campaignID string, c store.Campaign, scene store.Scene,
+	ch agents.Chronicle, byName map[string]string, isNPC map[string]bool,
+) []string {
+	var applied []string
+	id := func(name string) (string, bool) {
+		v, ok := byName[strings.ToLower(strings.TrimSpace(name))]
+		return v, ok
+	}
+
+	if ch.Summary != "" {
+		if _, err := s.st.AddSummary(ctx, store.Summary{
+			CampaignID: campaignID, Level: store.LevelScene,
+			CoversFrom: scene.StartedTurn, CoversTo: c.TurnCounter, Text: ch.Summary,
+		}); err == nil {
+			applied = append(applied, "summary")
+		}
+	}
+
+	for _, f := range ch.Facts {
+		witnesses := make([]string, 0, len(f.Witnesses))
+		for _, w := range f.Witnesses {
+			if entityID, ok := id(w); ok {
+				witnesses = append(witnesses, entityID)
+			}
+		}
+		if len(witnesses) == 0 {
+			continue
+		}
+		if _, err := s.st.AddFact(ctx, store.Fact{
+			CampaignID: campaignID, Text: f.Text, SceneID: scene.ID,
+			CreatedTurn: c.TurnCounter, Salience: f.Salience, Witnesses: witnesses,
+		}); err == nil {
+			applied = append(applied, "fact: "+f.Text)
+		}
+	}
+
+	for _, e := range ch.Episodes {
+		entityID, ok := id(e.Entity)
+		if !ok {
+			continue
+		}
+		if _, err := s.st.AddEpisode(ctx, store.Episode{
+			CampaignID: campaignID, EntityID: entityID, Text: e.Text,
+			Salience: e.Salience, CreatedTurn: c.TurnCounter,
+		}); err == nil {
+			applied = append(applied, "episode for "+e.Entity)
+		}
+	}
+
+	for _, u := range ch.Updates {
+		entityID, ok := id(u.Entity)
+		// Measured: the chronicler proposed a goal update for the player character. Storing
+		// it would create npc_state nothing ever reads.
+		if !ok || !isNPC[entityID] {
+			continue
+		}
+		state, err := s.st.NPCState(ctx, entityID)
+		if err != nil {
+			continue
+		}
+		// The agent capped the delta; the store clamps the absolute value.
+		state.Disposition += u.DispositionDelta
+		if u.Reason != "" {
+			state.DispositionReason = u.Reason
+		}
+		if u.ShortTermGoal != "" {
+			state.ShortTermGoal = u.ShortTermGoal
+		}
+		if u.GoalStatus != "" {
+			state.GoalStatus = u.GoalStatus
+		}
+		if err := s.st.SetNPCState(ctx, state); err == nil {
+			applied = append(applied, "updated "+u.Entity)
+		}
+	}
+
+	for _, r := range ch.Rejected {
+		applied = append(applied, "REJECTED "+r)
+	}
+	return applied
 }
 
 // resolveCheck runs a skill check: ask the agent which tags apply and what each band costs,
@@ -461,6 +678,21 @@ func (s *SessionService) npcInput(
 		})
 	}
 
+	// What this NPC personally remembers, plus what they witnessed that bears on what the
+	// player just said. Retrieval is witness-scoped, so an NPC who was not there gets
+	// nothing back and cannot answer for it.
+	episodes, _ := s.st.EpisodesFor(ctx, campaignID, npc.ID, 5)
+	facts, _ := s.st.FactsKnownBy(ctx, campaignID, npc.ID, input, 5)
+
+	me := make([]memory.Episode, 0, len(episodes))
+	for _, e := range episodes {
+		me = append(me, memory.Episode{Text: e.Text, Salience: e.Salience, Turn: e.CreatedTurn})
+	}
+	mfacts := make([]memory.Fact, 0, len(facts))
+	for _, f := range facts {
+		mfacts = append(mfacts, memory.Fact{Text: f.Text, Salience: f.Salience, Turn: f.CreatedTurn})
+	}
+
 	digest, err := memory.Build(memory.DigestInput{
 		Name:              npc.Name,
 		PlayerName:        pc.Name,
@@ -474,6 +706,8 @@ func (s *SessionService) npcInput(
 		DispositionReason: state.DispositionReason,
 		Tags:              tags,
 		Factions:          mf,
+		Episodes:          me,
+		Facts:             mfacts,
 		CurrentTurn:       c.TurnCounter,
 	}, memory.DefaultBudget, nil)
 	if err != nil {

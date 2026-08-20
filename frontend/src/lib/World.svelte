@@ -43,6 +43,11 @@
     }
   }
 
+  // A contradiction cites a rule id; show the player the rule's text, not the id.
+  function ruleText(ruleId: string): string {
+    return (view?.rules ?? []).find((r) => r.id === ruleId)?.text ?? ruleId;
+  }
+
   function blankRule(): WorldRule {
     return {
       id: '', campaignId, kind: 'premise', text: '', weight: 3, active: true,
@@ -248,6 +253,44 @@
       {/each}
     </section>
 
+    {#if (view.contradictions ?? []).length > 0}
+      <!-- Suggestions, never actions. A checker that cites canon will sometimes flag a
+           legitimate development, so the player decides what to do about it. -->
+      <section class="group">
+        <h3>{t('world.contradictions')}</h3>
+        <p class="hint">{t('world.contradictionsHint')}</p>
+        {#each view.contradictions ?? [] as con (con.id)}
+          <article class="card flagged">
+            <p class="text">{con.detail}</p>
+            <div class="meta">
+              <span class="kind">{t('world.contradictionRule')}</span>
+              <span class="rule-ref">{ruleText(con.ruleId)}</span>
+            </div>
+            <div class="row">
+              <button class="ghost small" disabled={busy}
+                      onclick={() => run(() => CanonService.DismissContradiction(campaignId, con.id))}>
+                {t('world.dismiss')}
+              </button>
+            </div>
+          </article>
+        {/each}
+      </section>
+    {/if}
+
+    <section class="group">
+      <h3>{t('world.story')}</h3>
+      <p class="hint">{t('world.storyHint')}</p>
+      {#if (view.summaries ?? []).length === 0}
+        <p class="empty">{t('world.noStory')}</p>
+      {:else}
+        <ol class="story">
+          {#each view.summaries ?? [] as sum (sum.id)}
+            <li>{sum.text}</li>
+          {/each}
+        </ol>
+      {/if}
+    </section>
+
     <section class="group">
       <h3>{t('world.preview')}</h3>
       {#if view.preview.text}
@@ -289,6 +332,19 @@
   }
 
   .card.dim { opacity: 0.55; }
+  .card.flagged { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
+  .rule-ref { color: var(--fg-muted); font-style: italic; }
+
+  .story {
+    margin: 0;
+    padding-inline-start: 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    font-size: 0.9rem;
+    line-height: 1.55;
+    color: var(--fg-muted);
+  }
 
   .meta { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; }
   .kind, .badge, .off {

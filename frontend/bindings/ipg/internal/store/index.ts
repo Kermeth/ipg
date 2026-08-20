@@ -4,10 +4,12 @@
 export type {
     Campaign,
     Character,
+    Contradiction,
     Faction,
     NPCState,
     NewCampaign,
     Scene,
+    Summary,
     Tenet,
     Turn,
     WorldRule

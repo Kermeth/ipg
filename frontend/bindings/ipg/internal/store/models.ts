@@ -44,6 +44,22 @@ export interface Character {
 }
 
 /**
+ * Contradiction is a continuity problem the plot checker raised.
+ * 
+ * Always a suggestion, never an action: a checker that cites canon will sometimes flag a
+ * legitimate development, and silently rewriting or blocking established play is far worse
+ * than showing the player a note they can dismiss.
+ */
+export interface Contradiction {
+    "id": string;
+    "campaignId": string;
+    "ruleId": string;
+    "detail": string;
+    "atTurn": number;
+    "dismissed": boolean;
+}
+
+/**
  * Faction is an organisation with a code, goals, and a standing toward the player.
  */
 export interface Faction {
@@ -106,6 +122,18 @@ export interface Scene {
     "startedTurn": number;
     "endedTurn": number;
     "summary": string;
+}
+
+/**
+ * Summary is a rolled-up account of a stretch of play.
+ */
+export interface Summary {
+    "id": string;
+    "campaignId": string;
+    "level": string;
+    "coversFrom": number;
+    "coversTo": number;
+    "text": string;
 }
 
 /**

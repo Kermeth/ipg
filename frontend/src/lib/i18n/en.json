@@ -212,5 +212,12 @@
   "disposition.1": "Warm",
   "disposition.2": "Trusts you",
   "disposition.3": "Devoted",
-  "play.npc": "Someone"
+  "play.npc": "Someone",
+  "world.contradictions": "Continuity notes",
+  "world.contradictionsHint": "Things the record-keeper thought might contradict your world. Suggestions only — nothing was changed.",
+  "world.contradictionRule": "Contradicts",
+  "world.dismiss": "Dismiss",
+  "world.story": "The story so far",
+  "world.storyHint": "Written when a scene ends. This is what the Narrator remembers once the transcript scrolls past.",
+  "world.noStory": "No scenes recorded yet. End a scene to have it remembered."
 }

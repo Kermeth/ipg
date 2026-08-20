@@ -17,6 +17,9 @@ type NarratorInput struct {
 	Canon string
 	// Brief is the campaign's one-paragraph premise.
 	Brief string
+	// StorySoFar is the rolled-up account of earlier scenes. It is what keeps a fifty-session
+	// campaign coherent once the verbatim window has scrolled past everything that happened.
+	StorySoFar string
 	// Character is the player character's name and description.
 	CharacterName string
 	Persona       string
@@ -86,6 +89,7 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		role,
 		section("World", in.Canon),
 		section("Campaign", in.Brief),
+		section("The story so far", in.StorySoFar),
 		section("Player character", character),
 		section("Currently affecting them", tags),
 		section("Resolved outcome to describe", in.Outcome),

@@ -29,6 +29,17 @@ export interface CanonView {
      */
     "ruleKinds": string[] | null;
     "goalStatuses": string[] | null;
+
+    /**
+     * Contradictions the plot checker raised, awaiting review. Suggestions only: nothing is
+     * rewritten or blocked on their account.
+     */
+    "contradictions": store$0.Contradiction[] | null;
+
+    /**
+     * Summaries are the campaign's memory of earlier scenes, newest last.
+     */
+    "summaries": store$0.Summary[] | null;
 }
 
 /**

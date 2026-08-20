@@ -47,6 +47,15 @@ export function DeleteTenet(campaignID: string, tenetID: string): $CancellablePr
 }
 
 /**
+ * DismissContradiction marks a flagged continuity problem as reviewed.
+ * 
+ * The player decides, always. The checker raises the question; it never answers it.
+ */
+export function DismissContradiction(campaignID: string, id: string): $CancellablePromise<$models.CanonView> {
+    return $Call.ByID(2785653143, campaignID, id);
+}
+
+/**
  * SaveFaction creates or updates a faction.
  */
 export function SaveFaction(f: store$0.Faction): $CancellablePromise<$models.CanonView> {

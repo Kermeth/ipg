@@ -13,10 +13,9 @@ by stats and tags, and four agents (Narrator, NPCs, Skill Checks, Plot Checker).
 
 The design lives in `C:\Users\denze\.claude\plans\glowing-swinging-mist.md` and is worth
 reading before non-trivial work: it records decisions and the reasoning behind them.
-Milestones run M0–M8; **M0–M6 are complete** — the full turn loop runs (route, skill check
-with pre-committed consequences, dice, effects, streamed narration) and NPCs speak from a
-digest carrying goals, disposition and their faction's code. M7 (chronicler, witness-scoped
-facts, retrieval, summaries) is next.
+Milestones run M0–M8; **M0–M7 are complete** — the full turn loop runs, NPCs speak from a
+digest, and the chronicler writes witness-scoped memory at scene end with a plot checker
+validating it against canon. M8 (off-screen goal ticks) is the last.
 
 ### Load-bearing constraints
 
@@ -63,6 +62,16 @@ facts, retrieval, summaries) is next.
   that do not fit are **skipped, never truncated** — half a world rule reads as a
   contradiction of itself — and the authoring UI shows the overflow count, because canon the
   model never sees is worse than no canon.
+- **The chronicler is the riskiest thing here.** It rewrites world state unattended at scene
+  end, so: entity names are validated against the real cast (it WILL invent people),
+  disposition deltas are capped at ±2 per scene, salience is clamped, updates targeting the
+  player character are skipped, and every pass writes to `chronicle_log` with what was
+  proposed beside what landed. Without that audit trail a bad pass is undiagnosable.
+- **Contradictions are suggestions, never actions.** The plot checker must cite a real rule
+  id or its finding is discarded, and nothing is ever rewritten or blocked on its say-so.
+- **FTS needs stopwords.** Retrieval matched an unrelated memory on the word "the", which
+  would then occupy an NPC's digest budget and invite them to bring it up. `stopwords` in
+  `internal/store/chronicle.go` covers English and Spanish; extend it with any new language.
 - **Canon vs chronicle.** `world_rules` / `factions` are authored and never decay or get
   summarised away; `facts` / `episodes` / `summaries` are extracted from play and do.
 - **Go returns error codes, never prose.** See `internal/apperr`; the frontend translates.
@@ -215,3 +224,6 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
 - A skill-check turn costs roughly **20s** on a 26B Q4 model: ~1s routing, ~14s planning the
   check, ~5s narration. The plan's 3–8s estimate was optimistic. The bulk is the check's JSON,
   so shrinking that schema is the lever if it needs to be faster.
+- A scene-end chronicle pass costs roughly **18s** plus ~4s for the plot check. It runs on the
+  same queue as turns, so it cannot overlap play, and it is best-effort: a scene must always
+  be closable even with no model reachable.

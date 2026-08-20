@@ -26,6 +26,11 @@ type CanonView struct {
 	// RuleKinds and GoalStatuses come from Go so the UI keeps no copy of the vocabulary.
 	RuleKinds    []string `json:"ruleKinds"`
 	GoalStatuses []string `json:"goalStatuses"`
+	// Contradictions the plot checker raised, awaiting review. Suggestions only: nothing is
+	// rewritten or blocked on their account.
+	Contradictions []store.Contradiction `json:"contradictions"`
+	// Summaries are the campaign's memory of earlier scenes, newest last.
+	Summaries []store.Summary `json:"summaries"`
 }
 
 // TenetInput adds an article to a faction's code.
@@ -71,10 +76,30 @@ func (s *CanonService) View(ctx context.Context, campaignID string) (CanonView, 
 		return CanonView{}, apperr.Wrap(apperr.CodeInternal, err)
 	}
 
+	contradictions, err := s.st.OpenContradictions(ctx, campaignID)
+	if err != nil {
+		return CanonView{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	summaries, err := s.st.Summaries(ctx, campaignID, store.LevelScene, 12)
+	if err != nil {
+		return CanonView{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+
 	return CanonView{
 		Rules: rules, Factions: factions, Preview: block,
 		RuleKinds: store.ValidRuleKinds(), GoalStatuses: store.ValidGoalStatuses(),
+		Contradictions: contradictions, Summaries: summaries,
 	}, nil
+}
+
+// DismissContradiction marks a flagged continuity problem as reviewed.
+//
+// The player decides, always. The checker raises the question; it never answers it.
+func (s *CanonService) DismissContradiction(ctx context.Context, campaignID, id string) (CanonView, error) {
+	if err := s.st.DismissContradiction(ctx, id); err != nil {
+		return CanonView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, campaignID)
 }
 
 // counter measures tokens with the loaded model when KoboldCpp is reachable, falling back
