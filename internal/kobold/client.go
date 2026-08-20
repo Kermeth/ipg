@@ -79,35 +79,23 @@ func (c *Client) Health(ctx context.Context) (Info, error) {
 	}
 	info.MaxContext = maxCtx.Value
 
-	// Version is informational; an older build that lacks the route is still usable.
+	// /api/extra/version doubles as the capability report, and is the ONLY reliable
+	// source for embeddings support: POST /api/extra/embeddings answers 200 with
+	// {"model":"inactive"} and an empty vector when no embeddings model is loaded, so
+	// probing that route reports a false positive. Verified against KoboldCpp 1.119.
+	//
+	// An older build lacking this route is still usable; embeddings then stay off and
+	// retrieval falls back to FTS5, which is the safe direction to fail.
 	var ver struct {
-		Version string `json:"version"`
+		Version    string `json:"version"`
+		LLM        bool   `json:"llm"`
+		Embeddings bool   `json:"embeddings"`
 	}
 	if err := c.getJSON(ctx, "/api/extra/version", &ver); err == nil {
 		info.Version = ver.Version
+		info.Embeddings = ver.Embeddings
 	}
-
-	info.Embeddings = c.embeddingsAvailable(ctx)
 	return info, nil
-}
-
-// embeddingsAvailable reports whether KoboldCpp was started with an embeddings model.
-// Absence is normal and simply means retrieval stays on FTS5.
-func (c *Client) embeddingsAvailable(ctx context.Context) bool {
-	body, _ := json.Marshal(map[string]any{"input": []string{"ping"}})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		c.base+"/api/extra/embeddings", bytes.NewReader(body))
-	if err != nil {
-		return false
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
-	return resp.StatusCode == http.StatusOK
 }
 
 // TokenCount measures text with the loaded model's tokenizer. Prompt budgeting depends on
@@ -155,9 +143,14 @@ func (c *Client) Generate(ctx context.Context, req Request) (string, error) {
 	return out.Results[0].Text, nil
 }
 
-// Stream runs a generation, calling onToken for each token as it arrives. Returning an error
-// from onToken stops consumption. Used for narration so the first token lands fast.
-func (c *Client) Stream(ctx context.Context, req Request, onToken func(string) error) error {
+// Stream runs a generation, calling onChunk for each chunk of text as it arrives.
+// Returning an error from onChunk stops consumption. Used for narration so the first words
+// land fast.
+//
+// Despite the wire field being named "token", a frame carries a multi-token chunk of text
+// (a leading blank line plus "The tavern" arrived as a single frame against 1.119).
+// Never treat one callback as one token.
+func (c *Client) Stream(ctx context.Context, req Request, onChunk func(string) error) error {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return apperr.Wrap(apperr.CodeInternal, err)
@@ -197,10 +190,11 @@ func (c *Client) Stream(ctx context.Context, req Request, onToken func(string) e
 		if err := json.Unmarshal([]byte(payload), &ev); err != nil {
 			continue // tolerate keep-alives and unknown event shapes
 		}
+		// The final frame is {"token":"","finish_reason":"stop"}; nothing to emit.
 		if ev.Token == "" {
 			continue
 		}
-		if err := onToken(ev.Token); err != nil {
+		if err := onChunk(ev.Token); err != nil {
 			return err
 		}
 	}

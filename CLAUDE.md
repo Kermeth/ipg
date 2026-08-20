@@ -139,3 +139,11 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
   that directory to reset to a clean state; WAL means `-wal`/`-shm` siblings are normal.
 - `store.Open` sets `SetMaxOpenConns(1)`. The chronicler writes on a background queue while a
   player turn reads, and more connections buy contention, not throughput.
+- **KoboldCpp capability detection**: only `/api/extra/version` is truthful. `POST
+  /api/extra/embeddings` answers **200 with an empty vector and `"model":"inactive"`** when no
+  embeddings model is loaded, so status codes are not a capability signal (verified against
+  1.119). Live checks: `IPG_KOBOLD_URL=http://localhost:5001 go test ./internal/kobold/ -run Live -v`
+  — skipped when the variable is unset, so the normal run stays hermetic.
+- SSE frames from `/api/extra/generate/stream` name their field `token` but carry multi-token
+  **chunks**; the final frame is `{"token":"","finish_reason":"stop"}`. Never count callbacks
+  as tokens — use `TokenCount`.

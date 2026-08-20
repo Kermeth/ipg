@@ -36,9 +36,7 @@ func TestHealthReportsModelAndContext(t *testing.T) {
 		case "/api/extra/true_max_context_length":
 			fmt.Fprint(w, `{"value":16384}`)
 		case "/api/extra/version":
-			fmt.Fprint(w, `{"version":"1.90"}`)
-		case "/api/extra/embeddings":
-			http.Error(w, "no embeddings model", http.StatusNotFound)
+			fmt.Fprint(w, `{"result":"KoboldCpp","version":"1.119","llm":true,"embeddings":false}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -56,9 +54,64 @@ func TestHealthReportsModelAndContext(t *testing.T) {
 	if info.MaxContext != 16384 {
 		t.Errorf("maxContext %d", info.MaxContext)
 	}
+	if info.Version != "1.119" {
+		t.Errorf("version %q", info.Version)
+	}
 	// A missing embeddings model is normal, not an error: retrieval stays on FTS5.
 	if info.Embeddings {
 		t.Error("embeddings should be reported unavailable")
+	}
+}
+
+// Regression: KoboldCpp answers POST /api/extra/embeddings with 200 and an empty vector
+// even when no embeddings model is loaded (verified against 1.119), so HTTP status is not
+// a capability signal. Only /api/extra/version tells the truth. Probing the route made the
+// settings screen claim semantic recall was enabled when it was not.
+func TestEmbeddingsProbeIgnoresMisleading200(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/model":
+			fmt.Fprint(w, `{"result":"koboldcpp/Melody1437-26B"}`)
+		case "/api/extra/true_max_context_length":
+			fmt.Fprint(w, `{"value":12288}`)
+		case "/api/extra/version":
+			fmt.Fprint(w, `{"version":"1.119","llm":true,"embeddings":false}`)
+		case "/api/extra/embeddings":
+			// Exactly what a real server without an embeddings model returns.
+			fmt.Fprint(w, `{"object":"list","data":[{"object":"embedding","index":0,`+
+				`"embedding":[]}],"model":"inactive"}`)
+		}
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL)
+	info, err := c.Health(context.Background())
+	if err != nil {
+		t.Fatalf("Health: %v", err)
+	}
+	if info.Embeddings {
+		t.Fatal("reported embeddings available despite version saying otherwise")
+	}
+}
+
+// The inverse: a loaded embeddings model must switch semantic recall on.
+func TestEmbeddingsReportedWhenLoaded(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/model":
+			fmt.Fprint(w, `{"result":"koboldcpp/Model"}`)
+		case "/api/extra/true_max_context_length":
+			fmt.Fprint(w, `{"value":8192}`)
+		case "/api/extra/version":
+			fmt.Fprint(w, `{"version":"1.119","llm":true,"embeddings":true}`)
+		}
+	}))
+	defer srv.Close()
+
+	c, _ := New(srv.URL)
+	info, _ := c.Health(context.Background())
+	if !info.Embeddings {
+		t.Fatal("embeddings should be reported available")
 	}
 }
 
