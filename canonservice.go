@@ -1,0 +1,191 @@
+package main
+
+import (
+	"context"
+	"strings"
+
+	"ipg/internal/apperr"
+	"ipg/internal/canon"
+	"ipg/internal/store"
+)
+
+// CanonBudget is the token ceiling for the always-injected canon block.
+//
+// Canon leads every prompt and never decays, so an unbounded world bible would steadily
+// crowd out memory. The authoring UI shows usage against this so the cost is visible while
+// writing rather than discovered as degraded play.
+const CanonBudget = 600
+
+// CanonView is everything the world-building screen renders.
+type CanonView struct {
+	Rules    []store.WorldRule `json:"rules"`
+	Factions []store.Faction   `json:"factions"`
+	// Preview is the assembled block exactly as the model will see it, with its budget
+	// accounting.
+	Preview canon.Block `json:"preview"`
+	// RuleKinds and GoalStatuses come from Go so the UI keeps no copy of the vocabulary.
+	RuleKinds    []string `json:"ruleKinds"`
+	GoalStatuses []string `json:"goalStatuses"`
+}
+
+// TenetInput adds an article to a faction's code.
+type TenetInput struct {
+	FactionID string `json:"factionId"`
+	Text      string `json:"text"`
+	Weight    int    `json:"weight"`
+}
+
+// StandingInput sets the player's reputation with a faction.
+type StandingInput struct {
+	CampaignID string `json:"campaignId"`
+	FactionID  string `json:"factionId"`
+	Value      int    `json:"value"`
+	Reason     string `json:"reason"`
+}
+
+// CanonService owns authored world rules and factions.
+type CanonService struct {
+	st       *store.Store
+	settings *SettingsService
+}
+
+// NewCanonService builds the service. It borrows SettingsService for the KoboldCpp client so
+// token counts use the loaded model's own tokeniser when one is reachable.
+func NewCanonService(st *store.Store, settings *SettingsService) *CanonService {
+	return &CanonService{st: st, settings: settings}
+}
+
+// View returns the campaign's canon with a live preview of the prompt block.
+func (s *CanonService) View(ctx context.Context, campaignID string) (CanonView, error) {
+	rules, err := s.st.WorldRules(ctx, campaignID)
+	if err != nil {
+		return CanonView{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	factions, err := s.st.Factions(ctx, campaignID)
+	if err != nil {
+		return CanonView{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	block, err := canon.Build(entriesFor(rules, factions), CanonBudget, s.counter(ctx))
+	if err != nil {
+		return CanonView{}, apperr.Wrap(apperr.CodeInternal, err)
+	}
+
+	return CanonView{
+		Rules: rules, Factions: factions, Preview: block,
+		RuleKinds: store.ValidRuleKinds(), GoalStatuses: store.ValidGoalStatuses(),
+	}, nil
+}
+
+// counter measures tokens with the loaded model when KoboldCpp is reachable, falling back
+// to an estimate. The estimate errs high, so falling back never lets canon overrun the real
+// budget unnoticed.
+func (s *CanonService) counter(ctx context.Context) canon.Counter {
+	client := s.settings.koboldClient()
+	if client == nil {
+		return canon.Estimate
+	}
+	return func(text string) (int, error) {
+		n, err := client.TokenCount(ctx, text)
+		if err != nil {
+			return canon.Estimate(text)
+		}
+		return n, nil
+	}
+}
+
+// entriesFor flattens active rules and every faction's tenets into one weighted list.
+// Inactive rules are excluded: switching a rule off must remove it from the prompt as well
+// as from the engine.
+func entriesFor(rules []store.WorldRule, factions []store.Faction) []canon.Entry {
+	out := make([]canon.Entry, 0, len(rules)+len(factions))
+	for _, r := range rules {
+		if !r.Active {
+			continue
+		}
+		out = append(out, canon.Entry{Kind: r.Kind, Text: r.Text, Weight: r.Weight})
+	}
+	for _, f := range factions {
+		for _, t := range f.Tenets {
+			out = append(out, canon.Entry{
+				Kind: "tenet", Text: t.Text, Weight: t.Weight, Source: f.Name,
+			})
+		}
+	}
+	return out
+}
+
+// SaveRule creates or updates a world rule, returning the refreshed view so the preview and
+// its budget update in the same round trip.
+func (s *CanonService) SaveRule(ctx context.Context, r store.WorldRule) (CanonView, error) {
+	var err error
+	if r.ID == "" {
+		_, err = s.st.CreateWorldRule(ctx, r)
+	} else {
+		err = s.st.UpdateWorldRule(ctx, r)
+	}
+	if err != nil {
+		// Validation failures here are authoring mistakes, not storage faults: an inert
+		// rider, a weight out of range, an unknown kind.
+		return CanonView{}, apperr.Wrap(apperr.CodeInvalidInput, err)
+	}
+	return s.View(ctx, r.CampaignID)
+}
+
+// DeleteRule removes a rule outright.
+func (s *CanonService) DeleteRule(ctx context.Context, campaignID, ruleID string) (CanonView, error) {
+	if err := s.st.DeleteWorldRule(ctx, ruleID); err != nil {
+		return CanonView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, campaignID)
+}
+
+// SaveFaction creates or updates a faction.
+func (s *CanonService) SaveFaction(ctx context.Context, f store.Faction) (CanonView, error) {
+	var err error
+	if f.ID == "" {
+		_, err = s.st.CreateFaction(ctx, f)
+	} else {
+		err = s.st.UpdateFaction(ctx, f)
+	}
+	if err != nil {
+		return CanonView{}, apperr.Wrap(apperr.CodeInvalidInput, err)
+	}
+	return s.View(ctx, f.CampaignID)
+}
+
+// DeleteFaction removes a faction and everything hanging off it.
+func (s *CanonService) DeleteFaction(ctx context.Context, campaignID, factionID string) (CanonView, error) {
+	if err := s.st.DeleteFaction(ctx, factionID); err != nil {
+		return CanonView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, campaignID)
+}
+
+// AddTenet appends an article to a faction's code.
+func (s *CanonService) AddTenet(ctx context.Context, campaignID string, in TenetInput) (CanonView, error) {
+	if strings.TrimSpace(in.Text) == "" {
+		return CanonView{}, apperr.New(apperr.CodeInvalidInput, "tenet text is empty")
+	}
+	if _, err := s.st.AddTenet(ctx, in.FactionID, in.Text, in.Weight); err != nil {
+		return CanonView{}, apperr.Wrap(apperr.CodeInvalidInput, err)
+	}
+	return s.View(ctx, campaignID)
+}
+
+// DeleteTenet removes one article.
+func (s *CanonService) DeleteTenet(ctx context.Context, campaignID, tenetID string) (CanonView, error) {
+	if err := s.st.DeleteTenet(ctx, tenetID); err != nil {
+		return CanonView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, campaignID)
+}
+
+// SetStanding records the player's reputation with a faction. The value is clamped by the
+// store rather than rejected.
+func (s *CanonService) SetStanding(ctx context.Context, in StandingInput) (CanonView, error) {
+	if err := s.st.SetStanding(ctx, in.CampaignID, in.FactionID, in.Value, in.Reason); err != nil {
+		return CanonView{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	return s.View(ctx, in.CampaignID)
+}

@@ -6,5 +6,8 @@ export {
 } from "./models.js";
 
 export type {
-    Tag
+    Predicate,
+    Rider,
+    Tag,
+    TagOp
 } from "./models.js";

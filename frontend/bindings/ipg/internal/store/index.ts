@@ -4,5 +4,8 @@
 export type {
     Campaign,
     Character,
-    NewCampaign
+    Faction,
+    NewCampaign,
+    Tenet,
+    WorldRule
 } from "./models.js";

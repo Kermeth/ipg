@@ -34,6 +34,9 @@ func main() {
 
 	settings := NewSettingsService(st)
 	campaigns := NewCampaignService(st)
+	// CanonService borrows settings for the KoboldCpp client, so canon token counts use the
+	// loaded model's own tokeniser. Settings must therefore start first.
+	canon := NewCanonService(st, settings)
 
 	app := application.New(application.Options{
 		Name:        "ipg",
@@ -41,6 +44,7 @@ func main() {
 		Services: []application.Service{
 			application.NewService(settings),
 			application.NewService(campaigns),
+			application.NewService(canon),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

@@ -13,8 +13,9 @@ by stats and tags, and four agents (Narrator, NPCs, Skill Checks, Plot Checker).
 
 The design lives in `C:\Users\denze\.claude\plans\glowing-swinging-mist.md` and is worth
 reading before non-trivial work: it records decisions and the reasoning behind them.
-Milestones run M0–M8; **M0–M2 are complete** (foundations, rules engine, campaign and
-character CRUD). M3 (world canon and factions authoring) is next.
+Milestones run M0–M8; **M0–M3 are complete** (foundations, rules engine, campaign and
+character CRUD, world canon and factions). M4 (the Narrator, streamed) is next — the first
+milestone that calls the model during play.
 
 ### Load-bearing constraints
 
@@ -36,6 +37,10 @@ character CRUD). M3 (world canon and factions authoring) is next.
 - **Tags are the shared world state**, not decoration. Flat ±1, explicit lifetime scope, and a
   language-neutral `slug` that mechanics key on plus a localized `label` for display. Never
   match on `label`.
+- **Canon is budgeted.** `CanonBudget` (600 tokens) caps the always-injected block. Entries
+  that do not fit are **skipped, never truncated** — half a world rule reads as a
+  contradiction of itself — and the authoring UI shows the overflow count, because canon the
+  model never sees is worse than no canon.
 - **Canon vs chronicle.** `world_rules` / `factions` are authored and never decay or get
   summarised away; `facts` / `episodes` / `summaries` are extracted from play and do.
 - **Go returns error codes, never prose.** See `internal/apperr`; the frontend translates.
@@ -108,6 +113,8 @@ live for the app's lifetime, shutdown in reverse.
 ```
 internal/rules     THE game engine: dice, tags, riders. Pure — no I/O, no clock, no
                    global randomness. Nothing else may compute dice or tag arithmetic.
+internal/canon     assembles authored canon into the prompt block under a token budget.
+                   Also pure: it takes entries and a Counter, never touching db or network.
 internal/apperr    stable error codes crossing the Go/JS boundary
 internal/store     SQLite (modernc.org/sqlite, pure Go); schema.sql is embedded
 internal/kobold    KoboldCpp client: Generate, Stream (SSE), Abort, TokenCount, Health
@@ -169,3 +176,7 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
 - SSE frames from `/api/extra/generate/stream` name their field `token` but carry multi-token
   **chunks**; the final frame is `{"token":"","finish_reason":"stop"}`. Never count callbacks
   as tokens — use `TokenCount`.
+- Never run `gofmt -w .` from the repo root: it reformats the three untouched `build/ios`
+  template files. Format explicit paths (`gofmt -w main.go internal/`) instead.
+- The built `bin/ipg.exe` cannot be replaced while the app is running — `wails3 task build`
+  fails with "used by another process". Close the app first.

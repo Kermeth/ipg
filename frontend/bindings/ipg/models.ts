@@ -3,10 +3,33 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as canon$0 from "./internal/canon/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as rules$0 from "./internal/rules/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as store$0 from "./internal/store/models.js";
+
+/**
+ * CanonView is everything the world-building screen renders.
+ */
+export interface CanonView {
+    "rules": store$0.WorldRule[] | null;
+    "factions": store$0.Faction[] | null;
+
+    /**
+     * Preview is the assembled block exactly as the model will see it, with its budget
+     * accounting.
+     */
+    "preview": canon$0.Block;
+
+    /**
+     * RuleKinds and GoalStatuses come from Go so the UI keeps no copy of the vocabulary.
+     */
+    "ruleKinds": string[] | null;
+    "goalStatuses": string[] | null;
+}
 
 /**
  * ConnectionStatus reports whether KoboldCpp is reachable and what it is serving.
@@ -43,6 +66,25 @@ export interface Sheet {
     "campaign": store$0.Campaign;
     "character": store$0.Character;
     "tags": rules$0.Tag[] | null;
+}
+
+/**
+ * StandingInput sets the player's reputation with a faction.
+ */
+export interface StandingInput {
+    "campaignId": string;
+    "factionId": string;
+    "value": number;
+    "reason": string;
+}
+
+/**
+ * TenetInput adds an article to a faction's code.
+ */
+export interface TenetInput {
+    "factionId": string;
+    "text": string;
+    "weight": number;
 }
 
 /**

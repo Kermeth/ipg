@@ -2,14 +2,18 @@
   import Settings from './lib/Settings.svelte';
   import Campaigns from './lib/Campaigns.svelte';
   import CharacterSheet from './lib/CharacterSheet.svelte';
+  import World from './lib/World.svelte';
   import { t } from './lib/i18n/index.svelte';
 
   type View = 'campaigns' | 'settings';
+  // Within an open campaign: its character sheet, or its authored world.
+  type CampaignTab = 'sheet' | 'world';
 
   let view = $state<View>('campaigns');
   // Non-empty means the campaign screen is showing that campaign's sheet rather than the
   // list. Play itself arrives in M4.
   let openCampaign = $state('');
+  let campaignTab = $state<CampaignTab>('sheet');
 </script>
 
 <div class="app">
@@ -32,9 +36,21 @@
     {#if view === 'settings'}
       <Settings />
     {:else if openCampaign}
-      <CharacterSheet campaignId={openCampaign} onBack={() => (openCampaign = '')} />
+      <div class="tabs">
+        <button class:active={campaignTab === 'sheet'} onclick={() => (campaignTab = 'sheet')}>
+          {t('sheet.title')}
+        </button>
+        <button class:active={campaignTab === 'world'} onclick={() => (campaignTab = 'world')}>
+          {t('nav.world')}
+        </button>
+      </div>
+      {#if campaignTab === 'sheet'}
+        <CharacterSheet campaignId={openCampaign} onBack={() => (openCampaign = '')} />
+      {:else}
+        <World campaignId={openCampaign} />
+      {/if}
     {:else}
-      <Campaigns onOpen={(id) => (openCampaign = id)} />
+      <Campaigns onOpen={(id) => { openCampaign = id; campaignTab = 'sheet'; }} />
     {/if}
   </main>
 </div>
@@ -104,5 +120,29 @@
     overflow-y: auto;
     padding-block: 2rem;
     padding-inline: 2rem;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 0.25rem;
+    margin-block-end: 1.25rem;
+  }
+
+  .tabs button {
+    padding-block: 0.35rem;
+    padding-inline: 0.8rem;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+
+  .tabs button.active {
+    background: var(--bg-raised);
+    border-color: var(--border);
+    color: var(--fg);
   }
 </style>
