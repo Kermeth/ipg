@@ -1,0 +1,208 @@
+package rules
+
+// Participant is one side of an action, with the tags currently on it.
+type Participant struct {
+	ID   string `json:"id"`
+	Tags []Tag  `json:"tags"`
+}
+
+// Request is everything needed to resolve one action. It is data only: the caller has
+// already decided which tags apply (the Skill Check agent chose them) and which canon is
+// active (the store supplied it).
+type Request struct {
+	Kind string `json:"kind"` // action kind, e.g. "attack", "persuade", "magic"
+	Seed uint64 `json:"seed"` // campaign seed
+	Turn int    `json:"turn"` // turn index; with Seed this makes the roll replayable
+
+	Actor  Participant  `json:"actor"`
+	Target *Participant `json:"target,omitempty"`
+
+	// Slugs chosen by the agent from each side's existing tags.
+	ActorSlugs  []string `json:"actorSlugs"`
+	TargetSlugs []string `json:"targetSlugs,omitempty"`
+
+	// Standing is the actor's faction standing with the target's faction (M6). Applied
+	// verbatim as a modifier; zero until factions exist.
+	Standing int `json:"standing,omitempty"`
+
+	// Rules is active canon. Only entries with a rider can affect the roll.
+	Rules []WorldRule `json:"rules,omitempty"`
+
+	// Consequences are the agent's pre-committed branches, decided before the dice are
+	// rolled so the outcome cannot be softened after the fact.
+	Consequences Consequences `json:"consequences"`
+}
+
+// Effect is a resolved consequence, ready for the store to apply.
+type Effect struct {
+	Op      string `json:"op"`
+	OwnerID string `json:"ownerId"`       // symbolic owner already resolved
+	Tag     Tag    `json:"tag,omitempty"` // populated for adds
+	Slug    string `json:"slug"`          // the tag targeted, for adds and removes
+	Source  string `json:"source"`        // SourceAgent, or the world rule's id
+}
+
+// SourceAgent marks effects the Skill Check agent pre-committed, as opposed to ones a
+// canon rider produced.
+const SourceAgent = "agent"
+
+// Result carries the roll, the arithmetic behind it, and what should change.
+//
+// IgnoredSlugs and RejectedOps exist because a small local model will reference tags that do
+// not exist and emit malformed operations. Dropping them silently would make the engine
+// unpredictable and the failure undiagnosable, so they are surfaced for the caller to log
+// and, if it chooses, to retry the agent.
+type Result struct {
+	Outcome      Outcome    `json:"outcome"`
+	Modifiers    []Modifier `json:"modifiers"`
+	Effects      []Effect   `json:"effects"`
+	FiredRules   []string   `json:"firedRules,omitempty"`
+	IgnoredSlugs []string   `json:"ignoredSlugs,omitempty"`
+	RejectedOps  []TagOp    `json:"rejectedOps,omitempty"`
+}
+
+// Resolve performs one check: gather modifiers, fire matching riders, roll, then select the
+// consequence branch for the band that came up.
+//
+// Deterministic: the same Request always produces the same Result.
+func Resolve(req Request) Result {
+	var res Result
+
+	actorTags := BySlug(req.Actor.Tags)
+	var targetTags map[string]Tag
+	targetID := ""
+	if req.Target != nil {
+		targetTags = BySlug(req.Target.Tags)
+		targetID = req.Target.ID
+	}
+
+	// Tracks which slugs are in play, for rider predicates.
+	inPlay := map[string]bool{}
+
+	// The actor's own tags count at face value: a positive tag helps, a negative one hurts.
+	for _, raw := range req.ActorSlugs {
+		slug := NormalizeSlug(raw)
+		tag, ok := actorTags[slug]
+		if !ok {
+			res.IgnoredSlugs = append(res.IgnoredSlugs, raw)
+			continue
+		}
+		inPlay[slug] = true
+		res.Modifiers = append(res.Modifiers, Modifier{
+			Source: SourceActorTag, Slug: tag.Slug, Label: tag.Label, Value: tag.Polarity,
+		})
+	}
+
+	// The target's tags INVERT, because they are read from the actor's point of view: a
+	// bandit carrying wounded(-1) is easier to hit, so it contributes +1 to the attacker,
+	// while armoured(+1) on the bandit works against them at -1.
+	for _, raw := range req.TargetSlugs {
+		slug := NormalizeSlug(raw)
+		tag, ok := targetTags[slug]
+		if !ok {
+			res.IgnoredSlugs = append(res.IgnoredSlugs, raw)
+			continue
+		}
+		inPlay[slug] = true
+		res.Modifiers = append(res.Modifiers, Modifier{
+			Source: SourceTargetTag, Slug: tag.Slug, Label: tag.Label, Value: -tag.Polarity,
+		})
+	}
+
+	if req.Standing != 0 {
+		res.Modifiers = append(res.Modifiers, Modifier{
+			Source: SourceStanding, Slug: "standing", Label: "standing", Value: req.Standing,
+		})
+	}
+
+	// Riders are evaluated against the participants' applied tags only, never against
+	// modifiers other riders added. Without that rule, riders could cascade and the result
+	// would depend on evaluation order.
+	var fired []WorldRule
+	for _, rule := range req.Rules {
+		if !rule.Active || rule.Rider == nil {
+			continue
+		}
+		if !rule.Rider.When.Matches(req.Kind, inPlay) {
+			continue
+		}
+		fired = append(fired, rule)
+		res.FiredRules = append(res.FiredRules, rule.ID)
+		for _, t := range rule.Rider.Apply {
+			if t.Polarity != 1 && t.Polarity != -1 {
+				continue // a malformed rider must not skew the roll
+			}
+			res.Modifiers = append(res.Modifiers, Modifier{
+				Source: SourceRider, Slug: NormalizeSlug(t.Slug), Label: t.Label, Value: t.Polarity,
+			})
+		}
+	}
+
+	net := 0
+	for _, m := range res.Modifiers {
+		net += m.Value
+	}
+
+	res.Outcome = Roll(NewRNG(req.Seed, req.Turn), net)
+
+	// Consequences: the agent's branch first, then each fired rider's branch, so canon
+	// lands on top of what the agent proposed.
+	res.Effects, res.RejectedOps = resolveOps(
+		req.Consequences.For(res.Outcome.Band), SourceAgent,
+		req.Actor.ID, targetID, req.Turn,
+	)
+	for _, rule := range fired {
+		effects, rejected := resolveOps(
+			rule.Rider.For(res.Outcome.Band), rule.ID,
+			req.Actor.ID, targetID, req.Turn,
+		)
+		res.Effects = append(res.Effects, effects...)
+		res.RejectedOps = append(res.RejectedOps, rejected...)
+	}
+
+	return res
+}
+
+// resolveOps validates operations and turns symbolic owners into concrete entity ids.
+func resolveOps(ops []TagOp, source, actorID, targetID string, turn int) (effects []Effect, rejected []TagOp) {
+	for _, op := range ops {
+		if !op.Valid() {
+			rejected = append(rejected, op)
+			continue
+		}
+		owner := resolveOwner(op.Owner, actorID, targetID)
+		if owner == "" {
+			// Names the target when there is no target — nothing to attach to.
+			rejected = append(rejected, op)
+			continue
+		}
+
+		slug := NormalizeSlug(op.Slug)
+		e := Effect{Op: op.Op, OwnerID: owner, Slug: slug, Source: source}
+		if op.Op == OpAdd {
+			label := op.Label
+			if label == "" {
+				label = slug // better a slug on screen than an empty label
+			}
+			e.Tag = Tag{
+				Slug: slug, Label: label, Polarity: op.Polarity,
+				Scope: op.Scope, OwnerID: owner, CreatedTurn: turn,
+			}
+		}
+		effects = append(effects, e)
+	}
+	return effects, rejected
+}
+
+func resolveOwner(owner, actorID, targetID string) string {
+	switch owner {
+	case OwnerActor:
+		return actorID
+	case OwnerTarget:
+		return targetID // empty when the action had no target
+	case OwnerScene:
+		return OwnerScene
+	default:
+		return owner // a literal entity id, e.g. a bystander
+	}
+}

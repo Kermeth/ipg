@@ -13,7 +13,8 @@ by stats and tags, and four agents (Narrator, NPCs, Skill Checks, Plot Checker).
 
 The design lives in `C:\Users\denze\.claude\plans\glowing-swinging-mist.md` and is worth
 reading before non-trivial work: it records decisions and the reasoning behind them.
-Milestones run M0–M8; **M0 (foundations) is complete**, M1 (rules engine) is next.
+Milestones run M0–M8; **M0 (foundations) and M1 (rules engine) are complete**, M2 (campaign
+and character CRUD) is next.
 
 ### Load-bearing constraints
 
@@ -22,6 +23,13 @@ Milestones run M0–M8; **M0 (foundations) is complete**, M1 (rules engine) is n
   in parallel, so LLM calls per turn are a budget and background work never runs during a turn.
 - **Go rolls the dice, the LLM only classifies and narrates.** All dice math lives in
   `internal/rules` — pure, deterministic, seeded per campaign, testable with zero LLM calls.
+- **A target's tags invert.** They are read from the actor's point of view, so `wounded(-1)`
+  on a bandit gives the attacker **+1** and `armoured(+1)` gives **-1**. This is the single
+  least obvious rule in the engine; see `TestTargetTagsInvert`.
+- **Riders never cascade.** Predicates see only the participants' applied tags, never modifiers
+  another rider added — otherwise results would depend on rule ordering.
+- **Rolls derive from `(seed, turn)`**, so no RNG state is persisted and any campaign replays
+  identically. Never introduce a running generator.
 - **Tags are the shared world state**, not decoration. Flat ±1, explicit lifetime scope, and a
   language-neutral `slug` that mechanics key on plus a localized `label` for display. Never
   match on `label`.
@@ -95,6 +103,8 @@ live for the app's lifetime, shutdown in reverse.
 **Package map.**
 
 ```
+internal/rules     THE game engine: dice, tags, riders. Pure — no I/O, no clock, no
+                   global randomness. Nothing else may compute dice or tag arithmetic.
 internal/apperr    stable error codes crossing the Go/JS boundary
 internal/store     SQLite (modernc.org/sqlite, pure Go); schema.sql is embedded
 internal/kobold    KoboldCpp client: Generate, Stream (SSE), Abort, TokenCount, Health

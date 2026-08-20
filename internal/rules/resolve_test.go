@@ -1,0 +1,248 @@
+package rules
+
+import (
+	"strings"
+	"testing"
+)
+
+// A fight scene used across the resolve tests.
+func fight() Request {
+	return Request{
+		Kind: "attack",
+		Seed: 1234,
+		Turn: 1,
+		Actor: Participant{
+			ID: "pc",
+			Tags: []Tag{
+				{Slug: "sword-training", Label: "sword training", Polarity: 1, Scope: ScopePermanent, OwnerID: "pc"},
+				{Slug: "flanking", Label: "flanking", Polarity: 1, Scope: ScopeExchange, OwnerID: "pc"},
+				{Slug: "exhausted", Label: "exhausted", Polarity: -1, Scope: ScopeScene, OwnerID: "pc"},
+			},
+		},
+		Target: &Participant{
+			ID: "bandit-1",
+			Tags: []Tag{
+				{Slug: "wounded", Label: "wounded", Polarity: -1, Scope: ScopeUntilHealed, OwnerID: "bandit-1"},
+				{Slug: "armoured", Label: "armoured", Polarity: 1, Scope: ScopePermanent, OwnerID: "bandit-1"},
+			},
+		},
+	}
+}
+
+func TestActorTagsCountAtFaceValue(t *testing.T) {
+	req := fight()
+	req.ActorSlugs = []string{"sword-training", "flanking", "exhausted"}
+
+	res := Resolve(req)
+	if res.Outcome.Net != 1 { // +1 +1 -1
+		t.Fatalf("net %d, want 1 (%s)", res.Outcome.Net, Readout(res))
+	}
+	if len(res.Modifiers) != 3 {
+		t.Fatalf("got %d modifiers", len(res.Modifiers))
+	}
+}
+
+// The central semantic: a target's tags are read from the actor's point of view, so a
+// wounded enemy is EASIER to hit and an armoured one is harder.
+func TestTargetTagsInvert(t *testing.T) {
+	req := fight()
+	req.TargetSlugs = []string{"wounded"}
+	if res := Resolve(req); res.Outcome.Net != 1 {
+		t.Fatalf("wounded(-1) on the target should give the attacker +1, got net %d", res.Outcome.Net)
+	}
+
+	req = fight()
+	req.TargetSlugs = []string{"armoured"}
+	if res := Resolve(req); res.Outcome.Net != -1 {
+		t.Fatalf("armoured(+1) on the target should give the attacker -1, got net %d", res.Outcome.Net)
+	}
+}
+
+func TestBothSidesCombine(t *testing.T) {
+	req := fight()
+	req.ActorSlugs = []string{"sword-training", "flanking", "exhausted"} // +1
+	req.TargetSlugs = []string{"wounded", "armoured"}                    // +1 -1 = 0
+
+	res := Resolve(req)
+	if res.Outcome.Net != 1 {
+		t.Fatalf("net %d, want 1\n%s", res.Outcome.Net, Readout(res))
+	}
+}
+
+// Wounding an enemy must make the next attack against it measurably more likely to land,
+// or the tag loop that the whole design rests on does not actually close.
+func TestWoundingAnEnemyImprovesTheNextAttack(t *testing.T) {
+	const n = 20000
+	success := func(targetSlugs []string) float64 {
+		hits := 0
+		for turn := 0; turn < n; turn++ {
+			req := fight()
+			req.Turn = turn
+			req.ActorSlugs = []string{"sword-training"}
+			req.TargetSlugs = targetSlugs
+			if Resolve(req).Outcome.Band != Miss {
+				hits++
+			}
+		}
+		return float64(hits) / n
+	}
+
+	before, after := success(nil), success([]string{"wounded"})
+	if after <= before {
+		t.Fatalf("wounding did not help: %.3f -> %.3f", before, after)
+	}
+	if after-before < 0.08 {
+		t.Errorf("wounding moved success only %.3f -> %.3f; the tag is not pulling its weight",
+			before, after)
+	}
+}
+
+// A hallucinated tag must be ignored and reported, never silently treated as present.
+func TestUnknownSlugsAreIgnoredAndReported(t *testing.T) {
+	req := fight()
+	req.ActorSlugs = []string{"sword-training", "dragon-slaying", "flanking"}
+
+	res := Resolve(req)
+	if res.Outcome.Net != 2 {
+		t.Fatalf("net %d, want 2 — the invented tag must not count", res.Outcome.Net)
+	}
+	if len(res.IgnoredSlugs) != 1 || res.IgnoredSlugs[0] != "dragon-slaying" {
+		t.Fatalf("ignored = %v, want [dragon-slaying]", res.IgnoredSlugs)
+	}
+}
+
+func TestAgentSlugsAreNormalisedBeforeMatching(t *testing.T) {
+	req := fight()
+	req.ActorSlugs = []string{"Sword Training", "  FLANKING  "}
+
+	res := Resolve(req)
+	if res.Outcome.Net != 2 {
+		t.Fatalf("net %d, want 2; normalisation should have matched both", res.Outcome.Net)
+	}
+	if len(res.IgnoredSlugs) != 0 {
+		t.Fatalf("nothing should have been ignored, got %v", res.IgnoredSlugs)
+	}
+}
+
+func TestConsequencesSelectedByBand(t *testing.T) {
+	req := fight()
+	req.Consequences = Consequences{
+		OnMiss: []TagOp{{Op: OpAdd, Owner: OwnerActor, Slug: "exposed", Label: "expuesto",
+			Polarity: -1, Scope: ScopeScene}},
+		OnPartial: []TagOp{{Op: OpAdd, Owner: OwnerTarget, Slug: "wounded", Label: "herido",
+			Polarity: -1, Scope: ScopeUntilHealed}},
+		OnFull: []TagOp{{Op: OpAdd, Owner: OwnerTarget, Slug: "disarmed", Label: "desarmado",
+			Polarity: -1, Scope: ScopeScene}},
+	}
+
+	// Find a turn per band so every branch is exercised with real dice.
+	seen := map[Band]bool{}
+	for turn := 0; turn < 200 && len(seen) < 3; turn++ {
+		r := req
+		r.Turn = turn
+		res := Resolve(r)
+		if seen[res.Outcome.Band] {
+			continue
+		}
+		seen[res.Outcome.Band] = true
+
+		if len(res.Effects) != 1 {
+			t.Fatalf("band %v produced %d effects", res.Outcome.Band, len(res.Effects))
+		}
+		e := res.Effects[0]
+		want := map[Band]struct{ slug, owner string }{
+			Miss:    {"exposed", "pc"},
+			Partial: {"wounded", "bandit-1"},
+			Full:    {"disarmed", "bandit-1"},
+		}[res.Outcome.Band]
+
+		if e.Slug != want.slug || e.OwnerID != want.owner {
+			t.Errorf("band %v: got %s on %s, want %s on %s",
+				res.Outcome.Band, e.Slug, e.OwnerID, want.slug, want.owner)
+		}
+		if e.Source != SourceAgent {
+			t.Errorf("expected source %q, got %q", SourceAgent, e.Source)
+		}
+		// The localized label must survive onto the created tag.
+		if e.Tag.Label == "" || e.Tag.Label == e.Tag.Slug {
+			t.Errorf("label lost: %+v", e.Tag)
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("only reached bands %v", seen)
+	}
+}
+
+func TestMalformedOpsAreRejectedNotApplied(t *testing.T) {
+	req := fight()
+	req.Consequences = Consequences{
+		OnMiss:    []TagOp{{Op: "explode", Owner: OwnerActor, Slug: "x"}},
+		OnPartial: []TagOp{{Op: OpAdd, Owner: OwnerActor, Slug: "y", Polarity: 5, Scope: ScopeScene}},
+		OnFull:    []TagOp{{Op: OpAdd, Owner: OwnerActor, Slug: "z", Polarity: 1}}, // no scope
+	}
+	for turn := 0; turn < 60; turn++ {
+		r := req
+		r.Turn = turn
+		res := Resolve(r)
+		if len(res.Effects) != 0 {
+			t.Fatalf("turn %d: malformed op was applied: %+v", turn, res.Effects)
+		}
+		if len(res.RejectedOps) != 1 {
+			t.Fatalf("turn %d: expected 1 rejection, got %d", turn, len(res.RejectedOps))
+		}
+	}
+}
+
+// An op naming the target when there is no target has nothing to attach to.
+func TestTargetOwnerWithoutTargetIsRejected(t *testing.T) {
+	req := fight()
+	req.Target = nil
+	req.Consequences = Consequences{
+		OnMiss:    []TagOp{{Op: OpAdd, Owner: OwnerTarget, Slug: "wounded", Polarity: -1, Scope: ScopeScene}},
+		OnPartial: []TagOp{{Op: OpAdd, Owner: OwnerTarget, Slug: "wounded", Polarity: -1, Scope: ScopeScene}},
+		OnFull:    []TagOp{{Op: OpAdd, Owner: OwnerTarget, Slug: "wounded", Polarity: -1, Scope: ScopeScene}},
+	}
+	res := Resolve(req)
+	if len(res.Effects) != 0 {
+		t.Fatalf("applied an effect to a non-existent target: %+v", res.Effects)
+	}
+	if len(res.RejectedOps) != 1 {
+		t.Fatal("expected the op to be rejected")
+	}
+}
+
+func TestResolveIsDeterministic(t *testing.T) {
+	req := fight()
+	req.ActorSlugs = []string{"sword-training", "exhausted"}
+	req.TargetSlugs = []string{"wounded"}
+
+	a, b := Resolve(req), Resolve(req)
+	if a.Outcome != b.Outcome {
+		t.Fatalf("same request gave %+v then %+v", a.Outcome, b.Outcome)
+	}
+}
+
+func TestStandingContributes(t *testing.T) {
+	req := fight()
+	req.Standing = -2 // the actor has wronged the target's faction
+
+	res := Resolve(req)
+	if res.Outcome.Net != -2 {
+		t.Fatalf("net %d, want -2", res.Outcome.Net)
+	}
+	if res.Modifiers[0].Source != SourceStanding {
+		t.Fatalf("source %q", res.Modifiers[0].Source)
+	}
+}
+
+func TestReadoutShowsTheArithmetic(t *testing.T) {
+	req := fight()
+	req.ActorSlugs = []string{"sword-training", "flanking", "exhausted"}
+
+	got := Readout(Resolve(req))
+	for _, want := range []string{"2d6=", "+sword-training", "+flanking", "-exhausted", "->"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("readout %q is missing %q", got, want)
+		}
+	}
+}
