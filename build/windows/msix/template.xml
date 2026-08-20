@@ -10,24 +10,24 @@
     <Installer
         Path="ipg.exe"
         Arguments=""
-        InstallLocation="C:\Program Files\My Company\My Product">
+        InstallLocation="C:\Program Files\Kermeth\ipg">
     </Installer>
     <PackageInformation
-        PackageName="My Product"
-        PackageDisplayName="My Product"
-        PublisherName="CN=My Company"
-        PublisherDisplayName="My Company"
+        PackageName="ipg"
+        PackageDisplayName="ipg"
+        PublisherName="CN=Kermeth"
+        PublisherDisplayName="Kermeth"
         Version="0.1.0.0"
-        PackageDescription="A program that does X">
+        PackageDescription="An agentic TTRPG that runs entirely on a local model">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
         </Capabilities>
         <Applications>
             <Application
-                Id="com.example.ipg"
-                Description="A program that does X"
-                DisplayName="My Product"
+                Id="io.github.kermeth.ipg"
+                Description="An agentic TTRPG that runs entirely on a local model"
+                DisplayName="ipg"
                 ExecutableName="ipg.exe"
                 EntryPoint="Windows.FullTrustApplication">
                 
@@ -41,9 +41,9 @@
         </Dependencies>
         <Properties>
             <Framework>false</Framework>
-            <DisplayName>My Product</DisplayName>
-            <PublisherDisplayName>My Company</PublisherDisplayName>
-            <Description>A program that does X</Description>
+            <DisplayName>ipg</DisplayName>
+            <PublisherDisplayName>Kermeth</PublisherDisplayName>
+            <Description>An agentic TTRPG that runs entirely on a local model</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>

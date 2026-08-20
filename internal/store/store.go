@@ -4,17 +4,22 @@ package store
 import (
 	"context"
 	"database/sql"
-	_ "embed"
+	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
 
 	_ "modernc.org/sqlite" // pure-Go driver: keeps CGO_ENABLED=0, so build/ stays untouched
 )
 
-//go:embed schema.sql
-var schemaSQL string
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
 
 // Store wraps the campaign database.
 type Store struct {
@@ -45,6 +50,18 @@ func Open(path string) (*Store, error) {
 	// "database is locked" between the player turn and background chronicle work.
 	db.SetMaxOpenConns(1)
 
+	// Connection settings, applied here rather than in a migration: PRAGMA journal_mode
+	// cannot run inside the transaction each migration is wrapped in.
+	for _, pragma := range []string{
+		`PRAGMA journal_mode = WAL`,
+		`PRAGMA foreign_keys = ON`,
+	} {
+		if _, err := db.Exec(pragma); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("%s: %w", pragma, err)
+		}
+	}
+
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
 		db.Close()
@@ -53,11 +70,111 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
+// migrate applies any migration this database has not seen, in order.
+//
+// Numbered files rather than one re-applied schema, because CREATE TABLE IF NOT EXISTS
+// cannot alter a table that already exists: without this, any change to an existing table
+// would silently skip every database that already had it.
+//
+// Migration 001 is the original schema and is entirely IF NOT EXISTS, so a database created
+// before versioning existed applies it as a no-op and continues from 002.
 func (s *Store) migrate() error {
-	if _, err := s.db.Exec(schemaSQL); err != nil {
-		return fmt.Errorf("applying schema: %w", err)
+	if _, err := s.db.Exec(
+		`CREATE TABLE IF NOT EXISTS schema_migrations (
+		     version    INTEGER PRIMARY KEY,
+		     applied_at INTEGER NOT NULL
+		 )`); err != nil {
+		return fmt.Errorf("creating migration table: %w", err)
+	}
+
+	applied := map[int]bool{}
+	rows, err := s.db.Query(`SELECT version FROM schema_migrations`)
+	if err != nil {
+		return fmt.Errorf("reading applied migrations: %w", err)
+	}
+	for rows.Next() {
+		var v int
+		if err := rows.Scan(&v); err != nil {
+			rows.Close()
+			return fmt.Errorf("scanning migration version: %w", err)
+		}
+		applied[v] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	pending, err := loadMigrations()
+	if err != nil {
+		return err
+	}
+	for _, m := range pending {
+		if applied[m.version] {
+			continue
+		}
+		tx, err := s.db.Begin()
+		if err != nil {
+			return fmt.Errorf("begin migration %d: %w", m.version, err)
+		}
+		if _, err := tx.Exec(m.sql); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("applying migration %d (%s): %w", m.version, m.name, err)
+		}
+		if _, err := tx.Exec(
+			`INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`,
+			m.version, time.Now().Unix()); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("recording migration %d: %w", m.version, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit migration %d: %w", m.version, err)
+		}
 	}
 	return nil
+}
+
+type migration struct {
+	version int
+	name    string
+	sql     string
+}
+
+// loadMigrations reads the embedded files, ordered by their numeric prefix.
+func loadMigrations() ([]migration, error) {
+	entries, err := fs.ReadDir(migrationsFS, "migrations")
+	if err != nil {
+		return nil, fmt.Errorf("reading migrations: %w", err)
+	}
+
+	out := make([]migration, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".sql") {
+			continue
+		}
+		prefix, _, ok := strings.Cut(name, "_")
+		if !ok {
+			return nil, fmt.Errorf("migration %q has no version prefix", name)
+		}
+		version, err := strconv.Atoi(prefix)
+		if err != nil {
+			return nil, fmt.Errorf("migration %q has a non-numeric version: %w", name, err)
+		}
+		body, err := migrationsFS.ReadFile("migrations/" + name)
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", name, err)
+		}
+		out = append(out, migration{version: version, name: name, sql: string(body)})
+	}
+
+	sort.Slice(out, func(i, j int) bool { return out[i].version < out[j].version })
+	for i := 1; i < len(out); i++ {
+		if out[i].version == out[i-1].version {
+			return nil, fmt.Errorf("duplicate migration version %d", out[i].version)
+		}
+	}
+	return out, nil
 }
 
 // Close releases the database.

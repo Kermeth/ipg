@@ -158,6 +158,14 @@ export interface Turn {
     "sceneId": string;
     "idx": number;
     "role": string;
+
+    /**
+     * Speaker is the NPC's name for an npc turn, empty otherwise.
+     * 
+     * Stored with the turn because the transcript outlives the session: without it, reopening
+     * a campaign turned every past NPC line into an anonymous one.
+     */
+    "speaker": string;
     "content": string;
     "tokens": number;
 }

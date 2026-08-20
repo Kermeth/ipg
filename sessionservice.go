@@ -152,7 +152,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 
 		// The player's turn is recorded before generation, so an aborted or failed
 		// narration still leaves what they said in the transcript.
-		if _, err := s.st.AppendTurn(runCtx, campaignID, scene.ID, store.RolePlayer, input, 0); err != nil {
+		if _, err := s.st.AppendTurn(runCtx, campaignID, scene.ID, store.RolePlayer, "", input, 0); err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
 
@@ -191,12 +191,14 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 		// Decide who answers. If the router named an NPC we can actually load, they speak;
 		// otherwise the Narrator does, rather than inventing a character to reply.
 		speakerRole := store.RoleNarrator
+		speakerName := ""
 		var npcIn *agents.NPCInput
 		if decision.Kind == agents.KindNPCTalk {
 			if npc, ok := findByName(npcs, decision.Target); ok {
 				if built, buildErr := s.npcInput(runCtx, campaignID, c, pc, npc, in, input); buildErr == nil {
 					npcIn = &built
 					speakerRole = store.RoleNPC
+					speakerName = npc.Name
 					s.emit(EventSpeaker, npc.Name)
 				}
 			}
@@ -213,7 +215,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 			// Keep whatever streamed before an abort: half a paragraph the player already
 			// read must not vanish from the transcript.
 			if text != "" {
-				narration, _ = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, text, 0)
+				narration, _ = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, speakerName, text, 0)
 			}
 			return err
 		}
@@ -221,7 +223,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 			return apperr.New(apperr.CodeKoboldBadResponse, "the model returned nothing")
 		}
 
-		narration, err = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, text, 0)
+		narration, err = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, speakerName, text, 0)
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}

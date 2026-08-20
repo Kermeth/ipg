@@ -1,5 +1,8 @@
 -- Migration 001 — the whole world.
 --
+-- Connection PRAGMAs live in store.go, not here: they cannot run inside the transaction
+-- each migration is applied in.
+--
 -- Written in full up front rather than grown milestone by milestone: the shape is
 -- already designed, and a stable schema means later milestones add code instead of
 -- migrations. Tables below are unused until the milestone that needs them.
@@ -11,9 +14,6 @@
 --
 --   emergent chronicle   facts, episodes, npc_state, summaries
 --                        extracted from play, decays, folded into summaries.
-
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
 
 -- ---------------------------------------------------------------- core
 

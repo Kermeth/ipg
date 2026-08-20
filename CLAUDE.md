@@ -146,6 +146,11 @@ implement Wails' optional `ServiceStartup(ctx, ServiceOptions) error` / `Service
 (see `pkg/application/services.go:98,118`): startup runs in registration order with a context
 live for the app's lifetime, shutdown in reverse.
 
+**Schema changes go in a new migration file.** `internal/store/migrations/NNN_name.sql`,
+applied in numeric order and recorded in `schema_migrations`. Never edit `001_init.sql`:
+databases that already ran it will not see the change. Connection PRAGMAs live in `Open`, not
+in a migration, because `journal_mode` cannot run inside the transaction each migration uses.
+
 **Package map.**
 
 ```
@@ -186,11 +191,11 @@ the frontend before the Go build for this reason. `frontend/public/*` is copied 
 **Build system.** Root `Taskfile.yml` holds only thin `build`/`run`/`package`/`dev` entry points that
 dispatch to `{{.GOOS}}:build` etc.; the real work lives in `build/Taskfile.yml` (platform-agnostic:
 frontend deps, bindings, icons, server/docker targets) and per-OS files under `build/windows|darwin|linux|ios|android/`.
-`build/config.yml` drives app metadata and dev-mode watching. `productName`/`productIdentifier`
-are set, but `companyName`, `description` and `copyright` are still template placeholders that
-flow into installers — fill them before packaging for distribution. Editing this file requires
-`common:update:build-assets` to propagate into the generated assets, and that generator does
-**not** touch `build/windows/msix/*`, which must be edited by hand.
+`build/config.yml` drives app metadata and dev-mode watching, and is fully filled in. Editing
+it requires `common:update:build-assets` to propagate into the generated assets. That generator
+does **not** touch `build/windows/msix/*`, which must be edited by hand. `build/windows/nsis/project.nsi`
+is generated once and then left alone — edits there survive regeneration, unlike `wails_tools.nsh`,
+which is rewritten every time.
 
 Dev mode's watcher (`build/config.yml` → `dev_mode.ignore`) deliberately excludes `frontend/`, since
 Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger a Go rebuild.
@@ -234,3 +239,5 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
 - A scene-end chronicle pass costs roughly **18s** plus ~4s for the plot check. It runs on the
   same queue as turns, so it cannot overlap play, and it is best-effort: a scene must always
   be closable even with no model reachable.
+- Turns store the speaker's name, not just a role. A transcript outlives its session, so
+  deriving "who said this" from live state made every reopened NPC line anonymous.

@@ -5,11 +5,11 @@
 	"info": {
 		"0000": {
 			"ProductVersion": "0.0.1",
-			"CompanyName": "My Company",
-			"FileDescription": "A program that does X",
-			"LegalCopyright": "(c) 2025, My Company",
+			"CompanyName": "Kermeth",
+			"FileDescription": "An agentic TTRPG that runs entirely on a local model",
+			"LegalCopyright": "(c) 2026 Marc",
 			"ProductName": "ipg",
-			"Comments": "Some Product Comments"
+			"Comments": "Offline single-player tabletop RPG driven by KoboldCpp"
 		}
 	}
 }

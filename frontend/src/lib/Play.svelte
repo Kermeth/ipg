@@ -134,11 +134,10 @@
     }
   }
 
-  // Persisted NPC turns do not carry a speaker name, so the live one is used for the most
-  // recent and a neutral label for older ones. Naming per turn arrives with the chronicler.
+  // The turn carries its own speaker, so a reopened campaign still knows who said what.
+  // Turns recorded before that was stored fall back to a neutral label.
   function speakerFor(turn: Turn): string {
-    const last = turns[turns.length - 1];
-    return turn.id === last?.id && speaker ? speaker : t('play.npc');
+    return turn.speaker || t('play.npc');
   }
 
   function onKeydown(e: KeyboardEvent) {

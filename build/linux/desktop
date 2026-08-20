@@ -1,7 +1,7 @@
 [Desktop Entry]
 Version=1.0
 Name=ipg
-Comment=A program that does X
+Comment=An agentic TTRPG that runs entirely on a local model
 # The Exec line includes %u to pass the URL to the application
 Exec=/usr/local/bin/ipg %u
 Terminal=false
