@@ -1,12 +1,15 @@
 <script lang="ts">
   import Settings from './lib/Settings.svelte';
+  import Campaigns from './lib/Campaigns.svelte';
+  import CharacterSheet from './lib/CharacterSheet.svelte';
   import { t } from './lib/i18n/index.svelte';
 
-  type View = 'play' | 'settings';
+  type View = 'campaigns' | 'settings';
 
-  // M0 ships the settings screen only; campaigns arrive in M2. Opening on settings is
-  // deliberate — nothing works until KoboldCpp is reachable.
-  let view = $state<View>('settings');
+  let view = $state<View>('campaigns');
+  // Non-empty means the campaign screen is showing that campaign's sheet rather than the
+  // list. Play itself arrives in M4.
+  let openCampaign = $state('');
 </script>
 
 <div class="app">
@@ -16,8 +19,8 @@
       <p>{t('app.tagline')}</p>
     </div>
     <nav>
-      <button class:active={view === 'play'} onclick={() => (view = 'play')}>
-        {t('nav.play')}
+      <button class:active={view === 'campaigns'} onclick={() => (view = 'campaigns')}>
+        {t('nav.campaigns')}
       </button>
       <button class:active={view === 'settings'} onclick={() => (view = 'settings')}>
         {t('nav.settings')}
@@ -28,11 +31,10 @@
   <main>
     {#if view === 'settings'}
       <Settings />
+    {:else if openCampaign}
+      <CharacterSheet campaignId={openCampaign} onBack={() => (openCampaign = '')} />
     {:else}
-      <div class="empty">
-        <p>{t('play.empty')}</p>
-        <p class="faint">{t('play.comingSoon')}</p>
-      </div>
+      <Campaigns onOpen={(id) => (openCampaign = id)} />
     {/if}
   </main>
 </div>
@@ -103,17 +105,4 @@
     padding-block: 2rem;
     padding-inline: 2rem;
   }
-
-  .empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
-    block-size: 100%;
-    color: var(--fg-muted);
-  }
-
-  .empty p { margin: 0; }
-  .faint { color: var(--fg-faint); font-size: 0.88rem; }
 </style>

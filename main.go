@@ -33,12 +33,14 @@ func main() {
 	defer st.Close()
 
 	settings := NewSettingsService(st)
+	campaigns := NewCampaignService(st)
 
 	app := application.New(application.Options{
 		Name:        "ipg",
 		Description: "An agentic TTRPG running entirely on a local model",
 		Services: []application.Service{
 			application.NewService(settings),
+			application.NewService(campaigns),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

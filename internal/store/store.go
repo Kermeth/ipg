@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -69,6 +70,9 @@ func (s *Store) Close() error {
 
 // DB exposes the handle for sibling packages in this module.
 func (s *Store) DB() *sql.DB { return s.db }
+
+// isNoRows reports whether err is the empty-result sentinel.
+func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
 
 // Setting reads a settings key, returning def when unset.
 func (s *Store) Setting(ctx context.Context, key, def string) (string, error) {

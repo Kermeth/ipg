@@ -13,8 +13,8 @@ by stats and tags, and four agents (Narrator, NPCs, Skill Checks, Plot Checker).
 
 The design lives in `C:\Users\denze\.claude\plans\glowing-swinging-mist.md` and is worth
 reading before non-trivial work: it records decisions and the reasoning behind them.
-Milestones run M0–M8; **M0 (foundations) and M1 (rules engine) are complete**, M2 (campaign
-and character CRUD) is next.
+Milestones run M0–M8; **M0–M2 are complete** (foundations, rules engine, campaign and
+character CRUD). M3 (world canon and factions authoring) is next.
 
 ### Load-bearing constraints
 
@@ -30,6 +30,9 @@ and character CRUD) is next.
   another rider added — otherwise results would depend on rule ordering.
 - **Rolls derive from `(seed, turn)`**, so no RNG state is persisted and any campaign replays
   identically. Never introduce a running generator.
+- **There are no stats.** A character IS its tags: permanent ones are traits, everything else
+  is a condition picked up in play. The sheet splits on `Scope`, and the engine needed no
+  change to support it.
 - **Tags are the shared world state**, not decoration. Flat ±1, explicit lifetime scope, and a
   language-neutral `slug` that mechanics key on plus a localized `label` for display. Never
   match on `label`.
@@ -113,6 +116,15 @@ internal/i18n      no runtime code — only the test guarding the frontend catal
 
 `main` opens the store and passes it to services; it owns closing it. Failure to open the
 database is fatal at startup by design — nothing in the app works without it.
+
+**Slices cross the boundary as `T[] | null`.** Go's nil slice becomes JS `null`, so every
+generated binding that returns a slice is typed nullable even when the Go path always returns
+an empty one. Call sites use `?? []`.
+
+**Expected failures are returned as data, not errors.** `ConnectionStatus.errorCode` is the
+pattern: an unreachable server is a state the UI renders. Reserve Go `error` returns for cases
+the user cannot act on, and note they reach JS as an exception whose message carries the code —
+`frontend/src/lib/errors.ts` extracts it.
 
 **Asset embedding.** `//go:embed all:frontend/dist` in `main.go` bakes the built frontend into the
 binary. A stale or missing `frontend/dist` means a stale UI in the built exe — the Taskfile builds

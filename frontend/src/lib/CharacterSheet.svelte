@@ -1,0 +1,287 @@
+<script lang="ts">
+  import { CampaignService } from '../../bindings/ipg';
+  import type { Sheet } from '../../bindings/ipg/models';
+  import type { Tag } from '../../bindings/ipg/internal/rules/models';
+  import { Scope } from '../../bindings/ipg/internal/rules/models';
+  import { t, tError } from './i18n/index.svelte';
+  import { codeOf } from './errors';
+
+  let { campaignId, onBack }: { campaignId: string; onBack: () => void } = $props();
+
+  let sheet = $state<Sheet | null>(null);
+  let errorCode = $state('');
+  let busy = $state(false);
+  let savedAt = $state(0);
+
+  let newTrait = $state('');
+  let newPolarity = $state(1);
+
+  $effect(() => {
+    // Re-runs if the caller switches campaigns without unmounting.
+    const id = campaignId;
+    void (async () => {
+      try {
+        sheet = await CampaignService.Sheet(id);
+        errorCode = '';
+      } catch (e) {
+        errorCode = codeOf(e);
+      }
+    })();
+  });
+
+  // Stats are permanent tags, so the sheet splits on scope: what the character IS versus
+  // what has happened to them.
+  const traits = $derived((sheet?.tags ?? []).filter((tg) => tg.scope === Scope.ScopePermanent));
+  const conditions = $derived((sheet?.tags ?? []).filter((tg) => tg.scope !== Scope.ScopePermanent));
+
+  async function save() {
+    if (!sheet) return;
+    busy = true;
+    try {
+      await CampaignService.SaveCharacter(sheet.character);
+      savedAt = Date.now();
+      errorCode = '';
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function addTrait(event: Event) {
+    event.preventDefault();
+    if (!sheet || !newTrait.trim()) return;
+    busy = true;
+    try {
+      const tags = (await CampaignService.AddTrait({
+        campaignId,
+        slug: newTrait,
+        label: newTrait,
+        polarity: newPolarity,
+      })) ?? [];
+      sheet = { ...sheet, tags };
+      newTrait = '';
+      errorCode = '';
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function removeTrait(slug: string) {
+    if (!sheet) return;
+    busy = true;
+    try {
+      const tags = (await CampaignService.RemoveTrait(campaignId, slug)) ?? [];
+      sheet = { ...sheet, tags };
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function sign(tag: Tag): string {
+    return tag.polarity > 0 ? '+1' : '−1';
+  }
+</script>
+
+<section class="panel">
+  <header class="head">
+    <button class="ghost" onclick={onBack}>{t('nav.back')}</button>
+    {#if sheet}
+      <span class="badge">{t(`lang.${sheet.campaign.narrativeLang}`)}</span>
+    {/if}
+  </header>
+
+  {#if errorCode}
+    <p class="error">{tError(errorCode)}</p>
+  {/if}
+
+  {#if sheet}
+    <h2>{sheet.campaign.name}</h2>
+
+    <div class="card">
+      <h3>{t('sheet.title')}</h3>
+
+      <label class="field">
+        <span class="label">{t('sheet.name')}</span>
+        <input bind:value={sheet.character.name} />
+      </label>
+
+      <label class="field">
+        <span class="label">{t('sheet.persona')}</span>
+        <textarea bind:value={sheet.character.persona} rows="2"></textarea>
+      </label>
+
+      <label class="field">
+        <span class="label">{t('sheet.voice')}</span>
+        <input bind:value={sheet.character.voice} placeholder={t('sheet.voicePlaceholder')} />
+      </label>
+
+      <div class="actions">
+        <button onclick={save} disabled={busy}>{t('sheet.save')}</button>
+        {#if savedAt}<span class="saved">{t('sheet.saved')}</span>{/if}
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>{t('sheet.traits')}</h3>
+      <p class="hint">{t('sheet.traitsHint')}</p>
+
+      {#if traits.length === 0}
+        <p class="empty">{t('sheet.noTraits')}</p>
+      {:else}
+        <ul class="tags">
+          {#each traits as tag (tag.slug)}
+            <li class:positive={tag.polarity > 0} class:negative={tag.polarity < 0}>
+              <span class="sign">{sign(tag)}</span>
+              <span class="tag-label">{tag.label}</span>
+              <button class="x" onclick={() => removeTrait(tag.slug)} disabled={busy}
+                      aria-label={t('sheet.remove')}>×</button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      <form class="add" onsubmit={addTrait}>
+        <input bind:value={newTrait} placeholder={t('sheet.traitPlaceholder')} />
+        <select bind:value={newPolarity}>
+          <option value={1}>{t('sheet.positive')}</option>
+          <option value={-1}>{t('sheet.negative')}</option>
+        </select>
+        <button type="submit" disabled={busy || !newTrait.trim()}>{t('sheet.addTrait')}</button>
+      </form>
+    </div>
+
+    {#if conditions.length > 0}
+      <div class="card">
+        <h3>{t('sheet.conditions')}</h3>
+        <p class="hint">{t('sheet.conditionsHint')}</p>
+        <ul class="tags">
+          {#each conditions as tag (tag.slug)}
+            <li class:positive={tag.polarity > 0} class:negative={tag.polarity < 0}>
+              <span class="sign">{sign(tag)}</span>
+              <span class="tag-label">{tag.label}</span>
+              <span class="scope">{t(`scope.${tag.scope}`)}</span>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+  {/if}
+</section>
+
+<style>
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    max-inline-size: 48rem;
+  }
+
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+
+  h2 { margin: 0; font-size: 1.4rem; font-weight: 700; }
+  h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1.15rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-raised);
+  }
+
+  .field { display: flex; flex-direction: column; gap: 0.4rem; }
+  .label { font-size: 0.85rem; font-weight: 600; color: var(--fg-muted); }
+  .hint { margin: 0; font-size: 0.82rem; color: var(--fg-faint); line-height: 1.45; }
+  .empty { margin: 0; color: var(--fg-muted); font-size: 0.9rem; }
+
+  input, textarea, select {
+    inline-size: 100%;
+    padding-block: 0.5rem;
+    padding-inline: 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-input);
+    color: var(--fg);
+    font: inherit;
+    resize: vertical;
+  }
+
+  .actions { display: flex; align-items: center; gap: 0.7rem; }
+  .saved { font-size: 0.85rem; color: var(--ok); }
+
+  button {
+    padding-block: 0.5rem;
+    padding-inline: 0.9rem;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  button:disabled { opacity: 0.55; cursor: default; }
+
+  button.ghost {
+    background: transparent;
+    border-color: var(--border);
+    color: var(--fg);
+  }
+
+  .tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.45rem; }
+
+  .tags li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding-block: 0.3rem;
+    padding-inline: 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.88rem;
+    background: var(--bg-input);
+  }
+
+  .tags li.positive { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
+  .tags li.negative { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
+
+  .sign { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 0.8rem; color: var(--fg-muted); }
+  .tag-label { color: var(--fg); }
+  .scope { font-size: 0.75rem; color: var(--fg-faint); }
+
+  .x {
+    padding: 0;
+    inline-size: 1.1rem;
+    block-size: 1.1rem;
+    line-height: 1;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--fg-faint);
+    font-size: 1rem;
+  }
+
+  .x:hover:not(:disabled) { color: var(--bad); }
+
+  .add { display: flex; gap: 0.5rem; }
+  .add input { flex: 1; }
+  .add select { inline-size: auto; }
+
+  .badge {
+    padding-block: 0.15rem;
+    padding-inline: 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+  }
+
+  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
+</style>

@@ -1,0 +1,216 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Character kinds.
+const (
+	KindPC  = "pc"
+	KindNPC = "npc"
+)
+
+// ErrNotFound is returned when a row does not exist. Callers map it to a coded error.
+var ErrNotFound = errors.New("not found")
+
+// Campaign is one playthrough.
+type Campaign struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Brief is the one-paragraph pitch, injected into every prompt as static context.
+	Brief string `json:"brief"`
+	// Seed with the turn index determines every roll, so a campaign replays identically.
+	Seed        uint64 `json:"seed"`
+	TurnCounter int    `json:"turnCounter"`
+	// NarrativeLang is fixed at creation: facts, episodes and summaries are written in it,
+	// and switching later would leave the memory store permanently bilingual.
+	NarrativeLang string `json:"narrativeLang"`
+	CreatedAt     int64  `json:"createdAt"`
+}
+
+// Character is the player character or an NPC.
+type Character struct {
+	ID         string `json:"id"`
+	CampaignID string `json:"campaignId"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	Persona    string `json:"persona"`
+	Voice      string `json:"voice"`
+}
+
+// NewCampaign is the input for creating a campaign together with its player character.
+// The two are created in one transaction: a campaign without a character is not playable,
+// so it should never be possible to end up with one.
+type NewCampaign struct {
+	Name          string `json:"name"`
+	Brief         string `json:"brief"`
+	NarrativeLang string `json:"narrativeLang"`
+	CharacterName string `json:"characterName"`
+	Persona       string `json:"persona"`
+}
+
+// CreateCampaign creates a campaign and its player character atomically.
+func (s *Store) CreateCampaign(ctx context.Context, in NewCampaign) (Campaign, Character, error) {
+	name := strings.TrimSpace(in.Name)
+	charName := strings.TrimSpace(in.CharacterName)
+	lang := strings.TrimSpace(in.NarrativeLang)
+	if name == "" {
+		return Campaign{}, Character{}, fmt.Errorf("campaign name is empty")
+	}
+	if charName == "" {
+		return Campaign{}, Character{}, fmt.Errorf("character name is empty")
+	}
+	if lang == "" {
+		lang = "en"
+	}
+
+	campaignID, err := newID(prefixCampaign)
+	if err != nil {
+		return Campaign{}, Character{}, err
+	}
+	characterID, err := newID(prefixCharacter)
+	if err != nil {
+		return Campaign{}, Character{}, err
+	}
+	seed, err := newSeed()
+	if err != nil {
+		return Campaign{}, Character{}, err
+	}
+
+	c := Campaign{
+		ID: campaignID, Name: name, Brief: strings.TrimSpace(in.Brief),
+		Seed: seed, NarrativeLang: lang, CreatedAt: time.Now().Unix(),
+	}
+	pc := Character{
+		ID: characterID, CampaignID: campaignID, Name: charName,
+		Kind: KindPC, Persona: strings.TrimSpace(in.Persona),
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Campaign{}, Character{}, fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO campaigns (id, name, brief, seed, turn_counter, narrative_lang, created_at)
+		 VALUES (?, ?, ?, ?, 0, ?, ?)`,
+		c.ID, c.Name, c.Brief, int64(c.Seed), c.NarrativeLang, c.CreatedAt); err != nil {
+		return Campaign{}, Character{}, fmt.Errorf("inserting campaign: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO characters (id, campaign_id, name, kind, persona, voice)
+		 VALUES (?, ?, ?, ?, ?, '')`,
+		pc.ID, pc.CampaignID, pc.Name, pc.Kind, pc.Persona); err != nil {
+		return Campaign{}, Character{}, fmt.Errorf("inserting character: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Campaign{}, Character{}, fmt.Errorf("commit: %w", err)
+	}
+	return c, pc, nil
+}
+
+// Campaigns lists campaigns, newest first.
+func (s *Store) Campaigns(ctx context.Context) ([]Campaign, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, name, brief, seed, turn_counter, narrative_lang, created_at
+		 FROM campaigns ORDER BY created_at DESC, id`)
+	if err != nil {
+		return nil, fmt.Errorf("listing campaigns: %w", err)
+	}
+	defer rows.Close()
+
+	out := []Campaign{}
+	for rows.Next() {
+		c, err := scanCampaign(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// Campaign fetches one campaign.
+func (s *Store) Campaign(ctx context.Context, id string) (Campaign, error) {
+	row := s.db.QueryRowContext(ctx,
+		`SELECT id, name, brief, seed, turn_counter, narrative_lang, created_at
+		 FROM campaigns WHERE id = ?`, id)
+	c, err := scanCampaign(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Campaign{}, ErrNotFound
+	}
+	return c, err
+}
+
+// DeleteCampaign removes a campaign and everything belonging to it. Foreign keys cascade,
+// so characters, tags, scenes, facts and canon all go with it.
+func (s *Store) DeleteCampaign(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM campaigns WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("deleting campaign: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// scanner covers both *sql.Row and *sql.Rows.
+type scanner interface{ Scan(dest ...any) error }
+
+func scanCampaign(sc scanner) (Campaign, error) {
+	var c Campaign
+	// SQLite has no unsigned integers; the seed round-trips through int64 bit-for-bit.
+	var seed int64
+	if err := sc.Scan(&c.ID, &c.Name, &c.Brief, &seed, &c.TurnCounter,
+		&c.NarrativeLang, &c.CreatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Campaign{}, err
+		}
+		return Campaign{}, fmt.Errorf("scanning campaign: %w", err)
+	}
+	c.Seed = uint64(seed)
+	return c, nil
+}
+
+// PlayerCharacter returns the campaign's PC.
+func (s *Store) PlayerCharacter(ctx context.Context, campaignID string) (Character, error) {
+	row := s.db.QueryRowContext(ctx,
+		`SELECT id, campaign_id, name, kind, persona, voice
+		 FROM characters WHERE campaign_id = ? AND kind = ? ORDER BY id LIMIT 1`,
+		campaignID, KindPC)
+
+	var ch Character
+	err := row.Scan(&ch.ID, &ch.CampaignID, &ch.Name, &ch.Kind, &ch.Persona, &ch.Voice)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Character{}, ErrNotFound
+	}
+	if err != nil {
+		return Character{}, fmt.Errorf("loading player character: %w", err)
+	}
+	return ch, nil
+}
+
+// UpdateCharacter saves the editable fields of a character.
+func (s *Store) UpdateCharacter(ctx context.Context, ch Character) error {
+	name := strings.TrimSpace(ch.Name)
+	if name == "" {
+		return fmt.Errorf("character name is empty")
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE characters SET name = ?, persona = ?, voice = ? WHERE id = ?`,
+		name, strings.TrimSpace(ch.Persona), strings.TrimSpace(ch.Voice), ch.ID)
+	if err != nil {
+		return fmt.Errorf("updating character: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

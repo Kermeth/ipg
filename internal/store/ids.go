@@ -1,0 +1,41 @@
+package store
+
+import (
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+)
+
+// ID prefixes. Prefixing keeps ids self-describing in logs and prompts, which matters when
+// an agent echoes an entity id back and it has to be recognisable at a glance.
+const (
+	prefixCampaign  = "cmp"
+	prefixCharacter = "chr"
+	prefixTag       = "tag"
+	prefixScene     = "scn"
+	prefixTurn      = "trn"
+	prefixFact      = "fct"
+	prefixEpisode   = "epi"
+	prefixRule      = "rul"
+	prefixFaction   = "fac"
+)
+
+// newID returns a random, prefixed identifier such as "cmp_9f2c1a7b40de".
+func newID(prefix string) (string, error) {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("generating id: %w", err)
+	}
+	return prefix + "_" + hex.EncodeToString(b[:]), nil
+}
+
+// newSeed returns a random campaign seed. Together with the turn index this determines every
+// roll in the campaign, so it must be unpredictable but is stored in the clear.
+func newSeed() (uint64, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return 0, fmt.Errorf("generating seed: %w", err)
+	}
+	return binary.LittleEndian.Uint64(b[:]), nil
+}
