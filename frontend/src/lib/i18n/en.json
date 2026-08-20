@@ -1,0 +1,39 @@
+{
+  "app.name": "ipg",
+  "app.tagline": "An agentic TTRPG running entirely on your machine",
+
+  "nav.play": "Play",
+  "nav.settings": "Settings",
+
+  "settings.title": "Settings",
+  "settings.language": "Interface language",
+  "settings.language.hint": "Changes the interface only. A campaign's narrative language is chosen when you create it and cannot change.",
+  "settings.endpoint": "KoboldCpp endpoint",
+  "settings.endpoint.hint": "Start KoboldCpp yourself with your model and GPU settings, then point ipg at it.",
+  "settings.save": "Save and connect",
+  "settings.recheck": "Check again",
+  "settings.checking": "Checking…",
+
+  "status.connected": "Connected",
+  "status.disconnected": "Not connected",
+  "status.model": "Model",
+  "status.context": "Context",
+  "status.version": "Version",
+  "status.tokens": "{n} tokens",
+  "status.embeddings.on": "Embeddings model loaded — semantic recall enabled",
+  "status.embeddings.off": "No embeddings model — keyword recall only",
+
+  "play.empty": "No campaigns yet.",
+  "play.comingSoon": "Campaigns arrive in the next milestone.",
+  "play.stop": "Stop",
+
+  "err.ERR_KOBOLD_UNREACHABLE": "Could not reach KoboldCpp. Is it running at this address?",
+  "err.ERR_KOBOLD_BAD_STATUS": "KoboldCpp responded with an error. It may still be loading a model.",
+  "err.ERR_KOBOLD_BAD_RESPONSE": "KoboldCpp sent a response ipg could not read.",
+  "err.ERR_KOBOLD_ABORTED": "The request was cancelled.",
+  "err.ERR_INVALID_ENDPOINT": "That is not a valid address. It should look like http://localhost:5001",
+  "err.ERR_STORAGE": "Could not read or write local data.",
+  "err.ERR_NOT_FOUND": "Not found.",
+  "err.ERR_INVALID_INPUT": "That value is not valid.",
+  "err.ERR_INTERNAL": "Something went wrong inside ipg."
+}

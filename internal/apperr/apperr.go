@@ -1,0 +1,74 @@
+// Package apperr carries stable, machine-readable error codes across the Go/JS boundary.
+//
+// Go never produces user-facing prose: the frontend owns all translation, so adding a
+// language needs no backend change. Detail is developer-facing only and must not be shown
+// to the player untranslated.
+package apperr
+
+import "fmt"
+
+// Codes. Every value here needs a matching key in frontend/src/lib/i18n/*.json.
+const (
+	CodeKoboldUnreachable = "ERR_KOBOLD_UNREACHABLE"
+	CodeKoboldBadStatus   = "ERR_KOBOLD_BAD_STATUS"
+	CodeKoboldBadResponse = "ERR_KOBOLD_BAD_RESPONSE"
+	CodeKoboldAborted     = "ERR_KOBOLD_ABORTED"
+	CodeInvalidEndpoint   = "ERR_INVALID_ENDPOINT"
+	CodeStorage           = "ERR_STORAGE"
+	CodeNotFound          = "ERR_NOT_FOUND"
+	CodeInvalidInput      = "ERR_INVALID_INPUT"
+	CodeInternal          = "ERR_INTERNAL"
+)
+
+// AllCodes lists every code. Kept in sync by TestCatalogsCoverEveryErrorCode, which fails
+// if a code has no translation in the UI catalogs.
+func AllCodes() []string {
+	return []string{
+		CodeKoboldUnreachable,
+		CodeKoboldBadStatus,
+		CodeKoboldBadResponse,
+		CodeKoboldAborted,
+		CodeInvalidEndpoint,
+		CodeStorage,
+		CodeNotFound,
+		CodeInvalidInput,
+		CodeInternal,
+	}
+}
+
+// Error pairs a stable code with developer-facing detail.
+type Error struct {
+	Code   string `json:"code"`
+	Detail string `json:"detail,omitempty"`
+}
+
+func (e *Error) Error() string {
+	if e.Detail == "" {
+		return e.Code
+	}
+	return e.Code + ": " + e.Detail
+}
+
+// New builds a coded error.
+func New(code, format string, args ...any) *Error {
+	return &Error{Code: code, Detail: fmt.Sprintf(format, args...)}
+}
+
+// Wrap attaches a code to an existing error, passing nil through unchanged.
+func Wrap(code string, err error) *Error {
+	if err == nil {
+		return nil
+	}
+	return &Error{Code: code, Detail: err.Error()}
+}
+
+// CodeOf reports the code carried by err, or CodeInternal for a plain error.
+func CodeOf(err error) string {
+	if err == nil {
+		return ""
+	}
+	if e, ok := err.(*Error); ok {
+		return e.Code
+	}
+	return CodeInternal
+}

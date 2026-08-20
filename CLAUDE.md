@@ -8,10 +8,27 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 desktop app** with a Go backend and a Svelte 5 + TypeScript + Vite frontend. It tracks
 `origin` at https://github.com/Kermeth/ipg.git on branch `main`.
 
-The code is still the stock `wails3 init` Svelte-TS template apart from naming: the module is
-`ipg`, `greetservice.go` is the demo service, and `App.svelte` is the template's greeter
-demo. Intended direction is a local AI chatbot RPG with agents, so most template code is
-expected to be replaced rather than extended.
+It is an **agentic TTRPG driven by a local KoboldCpp model** — campaigns, a character defined
+by stats and tags, and four agents (Narrator, NPCs, Skill Checks, Plot Checker). Fully offline.
+
+The design lives in `C:\Users\denze\.claude\plans\glowing-swinging-mist.md` and is worth
+reading before non-trivial work: it records decisions and the reasoning behind them.
+Milestones run M0–M8; **M0 (foundations) is complete**, M1 (rules engine) is next.
+
+### Load-bearing constraints
+
+- **KoboldCpp serves one model and generates sequentially.** The four agents are one model
+  wearing four hats, differentiated by system prompt, samplers, and GBNF grammar. Nothing runs
+  in parallel, so LLM calls per turn are a budget and background work never runs during a turn.
+- **Go rolls the dice, the LLM only classifies and narrates.** All dice math lives in
+  `internal/rules` — pure, deterministic, seeded per campaign, testable with zero LLM calls.
+- **Tags are the shared world state**, not decoration. Flat ±1, explicit lifetime scope, and a
+  language-neutral `slug` that mechanics key on plus a localized `label` for display. Never
+  match on `label`.
+- **Canon vs chronicle.** `world_rules` / `factions` are authored and never decay or get
+  summarised away; `facts` / `episodes` / `summaries` are extracted from play and do.
+- **Go returns error codes, never prose.** See `internal/apperr`; the frontend translates.
+  Every code needs an `err.<CODE>` key in both catalogs — enforced by a test.
 
 ## Commands
 
@@ -36,7 +53,17 @@ npm run build       # production vite build -> frontend/dist
 npm run dev         # vite alone; normally you want `wails3 dev` instead
 ```
 
-There are no Go tests yet. When they exist: `go test ./...`, single test `go test -run TestName ./...`.
+Tests:
+
+```
+go test ./internal/...            # all Go tests
+go test -run TestName ./internal/kobold/
+```
+
+**Do not run `go build ./...` or `go test ./...`** — they fail on `build/ios`, which is stock
+Wails scaffolding whose `main()` sits behind `//go:build ios`, leaving the package without an
+entry point on every other platform. Use `go build .` and `./internal/...` instead. Likewise
+`gofmt -l .` always flags three untouched `build/ios` files.
 
 ## Architecture
 
@@ -52,9 +79,30 @@ on `common:generate:bindings`, which depends on `go:mod:tidy`. Adding a service 
 `wails3 task build` is enough; run the bindings task by hand only when you need the TS to exist
 before the next Vite run.
 
-**Events.** `application.RegisterEvent[string]("time")` in `init()` gives the binding generator the
+**Events.** `application.RegisterEvent[T](name)` in `init()` gives the binding generator the
 payload type so `Events.On(...)` is typed on the JS side. Backend emits with `app.Event.Emit(name, data)`;
-frontend subscribes via `Events.On` from `@wailsio/runtime`.
+frontend subscribes via `Events.On` from `@wailsio/runtime`. Registered today:
+`narration.delta` (token stream) and `turn.state`.
+
+**Bound services are thin adapters.** They live in `package main` at the repo root
+(`settingsservice.go`), which keeps bindings generating into `frontend/bindings/ipg/`; all logic
+lives under `internal/`. Wails binds *every exported method*, so a helper meant for sibling
+services must be unexported — they are all in `package main` and can still reach it. Services
+implement Wails' optional `ServiceStartup(ctx, ServiceOptions) error` / `ServiceShutdown() error`
+(see `pkg/application/services.go:98,118`): startup runs in registration order with a context
+live for the app's lifetime, shutdown in reverse.
+
+**Package map.**
+
+```
+internal/apperr    stable error codes crossing the Go/JS boundary
+internal/store     SQLite (modernc.org/sqlite, pure Go); schema.sql is embedded
+internal/kobold    KoboldCpp client: Generate, Stream (SSE), Abort, TokenCount, Health
+internal/i18n      no runtime code — only the test guarding the frontend catalogs
+```
+
+`main` opens the store and passes it to services; it owns closing it. Failure to open the
+database is fatal at startup by design — nothing in the app works without it.
 
 **Asset embedding.** `//go:embed all:frontend/dist` in `main.go` bakes the built frontend into the
 binary. A stale or missing `frontend/dist` means a stale UI in the built exe — the Taskfile builds
@@ -63,21 +111,31 @@ the frontend before the Go build for this reason. `frontend/public/*` is copied 
 **Build system.** Root `Taskfile.yml` holds only thin `build`/`run`/`package`/`dev` entry points that
 dispatch to `{{.GOOS}}:build` etc.; the real work lives in `build/Taskfile.yml` (platform-agnostic:
 frontend deps, bindings, icons, server/docker targets) and per-OS files under `build/windows|darwin|linux|ios|android/`.
-`build/config.yml` drives app metadata and dev-mode watching — it still holds placeholder values
-("My Company", "com.mycompany.myproduct"), and editing it requires `common:update:build-assets`
-to propagate into the generated build assets.
+`build/config.yml` drives app metadata and dev-mode watching. `productName`/`productIdentifier`
+are set, but `companyName`, `description` and `copyright` are still template placeholders that
+flow into installers — fill them before packaging for distribution. Editing this file requires
+`common:update:build-assets` to propagate into the generated assets, and that generator does
+**not** touch `build/windows/msix/*`, which must be edited by hand.
 
 Dev mode's watcher (`build/config.yml` → `dev_mode.ignore`) deliberately excludes `frontend/`, since
 Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger a Go rebuild.
 
 ## Gotchas
 
-- `README.md` is the generic Wails template readme and is **wrong for v3**: it references `app.go`
-  and `wails.json`, neither of which exists here. Config is `build/config.yml`; services are their
-  own files (`greetservice.go`).
+- `README.md` is still the generic Wails template readme and is **wrong twice over**: it describes
+  the template rather than this project, and references `app.go` and `wails.json`, neither of which
+  exists in v3. Config is `build/config.yml`; services are their own files (`settingsservice.go`).
 - `frontend/.npmrc` sets `minimum-release-age=10080` (7 days) as a supply-chain guard. npm ignores
   it today; pnpm/bun honour it and may refuse very fresh package versions.
 - Windows builds emit a temporary `wails_windows_<arch>.syso` in the project root and delete it
   afterwards; a stray `.syso` from an interrupted build will be linked into the next build.
 - The Vite dev port (9245) is `strictPort` on both sides — the Taskfile passes `--strictPort` and
   `vite.config.ts` sets it — so a port conflict fails loudly instead of silently shifting ports.
+- `frontend/public/Inter-Medium.ttf` (plus its licence file) is an orphan the template shipped:
+  nothing loads it via `@font-face`, and one 500 weight cannot serve a UI needing regular and
+  bold. The stylesheet uses the system stack. Delete it or wire it up properly — it is ~308 KB
+  embedded into every binary for nothing.
+- Runtime data lives at `%APPDATA%/ipg/ipg.db` (`os.UserConfigDir()`), **not** in the repo. Delete
+  that directory to reset to a clean state; WAL means `-wal`/`-shm` siblings are normal.
+- `store.Open` sets `SetMaxOpenConns(1)`. The chronicler writes on a background queue while a
+  player turn reads, and more connections buy contention, not throughput.
