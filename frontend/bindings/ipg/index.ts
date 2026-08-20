@@ -22,6 +22,7 @@ export type {
     ConnectionStatus,
     NPCInput,
     PlayView,
+    SceneReport,
     Settings,
     Sheet,
     StandingInput,

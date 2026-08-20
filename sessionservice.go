@@ -42,6 +42,19 @@ type PlayView struct {
 	Status   ConnectionState `json:"status"`
 }
 
+// SceneReport is what ending a scene actually did.
+//
+// Recorded and ErrorCode both exist because the chronicle pass is best-effort: the scene
+// closes either way, and the player is entitled to know which happened. Reporting nothing at
+// all is what made this look broken — a 12-second silence followed by an unchanged screen.
+type SceneReport struct {
+	View PlayView `json:"view"`
+	// Recorded lists what the chronicler wrote, in the order it landed.
+	Recorded []string `json:"recorded"`
+	// ErrorCode is set when the pass failed or was skipped; the scene still closed.
+	ErrorCode string `json:"errorCode"`
+}
+
 // ConnectionState is a trimmed connection report for the play screen, so it can explain
 // itself when no model is reachable instead of failing on submit.
 type ConnectionState struct {
@@ -315,51 +328,69 @@ func (s *SessionService) Abort(ctx context.Context, campaignID string) error {
 // The chronicler runs here rather than during a turn because KoboldCpp is sequential: a
 // player waiting on bookkeeping is a player watching a spinner. It shares the same queue, so
 // it can never overlap a turn.
-func (s *SessionService) EndScene(ctx context.Context, campaignID string) (PlayView, error) {
+func (s *SessionService) EndScene(ctx context.Context, campaignID string) (SceneReport, error) {
 	c, err := s.st.Campaign(ctx, campaignID)
 	if err != nil {
-		return PlayView{}, codedStorageErr(err)
+		return SceneReport{}, codedStorageErr(err)
 	}
 	scene, err := s.st.CurrentScene(ctx, campaignID)
 	if err != nil {
-		return PlayView{}, apperr.Wrap(apperr.CodeStorage, err)
+		return SceneReport{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
+
+	var report SceneReport
 
 	// Extraction is best-effort: a scene must always be closable, even with no model
 	// reachable or a chronicler returning nonsense. Losing the record of one scene is a far
 	// smaller failure than a campaign that cannot move on.
+	//
+	// Best-effort is not the same as silent, though. The failure is reported back so the
+	// player is told the scene closed without being remembered, rather than pressing the
+	// button again because nothing appeared to happen.
 	if client := s.settings.koboldClient(); client != nil {
-		_ = s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
-			return s.chronicle(runCtx, campaignID, c, scene)
-		})
+		if err := s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
+			recorded, err := s.chronicle(runCtx, campaignID, c, scene)
+			report.Recorded = recorded
+			return err
+		}); err != nil {
+			report.ErrorCode = apperr.CodeOf(err)
+		}
+	} else {
+		report.ErrorCode = apperr.CodeNoModel
 	}
 
 	if _, err := s.st.ExpireBoundary(ctx, campaignID, rules.BoundaryScene, c.TurnCounter); err != nil {
-		return PlayView{}, apperr.Wrap(apperr.CodeStorage, err)
+		return SceneReport{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	if err := s.st.EndScene(ctx, campaignID); err != nil {
-		return PlayView{}, apperr.Wrap(apperr.CodeStorage, err)
+		return SceneReport{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	return s.View(ctx, campaignID)
+
+	view, err := s.View(ctx, campaignID)
+	if err != nil {
+		return SceneReport{}, err
+	}
+	report.View = view
+	return report, nil
 }
 
-// chronicle extracts and applies the record of one scene.
-func (s *SessionService) chronicle(ctx context.Context, campaignID string, c store.Campaign, scene store.Scene) error {
+// chronicle extracts and applies the record of one scene, returning what landed.
+func (s *SessionService) chronicle(ctx context.Context, campaignID string, c store.Campaign, scene store.Scene) ([]string, error) {
 	client := s.settings.koboldClient()
 	if client == nil {
-		return nil
+		return nil, nil
 	}
 	pc, err := s.st.PlayerCharacter(ctx, campaignID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	npcs, err := s.st.NPCs(ctx, campaignID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	turns, err := s.st.RecentTurns(ctx, campaignID, 60)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// Only this scene's turns: the previous scene already has its own record.
@@ -371,7 +402,7 @@ func (s *SessionService) chronicle(ctx context.Context, campaignID string, c sto
 		transcript = append(transcript, agents.Exchange{Role: t.Role, Content: t.Content})
 	}
 	if len(transcript) == 0 {
-		return nil // nothing happened; nothing to remember
+		return nil, nil // nothing happened; nothing to remember
 	}
 
 	present := make([]string, 0, len(npcs))
@@ -392,7 +423,11 @@ func (s *SessionService) chronicle(ctx context.Context, campaignID string, c sto
 		Transcript:    transcript,
 	})
 	if err != nil {
-		return err
+		// A pass that produced nothing is exactly the one worth diagnosing, so it is logged
+		// too. Recording only successes made the audit trail useless in the one case it
+		// existed for.
+		_ = s.st.LogChronicle(ctx, campaignID, c.TurnCounter, "", "FAILED: "+err.Error())
+		return nil, err
 	}
 
 	applied := s.applyChronicle(ctx, campaignID, c, scene, ch, byName, isNPC)
@@ -403,7 +438,7 @@ func (s *SessionService) chronicle(ctx context.Context, campaignID string, c sto
 	appliedJSON, _ := json.Marshal(applied)
 	_ = s.st.LogChronicle(ctx, campaignID, c.TurnCounter, ch.Raw, string(appliedJSON))
 	s.emit(EventChronicle, strings.Join(applied, "; "))
-	return nil
+	return applied, nil
 }
 
 // checkCanon weighs the scene's new facts against authored world rules and records any

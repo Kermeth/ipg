@@ -249,3 +249,9 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
   be closable even with no model reachable.
 - Turns store the speaker's name, not just a role. A transcript outlives its session, so
   deriving "who said this" from live state made every reopened NPC line anonymous.
+- **Best-effort must not mean silent.** `EndScene` used to discard the chronicle error and log
+  only successful passes, so a scene that closed without being remembered looked identical to
+  one that was — the reported symptom was "nothing happens", and the player had clicked four
+  times. Failures are logged to `chronicle_log` too, and `SceneReport` tells the UI which
+  happened. Any long backend step needs its own visible state: the queue's `turn.state` alone
+  described it as "Rolling…".

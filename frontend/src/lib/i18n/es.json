@@ -231,5 +231,12 @@
   "tick.reveal": "Enséñamelo igualmente",
   "tick.hide": "Ocultar",
   "tick.spoiler": "Solo tú puedes ver esto. Tu personaje no sabe nada de ello.",
-  "tick.skipped": "{n} omitidos"
+  "tick.skipped": "{n} omitidos",
+  "play.endingScene": "Terminando la escena y anotándola…",
+  "play.sceneEnded": "Escena terminada. Se recordaron {n} cosas.",
+  "play.sceneEndedEmpty": "Escena terminada. No pasó nada que valga la pena recordar.",
+  "play.sceneEndedFailed": "La escena terminó, pero no se pudo recordar.",
+  "play.showRecorded": "Qué se recordó",
+  "play.hideRecorded": "Ocultar",
+  "play.dismiss": "Descartar"
 }

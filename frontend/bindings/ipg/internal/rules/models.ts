@@ -40,15 +40,6 @@ export enum Scope {
     $zero = "",
 
     /**
-     * DefaultScope is the lifetime given to a condition the catalog does not know.
-     * 
-     * Scene rather than exchange or until-healed: an invented condition that vanished instantly
-     * would never matter, and one that persisted forever would accumulate unremovable state from
-     * a slug nobody chose deliberately.
-     */
-    DefaultScope = "scene",
-
-    /**
      * ScopeExchange lasts until the end of the current exchange — off-balance, winded.
      */
     ScopeExchange = "exchange",
@@ -72,6 +63,15 @@ export enum Scope {
      * ScopePermanent never expires — character traits, training.
      */
     ScopePermanent = "permanent",
+
+    /**
+     * DefaultScope is the lifetime given to a condition the catalog does not know.
+     * 
+     * Scene rather than exchange or until-healed: an invented condition that vanished instantly
+     * would never matter, and one that persisted forever would accumulate unremovable state from
+     * a slug nobody chose deliberately.
+     */
+    DefaultScope = "scene",
 };
 
 /**

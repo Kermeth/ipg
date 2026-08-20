@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Events } from '@wailsio/runtime';
   import { SessionService } from '../../bindings/ipg';
-  import type { PlayView } from '../../bindings/ipg/models';
+  import type { PlayView, SceneReport } from '../../bindings/ipg/models';
   import type { Turn } from '../../bindings/ipg/internal/store/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
@@ -24,9 +24,15 @@
   // Who is answering this turn: an NPC's name, or empty for the Narrator.
   let speaker = $state('');
 
+  // Ending a scene runs the chronicler, which takes ten seconds or more and changes nothing
+  // visible in the transcript. Without its own state the button looked dead.
+  let endingScene = $state(false);
+  let sceneReport = $state<SceneReport | null>(null);
+  let showRecorded = $state(false);
+
   let transcriptEl: HTMLDivElement | undefined = $state();
 
-  const busy = $derived(turnState !== 'idle');
+  const busy = $derived(turnState !== 'idle' || endingScene);
 
   $effect(() => {
     const id = campaignId;
@@ -125,12 +131,19 @@
 
   async function endScene() {
     if (!confirm(t('play.confirmEndScene'))) return;
+    endingScene = true;
+    sceneReport = null;
+    showRecorded = false;
+    errorCode = '';
     try {
-      const v = await SessionService.EndScene(campaignId);
-      view = v;
-      turns = v.turns ?? [];
+      const report = await SessionService.EndScene(campaignId);
+      sceneReport = report;
+      view = report.view;
+      turns = report.view.turns ?? [];
     } catch (e) {
       errorCode = codeOf(e);
+    } finally {
+      endingScene = false;
     }
   }
 
@@ -192,6 +205,37 @@
       <p class="thinking">{roll ? t('play.narrating') : t('play.checking')}</p>
     {/if}
   </div>
+
+  {#if endingScene}
+    <p class="notice working">{t('play.endingScene')}</p>
+  {:else if sceneReport}
+    <div class="notice" class:bad={!!sceneReport.errorCode}>
+      <span>
+        {#if sceneReport.errorCode}
+          {t('play.sceneEndedFailed')} {tError(sceneReport.errorCode)}
+        {:else if (sceneReport.recorded ?? []).length === 0}
+          {t('play.sceneEndedEmpty')}
+        {:else}
+          {t('play.sceneEnded', { n: (sceneReport.recorded ?? []).length })}
+        {/if}
+      </span>
+      <div class="notice-actions">
+        {#if (sceneReport.recorded ?? []).length > 0}
+          <button class="link" onclick={() => (showRecorded = !showRecorded)}>
+            {showRecorded ? t('play.hideRecorded') : t('play.showRecorded')}
+          </button>
+        {/if}
+        <button class="link" onclick={() => (sceneReport = null)}>{t('play.dismiss')}</button>
+      </div>
+    </div>
+    {#if showRecorded}
+      <ul class="recorded">
+        {#each sceneReport.recorded ?? [] as line, i (i)}
+          <li>{line}</li>
+        {/each}
+      </ul>
+    {/if}
+  {/if}
 
   <form class="composer" onsubmit={submit}>
     <textarea
@@ -297,6 +341,44 @@
     font-size: 0.82rem;
     color: var(--fg);
     overflow-x: auto;
+  }
+
+  .notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0.8rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    border-radius: 8px;
+    background: var(--bg-input);
+    font-size: 0.88rem;
+  }
+
+  .notice.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); color: var(--bad); }
+  .notice.working { color: var(--fg-muted); }
+  .notice-actions { display: flex; gap: 0.5rem; flex: none; }
+
+  .notice button.link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.82rem;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .recorded {
+    margin: 0;
+    padding-inline-start: 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--fg-muted);
   }
 
   .composer { display: flex; flex-direction: column; gap: 0.5rem; }

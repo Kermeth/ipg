@@ -134,6 +134,27 @@ export interface PlayView {
 }
 
 /**
+ * SceneReport is what ending a scene actually did.
+ * 
+ * Recorded and ErrorCode both exist because the chronicle pass is best-effort: the scene
+ * closes either way, and the player is entitled to know which happened. Reporting nothing at
+ * all is what made this look broken — a 12-second silence followed by an unchanged screen.
+ */
+export interface SceneReport {
+    "view": PlayView;
+
+    /**
+     * Recorded lists what the chronicler wrote, in the order it landed.
+     */
+    "recorded": string[] | null;
+
+    /**
+     * ErrorCode is set when the pass failed or was skipped; the scene still closed.
+     */
+    "errorCode": string;
+}
+
+/**
  * Settings is the app-level configuration surfaced to the UI.
  */
 export interface Settings {

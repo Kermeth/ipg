@@ -44,7 +44,7 @@ export function AdvanceWorld(campaignID: string, elapsed: string): $CancellableP
  * player waiting on bookkeeping is a player watching a spinner. It shares the same queue, so
  * it can never overlap a turn.
  */
-export function EndScene(campaignID: string): $CancellablePromise<$models.PlayView> {
+export function EndScene(campaignID: string): $CancellablePromise<$models.SceneReport> {
     return $Call.ByID(768897790, campaignID);
 }
 

@@ -231,5 +231,12 @@
   "tick.reveal": "Show me anyway",
   "tick.hide": "Hide",
   "tick.spoiler": "Only you can see this. Your character does not know any of it.",
-  "tick.skipped": "{n} skipped"
+  "tick.skipped": "{n} skipped",
+  "play.endingScene": "Ending the scene and writing it down…",
+  "play.sceneEnded": "Scene ended. {n} things were remembered.",
+  "play.sceneEndedEmpty": "Scene ended. Nothing happened in it worth remembering.",
+  "play.sceneEndedFailed": "Scene ended, but it was not remembered.",
+  "play.showRecorded": "What was remembered",
+  "play.hideRecorded": "Hide",
+  "play.dismiss": "Dismiss"
 }
