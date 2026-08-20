@@ -5,6 +5,7 @@
   import { Scope } from '../../bindings/ipg/internal/rules/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
+  import PortraitPicker from './PortraitPicker.svelte';
 
   let { campaignId, onBack }: { campaignId: string; onBack: () => void } = $props();
 
@@ -15,6 +16,9 @@
 
   let newTrait = $state('');
   let newPolarity = $state(1);
+
+  let languages = $state<string[]>([]);
+  let campaignSavedAt = $state(0);
 
   $effect(() => {
     // Re-runs if the caller switches campaigns without unmounting.
@@ -33,6 +37,30 @@
   // what has happened to them.
   const traits = $derived((sheet?.tags ?? []).filter((tg) => tg.scope === Scope.ScopePermanent));
   const conditions = $derived((sheet?.tags ?? []).filter((tg) => tg.scope !== Scope.ScopePermanent));
+
+  $effect(() => {
+    void (async () => {
+      try {
+        languages = (await CampaignService.Languages()) ?? [];
+      } catch {
+        // The selector falls back to whatever the campaign already uses.
+      }
+    })();
+  });
+
+  async function saveCampaign() {
+    if (!sheet) return;
+    busy = true;
+    try {
+      await CampaignService.SaveCampaign(sheet.campaign);
+      campaignSavedAt = Date.now();
+      errorCode = '';
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   async function save() {
     if (!sheet) return;
@@ -103,7 +131,51 @@
     <h2>{sheet.campaign.name}</h2>
 
     <div class="card">
+      <h3>{t('sheet.campaign')}</h3>
+
+      <label class="field">
+        <span class="label">{t('sheet.campaignName')}</span>
+        <input bind:value={sheet.campaign.name} />
+      </label>
+
+      <label class="field">
+        <span class="label">{t('sheet.brief')}</span>
+        <textarea bind:value={sheet.campaign.brief} rows="3"></textarea>
+      </label>
+      <p class="hint">{t('sheet.briefHint')}</p>
+
+      <label class="field">
+        <span class="label">{t('sheet.narrativeLang')}</span>
+        <select bind:value={sheet.campaign.narrativeLang}>
+          {#each languages as code (code)}
+            <option value={code}>{t(`lang.${code}`)}</option>
+          {/each}
+        </select>
+      </label>
+      <!-- Said plainly rather than prevented: the memory store is written in this language
+           and is never rewritten, so switching leaves it bilingual. -->
+      <p class="hint warn">{t('sheet.narrativeLangWarning')}</p>
+
+      <div class="actions">
+        <button onclick={saveCampaign} disabled={busy}>{t('sheet.saveCampaign')}</button>
+        {#if campaignSavedAt}<span class="saved">{t('sheet.saved')}</span>{/if}
+      </div>
+    </div>
+
+    <div class="card">
       <h3>{t('sheet.title')}</h3>
+
+      <PortraitPicker
+        characterId={sheet.character.id}
+        name={sheet.character.name}
+        version={sheet.character.portraitVersion}
+        hasPortrait={sheet.character.hasPortrait}
+        onchange={(v) => {
+          if (!sheet) return;
+          sheet.character.portraitVersion = v;
+          sheet.character.hasPortrait = v > 0;
+        }}
+      />
 
       <label class="field">
         <span class="label">{t('sheet.name')}</span>
@@ -165,6 +237,9 @@
               <span class="sign">{sign(tag)}</span>
               <span class="tag-label">{tag.label}</span>
               <span class="scope">{t(`scope.${tag.scope}`)}</span>
+              <button class="x" onclick={() => removeTrait(tag.slug)} disabled={busy}
+                      aria-label={t('sheet.clearCondition')}
+                      title={t('sheet.clearCondition')}>×</button>
             </li>
           {/each}
         </ul>
@@ -199,6 +274,8 @@
   .field { display: flex; flex-direction: column; gap: 0.4rem; }
   .label { font-size: 0.85rem; font-weight: 600; color: var(--fg-muted); }
   .hint { margin: 0; font-size: 0.82rem; color: var(--fg-faint); line-height: 1.45; }
+  /* A consequence the player cannot undo deserves more than the usual grey. */
+  .hint.warn { color: color-mix(in srgb, var(--bad) 55%, var(--fg-muted)); }
   .empty { margin: 0; color: var(--fg-muted); font-size: 0.9rem; }
 
   input, textarea, select {

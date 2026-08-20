@@ -20,6 +20,12 @@ const (
 	CodeBusy              = "ERR_BUSY"
 	CodeNoModel           = "ERR_NO_MODEL"
 	CodeInternal          = "ERR_INTERNAL"
+	// CodeImageUnreadable covers anything a portrait cannot be made from: not an image,
+	// a format with no decoder, or a file too large to decode safely.
+	CodeImageUnreadable = "ERR_IMAGE_UNREADABLE"
+	// CodeNothingToRetry means the last thing in the transcript is not a reply that could
+	// be written again.
+	CodeNothingToRetry = "ERR_NOTHING_TO_RETRY"
 )
 
 // AllCodes lists every code. Kept in sync by TestCatalogsCoverEveryErrorCode, which fails
@@ -37,6 +43,8 @@ func AllCodes() []string {
 		CodeBusy,
 		CodeNoModel,
 		CodeInternal,
+		CodeImageUnreadable,
+		CodeNothingToRetry,
 	}
 }
 

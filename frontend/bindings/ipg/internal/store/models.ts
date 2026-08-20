@@ -41,6 +41,14 @@ export interface Character {
     "kind": string;
     "persona": string;
     "voice": string;
+
+    /**
+     * HasPortrait and PortraitVersion travel with every character; the image itself never
+     * does. Portraits are fetched one at a time and cached by id+version, so a list of the
+     * cast stays a few hundred bytes rather than a few hundred kilobytes.
+     */
+    "hasPortrait": boolean;
+    "portraitVersion": number;
 }
 
 /**
@@ -168,6 +176,15 @@ export interface Turn {
     "speaker": string;
     "content": string;
     "tokens": number;
+
+    /**
+     * Outcome is the roll readout that produced this reply, empty when no dice were thrown.
+     * 
+     * Stored rather than recomputed: rolls derive from (seed, turn) and resolving a check
+     * applies tags as it goes, so re-deriving it later would change the dice and apply the
+     * consequences a second time.
+     */
+    "outcome": string;
 }
 
 /**

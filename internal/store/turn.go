@@ -28,6 +28,12 @@ type Turn struct {
 	Speaker string `json:"speaker"`
 	Content string `json:"content"`
 	Tokens  int    `json:"tokens"`
+	// Outcome is the roll readout that produced this reply, empty when no dice were thrown.
+	//
+	// Stored rather than recomputed: rolls derive from (seed, turn) and resolving a check
+	// applies tags as it goes, so re-deriving it later would change the dice and apply the
+	// consequences a second time.
+	Outcome string `json:"outcome"`
 }
 
 // Scene groups turns and bounds tag expiry.
@@ -93,7 +99,7 @@ func (s *Store) EndScene(ctx context.Context, campaignID string) error {
 //
 // Both happen in one transaction: the counter seeds the RNG for every roll, so a turn that
 // landed without advancing it would replay the previous turn's dice.
-func (s *Store) AppendTurn(ctx context.Context, campaignID, sceneID, role, speaker, content string, tokens int) (Turn, error) {
+func (s *Store) AppendTurn(ctx context.Context, campaignID, sceneID, role, speaker, content, outcome string, tokens int) (Turn, error) {
 	content = strings.TrimSpace(content)
 	if content == "" {
 		return Turn{}, fmt.Errorf("turn content is empty")
@@ -119,9 +125,10 @@ func (s *Store) AppendTurn(ctx context.Context, campaignID, sceneID, role, speak
 	}
 
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO turns (id, campaign_id, scene_id, idx, role, speaker, content, tokens)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, campaignID, nullable(sceneID), idx, role, strings.TrimSpace(speaker), content, tokens); err != nil {
+		`INSERT INTO turns (id, campaign_id, scene_id, idx, role, speaker, content, outcome, tokens)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, campaignID, nullable(sceneID), idx, role, strings.TrimSpace(speaker), content,
+		strings.TrimSpace(outcome), tokens); err != nil {
 		return Turn{}, fmt.Errorf("inserting turn: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -135,8 +142,26 @@ func (s *Store) AppendTurn(ctx context.Context, campaignID, sceneID, role, speak
 	return Turn{
 		ID: id, CampaignID: campaignID, SceneID: sceneID,
 		Idx: idx, Role: role, Speaker: strings.TrimSpace(speaker),
-		Content: content, Tokens: tokens,
+		Content: content, Outcome: strings.TrimSpace(outcome), Tokens: tokens,
 	}, nil
+}
+
+// DeleteTurn removes one turn.
+//
+// The campaign's turn counter is deliberately NOT rewound. Rolls derive from (seed, turn), so
+// reusing a turn number would mean two different generations sharing one point in the
+// sequence, and tag lifetimes are measured against the same counter. A gap in idx costs
+// nothing: every read orders by it rather than counting.
+func (s *Store) DeleteTurn(ctx context.Context, campaignID, turnID string) error {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM turns WHERE id = ? AND campaign_id = ?`, turnID, campaignID)
+	if err != nil {
+		return fmt.Errorf("deleting turn: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // RecentTurns returns the last n turns in chronological order — the shape a prompt needs.
@@ -145,7 +170,7 @@ func (s *Store) RecentTurns(ctx context.Context, campaignID string, n int) ([]Tu
 		return []Turn{}, nil
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, tokens
+		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, tokens
 		 FROM turns WHERE campaign_id = ?
 		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, n)
 	if err != nil {
@@ -156,7 +181,8 @@ func (s *Store) RecentTurns(ctx context.Context, campaignID string, n int) ([]Tu
 	out := []Turn{}
 	for rows.Next() {
 		var t Turn
-		if err := rows.Scan(&t.ID, &t.CampaignID, &t.SceneID, &t.Idx, &t.Role, &t.Speaker, &t.Content, &t.Tokens); err != nil {
+		if err := rows.Scan(&t.ID, &t.CampaignID, &t.SceneID, &t.Idx, &t.Role, &t.Speaker,
+			&t.Content, &t.Outcome, &t.Tokens); err != nil {
 			return nil, fmt.Errorf("scanning turn: %w", err)
 		}
 		out = append(out, t)

@@ -6,6 +6,7 @@
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import TimePasses from './TimePasses.svelte';
+  import Avatar from './Avatar.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
@@ -32,7 +33,55 @@
 
   let transcriptEl: HTMLDivElement | undefined = $state();
 
+  // "Let time pass" used to sit permanently under the composer, where it competed with the
+  // thing the player actually types into. It is a deliberate act, so it gets a deliberate
+  // reveal instead.
+  let showTime = $state(false);
+
+  // Who the next line is aimed at, by name. Empty means "let the router decide", which is
+  // the behaviour that existed before and is still right most of the time.
+  let addressing = $state('');
+
   const busy = $derived(turnState !== 'idle' || endingScene);
+
+  // There is something to rewrite only once a reply has landed: a transcript ending in the
+  // player's own line is still waiting for its answer.
+  const canRetry = $derived(turns.length >= 2 && turns[turns.length - 1].role !== 'player');
+
+  const cast = $derived(view?.cast ?? []);
+  const player = $derived(cast.find((c) => c.kind === 'pc'));
+
+  // Turns record a speaker's NAME, not their id, so drawing a face means resolving the name
+  // back to a character. Matching is case-insensitive because the name was echoed by a model
+  // at the time the turn was written.
+  function castByName(name: string) {
+    const wanted = name.trim().toLowerCase();
+    if (!wanted) return undefined;
+    return cast.find((c) => c.name.trim().toLowerCase() === wanted);
+  }
+
+  // Aim at someone by clicking their face. Clicking the same face again releases them,
+  // so the control is its own undo.
+  function aimAt(name: string) {
+    if (!name) return;
+    addressing = addressing.toLowerCase() === name.toLowerCase() ? '' : name;
+  }
+
+  // @Name in the text does the same thing for anyone who would rather not reach for the
+  // mouse. Resolution happens here, where the cast list already is, so the backend has one
+  // way of being told and not two. The mention stays in the sentence: it reads naturally in
+  // the transcript, and stripping it would edit what the player said.
+  function mentioned(text: string): string {
+    const at = text.matchAll(/@([\p{L}\p{N}'\-]+(?:\s+[\p{L}\p{N}'\-]+)?)/gu);
+    for (const m of at) {
+      const whole = castByName(m[1]);
+      if (whole && whole.kind !== 'pc') return whole.name;
+      // "@Torvin the smith" should still find Torvin, so try the first word alone.
+      const first = castByName(m[1].split(/\s+/)[0]);
+      if (first && first.kind !== 'pc') return first.name;
+    }
+    return '';
+  }
 
   $effect(() => {
     const id = campaignId;
@@ -88,9 +137,13 @@
     const text = input.trim();
     if (!text || busy) return;
 
+    // A face clicked beats an @mention: it is the more deliberate of the two.
+    const target = addressing || mentioned(text);
+
     // Show the player's line immediately; the backend records it before generating too.
     turns = [...turns, { role: 'player', content: text, id: `local-${Date.now()}` } as Turn];
     input = '';
+    addressing = '';
     streaming = '';
     roll = '';
     speaker = '';
@@ -98,7 +151,7 @@
     scrollToEnd();
 
     try {
-      await SessionService.Submit(campaignId, text);
+      await SessionService.Submit(campaignId, text, target);
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
@@ -106,8 +159,27 @@
       // what was actually persisted, including a partial reply kept after an abort.
       await refresh();
       streaming = '';
-      // The roll stays on screen until the next submission, so it can be read after the
-      // narration lands rather than vanishing with the stream.
+      // The persisted turn now carries the outcome itself, so the transient copy would be a
+      // second rendering of the same roll.
+      roll = '';
+    }
+  }
+
+  // Writing the last reply again. The engine keeps the outcome it already decided, so this
+  // changes the prose and nothing else — it is not a way to fish for a better roll.
+  async function retry() {
+    if (busy || !canRetry) return;
+    streaming = '';
+    errorCode = '';
+    sceneReport = null;
+    try {
+      await SessionService.Retry(campaignId);
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      await refresh();
+      streaming = '';
+      roll = '';
     }
   }
 
@@ -163,10 +235,19 @@
 </script>
 
 <section class="play">
-  {#if view && !view.status.connected}
-    <p class="banner">{view.status.errorCode ? tError(view.status.errorCode) : t('play.disconnected')}</p>
-  {:else if view}
-    <p class="model">{t('play.model', { model: view.status.model })}</p>
+  <div class="topbar">
+    {#if view && !view.status.connected}
+      <p class="banner">{view.status.errorCode ? tError(view.status.errorCode) : t('play.disconnected')}</p>
+    {:else if view}
+      <p class="model">{t('play.model', { model: view.status.model })}</p>
+    {/if}
+    <button class="link" onclick={() => (showTime = !showTime)}>
+      {showTime ? t('tick.hide') : t('tick.title')}
+    </button>
+  </div>
+
+  {#if showTime}
+    <TimePasses {campaignId} onDone={refresh} />
   {/if}
 
   {#if errorCode}
@@ -179,13 +260,28 @@
     {/if}
 
     {#each turns as turn (turn.id)}
+      {@const who = turn.role === 'npc' ? castByName(turn.speaker) : turn.role === 'player' ? player : undefined}
       <article class="turn {turn.role}">
-        <span class="who">
-          {#if turn.role === 'player'}{t('play.you')}
-          {:else if turn.role === 'npc'}{speakerFor(turn)}
-          {:else}{t('play.narrator')}{/if}
-        </span>
-        <p>{turn.content}</p>
+        <Avatar
+          characterId={who?.id ?? ''}
+          version={who?.portraitVersion ?? 0}
+          name={who?.name ?? (turn.role === 'npc' ? speakerFor(turn) : '')}
+          narrator={turn.role !== 'player' && turn.role !== 'npc'}
+          onclick={turn.role === 'npc' && who ? () => aimAt(who.name) : undefined}
+        />
+        <div class="body">
+          <span class="who">
+            {#if turn.role === 'player'}{t('play.you')}
+            {:else if turn.role === 'npc'}{speakerFor(turn)}
+            {:else}{t('play.narrator')}{/if}
+          </span>
+          {#if turn.outcome}
+            <!-- The arithmetic stays attached to the reply it produced, so it is still there
+                 when the campaign is reopened rather than living only in the live event. -->
+            <code class="outcome">{turn.outcome}</code>
+          {/if}
+          <p>{turn.content}</p>
+        </div>
       </article>
     {/each}
 
@@ -197,9 +293,18 @@
     {/if}
 
     {#if streaming}
+      {@const live = speaker ? castByName(speaker) : undefined}
       <article class="turn narrator live">
-        <span class="who">{speaker || t('play.narrator')}</span>
-        <p>{streaming}</p>
+        <Avatar
+          characterId={live?.id ?? ''}
+          version={live?.portraitVersion ?? 0}
+          name={live?.name ?? speaker}
+          narrator={!speaker}
+        />
+        <div class="body">
+          <span class="who">{speaker || t('play.narrator')}</span>
+          <p>{streaming}</p>
+        </div>
       </article>
     {:else if turnState === 'thinking'}
       <p class="thinking">{roll ? t('play.narrating') : t('play.checking')}</p>
@@ -237,6 +342,20 @@
     {/if}
   {/if}
 
+  {#if addressing}
+    {@const who = castByName(addressing)}
+    <div class="addressing">
+      <Avatar
+        characterId={who?.id ?? ''}
+        version={who?.portraitVersion ?? 0}
+        name={addressing}
+        size="sm"
+      />
+      <span>{t('play.addressing', { name: addressing })}</span>
+      <button class="link" onclick={() => (addressing = '')}>{t('play.addressingClear')}</button>
+    </div>
+  {/if}
+
   <form class="composer" onsubmit={submit}>
     <textarea
       bind:value={input}
@@ -251,14 +370,21 @@
       {:else}
         <button type="submit" disabled={!input.trim()}>{t('play.send')}</button>
       {/if}
+      <button
+        type="button"
+        class="ghost"
+        onclick={retry}
+        disabled={busy || !canRetry}
+        title={t('play.retryHint')}
+      >
+        {t('play.retry')}
+      </button>
       <button type="button" class="ghost" onclick={endScene} disabled={busy}>
         {t('play.endScene')}
       </button>
     </div>
   </form>
   <p class="hint">{t('play.endSceneHint')}</p>
-
-  <TimePasses {campaignId} onDone={refresh} />
 </section>
 
 <style>
@@ -278,6 +404,14 @@
     font-size: 0.88rem;
     color: var(--bad);
   }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .topbar .banner { flex: 1; }
 
   .model { margin: 0; font-size: 0.78rem; color: var(--fg-faint); }
   .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
@@ -299,8 +433,16 @@
     --wails-draggable: no-drag;
   }
 
-  .turn { display: flex; flex-direction: column; gap: 0.2rem; }
-  .turn p { margin: 0; line-height: 1.6; white-space: pre-wrap; }
+  /* Face beside the words: the avatar column is fixed, the body takes the rest. minmax(0,1fr)
+     rather than 1fr so a long unbroken word cannot push the column wider than the panel. */
+  .turn {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0.7rem;
+  }
+  .body { display: flex; flex-direction: column; gap: 0.2rem; min-inline-size: 0; }
+  .turn p { margin: 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 
   .who {
     font-size: 0.72rem;
@@ -324,6 +466,20 @@
   @keyframes blink { to { visibility: hidden; } }
 
   .thinking { margin: 0; font-size: 0.88rem; color: var(--fg-faint); }
+
+  .outcome {
+    align-self: flex-start;
+    font-size: 0.78rem;
+    color: color-mix(in srgb, var(--accent) 70%, var(--fg-muted));
+  }
+
+  .addressing {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+    color: var(--fg-muted);
+  }
 
   /* The arithmetic, shown plainly: a tag system nobody can see is not worth having. */
   .roll {
@@ -359,7 +515,8 @@
   .notice.working { color: var(--fg-muted); }
   .notice-actions { display: flex; gap: 0.5rem; flex: none; }
 
-  .notice button.link {
+  /* Shared by the scene-report actions and the "let time pass" toggle in the top bar. */
+  button.link {
     padding: 0;
     border: 0;
     background: none;

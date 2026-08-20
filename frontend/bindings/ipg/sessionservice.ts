@@ -49,14 +49,30 @@ export function EndScene(campaignID: string): $CancellablePromise<$models.SceneR
 }
 
 /**
+ * Retry writes the last reply again, with the same dice.
+ * 
+ * The outcome is reused verbatim from the stored turn rather than resolved afresh. That is
+ * not only so the numbers match: resolveCheck APPLIES its consequences as it runs, so a
+ * second pass would wound the same target twice. Nothing here rolls, and nothing here
+ * re-runs a check.
+ */
+export function Retry(campaignID: string): $CancellablePromise<store$0.Turn> {
+    return $Call.ByID(2840224005, campaignID);
+}
+
+/**
  * Submit runs one turn: record the player's input, stream the Narrator's reply, record it.
  * 
  * Narration streams over EventNarrationDelta rather than being returned, so the first words
  * reach the screen while the rest is still generating — on local hardware that is the
  * difference between a responsive game and a progress bar.
+ * 
+ * addressee names a character the player is deliberately speaking to, and is empty when they
+ * are not. It overrides routing entirely rather than nudging it: the player pointing at
+ * someone is a fact, not a hint, and a classifier is not entitled to overrule it.
  */
-export function Submit(campaignID: string, input: string): $CancellablePromise<store$0.Turn> {
-    return $Call.ByID(1886221937, campaignID, input);
+export function Submit(campaignID: string, input: string, addressee: string): $CancellablePromise<store$0.Turn> {
+    return $Call.ByID(1886221937, campaignID, input, addressee);
 }
 
 /**

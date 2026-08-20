@@ -178,6 +178,10 @@ internal/apperr    stable error codes crossing the Go/JS boundary
 internal/store     SQLite (modernc.org/sqlite, pure Go); schema.sql is embedded
 internal/kobold    KoboldCpp client: Generate, Stream (SSE), Abort, TokenCount, Health
 internal/i18n      no runtime code — only the test guarding the frontend catalogs
+internal/portrait  image normalisation: decode, centre-crop, 256px, JPEG. Pure, like rules
+                   and canon. Portraits reach the UI as data URIs, NOT as an asset route:
+                   under `wails3 dev` the webview is served by Vite, so a Go route would
+                   exist in a packaged build and not where it would be worked on.
 ```
 
 `main` opens the store and passes it to services; it owns closing it. Failure to open the
@@ -249,7 +253,20 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
   the same queue as turns, so it cannot overlap play, and it is best-effort: a scene must
   always be closable even with no model reachable.
 - Turns store the speaker's name, not just a role. A transcript outlives its session, so
-  deriving "who said this" from live state made every reopened NPC line anonymous.
+  deriving "who said this" from live state made every reopened NPC line anonymous. They store
+  the roll readout for the same reason — and because **retry depends on it**.
+- **Retry must never re-run the check.** `resolveCheck` calls `ApplyEffects`, so resolving a
+  second time would not only reroll the dice, it would apply the turn's consequences again —
+  one sword blow wounding a bandit twice. `Retry` reuses `turns.outcome` verbatim and
+  regenerates prose only. It also generates BEFORE deleting the old reply, so an unreachable
+  model cannot destroy the text the player asked to improve.
+- **A deleted turn does not rewind `turn_counter`.** Reusing a turn number would put two
+  different generations at the same `(seed, turn)` point, and tag lifetimes are measured
+  against the same counter. Gaps in `idx` cost nothing: every read orders by it.
+- **The player pointing at someone overrules the router.** `Submit`'s `addressee` skips
+  `Router.Route` entirely rather than hinting to it — and saves the ~1s routing call. The
+  frontend resolves both the clicked portrait and `@Name` against `PlayView.Cast`, so the
+  backend has one way of being told, not two.
 - **Best-effort must not mean silent.** `EndScene` used to discard the chronicle error and log
   only successful passes, so a scene that closed without being remembered looked identical to
   one that was — the reported symptom was "nothing happens", and the player had clicked four

@@ -4,6 +4,7 @@ go 1.25.0
 
 require (
 	github.com/wailsapp/wails/v3 v3.0.0-beta.10
+	golang.org/x/image v0.41.0
 	modernc.org/sqlite v1.57.0
 )
 

@@ -59,10 +59,25 @@ export function List(): $CancellablePromise<store$0.Campaign[] | null> {
 }
 
 /**
- * RemoveTrait retires a tag from the player character.
+ * RemoveTrait retires a tag from the player character — a trait or a condition alike.
+ * 
+ * Dated with the live turn counter rather than turn 0. During character creation the counter
+ * IS 0, so creation-time edits are unchanged; mid-campaign it means a condition cleared by
+ * hand is recorded as ending when it actually ended, instead of before the campaign began.
  */
 export function RemoveTrait(campaignID: string, slug: string): $CancellablePromise<rules$0.Tag[] | null> {
     return $Call.ByID(796550057, campaignID, slug);
+}
+
+/**
+ * SaveCampaign updates a campaign's name, brief and narrative language.
+ * 
+ * The language is allowed to change, with a warning shown by the UI: everything already
+ * recorded stays in the language it was written in, because machine-translating a campaign's
+ * memory would silently rewrite canon nobody asked to have rewritten.
+ */
+export function SaveCampaign(c: store$0.Campaign): $CancellablePromise<void> {
+    return $Call.ByID(1297514240, c);
 }
 
 /**

@@ -43,6 +43,18 @@ export interface CanonView {
 }
 
 /**
+ * CastEntry identifies one character to the play screen. Never their portrait: that is
+ * fetched once per character and cached, whereas this travels on every turn.
+ */
+export interface CastEntry {
+    "id": string;
+    "name": string;
+    "kind": string;
+    "hasPortrait": boolean;
+    "portraitVersion": number;
+}
+
+/**
  * CastMember is one NPC as the roster renders them: who they are, what they want, how they
  * feel, and what they carry.
  */
@@ -131,6 +143,15 @@ export interface PlayView {
     "state": string;
     "scene": store$0.Scene;
     "status": ConnectionState;
+
+    /**
+     * Cast is the player character and every NPC, names and ids only.
+     * 
+     * A turn records its speaker as a NAME (see store.Turn.Speaker), because the transcript
+     * outlives the session. To draw that speaker's face the screen needs a name-to-id map,
+     * and this is it. It is also what the player picks from when aiming a line at someone.
+     */
+    "cast": CastEntry[] | null;
 }
 
 /**

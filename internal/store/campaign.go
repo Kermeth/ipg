@@ -41,6 +41,11 @@ type Character struct {
 	Kind       string `json:"kind"`
 	Persona    string `json:"persona"`
 	Voice      string `json:"voice"`
+	// HasPortrait and PortraitVersion travel with every character; the image itself never
+	// does. Portraits are fetched one at a time and cached by id+version, so a list of the
+	// cast stays a few hundred bytes rather than a few hundred kilobytes.
+	HasPortrait     bool `json:"hasPortrait"`
+	PortraitVersion int  `json:"portraitVersion"`
 }
 
 // NewCampaign is the input for creating a campaign together with its player character.
@@ -182,12 +187,13 @@ func scanCampaign(sc scanner) (Campaign, error) {
 // PlayerCharacter returns the campaign's PC.
 func (s *Store) PlayerCharacter(ctx context.Context, campaignID string) (Character, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, campaign_id, name, kind, persona, voice
+		`SELECT id, campaign_id, name, kind, persona, voice, portrait_mime <> '', portrait_version
 		 FROM characters WHERE campaign_id = ? AND kind = ? ORDER BY id LIMIT 1`,
 		campaignID, KindPC)
 
 	var ch Character
-	err := row.Scan(&ch.ID, &ch.CampaignID, &ch.Name, &ch.Kind, &ch.Persona, &ch.Voice)
+	err := row.Scan(&ch.ID, &ch.CampaignID, &ch.Name, &ch.Kind, &ch.Persona, &ch.Voice,
+		&ch.HasPortrait, &ch.PortraitVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Character{}, ErrNotFound
 	}
@@ -195,6 +201,34 @@ func (s *Store) PlayerCharacter(ctx context.Context, campaignID string) (Charact
 		return Character{}, fmt.Errorf("loading player character: %w", err)
 	}
 	return ch, nil
+}
+
+// UpdateCampaign saves a campaign's editable fields.
+//
+// NarrativeLang is editable here despite being described at the type as fixed at creation.
+// It genuinely should not move casually — facts, episodes and summaries are already written
+// in the old language and are never rewritten, so a campaign that switches ends up with a
+// bilingual memory store. That is the caller's decision to present; storage refuses only what
+// is malformed.
+func (s *Store) UpdateCampaign(ctx context.Context, id, name, brief, narrativeLang string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("campaign name is empty")
+	}
+	lang := strings.TrimSpace(narrativeLang)
+	if lang == "" {
+		return fmt.Errorf("narrative language is empty")
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE campaigns SET name = ?, brief = ?, narrative_lang = ? WHERE id = ?`,
+		name, strings.TrimSpace(brief), lang, id)
+	if err != nil {
+		return fmt.Errorf("updating campaign: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // UpdateCharacter saves the editable fields of a character.

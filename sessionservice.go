@@ -40,6 +40,22 @@ type PlayView struct {
 	State    string          `json:"state"`
 	Scene    store.Scene     `json:"scene"`
 	Status   ConnectionState `json:"status"`
+	// Cast is the player character and every NPC, names and ids only.
+	//
+	// A turn records its speaker as a NAME (see store.Turn.Speaker), because the transcript
+	// outlives the session. To draw that speaker's face the screen needs a name-to-id map,
+	// and this is it. It is also what the player picks from when aiming a line at someone.
+	Cast []CastEntry `json:"cast"`
+}
+
+// CastEntry identifies one character to the play screen. Never their portrait: that is
+// fetched once per character and cached, whereas this travels on every turn.
+type CastEntry struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Kind            string `json:"kind"`
+	HasPortrait     bool   `json:"hasPortrait"`
+	PortraitVersion int    `json:"portraitVersion"`
 }
 
 // SceneReport is what ending a scene actually did.
@@ -138,7 +154,34 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 	return PlayView{
 		Campaign: c, Turns: turns, Scene: scene,
 		State: string(s.queueFor(campaignID).State()), Status: status,
+		Cast: s.castOf(ctx, campaignID),
 	}, nil
+}
+
+// castOf lists the player character and the NPCs for the play screen.
+//
+// Best-effort: a cast that fails to load costs faces and the ability to address someone by
+// clicking them, which must never be enough to stop the transcript rendering.
+func (s *SessionService) castOf(ctx context.Context, campaignID string) []CastEntry {
+	out := []CastEntry{}
+	if pc, err := s.st.PlayerCharacter(ctx, campaignID); err == nil {
+		out = append(out, entryFor(pc))
+	}
+	npcs, err := s.st.NPCs(ctx, campaignID)
+	if err != nil {
+		return out
+	}
+	for _, npc := range npcs {
+		out = append(out, entryFor(npc))
+	}
+	return out
+}
+
+func entryFor(ch store.Character) CastEntry {
+	return CastEntry{
+		ID: ch.ID, Name: ch.Name, Kind: ch.Kind,
+		HasPortrait: ch.HasPortrait, PortraitVersion: ch.PortraitVersion,
+	}
 }
 
 // Submit runs one turn: record the player's input, stream the Narrator's reply, record it.
@@ -146,7 +189,11 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 // Narration streams over EventNarrationDelta rather than being returned, so the first words
 // reach the screen while the rest is still generating — on local hardware that is the
 // difference between a responsive game and a progress bar.
-func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (store.Turn, error) {
+//
+// addressee names a character the player is deliberately speaking to, and is empty when they
+// are not. It overrides routing entirely rather than nudging it: the player pointing at
+// someone is a fact, not a hint, and a classifier is not entitled to overrule it.
+func (s *SessionService) Submit(ctx context.Context, campaignID, input, addressee string) (store.Turn, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
 		return store.Turn{}, apperr.New(apperr.CodeInvalidInput, "empty input")
@@ -165,7 +212,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 
 		// The player's turn is recorded before generation, so an aborted or failed
 		// narration still leaves what they said in the transcript.
-		if _, err := s.st.AppendTurn(runCtx, campaignID, scene.ID, store.RolePlayer, "", input, 0); err != nil {
+		if _, err := s.st.AppendTurn(runCtx, campaignID, scene.ID, store.RolePlayer, "", input, "", 0); err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
 
@@ -176,7 +223,15 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 		for _, n := range npcs {
 			names = append(names, n.Name)
 		}
-		decision, _ := agents.NewRouter(client).Route(runCtx, input, names)
+
+		var decision agents.Decision
+		if named, ok := findByName(npcs, addressee); ok {
+			// Skipping the router is not only about honouring the choice: it also removes
+			// the routing call from the turn, which is about a second on local hardware.
+			decision = agents.Decision{Kind: agents.KindNPCTalk, Target: named.Name}
+		} else {
+			decision, _ = agents.NewRouter(client).Route(runCtx, input, names)
+		}
 
 		if decision.Kind == agents.KindSkillCheck {
 			readout, err := s.resolveCheck(runCtx, campaignID, c, pc, input)
@@ -188,17 +243,6 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 				in.Outcome = readout
 				s.emit(EventRoll, readout)
 			}
-		}
-
-		var sb strings.Builder
-		q := s.queueFor(campaignID)
-		onChunk := func(chunk string) error {
-			if sb.Len() == 0 {
-				q.Streaming() // first fragment: the UI can drop its spinner
-			}
-			sb.WriteString(chunk)
-			s.emit(EventNarrationDelta, chunk)
-			return nil
 		}
 
 		// Decide who answers. If the router named an NPC we can actually load, they speak;
@@ -217,26 +261,17 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 			}
 		}
 
-		if npcIn != nil {
-			err = agents.NewNPC(client).Speak(runCtx, *npcIn, onChunk)
-		} else {
-			err = agents.NewNarrator(client).Narrate(runCtx, in, onChunk)
-		}
-
-		text := strings.TrimSpace(sb.String())
+		text, err := s.generate(runCtx, campaignID, in, npcIn)
 		if err != nil {
 			// Keep whatever streamed before an abort: half a paragraph the player already
 			// read must not vanish from the transcript.
 			if text != "" {
-				narration, _ = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, speakerName, text, 0)
+				narration, _ = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, speakerName, text, in.Outcome, 0)
 			}
 			return err
 		}
-		if text == "" {
-			return apperr.New(apperr.CodeKoboldBadResponse, "the model returned nothing")
-		}
 
-		narration, err = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, speakerName, text, 0)
+		narration, err = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, speakerName, text, in.Outcome, 0)
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
@@ -246,6 +281,126 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 		return narration, err
 	}
 	return narration, nil
+}
+
+// generate streams one reply and returns it, without persisting anything.
+//
+// Kept separate from storing the turn because the two callers want different things on
+// failure: a submitted turn keeps a partial reply, while a retry must leave the reply it was
+// going to replace exactly where it is. Deleting first and generating afterwards would mean
+// an unreachable model destroyed the text the player asked to improve.
+//
+// Returns whatever streamed before an error alongside that error, so the caller can decide.
+func (s *SessionService) generate(
+	ctx context.Context, campaignID string, in agents.NarratorInput, npcIn *agents.NPCInput,
+) (string, error) {
+	client := s.settings.koboldClient()
+	if client == nil {
+		return "", apperr.New(apperr.CodeNoModel, "no KoboldCpp endpoint configured")
+	}
+
+	var sb strings.Builder
+	q := s.queueFor(campaignID)
+	onChunk := func(chunk string) error {
+		if sb.Len() == 0 {
+			q.Streaming() // first fragment: the UI can drop its spinner
+		}
+		sb.WriteString(chunk)
+		s.emit(EventNarrationDelta, chunk)
+		return nil
+	}
+
+	var err error
+	if npcIn != nil {
+		err = agents.NewNPC(client).Speak(ctx, *npcIn, onChunk)
+	} else {
+		err = agents.NewNarrator(client).Narrate(ctx, in, onChunk)
+	}
+
+	text := strings.TrimSpace(sb.String())
+	if err != nil {
+		return text, err
+	}
+	if text == "" {
+		return "", apperr.New(apperr.CodeKoboldBadResponse, "the model returned nothing")
+	}
+	return text, nil
+}
+
+// Retry writes the last reply again, with the same dice.
+//
+// The outcome is reused verbatim from the stored turn rather than resolved afresh. That is
+// not only so the numbers match: resolveCheck APPLIES its consequences as it runs, so a
+// second pass would wound the same target twice. Nothing here rolls, and nothing here
+// re-runs a check.
+func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Turn, error) {
+	if client := s.settings.koboldClient(); client == nil {
+		return store.Turn{}, apperr.New(apperr.CodeNoModel, "no KoboldCpp endpoint configured")
+	}
+
+	var reply store.Turn
+	err := s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
+		recent, err := s.st.RecentTurns(runCtx, campaignID, 2)
+		if err != nil {
+			return apperr.Wrap(apperr.CodeStorage, err)
+		}
+		// Retrying needs a reply to redo and the line that prompted it. Anything else — an
+		// empty transcript, or a player line still waiting on an answer — has nothing to
+		// write again.
+		if len(recent) < 2 {
+			return apperr.New(apperr.CodeNothingToRetry, "not enough transcript")
+		}
+		prev, last := recent[0], recent[1]
+		if last.Role == store.RolePlayer || prev.Role != store.RolePlayer {
+			return apperr.New(apperr.CodeNothingToRetry, "the last turn is not a reply")
+		}
+
+		in, scene, c, pc, err := s.buildInput(runCtx, campaignID, prev.Content)
+		if err != nil {
+			return err
+		}
+		// The transcript still holds both turns, and buildInput read them into the history.
+		// The reply is what is being replaced, and the player's line is passed separately as
+		// the input, so neither belongs in the history the model sees.
+		if n := len(in.History); n >= 2 {
+			in.History = in.History[:n-2]
+		}
+		in.Outcome = last.Outcome
+		s.emit(EventRoll, last.Outcome)
+
+		speakerRole, speakerName := last.Role, last.Speaker
+		var npcIn *agents.NPCInput
+		if last.Role == store.RoleNPC {
+			npcs, _ := s.st.NPCs(runCtx, campaignID)
+			if npc, ok := findByName(npcs, last.Speaker); ok {
+				if built, buildErr := s.npcInput(runCtx, campaignID, c, pc, npc, in, prev.Content); buildErr == nil {
+					npcIn = &built
+					s.emit(EventSpeaker, npc.Name)
+				}
+			}
+			// The NPC has been deleted since they spoke. The Narrator answers rather than
+			// the line being reattributed to someone who no longer exists.
+			if npcIn == nil {
+				speakerRole, speakerName = store.RoleNarrator, ""
+			}
+		}
+
+		text, err := s.generate(runCtx, campaignID, in, npcIn)
+		if err != nil {
+			// The original reply is untouched, so an aborted or failed retry costs nothing.
+			return err
+		}
+
+		if err := s.st.DeleteTurn(runCtx, campaignID, last.ID); err != nil {
+			return apperr.Wrap(apperr.CodeStorage, err)
+		}
+		reply, err = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, speakerName, text, last.Outcome, 0)
+		if err != nil {
+			return apperr.Wrap(apperr.CodeStorage, err)
+		}
+		return nil
+	})
+	return reply, err
 }
 
 // buildInput assembles everything the Narrator sees for one turn.

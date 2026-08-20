@@ -3,6 +3,8 @@
   import type { CastView, CastMember, NPCInput } from '../../bindings/ipg/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
+  import Avatar from './Avatar.svelte';
+  import PortraitPicker from './PortraitPicker.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
@@ -40,6 +42,10 @@
     } as NPCInput;
   }
 
+  // The member currently open in the editor. A brand new NPC has no id yet, and therefore
+  // nothing to attach a portrait to until they are saved.
+  const editingMember = $derived((view?.members ?? []).find((m) => m.character.id === draft.id));
+
   $effect(() => {
     const id = campaignId;
     void (async () => {
@@ -66,6 +72,12 @@
     }
   }
 
+  // Reload after a portrait changes: the version lives on the character row, and the picker
+  // deliberately reports only that it changed rather than rewriting the view itself.
+  function refresh() {
+    void run(() => CastService.View(campaignId));
+  }
+
   async function save(event: Event) {
     event.preventDefault();
     if (await run(() => CastService.Save(draft))) editing = '';
@@ -89,6 +101,16 @@
 
   {#if editing}
     <form class="editor" onsubmit={save}>
+      {#if editingMember}
+        <PortraitPicker
+          characterId={editingMember.character.id}
+          name={editingMember.character.name}
+          version={editingMember.character.portraitVersion}
+          hasPortrait={editingMember.character.hasPortrait}
+          onchange={() => refresh()}
+        />
+      {/if}
+
       <div class="grid">
         <label class="field grow">
           <span class="label">{t('cast.name')}</span>
@@ -178,6 +200,11 @@
   {#each view?.members ?? [] as m (m.character.id)}
     <article class="card">
       <div class="meta">
+        <Avatar
+          characterId={m.character.id}
+          version={m.character.portraitVersion}
+          name={m.character.name}
+        />
         <strong>{m.character.name}</strong>
         <span class="badge feel" class:pos={m.state.disposition > 0} class:neg={m.state.disposition < 0}>
           {t(`disposition.${m.state.disposition}`)}

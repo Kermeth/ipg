@@ -98,6 +98,24 @@ func (s *CampaignService) Sheet(ctx context.Context, campaignID string) (Sheet, 
 	return Sheet{Campaign: c, Character: pc, Tags: tags}, nil
 }
 
+// SaveCampaign updates a campaign's name, brief and narrative language.
+//
+// The language is allowed to change, with a warning shown by the UI: everything already
+// recorded stays in the language it was written in, because machine-translating a campaign's
+// memory would silently rewrite canon nobody asked to have rewritten.
+func (s *CampaignService) SaveCampaign(ctx context.Context, c store.Campaign) error {
+	if strings.TrimSpace(c.Name) == "" {
+		return apperr.New(apperr.CodeInvalidInput, "campaign name is empty")
+	}
+	if !validNarrativeLang(c.NarrativeLang) {
+		return apperr.New(apperr.CodeInvalidInput, "unsupported language %q", c.NarrativeLang)
+	}
+	if err := s.st.UpdateCampaign(ctx, c.ID, c.Name, c.Brief, c.NarrativeLang); err != nil {
+		return codedStorageErr(err)
+	}
+	return nil
+}
+
 // SaveCharacter updates the player character's editable fields.
 func (s *CampaignService) SaveCharacter(ctx context.Context, ch store.Character) error {
 	if strings.TrimSpace(ch.Name) == "" {
@@ -138,14 +156,21 @@ func (s *CampaignService) AddTrait(ctx context.Context, in TraitInput) ([]rules.
 	return s.tagsFor(ctx, in.CampaignID, pc.ID)
 }
 
-// RemoveTrait retires a tag from the player character.
+// RemoveTrait retires a tag from the player character — a trait or a condition alike.
+//
+// Dated with the live turn counter rather than turn 0. During character creation the counter
+// IS 0, so creation-time edits are unchanged; mid-campaign it means a condition cleared by
+// hand is recorded as ending when it actually ended, instead of before the campaign began.
 func (s *CampaignService) RemoveTrait(ctx context.Context, campaignID, slug string) ([]rules.Tag, error) {
+	c, err := s.st.Campaign(ctx, campaignID)
+	if err != nil {
+		return nil, codedStorageErr(err)
+	}
 	pc, err := s.st.PlayerCharacter(ctx, campaignID)
 	if err != nil {
 		return nil, codedStorageErr(err)
 	}
-	// Turn 0: character creation happens before play begins.
-	if err := s.st.RemoveTag(ctx, campaignID, pc.ID, slug, 0); err != nil {
+	if err := s.st.RemoveTag(ctx, campaignID, pc.ID, slug, c.TurnCounter); err != nil {
 		return nil, codedStorageErr(err)
 	}
 	return s.tagsFor(ctx, campaignID, pc.ID)
