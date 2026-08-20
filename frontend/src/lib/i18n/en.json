@@ -164,5 +164,10 @@
   "play.you": "You",
   "play.narrator": "Narrator",
   "play.disconnected": "No model connected — open Settings to point ipg at KoboldCpp.",
-  "play.model": "Playing with {model}"
+  "play.model": "Playing with {model}",
+  "play.roll": "Roll",
+  "play.checking": "Rolling…",
+  "band.MISS": "Miss",
+  "band.PARTIAL": "Partial success",
+  "band.FULL": "Full success"
 }

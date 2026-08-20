@@ -17,6 +17,8 @@ func init() {
 	// gets a typed API. Narration streams token-by-token over narration.delta.
 	application.RegisterEvent[string]("narration.delta")
 	application.RegisterEvent[string]("turn.state")
+	// The resolved roll, rendered as its arithmetic so the player can see why it went that way.
+	application.RegisterEvent[string]("turn.roll")
 }
 
 func main() {

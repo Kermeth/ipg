@@ -164,5 +164,10 @@
   "play.you": "Tú",
   "play.narrator": "Narrador",
   "play.disconnected": "Sin modelo conectado: abre Ajustes para indicar dónde está KoboldCpp.",
-  "play.model": "Jugando con {model}"
+  "play.model": "Jugando con {model}",
+  "play.roll": "Tirada",
+  "play.checking": "Tirando…",
+  "band.MISS": "Fallo",
+  "band.PARTIAL": "Éxito parcial",
+  "band.FULL": "Éxito total"
 }

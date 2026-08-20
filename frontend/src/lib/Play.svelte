@@ -17,6 +17,9 @@
   // first words appear while the rest is still generating.
   let streaming = $state('');
   let turnState = $state('idle');
+  // The roll arrives before narration begins, so the player sees the arithmetic first and
+  // the prose describes a result they already know is honest.
+  let roll = $state('');
 
   let transcriptEl: HTMLDivElement | undefined = $state();
 
@@ -45,9 +48,14 @@
     const offState = Events.On('turn.state', (e: any) => {
       turnState = e.data;
     });
+    const offRoll = Events.On('turn.roll', (e: any) => {
+      roll = e.data ?? '';
+      scrollToEnd();
+    });
     return () => {
       offDelta?.();
       offState?.();
+      offRoll?.();
     };
   });
 
@@ -71,6 +79,7 @@
     turns = [...turns, { role: 'player', content: text, id: `local-${Date.now()}` } as Turn];
     input = '';
     streaming = '';
+    roll = '';
     errorCode = '';
     scrollToEnd();
 
@@ -83,6 +92,8 @@
       // what was actually persisted, including a partial reply kept after an abort.
       await refresh();
       streaming = '';
+      // The roll stays on screen until the next submission, so it can be read after the
+      // narration lands rather than vanishing with the stream.
     }
   }
 
@@ -147,13 +158,20 @@
       </article>
     {/each}
 
+    {#if roll}
+      <div class="roll">
+        <span class="who">{t('play.roll')}</span>
+        <code>{roll}</code>
+      </div>
+    {/if}
+
     {#if streaming}
       <article class="turn narrator live">
         <span class="who">{t('play.narrator')}</span>
         <p>{streaming}</p>
       </article>
     {:else if turnState === 'thinking'}
-      <p class="thinking">{t('play.thinking')}</p>
+      <p class="thinking">{roll ? t('play.narrating') : t('play.checking')}</p>
     {/if}
   </div>
 
@@ -242,6 +260,24 @@
   @keyframes blink { to { visibility: hidden; } }
 
   .thinking { margin: 0; font-size: 0.88rem; color: var(--fg-faint); }
+
+  /* The arithmetic, shown plainly: a tag system nobody can see is not worth having. */
+  .roll {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    border-radius: 8px;
+    background: var(--bg-input);
+  }
+
+  .roll code {
+    font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+    font-size: 0.82rem;
+    color: var(--fg);
+    overflow-x: auto;
+  }
 
   .composer { display: flex; flex-direction: column; gap: 0.5rem; }
 

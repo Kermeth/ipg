@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"sync"
 
@@ -25,6 +26,7 @@ const HistoryTurns = 12
 const (
 	EventNarrationDelta = "narration.delta"
 	EventTurnState      = "turn.state"
+	EventRoll           = "turn.roll"
 )
 
 // PlayView is the play screen's state.
@@ -139,7 +141,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 
 	var narration store.Turn
 	err := s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
-		in, scene, err := s.buildInput(runCtx, campaignID, input)
+		in, scene, c, pc, err := s.buildInput(runCtx, campaignID, input)
 		if err != nil {
 			return err
 		}
@@ -148,6 +150,22 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 		// narration still leaves what they said in the transcript.
 		if _, err := s.st.AppendTurn(runCtx, campaignID, scene.ID, store.RolePlayer, input, 0); err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
+		}
+
+		// Route first so only the agents that are needed run. A sequential server makes
+		// every avoidable call seconds of dead time.
+		kind, _ := agents.NewRouter(client).Route(runCtx, input)
+
+		if kind == agents.KindSkillCheck {
+			readout, err := s.resolveCheck(runCtx, campaignID, c, pc, input)
+			if err != nil {
+				// A failed check must not sink the turn: fall through and narrate, so the
+				// player gets prose rather than an error for an ordinary action.
+				s.emit(EventRoll, "")
+			} else {
+				in.Outcome = readout
+				s.emit(EventRoll, readout)
+			}
 		}
 
 		var sb strings.Builder
@@ -187,40 +205,40 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input string) (
 }
 
 // buildInput assembles everything the Narrator sees for one turn.
-func (s *SessionService) buildInput(ctx context.Context, campaignID, input string) (agents.NarratorInput, store.Scene, error) {
+func (s *SessionService) buildInput(ctx context.Context, campaignID, input string) (agents.NarratorInput, store.Scene, store.Campaign, store.Character, error) {
 	c, err := s.st.Campaign(ctx, campaignID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, codedStorageErr(err)
+		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, codedStorageErr(err)
 	}
 	pc, err := s.st.PlayerCharacter(ctx, campaignID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, codedStorageErr(err)
+		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, codedStorageErr(err)
 	}
 	scene, err := s.st.CurrentScene(ctx, campaignID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, apperr.Wrap(apperr.CodeStorage, err)
+		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	tags, err := s.st.ActiveTags(ctx, campaignID, pc.ID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, apperr.Wrap(apperr.CodeStorage, err)
+		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	history, err := s.st.RecentTurns(ctx, campaignID, HistoryTurns)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, apperr.Wrap(apperr.CodeStorage, err)
+		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
 	// Canon is rebuilt each turn so edits in the World tab take effect immediately.
 	worldRules, err := s.st.WorldRules(ctx, campaignID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, apperr.Wrap(apperr.CodeStorage, err)
+		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	factions, err := s.st.Factions(ctx, campaignID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, apperr.Wrap(apperr.CodeStorage, err)
+		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	block, err := canon.Build(entriesFor(worldRules, factions), CanonBudget, canon.Estimate)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, apperr.Wrap(apperr.CodeInternal, err)
+		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeInternal, err)
 	}
 
 	exchanges := make([]agents.Exchange, 0, len(history))
@@ -237,7 +255,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 		Tags:          tags,
 		History:       exchanges,
 		PlayerInput:   input,
-	}, scene, nil
+	}, scene, c, pc, nil
 }
 
 // Abort cancels the in-flight turn, both locally and at the server.
@@ -264,4 +282,103 @@ func (s *SessionService) EndScene(ctx context.Context, campaignID string) (PlayV
 		return PlayView{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	return s.View(ctx, campaignID)
+}
+
+// resolveCheck runs a skill check: ask the agent which tags apply and what each band costs,
+// roll, apply the winning branch, and return the readout for the Narrator.
+//
+// The agent commits to consequences for all three bands before the dice are rolled, so it
+// states the stakes without knowing the result. Go owns the arithmetic and the state change.
+func (s *SessionService) resolveCheck(
+	ctx context.Context, campaignID string, c store.Campaign, pc store.Character, input string,
+) (string, error) {
+	client := s.settings.koboldClient()
+	if client == nil {
+		return "", apperr.New(apperr.CodeNoModel, "no model")
+	}
+
+	actorTags, err := s.st.ActiveTags(ctx, campaignID, pc.ID)
+	if err != nil {
+		return "", apperr.Wrap(apperr.CodeStorage, err)
+	}
+	all, err := s.st.AllActiveTags(ctx, campaignID)
+	if err != nil {
+		return "", apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	// Everything in the campaign that is not the player character is a potential target.
+	byOwner := map[string][]rules.Tag{}
+	for _, t := range all {
+		if t.OwnerID == pc.ID {
+			continue
+		}
+		byOwner[t.OwnerID] = append(byOwner[t.OwnerID], t)
+	}
+	scene := make([]agents.SceneEntity, 0, len(byOwner))
+	for id, tags := range byOwner {
+		scene = append(scene, agents.SceneEntity{ID: id, Tags: tags})
+	}
+	sort.Slice(scene, func(i, j int) bool { return scene[i].ID < scene[j].ID })
+
+	plan, err := agents.NewSkillCheck(client).Plan(ctx, agents.SkillCheckInput{
+		NarrativeLang: c.NarrativeLang,
+		ActorName:     pc.Name,
+		ActorTags:     actorTags,
+		Scene:         scene,
+		Vocabulary:    s.vocabulary(ctx, campaignID),
+		PlayerInput:   input,
+	})
+	if err != nil {
+		return "", err
+	}
+
+	target := &rules.Participant{ID: plan.Target, Tags: byOwner[plan.Target]}
+	if plan.Target == "" {
+		target = nil // an action on nobody in particular, like forcing a door
+	}
+
+	riders, err := s.st.ActiveRiders(ctx, campaignID)
+	if err != nil {
+		return "", apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	res := rules.Resolve(rules.Request{
+		Kind: "check", Seed: c.Seed, Turn: c.TurnCounter,
+		Actor:        rules.Participant{ID: pc.ID, Tags: actorTags},
+		Target:       target,
+		ActorSlugs:   plan.ActorTags,
+		TargetSlugs:  plan.TargetTags,
+		Rules:        riders,
+		Consequences: plan.Consequences(),
+	})
+
+	if err := s.st.ApplyEffects(ctx, campaignID, res.Effects); err != nil {
+		return "", apperr.Wrap(apperr.CodeStorage, err)
+	}
+	return rules.Readout(res), nil
+}
+
+// vocabulary is the campaign's slugs plus the built-in catalog, deduplicated.
+// Passed to the agent so it reuses an existing slug rather than coining a synonym.
+func (s *SessionService) vocabulary(ctx context.Context, campaignID string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, slug := range rules.CatalogSlugs() {
+		if !seen[slug] {
+			seen[slug] = true
+			out = append(out, slug)
+		}
+	}
+	used, err := s.st.TagVocabulary(ctx, campaignID)
+	if err != nil {
+		return out // the catalog alone is still useful
+	}
+	for _, slug := range used {
+		if !seen[slug] {
+			seen[slug] = true
+			out = append(out, slug)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

@@ -13,12 +13,21 @@ by stats and tags, and four agents (Narrator, NPCs, Skill Checks, Plot Checker).
 
 The design lives in `C:\Users\denze\.claude\plans\glowing-swinging-mist.md` and is worth
 reading before non-trivial work: it records decisions and the reasoning behind them.
-Milestones run M0–M8; **M0–M4 are complete** (foundations, rules engine, campaign and
-character CRUD, world canon and factions, the streaming Narrator). M5 (router + skill checks
-with pre-committed consequences) is next.
+Milestones run M0–M8; **M0–M5 are complete** — the full turn loop now runs: route, skill
+check with pre-committed consequences, dice, effects, streamed narration. M6 (NPC agent with
+digests, goals and disposition) is next.
 
 ### Load-bearing constraints
 
+- **GBNF failures are SILENT.** A grammar KoboldCpp cannot parse is discarded and generation
+  proceeds completely unconstrained, with no error. An escaped backslash in a character class
+  (`[^"\]`) triggers exactly this — use `[^"]` or a positive class. Because of it, agent
+  output is parsed as untrusted text every time, whatever grammar was sent.
+- **The catalog overrules the model on tag semantics.** `internal/rules/tags/*.json` holds
+  canonical polarity, scope and localized labels. Measured: a real model proposed `wounded`
+  as polarity **+1**, scope **exchange** — a wound as a benefit that expires immediately.
+  Structure it gets right; meaning it does not. English defines mechanics, other languages
+  translate only.
 - **Agents use `/v1/chat/completions`, never `/api/v1/generate`.** Measured against 1.119
   with an instruct model, raw completion returned an **empty string** for a plain
   instruction: it bypasses the model's chat template, so the model sees a shape it was never
@@ -193,3 +202,6 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
   fails with "used by another process". Close the app first.
 - The `-race` detector needs cgo and there is no gcc here, so concurrency tests run with
   `-count=N` instead. Keep `internal/session` logic simple enough that this suffices.
+- A skill-check turn costs roughly **20s** on a 26B Q4 model: ~1s routing, ~14s planning the
+  check, ~5s narration. The plan's 3–8s estimate was optimistic. The bulk is the check's JSON,
+  so shrinking that schema is the lever if it needs to be faster.
