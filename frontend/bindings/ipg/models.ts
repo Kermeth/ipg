@@ -32,6 +32,16 @@ export interface CanonView {
 }
 
 /**
+ * ConnectionState is a trimmed connection report for the play screen, so it can explain
+ * itself when no model is reachable instead of failing on submit.
+ */
+export interface ConnectionState {
+    "connected": boolean;
+    "model": string;
+    "errorCode": string;
+}
+
+/**
  * ConnectionStatus reports whether KoboldCpp is reachable and what it is serving.
  * 
  * Failure is returned as data, not as an error: an unreachable server is an ordinary state
@@ -46,6 +56,17 @@ export interface ConnectionStatus {
     "version": string;
     "embeddings": boolean;
     "errorCode": string;
+}
+
+/**
+ * PlayView is the play screen's state.
+ */
+export interface PlayView {
+    "campaign": store$0.Campaign;
+    "turns": store$0.Turn[] | null;
+    "state": string;
+    "scene": store$0.Scene;
+    "status": ConnectionState;
 }
 
 /**

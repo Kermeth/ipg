@@ -3,16 +3,20 @@
 
 import * as CampaignService from "./campaignservice.js";
 import * as CanonService from "./canonservice.js";
+import * as SessionService from "./sessionservice.js";
 import * as SettingsService from "./settingsservice.js";
 export {
     CampaignService,
     CanonService,
+    SessionService,
     SettingsService
 };
 
 export type {
     CanonView,
+    ConnectionState,
     ConnectionStatus,
+    PlayView,
     Settings,
     Sheet,
     StandingInput,

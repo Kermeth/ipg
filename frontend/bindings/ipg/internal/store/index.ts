@@ -6,6 +6,8 @@ export type {
     Character,
     Faction,
     NewCampaign,
+    Scene,
     Tenet,
+    Turn,
     WorldRule
 } from "./models.js";

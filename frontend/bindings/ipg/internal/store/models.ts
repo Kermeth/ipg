@@ -80,6 +80,18 @@ export interface NewCampaign {
 }
 
 /**
+ * Scene groups turns and bounds tag expiry.
+ */
+export interface Scene {
+    "id": string;
+    "campaignId": string;
+    "title": string;
+    "startedTurn": number;
+    "endedTurn": number;
+    "summary": string;
+}
+
+/**
  * Tenet is one article of a faction's code.
  * 
  * Tenets are the leverage: they flow into every member's digest, so authoring a faction's
@@ -90,6 +102,19 @@ export interface Tenet {
     "factionId": string;
     "text": string;
     "weight": number;
+}
+
+/**
+ * Turn is one entry in the transcript.
+ */
+export interface Turn {
+    "id": string;
+    "campaignId": string;
+    "sceneId": string;
+    "idx": number;
+    "role": string;
+    "content": string;
+    "tokens": number;
 }
 
 /**

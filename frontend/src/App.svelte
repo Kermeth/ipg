@@ -3,17 +3,18 @@
   import Campaigns from './lib/Campaigns.svelte';
   import CharacterSheet from './lib/CharacterSheet.svelte';
   import World from './lib/World.svelte';
+  import Play from './lib/Play.svelte';
   import { t } from './lib/i18n/index.svelte';
 
   type View = 'campaigns' | 'settings';
   // Within an open campaign: its character sheet, or its authored world.
-  type CampaignTab = 'sheet' | 'world';
+  type CampaignTab = 'play' | 'sheet' | 'world';
 
   let view = $state<View>('campaigns');
   // Non-empty means the campaign screen is showing that campaign's sheet rather than the
   // list. Play itself arrives in M4.
   let openCampaign = $state('');
-  let campaignTab = $state<CampaignTab>('sheet');
+  let campaignTab = $state<CampaignTab>('play');
 </script>
 
 <div class="app">
@@ -37,6 +38,10 @@
       <Settings />
     {:else if openCampaign}
       <div class="tabs">
+        <button class="back" onclick={() => (openCampaign = '')}>{t('nav.back')}</button>
+        <button class:active={campaignTab === 'play'} onclick={() => (campaignTab = 'play')}>
+          {t('nav.playTab')}
+        </button>
         <button class:active={campaignTab === 'sheet'} onclick={() => (campaignTab = 'sheet')}>
           {t('sheet.title')}
         </button>
@@ -44,13 +49,15 @@
           {t('nav.world')}
         </button>
       </div>
-      {#if campaignTab === 'sheet'}
+      {#if campaignTab === 'play'}
+        <Play campaignId={openCampaign} />
+      {:else if campaignTab === 'sheet'}
         <CharacterSheet campaignId={openCampaign} onBack={() => (openCampaign = '')} />
       {:else}
         <World campaignId={openCampaign} />
       {/if}
     {:else}
-      <Campaigns onOpen={(id) => { openCampaign = id; campaignTab = 'sheet'; }} />
+      <Campaigns onOpen={(id) => { openCampaign = id; campaignTab = 'play'; }} />
     {/if}
   </main>
 </div>
@@ -117,8 +124,11 @@
 
   main {
     flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
     overflow-y: auto;
-    padding-block: 2rem;
+    padding-block: 1.5rem;
     padding-inline: 2rem;
   }
 
@@ -144,5 +154,10 @@
     background: var(--bg-raised);
     border-color: var(--border);
     color: var(--fg);
+  }
+
+  .tabs button.back {
+    margin-inline-end: 0.5rem;
+    color: var(--fg-faint);
   }
 </style>

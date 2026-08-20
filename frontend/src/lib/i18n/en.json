@@ -149,5 +149,20 @@
   "goal.active": "Active",
   "goal.blocked": "Blocked",
   "goal.achieved": "Achieved",
-  "goal.abandoned": "Abandoned"
+  "goal.abandoned": "Abandoned",
+  "err.ERR_BUSY": "A turn is already running. Wait for it to finish, or stop it.",
+  "err.ERR_NO_MODEL": "No model is connected. Set the KoboldCpp address in Settings.",
+  "nav.playTab": "Play",
+  "play.placeholder": "What do you do?",
+  "play.send": "Send",
+  "play.thinking": "Thinking…",
+  "play.narrating": "Narrating…",
+  "play.endScene": "End scene",
+  "play.endSceneHint": "Clears tags that only lasted this scene.",
+  "play.confirmEndScene": "End the scene? Tags scoped to it will expire.",
+  "play.empty": "Nothing has happened yet. Describe what your character does.",
+  "play.you": "You",
+  "play.narrator": "Narrator",
+  "play.disconnected": "No model connected — open Settings to point ipg at KoboldCpp.",
+  "play.model": "Playing with {model}"
 }

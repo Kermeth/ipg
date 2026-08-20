@@ -13,12 +13,18 @@ by stats and tags, and four agents (Narrator, NPCs, Skill Checks, Plot Checker).
 
 The design lives in `C:\Users\denze\.claude\plans\glowing-swinging-mist.md` and is worth
 reading before non-trivial work: it records decisions and the reasoning behind them.
-Milestones run M0–M8; **M0–M3 are complete** (foundations, rules engine, campaign and
-character CRUD, world canon and factions). M4 (the Narrator, streamed) is next — the first
-milestone that calls the model during play.
+Milestones run M0–M8; **M0–M4 are complete** (foundations, rules engine, campaign and
+character CRUD, world canon and factions, the streaming Narrator). M5 (router + skill checks
+with pre-committed consequences) is next.
 
 ### Load-bearing constraints
 
+- **Agents use `/v1/chat/completions`, never `/api/v1/generate`.** Measured against 1.119
+  with an instruct model, raw completion returned an **empty string** for a plain
+  instruction: it bypasses the model's chat template, so the model sees a shape it was never
+  tuned on and emits EOS immediately. The chat endpoint applies the template (jinja), honours
+  `grammar`, and streams. `Generate`/`Stream` are kept for base models but agents must not use
+  them. Chat stream frames differ: `{"choices":[{"delta":{"content":...}}]}` ending in `[DONE]`.
 - **KoboldCpp serves one model and generates sequentially.** The four agents are one model
   wearing four hats, differentiated by system prompt, samplers, and GBNF grammar. Nothing runs
   in parallel, so LLM calls per turn are a budget and background work never runs during a turn.
@@ -115,6 +121,11 @@ internal/rules     THE game engine: dice, tags, riders. Pure — no I/O, no cloc
                    global randomness. Nothing else may compute dice or tag arithmetic.
 internal/canon     assembles authored canon into the prompt block under a token budget.
                    Also pure: it takes entries and a Counter, never touching db or network.
+internal/agents    prompt assembly and output parsing. Prompts are authored in ENGLISH
+                   whatever the campaign language, with the output language as a directive
+                   at the END of the system prompt where a small model weights it most.
+internal/session   the single work queue every model call passes through. One job at a
+                   time per campaign; a second submission is REFUSED, not queued.
 internal/apperr    stable error codes crossing the Go/JS boundary
 internal/store     SQLite (modernc.org/sqlite, pure Go); schema.sql is embedded
 internal/kobold    KoboldCpp client: Generate, Stream (SSE), Abort, TokenCount, Health
@@ -180,3 +191,5 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
   template files. Format explicit paths (`gofmt -w main.go internal/`) instead.
 - The built `bin/ipg.exe` cannot be replaced while the app is running — `wails3 task build`
   fails with "used by another process". Close the app first.
+- The `-race` detector needs cgo and there is no gcc here, so concurrency tests run with
+  `-count=N` instead. Keep `internal/session` logic simple enough that this suffices.

@@ -149,5 +149,20 @@
   "goal.active": "Activo",
   "goal.blocked": "Bloqueado",
   "goal.achieved": "Logrado",
-  "goal.abandoned": "Abandonado"
+  "goal.abandoned": "Abandonado",
+  "err.ERR_BUSY": "Ya hay un turno en marcha. Espera a que termine o deténlo.",
+  "err.ERR_NO_MODEL": "No hay ningún modelo conectado. Indica la dirección de KoboldCpp en Ajustes.",
+  "nav.playTab": "Jugar",
+  "play.placeholder": "¿Qué haces?",
+  "play.send": "Enviar",
+  "play.thinking": "Pensando…",
+  "play.narrating": "Narrando…",
+  "play.endScene": "Terminar escena",
+  "play.endSceneHint": "Elimina las etiquetas que solo duraban esta escena.",
+  "play.confirmEndScene": "¿Terminar la escena? Las etiquetas de su ámbito caducarán.",
+  "play.empty": "Aún no ha pasado nada. Describe qué hace tu personaje.",
+  "play.you": "Tú",
+  "play.narrator": "Narrador",
+  "play.disconnected": "Sin modelo conectado: abre Ajustes para indicar dónde está KoboldCpp.",
+  "play.model": "Jugando con {model}"
 }

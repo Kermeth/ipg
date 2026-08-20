@@ -17,6 +17,8 @@ const (
 	CodeStorage           = "ERR_STORAGE"
 	CodeNotFound          = "ERR_NOT_FOUND"
 	CodeInvalidInput      = "ERR_INVALID_INPUT"
+	CodeBusy              = "ERR_BUSY"
+	CodeNoModel           = "ERR_NO_MODEL"
 	CodeInternal          = "ERR_INTERNAL"
 )
 
@@ -32,6 +34,8 @@ func AllCodes() []string {
 		CodeStorage,
 		CodeNotFound,
 		CodeInvalidInput,
+		CodeBusy,
+		CodeNoModel,
 		CodeInternal,
 	}
 }
