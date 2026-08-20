@@ -241,12 +241,13 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
   fails with "used by another process". Close the app first.
 - The `-race` detector needs cgo and there is no gcc here, so concurrency tests run with
   `-count=N` instead. Keep `internal/session` logic simple enough that this suffices.
-- A skill-check turn costs roughly **20s** on a 26B Q4 model: ~1s routing, ~14s planning the
-  check, ~5s narration. The plan's 3–8s estimate was optimistic. The bulk is the check's JSON,
-  so shrinking that schema is the lever if it needs to be faster.
-- A scene-end chronicle pass costs roughly **18s** plus ~4s for the plot check. It runs on the
-  same queue as turns, so it cannot overlap play, and it is best-effort: a scene must always
-  be closable even with no model reachable.
+- Measured on a 26B Q4, after the compact grammars: a skill-check turn is ~12s (~1s routing,
+  ~6s planning the check, ~5s narration) and plain narration ~5s. The plan's 3–8s estimate was
+  optimistic. Generation is the whole cost — prompts run under 100 tokens — so output size is
+  the only lever.
+- A scene-end pass is ~12s to chronicle a ten-turn scene plus ~4s to plot-check it. It runs on
+  the same queue as turns, so it cannot overlap play, and it is best-effort: a scene must
+  always be closable even with no model reachable.
 - Turns store the speaker's name, not just a role. A transcript outlives its session, so
   deriving "who said this" from live state made every reopened NPC line anonymous.
 - **Best-effort must not mean silent.** `EndScene` used to discard the chronicle error and log
