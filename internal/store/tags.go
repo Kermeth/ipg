@@ -133,6 +133,38 @@ func (s *Store) ExpireBoundary(ctx context.Context, campaignID string, b rules.B
 		return nil, err
 	}
 	_, cleared := rules.Expire(active, b)
+	return s.retire(ctx, campaignID, cleared, turn)
+}
+
+// ExpireExchange retires exchange-scoped tags left over from EARLIER turns.
+//
+// An exchange tag is a momentary advantage — off-balance, winded, flanking — and is meant to
+// last one exchange. Nothing ever ended one: ExpireBoundary was only ever called with
+// BoundaryScene, so `exchange` behaved identically to `scene` and a flanking bonus earned
+// three turns ago was still being added to the roll.
+//
+// The `created_turn < turn` filter is what makes the tag usable at all. Consequences are
+// applied during the same check that clears these, so without it a tag would be retired in
+// the instant it was created and could never affect anything.
+func (s *Store) ExpireExchange(ctx context.Context, campaignID string, turn int) ([]rules.Tag, error) {
+	active, err := s.AllActiveTags(ctx, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	earlier := make([]rules.Tag, 0, len(active))
+	for _, t := range active {
+		if t.CreatedTurn < turn {
+			earlier = append(earlier, t)
+		}
+	}
+	// The engine still owns the decision about what an exchange clears; this only chooses
+	// which tags are old enough to be asked about.
+	_, cleared := rules.Expire(earlier, rules.BoundaryExchange)
+	return s.retire(ctx, campaignID, cleared, turn)
+}
+
+// retire marks tags removed as of a turn, in one transaction.
+func (s *Store) retire(ctx context.Context, campaignID string, cleared []rules.Tag, turn int) ([]rules.Tag, error) {
 	if len(cleared) == 0 {
 		return nil, nil
 	}

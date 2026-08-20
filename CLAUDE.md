@@ -76,6 +76,20 @@ end with a plot checker validating it against canon; and the world advances off-
 - **A target's tags invert.** They are read from the actor's point of view, so `wounded(-1)`
   on a bandit gives the attacker **+1** and `armoured(+1)` gives **-1**. This is the single
   least obvious rule in the engine; see `TestTargetTagsInvert`.
+- **An exchange has to be ended by someone.** `ScopeExchange` expires at `BoundaryExchange`,
+  but for a long time nothing ever passed that boundary — `ExpireBoundary` was only ever
+  called at scene end — so an exchange tag behaved exactly like a scene one and a `flanking`
+  bonus earned three turns earlier was still being added to the roll. `resolveCheck` now calls
+  `ExpireExchange` after applying effects, filtered to `created_turn < turn` so a tag is not
+  retired by the very check that created it.
+- **Routing is measured, not reasoned about.** `router_live_test.go` holds real player lines,
+  including the ones that misrouted, and runs each three times. Distinguishing an action from
+  the ANNOUNCEMENT of one is the hard part: "I hold my sword tight" plus "I'm ready to fight"
+  drew dice for an attack that was never made. Listing the stance verbs — bracing, squaring
+  up, staring down — together with an explicit "if they speak while doing it, npc_talk;
+  if they say nothing, narrate" fixed it. Putting those verbs in the *action-and-speech*
+  paragraph instead made a silent "I draw my sword" route to npc_talk. Change this prompt only
+  with the live test running.
 - **Riders never cascade.** Predicates see only the participants' applied tags, never modifiers
   another rider added — otherwise results would depend on rule ordering.
 - **Rolls derive from `(seed, turn)`**, so no RNG state is persisted and any campaign replays

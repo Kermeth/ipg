@@ -29,16 +29,26 @@ func NewRouter(client *kobold.Client) *Router { return &Router{client: client} }
 
 const routerSystem = `You route a player's input in a tabletop roleplaying game.
 
-Answer "skill_check" when the player attempts something that could plausibly fail and where
-failure would matter: fighting, sneaking, climbing, picking a lock, persuading someone
-reluctant, casting a difficult spell. Set "target" to who or what they act upon.
+Answer "skill_check" only when the player is DOING something right now whose outcome is in
+doubt: striking, dodging, sneaking past, climbing, picking a lock, casting a difficult spell,
+persuading someone reluctant. Set "target" to who or what they act upon.
 
-Answer "npc_talk" when the player speaks to, questions, or greets a specific character who is
-present. Set "target" to that character's exact name from the list. If they speak to someone
-who is plainly there but not listed — someone the story has just introduced — name them anyway.
+Getting ready is NOT a skill check. Drawing a weapon, bracing, holding a stance, squaring up,
+staring someone down, refusing to back down, threatening, or saying what they are about to do:
+nothing has been attempted yet, so there is nothing to find out. If they speak while doing it,
+answer "npc_talk". If they say nothing, answer "narrate".
 
-Answer "narrate" for everything else: looking around, moving somewhere safe, waiting, or
-acting on the world at large. Leave "target" empty.
+Answer "npc_talk" when the player says something to a character who is present. Speech still
+counts when they describe a gesture or a stance while they speak. Set "target" to that
+character's exact name from the list. If they speak to someone who is plainly there but not
+listed — someone the story has just introduced — name them anyway.
+
+When the player both moves and speaks in the same line, ask whether a blow was actually thrown
+or a real attempt made. Lunging, striking, leaping, grabbing, slipping past: "skill_check",
+even when shouted.
+
+Answer "narrate" for everything else: looking around, moving somewhere safe, waiting, getting
+ready, or acting on the world at large. Leave "target" empty.
 
 Reply with JSON only.`
 

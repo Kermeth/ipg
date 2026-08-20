@@ -299,3 +299,66 @@ func TestTagsAreScopedToTheirCampaign(t *testing.T) {
 		t.Fatalf("campaign B saw campaign A's tags: %+v", got)
 	}
 }
+
+// An exchange tag is a momentary advantage and must last exactly one exchange: usable on the
+// next check, gone after it. Nothing ever ended an exchange — ExpireBoundary was only called
+// with BoundaryScene — so `exchange` behaved identically to `scene` and a flanking bonus
+// earned three turns earlier was still being added to the roll.
+func TestExchangeTagsLastExactlyOneExchange(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, pc := newCampaign(t, s)
+
+	// Turn 5 earns it.
+	if _, err := s.AddTag(ctx, c.ID, rules.Tag{
+		Slug: "flanking", Label: "flanking", Polarity: 1,
+		Scope: rules.ScopeExchange, OwnerID: pc.ID, CreatedTurn: 5,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A scene tag alongside it, which must NOT be swept up by an exchange ending.
+	if _, err := s.AddTag(ctx, c.ID, rules.Tag{
+		Slug: "cornered", Label: "cornered", Polarity: -1,
+		Scope: rules.ScopeScene, OwnerID: pc.ID, CreatedTurn: 5,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The check on turn 5 itself must leave it alone, or a tag would be retired in the same
+	// instant it was created and could never affect anything at all.
+	if _, err := s.ExpireExchange(ctx, c.ID, 5); err != nil {
+		t.Fatal(err)
+	}
+	if !hasSlug(t, s, c.ID, pc.ID, "flanking") {
+		t.Fatal("the tag was cleared by the very check that created it")
+	}
+
+	// Turn 6 is the next exchange: it applies, and then it is spent.
+	cleared, err := s.ExpireExchange(ctx, c.ID, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cleared) != 1 || cleared[0].Slug != "flanking" {
+		t.Fatalf("cleared %+v, want just flanking", cleared)
+	}
+	if hasSlug(t, s, c.ID, pc.ID, "flanking") {
+		t.Error("the exchange tag outlived its exchange")
+	}
+	if !hasSlug(t, s, c.ID, pc.ID, "cornered") {
+		t.Error("a scene tag was cleared by an exchange ending")
+	}
+}
+
+func hasSlug(t *testing.T, s *Store, campaignID, ownerID, slug string) bool {
+	t.Helper()
+	tags, err := s.ActiveTags(context.Background(), campaignID, ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tg := range tags {
+		if tg.Slug == slug {
+			return true
+		}
+	}
+	return false
+}

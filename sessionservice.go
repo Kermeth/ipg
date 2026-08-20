@@ -841,6 +841,12 @@ func (s *SessionService) resolveCheck(
 	if err := s.st.ApplyEffects(ctx, campaignID, res.Effects); err != nil {
 		return "", apperr.Wrap(apperr.CodeStorage, err)
 	}
+	// One check is one exchange. Clearing them here, after the effects land, is what makes an
+	// exchange tag last exactly one: the ones just created survive, and whatever was earned
+	// last turn has now been spent.
+	if _, err := s.st.ExpireExchange(ctx, campaignID, c.TurnCounter); err != nil {
+		return "", apperr.Wrap(apperr.CodeStorage, err)
+	}
 	return rules.Readout(res), nil
 }
 
