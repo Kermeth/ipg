@@ -259,6 +259,24 @@ func (s *Store) RemoveMembership(ctx context.Context, entityID, factionID string
 
 // FactionsOf returns the factions an entity belongs to, with tenets and standing — the exact
 // shape an NPC digest needs.
+// RankIn returns what an entity is called within a faction, or "" for a plain member.
+//
+// Separate from FactionsOf because a rank belongs to the MEMBERSHIP, not to the faction: two
+// members of the same faction hold different ones, so it cannot live on the Faction struct.
+func (s *Store) RankIn(ctx context.Context, entityID, factionID string) (string, error) {
+	var rank string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(rank, '') FROM memberships WHERE entity_id = ? AND faction_id = ?`,
+		entityID, factionID).Scan(&rank)
+	if isNoRows(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading rank: %w", err)
+	}
+	return rank, nil
+}
+
 func (s *Store) FactionsOf(ctx context.Context, campaignID, entityID string) ([]Faction, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT faction_id FROM memberships WHERE entity_id = ?`, entityID)

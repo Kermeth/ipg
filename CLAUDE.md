@@ -290,6 +290,26 @@ internal/portrait  image normalisation: decode, centre-crop, 256px, JPEG. Pure, 
 `main` opens the store and passes it to services; it owns closing it. Failure to open the
 database is fatal at startup by design — nothing in the app works without it.
 
+**Who is told what.** Nine agents share one model, and most defects in this app are an agent
+being told something it should not have been, or not told something it needed. Changing what an
+agent receives means changing this table.
+
+| Agent | Receives | Must NOT receive |
+|---|---|---|
+| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder` |
+| Opening | the same, plus the closed scene's summary and **each present character's live tags** | the same three |
+| NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did |
+| Skill check | the actor's name and tags **as slugs**, the others present as short handles (`t1`) with their tags, the condition vocabulary | store ids, personas, digests, and any **trait** slug — see the catalog split |
+| Chronicler | the scene's transcript and the cast's names **as a whitelist** | anything else; every entity it names is checked against that list |
+| Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
+| Reader | one card rendered at `ReaderBudget`, the traits already held, the **trait** vocabulary | the condition vocabulary, which would invite a permanent `wounded` |
+| Tick | one entity's goals and description, plus what was already tried | the player: `tickTargets` filters `kind='npc'`, pinned by a test |
+| Router | the player's line and the names present | everything else; it answers one word |
+
+Three of those rows are load-bearing rather than tidy: the Narrator's withholdings, the skill
+check's, and the reader's. Each is a case where handing over the extra information does not
+fail — it produces prose or dice that are quietly wrong several turns later.
+
 **Slices cross the boundary as `T[] | null`.** Go's nil slice becomes JS `null`, so every
 generated binding that returns a slice is typed nullable even when the Go path always returns
 an empty one. Call sites use `?? []`.
@@ -314,6 +334,29 @@ which is rewritten every time.
 
 Dev mode's watcher (`build/config.yml` → `dev_mode.ignore`) deliberately excludes `frontend/`, since
 Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger a Go rebuild.
+
+## Known and unfixed
+
+Real, currently true, and deliberately left. Delete an entry when it is fixed rather than
+letting this become folklore.
+
+- **`SkillCheckInput.Canon` and `ChronicleInput.Canon` are declared and never set.** The referee
+  decides consequences with no knowledge of the world's laws, and the chronicler validates
+  against an empty block. Arguably correct rather than broken: canon already reaches the roll
+  *mechanically* through riders (`ActiveRiders` → `rules.Resolve`), so this would be prose on
+  top of a rule already enforced. Setting it changes two agent prompts and needs the live tests
+  running.
+- **Nothing checks the total prompt against `Info.MaxContext`.** `CanonBudget` 600 and
+  `memory.DefaultBudget` 700 are compile-time constants unrelated to what the server reports,
+  and `HistoryTurns` and the summary count are limited by number, not by tokens. The estimator
+  errs high, so the drift is in the safe direction, but nothing measures the sum.
+- **`turn.state` carries no campaign id**, so it broadcasts. Reading a character's card flashes
+  "Thinking…" on the play screen of every open campaign. Honest — the model genuinely is busy —
+  and reads as a bug.
+- **`cast.digestHint` overstates itself.** It says "Exactly the text this character receives",
+  but `CastService.member` passes no episodes or facts where `npcInput` does, so the inspector
+  shows the static half.
+- The app icon is still the Wails logo, and `README.md` is still the template's.
 
 ## Gotchas
 

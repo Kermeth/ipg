@@ -113,10 +113,14 @@ func (s *CastService) member(ctx context.Context, campaignID, playerName string,
 	}
 
 	mf := make([]memory.Faction, 0, len(factions))
-	factionID := ""
+	factionID, rank := "", ""
 	for _, f := range factions {
+		// A rank belongs to the membership, so it is read per faction rather than carried on
+		// the faction itself. Without this the editor showed an empty rank for a member who
+		// had one, and saving them then wiped it.
+		memberRank, _ := s.st.RankIn(ctx, npc.ID, f.ID)
 		if factionID == "" {
-			factionID = f.ID
+			factionID, rank = f.ID, memberRank
 		}
 		tenets := make([]string, 0, len(f.Tenets))
 		for _, t := range f.Tenets {
@@ -124,6 +128,7 @@ func (s *CastService) member(ctx context.Context, campaignID, playerName string,
 		}
 		mf = append(mf, memory.Faction{
 			Name: f.Name, Tenets: tenets, Standing: f.Standing, StandingReason: f.StandingReason,
+			Rank: memberRank,
 		})
 	}
 
@@ -147,7 +152,7 @@ func (s *CastService) member(ctx context.Context, campaignID, playerName string,
 
 	return CastMember{
 		Character: npc, State: state, Tags: tags, Card: card,
-		FactionID: factionID, Digest: digest.Text, DigestTokens: digest.Tokens,
+		FactionID: factionID, Rank: rank, Digest: digest.Text, DigestTokens: digest.Tokens,
 		DigestOmitted: digest.Omitted,
 	}, nil
 }

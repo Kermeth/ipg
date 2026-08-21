@@ -1167,9 +1167,13 @@ func (s *SessionService) npcInput(
 		for _, t := range f.Tenets {
 			tenets = append(tenets, t.Text)
 		}
+		// The rank is read per membership, so an NPC's digest can say "You are captain of the
+		// Warriors of Winda" rather than the weaker "You belong to".
+		memberRank, _ := s.st.RankIn(ctx, npc.ID, f.ID)
 		mf = append(mf, memory.Faction{
 			Name: f.Name, Tenets: tenets,
 			Standing: f.Standing, StandingReason: f.StandingReason,
+			Rank: memberRank,
 		})
 	}
 
