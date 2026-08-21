@@ -7,7 +7,7 @@ import (
 	"sort"
 )
 
-//go:embed tags/*.json
+//go:embed tags/*.json traits/*.json
 var catalogFS embed.FS
 
 // CanonicalTag is a known condition with its correct polarity, lifetime and localized names.
@@ -28,14 +28,24 @@ type catalogEntry struct {
 	Label    string `json:"label"`
 }
 
-var catalog = loadCatalog()
+var catalog = loadCatalog("tags")
 
-// loadCatalog reads tags/en.json for the mechanics and every other tags/*.json for labels.
+// traitCatalog is a SEPARATE vocabulary, and the separation is load-bearing.
+//
+// Traits are permanent-scope tags, and permanence is exactly what must never be reachable
+// from play. CatalogSlugs() feeds the skill check its vocabulary, and NormalizeOp lets the
+// catalog overrule the scope of anything the model proposes — so a permanent entry in the
+// condition catalog would let a MISSED ROLL write a tag that never expires. Putting traits in
+// their own map keeps Canonical, Normalize, NormalizeOp and CatalogSlugs untouched, so no
+// consequence can ever resolve to one.
+var traitCatalog = loadCatalog("traits")
+
+// loadCatalog reads <dir>/en.json for the mechanics and every other <dir>/*.json for labels.
 // English is the source of truth: other languages supply translations only, so a condition
 // cannot mean different things in different languages.
-func loadCatalog() map[string]CanonicalTag {
+func loadCatalog(dir string) map[string]CanonicalTag {
 	base := map[string]catalogEntry{}
-	mustUnmarshal("tags/en.json", &base)
+	mustUnmarshal(dir+"/en.json", &base)
 
 	out := make(map[string]CanonicalTag, len(base))
 	for slug, e := range base {
@@ -52,7 +62,7 @@ func loadCatalog() map[string]CanonicalTag {
 		}
 	}
 
-	entries, err := catalogFS.ReadDir("tags")
+	entries, err := catalogFS.ReadDir(dir)
 	if err != nil {
 		panic("catalog: " + err.Error())
 	}
@@ -62,7 +72,7 @@ func loadCatalog() map[string]CanonicalTag {
 			continue
 		}
 		translated := map[string]catalogEntry{}
-		mustUnmarshal("tags/"+f.Name(), &translated)
+		mustUnmarshal(dir+"/"+f.Name(), &translated)
 		for slug, e := range translated {
 			if c, ok := out[slug]; ok && e.Label != "" {
 				c.Labels[lang] = e.Label

@@ -55,7 +55,7 @@ func (s *Store) KeepCharacter(ctx context.Context, campaignID, id string) error 
 // forget and remove each properly — a character's tags and state do not go by cascade.
 func (s *Store) ForgettableWalkOns(ctx context.Context, campaignID string) ([]Character, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, campaign_id, name, kind, persona, voice, portrait_mime <> '', portrait_version
+		`SELECT `+characterColumns+`
 		 FROM characters c
 		 WHERE c.campaign_id = ? AND c.ephemeral = 1 AND c.kind = ?
 		   AND NOT EXISTS (SELECT 1 FROM fact_witnesses w WHERE w.entity_id = c.id)
@@ -74,12 +74,10 @@ func (s *Store) ForgettableWalkOns(ctx context.Context, campaignID string) ([]Ch
 
 	out := []Character{}
 	for rows.Next() {
-		var ch Character
-		if err := rows.Scan(&ch.ID, &ch.CampaignID, &ch.Name, &ch.Kind, &ch.Persona, &ch.Voice,
-			&ch.HasPortrait, &ch.PortraitVersion); err != nil {
-			return nil, fmt.Errorf("scanning walk-on: %w", err)
+		ch, err := scanCharacter(rows)
+		if err != nil {
+			return nil, err
 		}
-		ch.Ephemeral = true
 		out = append(out, ch)
 	}
 	return out, rows.Err()

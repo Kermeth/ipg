@@ -172,6 +172,29 @@ func (s *Store) DeleteCampaign(ctx context.Context, id string) error {
 // scanner covers both *sql.Row and *sql.Rows.
 type scanner interface{ Scan(dest ...any) error }
 
+// characterColumns is the one SELECT list every character read uses.
+//
+// Shared because it was previously written out at four call sites, and one of them —
+// ForgettableWalkOns — had drifted: it omitted `ephemeral`, so it returned Ephemeral:false for
+// rows that are ephemeral by definition. A single list makes that class of drift impossible.
+//
+// The card columns are deliberately absent. They are read on their own, by id; see card.go.
+const characterColumns = `id, campaign_id, name, kind, persona, voice,
+	portrait_mime <> '', portrait_version, ephemeral`
+
+// scanCharacter reads one row selected with characterColumns.
+func scanCharacter(sc scanner) (Character, error) {
+	var ch Character
+	if err := sc.Scan(&ch.ID, &ch.CampaignID, &ch.Name, &ch.Kind, &ch.Persona, &ch.Voice,
+		&ch.HasPortrait, &ch.PortraitVersion, &ch.Ephemeral); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Character{}, err
+		}
+		return Character{}, fmt.Errorf("scanning character: %w", err)
+	}
+	return ch, nil
+}
+
 func scanCampaign(sc scanner) (Campaign, error) {
 	var c Campaign
 	// SQLite has no unsigned integers; the seed round-trips through int64 bit-for-bit.
@@ -189,20 +212,15 @@ func scanCampaign(sc scanner) (Campaign, error) {
 
 // PlayerCharacter returns the campaign's PC.
 func (s *Store) PlayerCharacter(ctx context.Context, campaignID string) (Character, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT id, campaign_id, name, kind, persona, voice, portrait_mime <> '', portrait_version, ephemeral
+	ch, err := scanCharacter(s.db.QueryRowContext(ctx,
+		`SELECT `+characterColumns+`
 		 FROM characters WHERE campaign_id = ? AND kind = ? ORDER BY id LIMIT 1`,
-		campaignID, KindPC)
-
-	var ch Character
-	err := row.Scan(&ch.ID, &ch.CampaignID, &ch.Name, &ch.Kind, &ch.Persona, &ch.Voice,
-		&ch.HasPortrait, &ch.PortraitVersion, &ch.Ephemeral) //nolint
-
+		campaignID, KindPC))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Character{}, ErrNotFound
 	}
 	if err != nil {
-		return Character{}, fmt.Errorf("loading player character: %w", err)
+		return Character{}, err
 	}
 	return ch, nil
 }

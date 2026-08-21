@@ -1,0 +1,23 @@
+{
+  "sword-trained":  { "label": "adiestrado con la espada" },
+  "silver-tongued": { "label": "de labia fácil" },
+  "keen-eyed":      { "label": "de vista aguda" },
+  "strong":         { "label": "fuerte" },
+  "quick":          { "label": "rápido" },
+  "hardy":          { "label": "resistente" },
+  "stealthy":       { "label": "sigiloso" },
+  "literate":       { "label": "letrado" },
+  "well-connected": { "label": "bien relacionado" },
+  "noble-born":     { "label": "de cuna noble" },
+  "steady-nerved":  { "label": "de nervio firme" },
+  "frail":          { "label": "endeble" },
+  "slow":           { "label": "lento" },
+  "lame":           { "label": "cojo" },
+  "one-eyed":       { "label": "tuerto" },
+  "illiterate":     { "label": "analfabeto" },
+  "hot-tempered":   { "label": "de mal genio" },
+  "cowardly":       { "label": "cobarde" },
+  "superstitious":  { "label": "supersticioso" },
+  "outsider":       { "label": "forastero" },
+  "notorious":      { "label": "de mala fama" }
+}

@@ -1,0 +1,23 @@
+{
+  "sword-trained":  { "polarity":  1, "scope": "permanent", "label": "sword training" },
+  "silver-tongued": { "polarity":  1, "scope": "permanent", "label": "silver-tongued" },
+  "keen-eyed":      { "polarity":  1, "scope": "permanent", "label": "keen-eyed" },
+  "strong":         { "polarity":  1, "scope": "permanent", "label": "strong" },
+  "quick":          { "polarity":  1, "scope": "permanent", "label": "quick" },
+  "hardy":          { "polarity":  1, "scope": "permanent", "label": "hardy" },
+  "stealthy":       { "polarity":  1, "scope": "permanent", "label": "stealthy" },
+  "literate":       { "polarity":  1, "scope": "permanent", "label": "literate" },
+  "well-connected": { "polarity":  1, "scope": "permanent", "label": "well connected" },
+  "noble-born":     { "polarity":  1, "scope": "permanent", "label": "noble born" },
+  "steady-nerved":  { "polarity":  1, "scope": "permanent", "label": "steady nerves" },
+  "frail":          { "polarity": -1, "scope": "permanent", "label": "frail" },
+  "slow":           { "polarity": -1, "scope": "permanent", "label": "slow" },
+  "lame":           { "polarity": -1, "scope": "permanent", "label": "lame" },
+  "one-eyed":       { "polarity": -1, "scope": "permanent", "label": "one-eyed" },
+  "illiterate":     { "polarity": -1, "scope": "permanent", "label": "illiterate" },
+  "hot-tempered":   { "polarity": -1, "scope": "permanent", "label": "hot-tempered" },
+  "cowardly":       { "polarity": -1, "scope": "permanent", "label": "cowardly" },
+  "superstitious":  { "polarity": -1, "scope": "permanent", "label": "superstitious" },
+  "outsider":       { "polarity": -1, "scope": "permanent", "label": "outsider" },
+  "notorious":      { "polarity": -1, "scope": "permanent", "label": "notorious" }
+}
