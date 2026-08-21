@@ -123,6 +123,40 @@ end with a plot checker validating it against canon; and the world advances off-
   another rider added — otherwise results would depend on rule ordering.
 - **Rolls derive from `(seed, turn)`**, so no RNG state is persisted and any campaign replays
   identically. Never introduce a running generator.
+- **Traits and conditions are two catalogs, and merging them would let a failed roll make a
+  character permanently a coward.** `internal/rules/tags` holds conditions; `internal/rules/traits`
+  holds permanent traits. The catalog is not a vocabulary, it is an authority that overrides
+  scope: `CatalogSlugs()` feeds the skill check, the model picks a slug for `on_miss`, and
+  `NormalizeOp` then applies `op.Scope = c.Scope`. A permanent entry in the condition catalog
+  would therefore be writable by a missed roll — and filtering `CatalogSlugs()` does not help,
+  because `NormalizeOp` reads the map directly. Keeping the maps disjoint leaves `Canonical`,
+  `Normalize`, `NormalizeOp` and `CatalogSlugs` untouched. `NormalizeTrait` always forces
+  `ScopePermanent` and refuses any slug the condition catalog knows: a wound is what happened
+  to someone an hour ago, and a permanent one could never be healed.
+- **The card is skipped per field, never truncated, under a sub-budget.** `memory.CardBudget`
+  (220) sits inside `DefaultBudget` (700) so a rich card and a long memory cannot starve each
+  other, and a field that does not fit is skipped while the scan continues — canon's rule and
+  canon's reason: half a description of a person is a mis-description of them. The field ORDER
+  is a parameter, because the priority genuinely inverts: appearance leads for the Narrator,
+  who describes people, and comes last for an NPC, who has no use for a description of their
+  own face. **Secrets, voice and speech never reach the Narrator** — a secret in its window is
+  in its prose within a few turns, and speech samples are the tool for breaking "never speak
+  for the player".
+- **A rich player card makes the Narrator perform.** Measured over five turns: with only a name
+  and a one-line persona it quoted the player 0 times out of 5; given a card it quoted them 5
+  out of 5, inventing "Out of the way." on their behalf. `agents.silenceRule` names the player
+  (a pronoun collides with the "you" of the instructions) and forbids *dialogue* specifically
+  rather than narration generally, because everyone else speaking is wanted. With it: 0 of 5.
+  A raw quote count cannot measure this — it cannot tell an NPC speaking from the player being
+  spoken for — so `card_live_test.go` reports the count and fails only on an attribution that
+  reads one way.
+- **Imported cards drop `system_prompt`, `post_history_instructions`, `character_book` and
+  `tags`.** An imported card is untrusted third-party text on its way into a system prompt, and
+  the first two are fields whose literal purpose is to override the instructions this app gives
+  its own agents. `character_book` is a lorebook and this app has canon — but canon is authored,
+  not imported. `tags` is gallery metadata, and mapping it would bypass propose-then-accept.
+  `internal/cards` walks PNG chunks by hand rather than decoding the image, and bounds every
+  length before the allocation it guards.
 - **There are no stats.** A character IS its tags: permanent ones are traits, everything else
   is a condition picked up in play. The sheet splits on `Scope`, and the engine needed no
   change to support it.
@@ -228,6 +262,9 @@ in a migration, because `journal_mode` cannot run inside the transaction each mi
 ```
 internal/rules     THE game engine: dice, tags, riders. Pure — no I/O, no clock, no
                    global randomness. Nothing else may compute dice or tag arithmetic.
+internal/cards     reads a SillyTavern card, and drops the parts of that format whose
+                   purpose is to override this app's own agent instructions. The one
+                   hostile-input surface in the project. Pure.
 internal/canon     assembles authored canon into the prompt block under a token budget.
                    Also pure: it takes entries and a Counter, never touching db or network.
 internal/agents    prompt assembly and output parsing. Prompts are authored in ENGLISH
@@ -316,6 +353,14 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
   different needs: the journal wants a scene beside the account of it, prompt assembly wants
   text keyed by turn range. `SetSceneRecord` leaves a field alone when the incoming value is
   empty, so a later pass cannot blank a title an earlier one wrote.
+- Reading a character's card is one model call of ~8s, on the same queue as play, so it cannot
+  overlap a turn — `queues.go` holds the per-campaign queue set that both services share. A
+  turn in progress comes back as `Proposals.ErrorCode`, not as an exception.
+- The reader's grammar was written spaced, following the plot checker's exception, and then
+  measured against a compact one: the empty-list bias never appeared, and compact was better on
+  every axis (9 traits against 7, ~8.0s against ~11.5s). The exception is a measurement, not a
+  principle. A bare instruction in that prompt — "Both goals are wanted." — came back verbatim
+  AS the goal three runs out of three; phrase instructions around the JSON keys.
 - Measured on a 26B Q4, after the compact grammars: a skill-check turn is ~12s (~1s routing,
   ~6s planning the check, ~5s narration) and plain narration ~5s. The plan's 3–8s estimate was
   optimistic. Generation is the whole cost — prompts run under 100 tokens — so output size is
