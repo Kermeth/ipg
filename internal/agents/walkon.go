@@ -35,6 +35,17 @@ var notAName = map[string]bool{
 	"ninguna": true, "nada": true, "desconocido": true, "objetivo": true,
 }
 
+// absencePrefix is the subset of notAName that cannot begin a real name.
+//
+// Kept narrower than notAName on purpose: a name may legitimately open with "target", "player"
+// or "air", and rejecting those would cost a real character. Nothing legitimate opens with
+// "nobody".
+var absencePrefix = map[string]bool{
+	"none": true, "nobody": true, "no one": true, "noone": true, "nothing": true,
+	"null": true, "nil": true, "unknown": true, "unnamed": true,
+	"nadie": true, "ninguno": true, "ninguna": true, "nada": true, "desconocido": true,
+}
+
 // ProposedName turns a model's answer into a name a new character can be created under, or
 // returns "" when the answer should not become a character at all.
 //
@@ -71,8 +82,18 @@ func ProposedName(answer string) string {
 	if len([]rune(name)) > maxNameRunes || len([]rune(name)) < 2 {
 		return ""
 	}
-	if notAName[strings.ToLower(strings.ReplaceAll(name, "/", " "))] {
+	lower := strings.ToLower(strings.ReplaceAll(name, "/", " "))
+	if notAName[lower] {
 		return ""
+	}
+	// And an absence with a word after it. Measured: "Nobody Here" passed every check above —
+	// it is two words, so the whole-phrase lookup missed it — and became a character called
+	// Nobody Here who then answered the player. Only the unambiguous absences are checked this
+	// way; "target" and "air" stay whole-phrase, because "Air Marshal Voss" is a person.
+	for prefix := range absencePrefix {
+		if strings.HasPrefix(lower, prefix+" ") {
+			return ""
+		}
 	}
 	// A name that is entirely digits is an id or a count, not a person.
 	if strings.IndexFunc(name, unicode.IsLetter) < 0 {
