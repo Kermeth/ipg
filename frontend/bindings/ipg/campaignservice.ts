@@ -12,22 +12,11 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as rules$0 from "./internal/rules/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as store$0 from "./internal/store/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
-
-/**
- * AddTrait attaches a permanent tag to the player character. Traits are what a character
- * is made of: there are no separate stats.
- */
-export function AddTrait($in: $models.TraitInput): $CancellablePromise<rules$0.Tag[] | null> {
-    return $Call.ByID(1465272894, $in);
-}
 
 /**
  * Create makes a campaign and its player character.
@@ -56,17 +45,6 @@ export function Languages(): $CancellablePromise<string[] | null> {
  */
 export function List(): $CancellablePromise<store$0.Campaign[] | null> {
     return $Call.ByID(3175264767);
-}
-
-/**
- * RemoveTrait retires a tag from the player character — a trait or a condition alike.
- * 
- * Dated with the live turn counter rather than turn 0. During character creation the counter
- * IS 0, so creation-time edits are unchanged; mid-campaign it means a condition cleared by
- * hand is recorded as ending when it actually ended, instead of before the campaign began.
- */
-export function RemoveTrait(campaignID: string, slug: string): $CancellablePromise<rules$0.Tag[] | null> {
-    return $Call.ByID(796550057, campaignID, slug);
 }
 
 /**

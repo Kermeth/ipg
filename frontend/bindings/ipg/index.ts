@@ -4,6 +4,7 @@
 import * as CampaignService from "./campaignservice.js";
 import * as CanonService from "./canonservice.js";
 import * as CastService from "./castservice.js";
+import * as CharacterService from "./characterservice.js";
 import * as PortraitService from "./portraitservice.js";
 import * as SessionService from "./sessionservice.js";
 import * as SettingsService from "./settingsservice.js";
@@ -12,6 +13,7 @@ export {
     CampaignService,
     CanonService,
     CastService,
+    CharacterService,
     PortraitService,
     SessionService,
     SettingsService,

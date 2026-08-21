@@ -309,10 +309,16 @@ export interface TickReport {
 }
 
 /**
- * TraitInput adds a trait — a permanent tag — to the player character.
+ * TraitInput adds a trait — a permanent tag — to any character.
+ * 
+ * Keyed on a character id rather than implying the player, because a trait is the same thing
+ * for both kinds and there is no reason the cast should not have them. Before this the only
+ * add-trait path in the app hardcoded the player character, which is why NPCs could acquire
+ * tags from play and never from an author.
  */
 export interface TraitInput {
     "campaignId": string;
+    "characterId": string;
     "slug": string;
     "label": string;
     "polarity": number;

@@ -26,14 +26,6 @@ type Sheet struct {
 	Tags      []rules.Tag     `json:"tags"`
 }
 
-// TraitInput adds a trait — a permanent tag — to the player character.
-type TraitInput struct {
-	CampaignID string `json:"campaignId"`
-	Slug       string `json:"slug"`
-	Label      string `json:"label"`
-	Polarity   int    `json:"polarity"`
-}
-
 // CampaignService is campaign and character CRUD.
 type CampaignService struct {
 	st *store.Store
@@ -125,63 +117,6 @@ func (s *CampaignService) SaveCharacter(ctx context.Context, ch store.Character)
 		return codedStorageErr(err)
 	}
 	return nil
-}
-
-// AddTrait attaches a permanent tag to the player character. Traits are what a character
-// is made of: there are no separate stats.
-func (s *CampaignService) AddTrait(ctx context.Context, in TraitInput) ([]rules.Tag, error) {
-	if in.Polarity != 1 && in.Polarity != -1 {
-		return nil, apperr.New(apperr.CodeInvalidInput, "polarity must be +1 or -1")
-	}
-	slug := rules.NormalizeSlug(in.Slug)
-	if slug == "" {
-		return nil, apperr.New(apperr.CodeInvalidInput, "trait name is empty")
-	}
-
-	pc, err := s.st.PlayerCharacter(ctx, in.CampaignID)
-	if err != nil {
-		return nil, codedStorageErr(err)
-	}
-
-	label := strings.TrimSpace(in.Label)
-	if label == "" {
-		label = strings.TrimSpace(in.Slug)
-	}
-	if _, err := s.st.AddTag(ctx, in.CampaignID, rules.Tag{
-		Slug: slug, Label: label, Polarity: in.Polarity,
-		Scope: rules.ScopePermanent, OwnerID: pc.ID,
-	}); err != nil {
-		return nil, apperr.Wrap(apperr.CodeInvalidInput, err)
-	}
-	return s.tagsFor(ctx, in.CampaignID, pc.ID)
-}
-
-// RemoveTrait retires a tag from the player character — a trait or a condition alike.
-//
-// Dated with the live turn counter rather than turn 0. During character creation the counter
-// IS 0, so creation-time edits are unchanged; mid-campaign it means a condition cleared by
-// hand is recorded as ending when it actually ended, instead of before the campaign began.
-func (s *CampaignService) RemoveTrait(ctx context.Context, campaignID, slug string) ([]rules.Tag, error) {
-	c, err := s.st.Campaign(ctx, campaignID)
-	if err != nil {
-		return nil, codedStorageErr(err)
-	}
-	pc, err := s.st.PlayerCharacter(ctx, campaignID)
-	if err != nil {
-		return nil, codedStorageErr(err)
-	}
-	if err := s.st.RemoveTag(ctx, campaignID, pc.ID, slug, c.TurnCounter); err != nil {
-		return nil, codedStorageErr(err)
-	}
-	return s.tagsFor(ctx, campaignID, pc.ID)
-}
-
-func (s *CampaignService) tagsFor(ctx context.Context, campaignID, ownerID string) ([]rules.Tag, error) {
-	tags, err := s.st.ActiveTags(ctx, campaignID, ownerID)
-	if err != nil {
-		return nil, apperr.Wrap(apperr.CodeStorage, err)
-	}
-	return tags, nil
 }
 
 func validNarrativeLang(lang string) bool {

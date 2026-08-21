@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { CampaignService } from '../../bindings/ipg';
+  import { CampaignService, CharacterService } from '../../bindings/ipg';
   import type { Sheet } from '../../bindings/ipg/models';
+  import type { Card } from '../../bindings/ipg/internal/store/models';
   import type { Tag } from '../../bindings/ipg/internal/rules/models';
   import { Scope } from '../../bindings/ipg/internal/rules/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import PortraitPicker from './PortraitPicker.svelte';
+  import CharacterCard from './CharacterCard.svelte';
 
   let { campaignId, onBack }: { campaignId: string; onBack: () => void } = $props();
 
@@ -20,12 +22,20 @@
   let languages = $state<string[]>([]);
   let campaignSavedAt = $state(0);
 
+  // The card is loaded and saved on its own, by character id, exactly as the backend holds
+  // it. Keeping it off the Sheet payload is what stops SaveCharacter blanking it.
+  let card = $state<Card | null>(null);
+  let cardDirty = $state(false);
+  let cardSavedAt = $state(0);
+
   $effect(() => {
     // Re-runs if the caller switches campaigns without unmounting.
     const id = campaignId;
     void (async () => {
       try {
         sheet = await CampaignService.Sheet(id);
+        card = await CharacterService.Card(id, sheet.character.id);
+        cardDirty = false;
         errorCode = '';
       } catch (e) {
         errorCode = codeOf(e);
@@ -81,8 +91,9 @@
     if (!sheet || !newTrait.trim()) return;
     busy = true;
     try {
-      const tags = (await CampaignService.AddTrait({
+      const tags = (await CharacterService.AddTrait({
         campaignId,
+        characterId: sheet.character.id,
         slug: newTrait,
         label: newTrait,
         polarity: newPolarity,
@@ -101,8 +112,24 @@
     if (!sheet) return;
     busy = true;
     try {
-      const tags = (await CampaignService.RemoveTrait(campaignId, slug)) ?? [];
+      const tags =
+        (await CharacterService.RemoveTrait(campaignId, sheet.character.id, slug)) ?? [];
       sheet = { ...sheet, tags };
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function saveCard() {
+    if (!sheet || !card) return;
+    busy = true;
+    try {
+      await CharacterService.SaveCard(campaignId, sheet.character.id, card);
+      cardDirty = false;
+      cardSavedAt = Date.now();
+      errorCode = '';
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
@@ -197,6 +224,24 @@
         {#if savedAt}<span class="saved">{t('sheet.saved')}</span>{/if}
       </div>
     </div>
+
+    {#if card}
+      <div class="card">
+        <CharacterCard
+          {card}
+          kind="pc"
+          disabled={busy}
+          onchange={(next) => {
+            card = next;
+            cardDirty = true;
+          }}
+        />
+        <div class="actions">
+          <button onclick={saveCard} disabled={busy || !cardDirty}>{t('card.save')}</button>
+          {#if cardSavedAt && !cardDirty}<span class="saved">{t('card.saved')}</span>{/if}
+        </div>
+      </div>
+    {/if}
 
     <div class="card">
       <h3>{t('sheet.traits')}</h3>

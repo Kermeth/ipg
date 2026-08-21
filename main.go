@@ -42,6 +42,7 @@ func main() {
 	// loaded model's own tokeniser. Settings must therefore start first.
 	canon := NewCanonService(st, settings)
 	cast := NewCastService(st)
+	characters := NewCharacterService(st)
 	portraits := NewPortraitService(st)
 	themes := NewThemeService(st)
 	play := NewSessionService(st, settings)
@@ -54,6 +55,7 @@ func main() {
 			application.NewService(campaigns),
 			application.NewService(canon),
 			application.NewService(cast),
+			application.NewService(characters),
 			application.NewService(portraits),
 			application.NewService(themes),
 			application.NewService(play),

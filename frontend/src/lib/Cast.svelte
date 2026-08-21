@@ -1,10 +1,13 @@
 <script lang="ts">
-  import { CastService } from '../../bindings/ipg';
+  import { CastService, CharacterService } from '../../bindings/ipg';
   import type { CastView, CastMember, NPCInput } from '../../bindings/ipg/models';
+  import type { Card } from '../../bindings/ipg/internal/store/models';
+  import { Scope } from '../../bindings/ipg/internal/rules/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import Avatar from './Avatar.svelte';
   import PortraitPicker from './PortraitPicker.svelte';
+  import CharacterCard from './CharacterCard.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
@@ -15,6 +18,23 @@
   let inspecting = $state('');
 
   let draft = $state<NPCInput>(blank());
+
+  // The card travels with the member, so the editor already has it; it is saved by its own
+  // button rather than with the rest, because it is loaded and written by character id.
+  let card = $state<Card | null>(null);
+  let cardDirty = $state(false);
+
+  // A brand-new NPC has no id, so there is nothing to attach a card or a trait to until they
+  // are saved — the same reason the portrait picker waits.
+  let newTrait = $state('');
+  let newPolarity = $state(1);
+
+  function blankCard(): Card {
+    return {
+      appearance: '', manner: '', background: '', beliefs: '',
+      fears: '', relationships: '', secrets: '', speech: '',
+    } as Card;
+  }
 
   function blank(): NPCInput {
     return {
@@ -45,6 +65,49 @@
   // The member currently open in the editor. A brand new NPC has no id yet, and therefore
   // nothing to attach a portrait to until they are saved.
   const editingMember = $derived((view?.members ?? []).find((m) => m.character.id === draft.id));
+
+  // Same split as the player's sheet: what the character IS, versus what has happened to
+  // them. Only the first is authored; conditions arrive from play and can only be cleared.
+  const editingTraits = $derived(
+    (editingMember?.tags ?? []).filter((tg) => tg.scope === Scope.ScopePermanent),
+  );
+  const editingConditions = $derived(
+    (editingMember?.tags ?? []).filter((tg) => tg.scope !== Scope.ScopePermanent),
+  );
+
+  async function addTrait(event: Event) {
+    event.preventDefault();
+    if (!draft.id || !newTrait.trim()) return;
+    const ok = await run(async () => {
+      await CharacterService.AddTrait({
+        campaignId,
+        characterId: draft.id,
+        slug: newTrait,
+        label: newTrait,
+        polarity: newPolarity,
+      });
+      return CastService.View(campaignId);
+    });
+    if (ok) newTrait = '';
+  }
+
+  async function removeTrait(slug: string) {
+    if (!draft.id) return;
+    await run(async () => {
+      await CharacterService.RemoveTrait(campaignId, draft.id, slug);
+      return CastService.View(campaignId);
+    });
+  }
+
+  async function saveCard() {
+    if (!draft.id || !card) return;
+    const saving = card;
+    const ok = await run(async () => {
+      await CharacterService.SaveCard(campaignId, draft.id, saving);
+      return CastService.View(campaignId);
+    });
+    if (ok) cardDirty = false;
+  }
 
   $effect(() => {
     const id = campaignId;
@@ -143,6 +206,64 @@
         <input bind:value={draft.voice} placeholder={t('cast.voicePlaceholder')} />
       </label>
 
+      {#if card && draft.id}
+        <!-- Only once they exist: a card and a trait both need a character id to attach to,
+             the same reason the portrait picker waits for a save. -->
+        <div class="subcard">
+          <CharacterCard
+            {card}
+            disabled={busy}
+            onchange={(next) => { card = next; cardDirty = true; }}
+          />
+          <div class="row">
+            <button type="button" onclick={saveCard} disabled={busy || !cardDirty}>
+              {t('card.save')}
+            </button>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <span class="label">{t('sheet.traits')}</span>
+          <span class="hint">{t('sheet.traitsHint')}</span>
+          {#if editingTraits.length === 0}
+            <span class="hint">{t('sheet.noTraits')}</span>
+          {:else}
+            <ul class="tags editable">
+              {#each editingTraits as tag (tag.slug)}
+                <li class:positive={tag.polarity > 0} class:negative={tag.polarity < 0}>
+                  <span class="sign">{tag.polarity > 0 ? '+1' : '−1'}</span>
+                  {tag.label}
+                  <button type="button" class="x" onclick={() => removeTrait(tag.slug)}
+                          disabled={busy} aria-label={t('sheet.remove')}>×</button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <div class="row">
+            <input bind:value={newTrait} placeholder={t('sheet.traitPlaceholder')} />
+            <select bind:value={newPolarity}>
+              <option value={1}>+1</option>
+              <option value={-1}>−1</option>
+            </select>
+            <button type="button" onclick={addTrait} disabled={busy || !newTrait.trim()}>
+              {t('sheet.addTrait')}
+            </button>
+          </div>
+
+          {#if editingConditions.length > 0}
+            <span class="hint">{t('sheet.conditions')}</span>
+            <ul class="tags">
+              {#each editingConditions as tag (tag.slug)}
+                <li class:positive={tag.polarity > 0} class:negative={tag.polarity < 0}>
+                  {tag.polarity > 0 ? '+' : '−'}{tag.label}
+                  <span class="scope">{t(`scope.${tag.scope}`)}</span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/if}
+
       <div class="grid">
         <label class="field grow">
           <span class="label">{t('cast.longTermGoal')}</span>
@@ -231,7 +352,7 @@
       {/if}
 
       <div class="row">
-        <button class="ghost small" onclick={() => { draft = fromMember(m); editing = m.character.id; }}>
+        <button class="ghost small" onclick={() => { draft = fromMember(m); card = { ...m.card }; cardDirty = false; editing = m.character.id; }}>
           {t('cast.edit')}
         </button>
         <button class="ghost small"
@@ -265,6 +386,37 @@
 </section>
 
 <style>
+  /* A block inside the editor form, set off from the plain fields around it. */
+  .subcard {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-input);
+  }
+
+  .subcard .row { display: flex; gap: 0.5rem; align-items: center; }
+  .subcard .row input { flex: 1; }
+
+  .tags.editable li { padding-inline-end: 0.3rem; }
+  .tags .sign { font-variant-numeric: tabular-nums; opacity: 0.8; }
+  .tags .scope { margin-inline-start: 0.35rem; font-size: 0.7rem; opacity: 0.7; }
+
+  .x {
+    margin-inline-start: 0.35rem;
+    padding: 0 0.25rem;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.7;
+  }
+  .x:hover { opacity: 1; }
+
   .panel { display: flex; flex-direction: column; gap: 0.9rem; max-inline-size: 52rem; }
 
   /* A walk-on is real but provisional, so it reads as a note rather than a status. */

@@ -26,6 +26,9 @@ const (
 	// CodeNothingToRetry means the last thing in the transcript is not a reply that could
 	// be written again.
 	CodeNothingToRetry = "ERR_NOTHING_TO_RETRY"
+	// CodeNotATrait means the slug names a condition. Conditions are what play does to a
+	// character; traits are what they are made of, and only the second can be authored.
+	CodeNotATrait = "ERR_NOT_A_TRAIT"
 )
 
 // AllCodes lists every code. Kept in sync by TestCatalogsCoverEveryErrorCode, which fails
@@ -45,6 +48,7 @@ func AllCodes() []string {
 		CodeInternal,
 		CodeImageUnreadable,
 		CodeNothingToRetry,
+		CodeNotATrait,
 	}
 }
 
