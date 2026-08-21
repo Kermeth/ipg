@@ -5,20 +5,32 @@
   // placeholders are identical for a player character and an NPC, and two copies of an
   // eight-field form drift within a week.
   import { untrack } from 'svelte';
+  import { CharacterService } from '../../bindings/ipg';
   import type { Card } from '../../bindings/ipg/internal/store/models';
-  import { t } from './i18n/index.svelte';
+  import type { Proposals, TraitProposal, Accepted } from '../../bindings/ipg/models';
+  import { t, tError } from './i18n/index.svelte';
+  import { codeOf } from './errors';
 
   let {
+    campaignId,
+    characterId,
+    name,
     card,
     kind = 'npc',
     disabled = false,
     onchange,
+    onaccepted,
   }: {
+    campaignId: string;
+    /** Empty for a character not saved yet: a trait needs a row to attach to. */
+    characterId: string;
+    name: string;
     card: Card;
     /** A player character is never given their own secrets in the Narrator's prompt. */
     kind?: string;
     disabled?: boolean;
     onchange: (card: Card) => void;
+    onaccepted?: (result: Accepted) => void;
   } = $props();
 
   // Matches store.MaxCardField. Duplicated rather than fetched: it is a number in a label,
@@ -48,6 +60,77 @@
 
   function edited() {
     onchange({ ...draft });
+  }
+
+  // --- reading the description -------------------------------------------------------
+  //
+  // Propose, then accept. Nothing here writes: a wrong trait is not a visible error, it is a
+  // silent ±1 on every future roll, so it takes a tick from a person to become real.
+
+  let reading = $state(false);
+  let proposals = $state<Proposals | null>(null);
+  let inferError = $state('');
+  /** Ticked rows, by slug. Everything starts ticked; untick what you disagree with. */
+  let chosen = $state<Record<string, boolean>>({});
+  let takeLong = $state(false);
+  let takeShort = $state(false);
+
+  const empty = $derived(Object.values(draft).every((v) => !String(v ?? '').trim()));
+  const picked = $derived((proposals?.traits ?? []).filter((p) => chosen[p.slug]));
+  const nothingProposed = $derived(
+    proposals !== null &&
+      !proposals.errorCode &&
+      (proposals.traits ?? []).length === 0 &&
+      !proposals.longTermGoal &&
+      !proposals.shortTermGoal,
+  );
+
+  async function infer() {
+    reading = true;
+    inferError = '';
+    proposals = null;
+    try {
+      const got = await CharacterService.Infer({
+        campaignId,
+        characterId,
+        name,
+        kind,
+        card: draft,
+      } as any);
+      proposals = got;
+      // Default every row on, as agreed: the common case is accepting most of a reading.
+      // An existing trait is left off — it would change nothing, and offering it ticked
+      // makes the count lie about what is about to happen.
+      chosen = Object.fromEntries((got.traits ?? []).map((p) => [p.slug, !p.existing]));
+      takeLong = !!got.longTermGoal;
+      takeShort = !!got.shortTermGoal;
+    } catch (e) {
+      inferError = codeOf(e);
+    } finally {
+      reading = false;
+    }
+  }
+
+  async function accept() {
+    if (!proposals) return;
+    reading = true;
+    try {
+      const result = await CharacterService.Accept({
+        campaignId,
+        characterId,
+        traits: picked as TraitProposal[],
+        setLongTerm: takeLong,
+        longTermGoal: proposals.longTermGoal,
+        setShortTerm: takeShort,
+        shortTermGoal: proposals.shortTermGoal,
+      } as any);
+      proposals = null;
+      onaccepted?.(result);
+    } catch (e) {
+      inferError = codeOf(e);
+    } finally {
+      reading = false;
+    }
   }
 </script>
 
@@ -80,6 +163,98 @@
       </label>
     {/each}
   </div>
+
+  <div class="read">
+    <button type="button" class="ghost" onclick={infer} disabled={disabled || reading || empty || !characterId}>
+      {reading ? t('infer.working') : t('infer.button')}
+    </button>
+    <span class="hint">{characterId ? t('infer.hint') : t('infer.saveFirst')}</span>
+  </div>
+
+  {#if inferError}
+    <p class="error">{tError(inferError)}</p>
+  {/if}
+
+  {#if proposals}
+    {#if proposals.errorCode}
+      <!-- A turn in progress or an unreachable model. States, not exceptions: the backend
+           returns them as data so this screen can say so and carry on. -->
+      <p class="error">{tError(proposals.errorCode)}</p>
+    {:else if nothingProposed}
+      <p class="hint">{t('infer.none')}</p>
+    {:else}
+      <div class="proposals">
+        {#if (proposals.traits ?? []).length > 0}
+          <span class="label">{t('infer.traits')}</span>
+          <ul class="rows">
+            {#each proposals.traits ?? [] as p (p.slug)}
+              <li class:muted={p.existing}>
+                <label>
+                  <input type="checkbox" bind:checked={chosen[p.slug]} disabled={reading} />
+                  <span class="sign" class:positive={p.polarity > 0} class:negative={p.polarity < 0}>
+                    {p.polarity > 0 ? '+1' : '−1'}
+                  </span>
+                  <span class="slug">{p.label || p.slug}</span>
+                  <!-- The reason is what makes review possible: a proposal nobody can check
+                       is a proposal nobody should accept. -->
+                  <span class="why">{p.why}</span>
+                  {#if p.known}<span class="badge">{t('infer.known')}</span>{/if}
+                  {#if p.existing}<span class="badge dim">{t('infer.existing')}</span>{/if}
+                </label>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+
+        {#if proposals.longTermGoal || proposals.shortTermGoal}
+          <span class="label">{t('infer.goals')}</span>
+          <ul class="rows">
+            {#if proposals.longTermGoal}
+              <li>
+                <label>
+                  <input type="checkbox" bind:checked={takeLong} disabled={reading} />
+                  <span class="slug">{t('infer.longTermGoal')}</span>
+                  <span class="why">{proposals.longTermGoal}</span>
+                  {#if proposals.currentLongTermGoal}
+                    <span class="badge dim">
+                      {t('infer.replaces', { current: proposals.currentLongTermGoal })}
+                    </span>
+                  {/if}
+                </label>
+              </li>
+            {/if}
+            {#if proposals.shortTermGoal}
+              <li>
+                <label>
+                  <input type="checkbox" bind:checked={takeShort} disabled={reading} />
+                  <span class="slug">{t('infer.shortTermGoal')}</span>
+                  <span class="why">{proposals.shortTermGoal}</span>
+                  {#if proposals.currentShortTermGoal}
+                    <span class="badge dim">
+                      {t('infer.replaces', { current: proposals.currentShortTermGoal })}
+                    </span>
+                  {/if}
+                </label>
+              </li>
+            {/if}
+          </ul>
+        {/if}
+
+        <div class="row">
+          <button
+            type="button"
+            onclick={accept}
+            disabled={reading || (picked.length === 0 && !takeLong && !takeShort)}
+          >
+            {picked.length > 0 ? t('infer.accept', { n: picked.length }) : t('infer.acceptNothing')}
+          </button>
+          <button type="button" class="ghost" onclick={() => (proposals = null)} disabled={reading}>
+            {t('infer.discard')}
+          </button>
+        </div>
+      </div>
+    {/if}
+  {/if}
 </div>
 
 <style>
@@ -163,4 +338,103 @@
   textarea:disabled {
     opacity: 0.6;
   }
+
+  .read {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    flex-wrap: wrap;
+    margin-block-start: 0.35rem;
+  }
+
+  .error {
+    margin: 0;
+    color: var(--bad);
+    font-size: 0.88rem;
+  }
+
+  .proposals {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    border-radius: 10px;
+    background: var(--bg-raised);
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rows label {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    padding-block: 0.2rem;
+    cursor: pointer;
+  }
+
+  .rows li.muted { opacity: 0.55; }
+
+  .sign {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.78rem;
+    font-weight: 700;
+  }
+  .sign.positive { color: var(--ok); }
+  .sign.negative { color: var(--bad); }
+
+  .slug { font-weight: 600; }
+
+  .why {
+    flex: 1;
+    min-inline-size: 10rem;
+    font-size: 0.85rem;
+    color: var(--fg-muted);
+  }
+
+  .badge {
+    padding-block: 0.05rem;
+    padding-inline: 0.4rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+    color: var(--accent);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .badge.dim {
+    background: color-mix(in srgb, var(--fg-faint) 20%, transparent);
+    color: var(--fg-faint);
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 500;
+  }
+
+  .row { display: flex; gap: 0.5rem; margin-block-start: 0.3rem; }
+
+  button {
+    padding-block: 0.45rem;
+    padding-inline: 0.9rem;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  button:disabled { opacity: 0.55; cursor: default; }
+  button.ghost { background: transparent; border-color: var(--border); color: var(--fg); }
 </style>

@@ -211,9 +211,13 @@
              the same reason the portrait picker waits for a save. -->
         <div class="subcard">
           <CharacterCard
+            {campaignId}
+            characterId={draft.id}
+            name={draft.name}
             {card}
             disabled={busy}
             onchange={(next) => { card = next; cardDirty = true; }}
+            onaccepted={() => { void run(() => CastService.View(campaignId)); }}
           />
           <div class="row">
             <button type="button" onclick={saveCard} disabled={busy || !cardDirty}>
@@ -379,6 +383,13 @@
           <p class="hint">{t('cast.digestHint')}</p>
           <pre>{m.digest}</pre>
           <span class="hint">{t('cast.digestTokens', { n: m.digestTokens })}</span>
+          {#if m.digestOmitted > 0}
+            <!-- The one thing about a budget worth telling an author: text they wrote that
+                 the model will never see. Counted with the estimator, never the tokeniser —
+                 this view is rebuilt after every edit, and a real token count would be one
+                 HTTP round trip per field per character. -->
+            <span class="hint warn">{t('cast.digestOverflow', { n: m.digestOmitted })}</span>
+          {/if}
         </div>
       {/if}
     </article>
@@ -386,6 +397,8 @@
 </section>
 
 <style>
+  .hint.warn { color: var(--bad); }
+
   /* A block inside the editor form, set off from the plain fields around it. */
   .subcard {
     display: flex;

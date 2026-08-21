@@ -28,6 +28,11 @@
   let cardDirty = $state(false);
   let cardSavedAt = $state(0);
 
+  // The player's long-term drive. Stored beside an NPC's goals — one home for "what this
+  // character is ultimately after" — but authored only here: play never writes it.
+  let longTermGoal = $state('');
+  let goalSavedAt = $state(0);
+
   $effect(() => {
     // Re-runs if the caller switches campaigns without unmounting.
     const id = campaignId;
@@ -35,6 +40,7 @@
       try {
         sheet = await CampaignService.Sheet(id);
         card = await CharacterService.Card(id, sheet.character.id);
+        longTermGoal = (await CharacterService.Goal(id, sheet.character.id)).longTermGoal;
         cardDirty = false;
         errorCode = '';
       } catch (e) {
@@ -115,6 +121,20 @@
       const tags =
         (await CharacterService.RemoveTrait(campaignId, sheet.character.id, slug)) ?? [];
       sheet = { ...sheet, tags };
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function saveGoal() {
+    if (!sheet) return;
+    busy = true;
+    try {
+      await CharacterService.SetLongTermGoal(campaignId, sheet.character.id, longTermGoal);
+      goalSavedAt = Date.now();
+      errorCode = '';
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
@@ -219,21 +239,35 @@
         <input bind:value={sheet.character.voice} placeholder={t('sheet.voicePlaceholder')} />
       </label>
 
+      <label class="field">
+        <span class="label">{t('sheet.longTermGoal')}</span>
+        <input bind:value={longTermGoal} placeholder={t('sheet.longTermGoalPlaceholder')} />
+        <span class="hint">{t('sheet.longTermGoalHint')}</span>
+      </label>
+
       <div class="actions">
         <button onclick={save} disabled={busy}>{t('sheet.save')}</button>
-        {#if savedAt}<span class="saved">{t('sheet.saved')}</span>{/if}
+        <button class="ghost" onclick={saveGoal} disabled={busy}>{t('card.save')}</button>
+        {#if savedAt || goalSavedAt}<span class="saved">{t('sheet.saved')}</span>{/if}
       </div>
     </div>
 
     {#if card}
       <div class="card">
         <CharacterCard
+          {campaignId}
+          characterId={sheet.character.id}
+          name={sheet.character.name}
           {card}
           kind="pc"
           disabled={busy}
           onchange={(next) => {
             card = next;
             cardDirty = true;
+          }}
+          onaccepted={(result) => {
+            sheet = { ...sheet!, tags: result.tags ?? [] };
+            longTermGoal = result.state.longTermGoal;
           }}
         />
         <div class="actions">
