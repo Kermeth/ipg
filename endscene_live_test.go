@@ -38,7 +38,7 @@ func TestLiveEndSceneRecordsAndReports(t *testing.T) {
 	if err := settings.ServiceStartup(ctx, application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	session := NewSessionService(st, settings)
+	session := NewSessionService(st, settings, newModelQueues())
 
 	c, pc, err := st.CreateCampaign(ctx, store.NewCampaign{
 		Name: "The Hollow Crown", CharacterName: "Trancos",

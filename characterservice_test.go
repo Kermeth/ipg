@@ -17,7 +17,7 @@ func newCharacterService(t *testing.T) (*CharacterService, *store.Store, context
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return NewCharacterService(st), st, context.Background()
+	return NewCharacterService(st, NewSettingsService(st), newModelQueues()), st, context.Background()
 }
 
 // The gap this service exists to close: before it, the only add-trait path in the app

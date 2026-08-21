@@ -3,7 +3,8 @@
 
 /**
  * CharacterService owns everything about one character that is neither the campaign around
- * them nor the roster they appear in: their card, and the traits they are made of.
+ * them nor the roster they appear in: their card, the traits they are made of, and the reading
+ * that proposes both.
  * @module
  */
 
@@ -21,6 +22,17 @@ import * as store$0 from "./internal/store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * Accept applies what the author ticked.
+ * 
+ * Everything is re-validated here rather than trusted from the review panel. The frontend is
+ * ours, but so is every agent, and their output is parsed as untrusted text every time; a
+ * proposal that made it to a checkbox is not thereby a proposal that may be written.
+ */
+export function Accept($in: $models.AcceptInput): $CancellablePromise<$models.Accepted> {
+    return $Call.ByID(2987834094, $in);
+}
 
 /**
  * AddTrait attaches one permanent tag. Traits are what a character is made of: there are no
@@ -48,6 +60,25 @@ export function Card(campaignID: string, characterID: string): $CancellablePromi
 }
 
 /**
+ * Goal returns the character's stored goals, so the sheet can show and edit the player's
+ * long-term drive without loading the whole cast roster.
+ */
+export function Goal(campaignID: string, characterID: string): $CancellablePromise<store$0.NPCState> {
+    return $Call.ByID(1349235857, campaignID, characterID);
+}
+
+/**
+ * Infer reads a card and proposes traits and goals. It writes nothing.
+ * 
+ * Runs on the campaign's queue, so it can never overlap a turn — and is refused rather than
+ * queued if one is in progress, which is why the refusal comes back as a field the screen can
+ * render rather than as an exception.
+ */
+export function Infer($in: $models.InferInput): $CancellablePromise<$models.Proposals> {
+    return $Call.ByID(1368900758, $in);
+}
+
+/**
  * RemoveTrait retires a tag from a character — a trait or a condition alike.
  * 
  * Dated with the live turn counter rather than turn 0. During character creation the counter
@@ -64,6 +95,14 @@ export function RemoveTrait(campaignID: string, characterID: string, slug: strin
  */
 export function SaveCard(campaignID: string, characterID: string, card: store$0.Card): $CancellablePromise<void> {
     return $Call.ByID(2233977453, campaignID, characterID, card);
+}
+
+/**
+ * SetLongTermGoal writes the drive by hand, so inference is a convenience rather than the
+ * only way in.
+ */
+export function SetLongTermGoal(campaignID: string, characterID: string, goal: string): $CancellablePromise<void> {
+    return $Call.ByID(1143196253, campaignID, characterID, goal);
 }
 
 /**

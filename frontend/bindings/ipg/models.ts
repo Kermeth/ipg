@@ -15,6 +15,32 @@ import * as store$0 from "./internal/store/models.js";
 import * as theme$0 from "./internal/theme/models.js";
 
 /**
+ * AcceptInput is what the author ticked.
+ */
+export interface AcceptInput {
+    "campaignId": string;
+    "characterId": string;
+    "traits": TraitProposal[] | null;
+
+    /**
+     * The Set flags distinguish "leave this alone" from "set it to nothing", which an empty
+     * string alone cannot.
+     */
+    "setLongTerm": boolean;
+    "longTermGoal": string;
+    "setShortTerm": boolean;
+    "shortTermGoal": string;
+}
+
+/**
+ * Accepted is the character after the proposals landed.
+ */
+export interface Accepted {
+    "tags": rules$0.Tag[] | null;
+    "state": store$0.NPCState;
+}
+
+/**
  * CanonView is everything the world-building screen renders.
  */
 export interface CanonView {
@@ -130,6 +156,18 @@ export interface ConnectionStatus {
 }
 
 /**
+ * InferInput is a card to read. The card travels BY VALUE, not by id, so a brand-new NPC can
+ * be read before their row exists — which is when an author most wants it.
+ */
+export interface InferInput {
+    "campaignId": string;
+    "characterId": string;
+    "name": string;
+    "kind": string;
+    "card": store$0.Card;
+}
+
+/**
  * NPCInput creates or updates an NPC.
  */
 export interface NPCInput {
@@ -183,6 +221,28 @@ export interface PlayView {
      * and this is it. It is also what the player picks from when aiming a line at someone.
      */
     "cast": CastEntry[] | null;
+}
+
+/**
+ * Proposals is a reading, ready to review.
+ */
+export interface Proposals {
+    "traits": TraitProposal[] | null;
+    "longTermGoal": string;
+    "shortTermGoal": string;
+
+    /**
+     * The goals already set, so the panel can show what would be replaced rather than
+     * overwriting something the author wrote by hand without saying so.
+     */
+    "currentLongTermGoal": string;
+    "currentShortTermGoal": string;
+
+    /**
+     * ErrorCode is returned as DATA, following ConnectionStatus: a turn in progress and an
+     * unreachable model are states this screen renders inline, not exceptions it throws.
+     */
+    "errorCode": string;
 }
 
 /**
@@ -322,4 +382,30 @@ export interface TraitInput {
     "slug": string;
     "label": string;
     "polarity": number;
+}
+
+/**
+ * TraitProposal is one trait the reader suggests, as the review panel renders it.
+ */
+export interface TraitProposal {
+    "slug": string;
+    "label": string;
+    "polarity": number;
+
+    /**
+     * Why is the part of the description that produced it. A proposal nobody can check is a
+     * proposal nobody should accept.
+     */
+    "why": string;
+
+    /**
+     * Known marks a trait whose polarity the rules fix, so the panel can say so.
+     */
+    "known": boolean;
+
+    /**
+     * Existing marks one the character already has, greyed rather than hidden: a second
+     * reading that silently dropped them would look like it had changed its mind.
+     */
+    "existing": boolean;
 }

@@ -40,7 +40,7 @@ func TestLiveRetryKeepsTheDiceAndTheTags(t *testing.T) {
 	if err := settings.ServiceStartup(ctx, application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	session := NewSessionService(st, settings)
+	session := NewSessionService(st, settings, newModelQueues())
 
 	c, _, err := st.CreateCampaign(ctx, store.NewCampaign{
 		Name: "The Hollow Crown", CharacterName: "Trancos",
@@ -153,7 +153,7 @@ func TestLiveRetryRefusesWithNothingToRewrite(t *testing.T) {
 	if err := settings.ServiceStartup(ctx, application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	session := NewSessionService(st, settings)
+	session := NewSessionService(st, settings, newModelQueues())
 
 	c, _, err := st.CreateCampaign(ctx, store.NewCampaign{
 		Name: "Empty", CharacterName: "Nobody",
@@ -207,7 +207,7 @@ func TestLiveAddressedLineReachesThatCharacter(t *testing.T) {
 	if err := settings.ServiceStartup(ctx, application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	session := NewSessionService(st, settings)
+	session := NewSessionService(st, settings, newModelQueues())
 
 	c, _, err := st.CreateCampaign(ctx, store.NewCampaign{
 		Name: "The Hollow Crown", CharacterName: "Trancos",

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -103,44 +102,34 @@ type ConnectionState struct {
 	ErrorCode string `json:"errorCode"`
 }
 
-// SessionService runs play: it owns the single work queue every model call passes through.
+// SessionService runs play. Model calls go through the shared queue in queues.go, which the
+// authoring services use too: KoboldCpp generates sequentially, so nothing may overlap a turn.
 type SessionService struct {
 	st       *store.Store
 	settings *SettingsService
+	queues   *modelQueues
 
 	app *application.App
-
-	mu     sync.Mutex
-	queues map[string]*session.Queue // one per campaign
 }
 
 // NewSessionService builds the service.
-func NewSessionService(st *store.Store, settings *SettingsService) *SessionService {
-	return &SessionService{st: st, settings: settings, queues: map[string]*session.Queue{}}
+func NewSessionService(st *store.Store, settings *SettingsService, queues *modelQueues) *SessionService {
+	return &SessionService{st: st, settings: settings, queues: queues}
 }
 
 // ServiceStartup captures the app handle used to emit streaming events.
+//
+// The queues are shared with services constructed before this runs, so the emitter is
+// installed here rather than passed in: this is the first moment an app handle exists.
 func (s *SessionService) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
 	s.app = application.Get()
+	s.queues.setEmitter(s.emit)
 	return nil
 }
 
-// queueFor returns the campaign's queue, creating it on first use.
-//
-// Per campaign rather than global: two campaigns are independent games. They still contend
-// for the one model, and KoboldCpp queues them, but neither should be told the other's turn
-// is "already in progress".
+// queueFor returns the campaign's queue.
 func (s *SessionService) queueFor(campaignID string) *session.Queue {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if q, ok := s.queues[campaignID]; ok {
-		return q
-	}
-	q := session.NewQueue(func(st session.State) {
-		s.emit(EventTurnState, string(st))
-	})
-	s.queues[campaignID] = q
-	return q
+	return s.queues.For(campaignID)
 }
 
 func (s *SessionService) emit(name, data string) {
@@ -939,8 +928,12 @@ func (s *SessionService) applyChronicle(
 
 	for _, u := range ch.Updates {
 		entityID, ok := id(u.Entity)
-		// Measured: the chronicler proposed a goal update for the player character. Storing
-		// it would create npc_state nothing ever reads.
+		// Measured: the chronicler proposed a goal update for the player character. The reason
+		// for skipping it has changed and the skip has not. The player now DOES have goals —
+		// a long-term drive, authored on the sheet, which the Narrator reads — so this is no
+		// longer a write nobody reads. It is a write nobody asked for: the player's ambitions
+		// are theirs to state, and a pass that rewrote them unattended at scene end would be
+		// the game deciding what its player wants.
 		if !ok || !isNPC[entityID] {
 			continue
 		}

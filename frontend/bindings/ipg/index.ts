@@ -21,15 +21,19 @@ export {
 };
 
 export type {
+    AcceptInput,
+    Accepted,
     CanonView,
     CastEntry,
     CastMember,
     CastView,
     ConnectionState,
     ConnectionStatus,
+    InferInput,
     NPCInput,
     PaletteSet,
     PlayView,
+    Proposals,
     SceneRecord,
     SceneReport,
     Settings,
@@ -37,5 +41,6 @@ export type {
     StandingInput,
     TenetInput,
     TickReport,
-    TraitInput
+    TraitInput,
+    TraitProposal
 } from "./models.js";

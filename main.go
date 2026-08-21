@@ -42,10 +42,14 @@ func main() {
 	// loaded model's own tokeniser. Settings must therefore start first.
 	canon := NewCanonService(st, settings)
 	cast := NewCastService(st)
-	characters := NewCharacterService(st)
+
 	portraits := NewPortraitService(st)
 	themes := NewThemeService(st)
-	play := NewSessionService(st, settings)
+	// One queue set, shared: a character reading and a player's turn are both model calls,
+	// and the server does one thing at a time.
+	queues := newModelQueues()
+	characters := NewCharacterService(st, settings, queues)
+	play := NewSessionService(st, settings, queues)
 
 	app := application.New(application.Options{
 		Name:        "ipg",

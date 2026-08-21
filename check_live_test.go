@@ -41,7 +41,7 @@ func TestLiveWoundLandsAndThenHelps(t *testing.T) {
 	if err := settings.ServiceStartup(ctx, application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	session := NewSessionService(st, settings)
+	session := NewSessionService(st, settings, newModelQueues())
 
 	c, _, err := st.CreateCampaign(ctx, store.NewCampaign{
 		Name: "The Hollow Crown", CharacterName: "Trancos",
@@ -126,7 +126,7 @@ func TestLiveWalkOnIsInventedWoundedAndForgotten(t *testing.T) {
 	if err := settings.ServiceStartup(ctx, application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	session := NewSessionService(st, settings)
+	session := NewSessionService(st, settings, newModelQueues())
 
 	c, _, err := st.CreateCampaign(ctx, store.NewCampaign{
 		Name: "The Hollow Crown", CharacterName: "Trancos",
@@ -212,7 +212,7 @@ func TestLiveSpeakingToSomeoneInventsThem(t *testing.T) {
 	if err := settings.ServiceStartup(ctx, application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	session := NewSessionService(st, settings)
+	session := NewSessionService(st, settings, newModelQueues())
 
 	c, _, err := st.CreateCampaign(ctx, store.NewCampaign{
 		Name: "The Hollow Crown", CharacterName: "Trancos",

@@ -56,7 +56,7 @@ func TestCardReachesBothPrompts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	session := NewSessionService(st, NewSettingsService(st))
+	session := NewSessionService(st, NewSettingsService(st), newModelQueues())
 
 	// --- the Narrator's view of the player ---
 	in, _, campaign, loadedPC, err := session.buildInput(ctx, c.ID, "I push through the crowd.")
