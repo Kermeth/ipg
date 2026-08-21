@@ -73,6 +73,21 @@ end with a plot checker validating it against canon; and the world advances off-
   — while the grammar's `name` class excluded the underscore, so a correct id was unemittable
   anyway. Entities are now offered as `Name (id: t1)` and `resolveTarget` maps the answer
   back; a target matching nobody present resolves to none rather than to a ghost.
+- **The transcript is written in the *actions* / "dialogue" convention, and parsing it is
+  best-effort by design.** `agents.ProseFormat` puts the directive in the Narrator, NPC and
+  opening prompts; `frontend/src/lib/prose.ts` splits a line into action / speech / plain runs
+  that a palette colours. The parser is **lossless or nothing**: an unclosed marker, a nested
+  one, a model that ignores the format, and every turn recorded before the convention existed
+  all fall back to `plain`, which is an ordinary reading colour rather than an error. Nothing
+  downstream may depend on the markers being present. `npm test` runs the parser's tests under
+  node's own runner — no test-runner dependency, so `.npmrc`'s release-age gate is not in play.
+- **Palette colours are hex-only, and that is a boundary not a preference.** The three values
+  are written into CSS custom properties on the document element, so a string that is not a
+  colour is markup handed to the browser. `internal/theme` accepts `#rgb`/`#rrggbb` and
+  nothing else — not named colours, not `rgb()`, not `var()` — and `ThemeService` validates
+  again on the way *out* of storage, because a palette written before a rule existed must not
+  reach `style.setProperty`. Built-ins cannot be edited or deleted, only duplicated: a palette
+  named Ink that is not Ink would make every description of the app's own defaults wrong.
 - **A scene is the unit the player reads and the model is prompted with.** The transcript and
   `buildInput`'s history both come from `SceneTurns`, not `RecentTurns`. Campaign-wide reads
   meant ending a scene left the same turns on screen — the button visibly did nothing — and
@@ -158,7 +173,8 @@ wails3 task common:update:build-assets # regenerate build assets after editing b
 Frontend-only (run from `frontend/`):
 
 ```
-npm run check       # svelte-check type check — the only "test" command that exists today
+npm run check       # svelte-check type check
+npm run test        # node --test over src/**/*.test.ts (the prose parser); no extra dependency
 npm run build       # production vite build -> frontend/dist
 npm run dev         # vite alone; normally you want `wails3 dev` instead
 ```
@@ -226,6 +242,8 @@ internal/apperr    stable error codes crossing the Go/JS boundary
 internal/store     SQLite (modernc.org/sqlite, pure Go); schema.sql is embedded
 internal/kobold    KoboldCpp client: Generate, Stream (SSE), Abort, TokenCount, Health
 internal/i18n      no runtime code — only the test guarding the frontend catalogs
+internal/theme     transcript palettes: the built-in sets, and the hex-only validation that
+                   stands between a stored string and a CSS custom property. Pure.
 internal/portrait  image normalisation: decode, centre-crop, 256px, JPEG. Pure, like rules
                    and canon. Portraits reach the UI as data URIs, NOT as an asset route:
                    under `wails3 dev` the webview is served by Vite, so a Go route would

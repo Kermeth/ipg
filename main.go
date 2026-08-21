@@ -43,6 +43,7 @@ func main() {
 	canon := NewCanonService(st, settings)
 	cast := NewCastService(st)
 	portraits := NewPortraitService(st)
+	themes := NewThemeService(st)
 	play := NewSessionService(st, settings)
 
 	app := application.New(application.Options{
@@ -54,6 +55,7 @@ func main() {
 			application.NewService(canon),
 			application.NewService(cast),
 			application.NewService(portraits),
+			application.NewService(themes),
 			application.NewService(play),
 		},
 		Assets: application.AssetOptions{

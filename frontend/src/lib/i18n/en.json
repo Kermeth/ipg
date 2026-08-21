@@ -276,5 +276,22 @@
   "journal.stillOpen": "Still being played. It will be written down when you end it.",
   "journal.facts": "What it made true",
   "play.openingScene": "Opening the next scene…",
-  "play.sceneNotOpened": "The next scene could not be opened — write the first line yourself."
+  "play.sceneNotOpened": "The next scene could not be opened — write the first line yourself.",
+  "palette.title": "Transcript colours",
+  "palette.hint": "Narration and action are written *between asterisks*, speech in “quotes”. Pick how each is coloured, or make your own.",
+  "palette.new": "New palette",
+  "palette.newName": "My palette",
+  "palette.copyName": "{name} copy",
+  "palette.name": "Name",
+  "palette.action": "Action",
+  "palette.speech": "Speech",
+  "palette.plain": "Unmarked",
+  "palette.sample": "*She sets the lantern down and the shadows swing.* \"You should not have come back.\" The door is still open behind you.",
+  "palette.save": "Save palette",
+  "palette.cancel": "Cancel",
+  "palette.edit": "Edit",
+  "palette.delete": "Delete",
+  "palette.duplicate": "Duplicate",
+  "palette.inUse": "In use",
+  "palette.confirmDelete": "Delete the palette “{name}”?"
 }

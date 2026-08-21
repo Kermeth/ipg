@@ -93,6 +93,7 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		section("Player character", character),
 		section("Currently affecting them", tags),
 		section("Resolved outcome to describe", in.Outcome),
+		ProseFormat,
 		languageDirective(in.NarrativeLang),
 	)
 }

@@ -15,6 +15,14 @@
   --ok: #45c17a;
   --bad: #e05a68;
 
+  /* Transcript colours for the *actions and narration* / "dialogue" convention.
+     These are the Ink palette, repeated here so a turn renders correctly before the saved
+     palette has loaded and if it never does. ThemeService overrides them on the document
+     element at startup; see frontend/src/lib/theme.svelte.ts. */
+  --prose-action: #9aa0c0;
+  --prose-speech: #efe3c2;
+  --prose-plain: #e8e9f2;
+
   color-scheme: dark;
 }
 

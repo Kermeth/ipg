@@ -7,6 +7,7 @@
   import Cast from './lib/Cast.svelte';
   import Journal from './lib/Journal.svelte';
   import { t } from './lib/i18n/index.svelte';
+  import { load as loadTheme } from './lib/theme.svelte';
 
   type View = 'campaigns' | 'settings';
   // Within an open campaign: its character sheet, or its authored world.
@@ -17,6 +18,12 @@
   // list. Play itself arrives in M4.
   let openCampaign = $state('');
   let campaignTab = $state<CampaignTab>('play');
+
+  // The transcript's colours are a document-level concern, so they are loaded once here
+  // rather than by whichever screen happens to open first.
+  $effect(() => {
+    void loadTheme();
+  });
 </script>
 
 <div class="app">

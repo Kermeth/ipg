@@ -7,13 +7,15 @@ import * as CastService from "./castservice.js";
 import * as PortraitService from "./portraitservice.js";
 import * as SessionService from "./sessionservice.js";
 import * as SettingsService from "./settingsservice.js";
+import * as ThemeService from "./themeservice.js";
 export {
     CampaignService,
     CanonService,
     CastService,
     PortraitService,
     SessionService,
-    SettingsService
+    SettingsService,
+    ThemeService
 };
 
 export type {
@@ -24,6 +26,7 @@ export type {
     ConnectionState,
     ConnectionStatus,
     NPCInput,
+    PaletteSet,
     PlayView,
     SceneRecord,
     SceneReport,

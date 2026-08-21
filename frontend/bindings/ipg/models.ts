@@ -10,6 +10,9 @@ import * as rules$0 from "./internal/rules/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as store$0 from "./internal/store/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as theme$0 from "./internal/theme/models.js";
 
 /**
  * CanonView is everything the world-building screen renders.
@@ -132,6 +135,23 @@ export interface NPCInput {
     "dispositionReason": string;
     "factionId": string;
     "rank": string;
+}
+
+/**
+ * PaletteSet is every palette the UI can offer, plus which one is in use.
+ * 
+ * Mutations return the whole set rather than an acknowledgement, so the screen never has to
+ * reconstruct what the backend now believes — the same shape AddTrait uses for tags.
+ */
+export interface PaletteSet {
+    "palettes": theme$0.Palette[] | null;
+
+    /**
+     * ActiveID is the palette actually in force. It is resolved, not merely echoed: a
+     * selection pointing at a palette that has since been deleted comes back as the default,
+     * so the UI can never show a dangling choice.
+     */
+    "activeId": string;
 }
 
 /**

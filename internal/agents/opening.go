@@ -102,6 +102,7 @@ func (n *Narrator) openingPrompt(in OpeningInput) string {
 		section("Player character", character),
 		section("Still affecting them", tags),
 		section("Others", present),
+		ProseFormat,
 		languageDirective(in.NarrativeLang),
 	)
 }

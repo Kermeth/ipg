@@ -276,5 +276,22 @@
   "journal.stillOpen": "Todavía en juego. Se escribirá cuando la termines.",
   "journal.facts": "Lo que dejó en firme",
   "play.openingScene": "Abriendo la siguiente escena…",
-  "play.sceneNotOpened": "No se pudo abrir la siguiente escena: escribe tú la primera línea."
+  "play.sceneNotOpened": "No se pudo abrir la siguiente escena: escribe tú la primera línea.",
+  "palette.title": "Colores de la transcripción",
+  "palette.hint": "La narración y las acciones se escriben *entre asteriscos*, y lo hablado “entre comillas”. Elige el color de cada cosa, o crea el tuyo.",
+  "palette.new": "Nueva paleta",
+  "palette.newName": "Mi paleta",
+  "palette.copyName": "Copia de {name}",
+  "palette.name": "Nombre",
+  "palette.action": "Acción",
+  "palette.speech": "Diálogo",
+  "palette.plain": "Sin marcar",
+  "palette.sample": "*Deja el farol en el suelo y las sombras se mecen.* \"No deberías haber vuelto.\" La puerta sigue abierta a tu espalda.",
+  "palette.save": "Guardar paleta",
+  "palette.cancel": "Cancelar",
+  "palette.edit": "Editar",
+  "palette.delete": "Borrar",
+  "palette.duplicate": "Duplicar",
+  "palette.inUse": "En uso",
+  "palette.confirmDelete": "¿Borrar la paleta “{name}”?"
 }

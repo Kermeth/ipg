@@ -34,6 +34,25 @@ func languageDirective(code string) string {
 		LanguageName(code))
 }
 
+// ProseFormat is the convention every narrating agent writes in: *everything not spoken* in
+// asterisks, "everything spoken" in double quotes.
+//
+// It is a house style, not a parser contract. The frontend colours the two apart, but it
+// treats unmarked text as ordinary prose and renders it either way, because a model will
+// sometimes ignore this and every turn recorded before the convention existed is unmarked.
+// Nothing downstream may depend on the markers being there.
+//
+// The prohibitions are as load-bearing as the instruction. Asked only to "use asterisks for
+// actions", a small model reaches for them as emphasis as well, and a transcript where a
+// single stressed word is coloured as narration reads as noise.
+const ProseFormat = `## Format
+Wrap everything that is not spoken aloud in asterisks. Put spoken words in double quotes.
+
+*He steps back, boots grinding on the wet stone.* "Who sent you?"
+
+Every sentence belongs to one or the other. Never use asterisks for emphasis, never put
+asterisks inside asterisks, and never mark a single word on its own.`
+
 // section renders a titled prompt block, or nothing when the body is empty. Empty headings
 // waste context and invite the model to invent content to fill them.
 func section(title, body string) string {

@@ -64,6 +64,7 @@ func (n *NPC) systemPrompt(in NPCInput) string {
 		section("World", in.Canon),
 		section("Who you are", in.Digest),
 		addressing,
+		ProseFormat,
 		languageDirective(in.NarrativeLang),
 	)
 }

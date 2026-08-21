@@ -16,4 +16,8 @@
     "isolatedModules": true
   },
   "include": ["src/**/*.ts", "src/**/*.js", "src/**/*.svelte", "bindings"],
+  /* Tests run under `npm test` with node's own runner and its own globals, and importing
+     node:test here would mean adding @types/node purely so svelte-check could ignore it.
+     They are checked by being executed, which is the stronger check anyway. */
+  "exclude": ["src/**/*.test.ts"],
 }

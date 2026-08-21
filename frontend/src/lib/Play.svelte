@@ -7,6 +7,7 @@
   import { codeOf } from './errors';
   import TimePasses from './TimePasses.svelte';
   import Avatar from './Avatar.svelte';
+  import Prose from './Prose.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
@@ -290,7 +291,7 @@
                  when the campaign is reopened rather than living only in the live event. -->
             <code class="outcome">{turn.outcome}</code>
           {/if}
-          <p>{turn.content}</p>
+          <Prose text={turn.content} />
         </div>
       </article>
     {/each}
@@ -313,7 +314,7 @@
         />
         <div class="body">
           <span class="who">{speaker || t('play.narrator')}</span>
-          <p>{streaming}</p>
+          <Prose text={streaming} live />
         </div>
       </article>
     {:else if turnState === 'thinking'}
@@ -464,7 +465,6 @@
     gap: 0.7rem;
   }
   .body { display: flex; flex-direction: column; gap: 0.2rem; min-inline-size: 0; }
-  .turn p { margin: 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 
   .who {
     font-size: 0.72rem;
@@ -473,19 +473,6 @@
     text-transform: uppercase;
     color: var(--fg-faint);
   }
-
-  .turn.player p { color: var(--fg-muted); font-style: italic; }
-  .turn.narrator p { color: var(--fg); }
-
-  /* A soft cursor so it is obvious the text is still arriving. */
-  .turn.live p::after {
-    content: '▌';
-    margin-inline-start: 0.15rem;
-    color: var(--accent);
-    animation: blink 1s steps(2, start) infinite;
-  }
-
-  @keyframes blink { to { visibility: hidden; } }
 
   .thinking { margin: 0; font-size: 0.88rem; color: var(--fg-faint); }
 

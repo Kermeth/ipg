@@ -2,6 +2,7 @@
   import { SettingsService } from '../../bindings/ipg';
   import type { ConnectionStatus } from '../../bindings/ipg/models';
   import { LOCALES, t, tError, locale, setLocale, isLocale } from './i18n/index.svelte';
+  import Palettes from './Palettes.svelte';
 
   let endpoint = $state('');
   let status = $state<ConnectionStatus | null>(null);
@@ -56,6 +57,8 @@
     </select>
     <span class="hint">{t('settings.language.hint')}</span>
   </label>
+
+  <Palettes />
 
   <label class="field">
     <span class="label">{t('settings.endpoint')}</span>
