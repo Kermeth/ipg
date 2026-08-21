@@ -27,6 +27,13 @@ type NarratorInput struct {
 	Tags []rules.Tag
 	// History is the recent transcript, oldest first.
 	History []Exchange
+	// CardBlock is the player character's card, already rendered and budgeted by
+	// internal/memory. Secrets, voice and speech samples are deliberately absent from it;
+	// see memory.narratorCardOrder for why.
+	CardBlock string
+	// LongTermGoal is what the player is ultimately after, so the story can be aimed at it.
+	// Never their next step: that would be telling the Narrator what the player does.
+	LongTermGoal string
 	// PlayerInput is what the player just typed.
 	PlayerInput string
 	// Outcome, when non-empty, is the already-resolved roll the Narrator must describe.
@@ -62,40 +69,85 @@ func NewNarrator(client *kobold.Client) *Narrator {
 func (n *Narrator) systemPrompt(in NarratorInput) string {
 	role := strings.Join([]string{
 		"You are the Narrator of a tabletop roleplaying game.",
-		"Describe what happens in response to the player's action: concrete, sensory, present tense.",
-		"Two to four sentences. Never speak for the player or decide what they do next.",
+		"Describe what happens in response to " + in.CharacterName + "'s action: concrete, sensory, present tense.",
+		"Two to four sentences.",
+		silenceRule(in.CharacterName),
 		"Never invent dice results, and never contradict the world rules below.",
 	}, " ")
-
-	var tags string
-	if len(in.Tags) > 0 {
-		parts := make([]string, 0, len(in.Tags))
-		for _, t := range in.Tags {
-			sign := "+"
-			if t.Polarity < 0 {
-				sign = "-"
-			}
-			parts = append(parts, fmt.Sprintf("%s%s", sign, t.Label))
-		}
-		tags = strings.Join(parts, ", ")
-	}
-
-	character := in.CharacterName
-	if in.Persona != "" {
-		character += " — " + in.Persona
-	}
 
 	return join(
 		role,
 		section("World", in.Canon),
 		section("Campaign", in.Brief),
 		section("The story so far", in.StorySoFar),
-		section("Player character", character),
-		section("Currently affecting them", tags),
+		section("Player character", playerBlock(in.CharacterName, in.Persona, in.LongTermGoal, in.CardBlock)),
+		section("Currently affecting them", renderLabels(in.Tags)),
 		section("Resolved outcome to describe", in.Outcome),
 		ProseFormat,
 		languageDirective(in.NarrativeLang),
 	)
+}
+
+// silenceRule forbids the one thing a rich character description reliably provokes.
+//
+// Measured, five turns of ordinary play against a 26B Q4: with only a name and a one-line
+// persona the Narrator quoted the player 0 times out of 5; given a card — appearance, manner,
+// background, beliefs, fears — it quoted them 5 times out of 5, inventing "Out of the way."
+// and "You have been following me." on the player's behalf. More material to write with is
+// more temptation to perform, and the old wording ("Never speak for the player") was both
+// unnamed and easy to read as being about narration rather than dialogue.
+//
+// Named, because a pronoun collides with the "you" of the instructions — the same finding that
+// governs every other prompt here. Specific to the player, because everyone ELSE speaking is
+// wanted: the bartender shouting across the room is good narration.
+func silenceRule(name string) string {
+	return "Other people may speak, and should. " + name +
+		" may not: their words are the player's to write, never yours. " +
+		"Never put a line of dialogue in " + name + "'s mouth, and never decide what " +
+		name + " does, thinks or feels next."
+}
+
+// playerBlock renders everything a narrating agent knows about the player character.
+//
+// One section rather than several. A "## Appearance" heading of its own is an instruction to
+// describe appearance every single turn, and each extra section pushes the format and language
+// directives further from the end of the prompt, which is where a small model weights them
+// most. Shared with the scene opening, which wants exactly the same thing.
+func playerBlock(name, persona, longTermGoal, card string) string {
+	head := name
+	if persona != "" {
+		head += " — " + persona
+	}
+	parts := []string{head}
+	if card != "" {
+		// Labelled, so the description reads as something to describe them WITH rather than a
+		// character sheet to act from. On its own this was not enough; it earns its place
+		// beside the rule in the role text, not instead of it.
+		parts = append(parts, "This is for describing "+name+", not for speaking as them:\n"+card)
+	}
+	if longTermGoal != "" {
+		// Phrased as a want, not an instruction: the Narrator aims the world at it, and the
+		// player decides whether to walk towards it.
+		parts = append(parts, "What "+name+" is ultimately after: "+longTermGoal)
+	}
+	return join(parts...)
+}
+
+// renderLabels renders tags as the player sees them, for an agent writing prose. The skill
+// check gets slugs instead; see renderTags.
+func renderLabels(tags []rules.Tag) string {
+	if len(tags) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(tags))
+	for _, t := range tags {
+		sign := "+"
+		if t.Polarity < 0 {
+			sign = "-"
+		}
+		parts = append(parts, fmt.Sprintf("%s%s", sign, t.Label))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // messages builds the chat request: one system message, then the transcript, then the

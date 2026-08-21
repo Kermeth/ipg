@@ -53,6 +53,10 @@ type DigestInput struct {
 	Persona string
 	Voice   string
 
+	// Card is the authored description: appearance, manner, beliefs, fears and the rest.
+	// Rendered under its own sub-budget, so it and the memories cannot starve each other.
+	Card Card
+
 	// PlayerName is who this entity is speaking to. Named explicitly because "them" is
 	// ambiguous: a model reading "you hate them" beside a reason like "you burned his forge"
 	// cannot tell which "you" is which, and aims the feeling at the wrong character.
@@ -88,16 +92,19 @@ type Digest struct {
 // DefaultBudget is the token ceiling for one NPC digest.
 //
 // An NPC's digest competes with canon, the transcript and the player's input for the same
-// window. Roughly 400 tokens is enough for identity, goals, a code and a handful of memories
-// without crowding out the conversation itself.
-const DefaultBudget = 400
+// window. The arithmetic: identity ~40, goals ~40, disposition ~35, one faction with three
+// tenets ~80, tags ~20, five memories ~125 — about 340 — plus CardBudget's 220, leaving ~140
+// of headroom. Against canon's 600 and a twelve-turn transcript that is comfortable on an
+// 8k window and untroubling on 16k.
+const DefaultBudget = 700
 
 // Build renders the digest under a token budget.
 //
-// Sections are added in priority order and the first that does not fit ends the block:
-// identity and goals are what make an NPC themselves, while an extra remembered episode is a
-// bonus. Ranked memories are trimmed individually so a long tail degrades gracefully rather
-// than dropping the section wholesale.
+// Sections are added in priority order, and one that does not fit is SKIPPED while the scan
+// continues — a lighter section further down is still worth having, which is canon's rule for
+// the same reason. Identity and goals are what make an NPC themselves; an extra remembered
+// episode is a bonus. Memories are added one line at a time so a long tail degrades gracefully
+// rather than dropping the section wholesale.
 func Build(in DigestInput, budget int, count Counter) (Digest, error) {
 	if count == nil {
 		count = estimate
@@ -132,7 +139,25 @@ func Build(in DigestInput, budget int, count Counter) (Digest, error) {
 	if _, err := add(identity(in)); err != nil {
 		return Digest{}, err
 	}
-	// 2. What they want, and 3. how they feel about the player: the two things that make an
+	// 2. The card, under its own sub-budget so it and the memories cannot starve each other.
+	// A field that does not fit is skipped and the scan continues, so a short "Fears" still
+	// lands after a long "Background" was refused.
+	cardUsed := 0
+	for _, line := range cardLines(in.Card, npcCardOrder, true) {
+		n, err := count(line)
+		if err != nil {
+			return Digest{}, fmt.Errorf("counting tokens: %w", err)
+		}
+		if cardUsed+n > CardBudget || used+n > budget {
+			d.Omitted++
+			continue
+		}
+		b.WriteString(line)
+		used += n
+		cardUsed += n
+	}
+
+	// 3. What they want, and 4. how they feel about the player: the two things that make an
 	// NPC act rather than merely answer.
 	if _, err := add(goals(in)); err != nil {
 		return Digest{}, err
@@ -140,21 +165,33 @@ func Build(in DigestInput, budget int, count Counter) (Digest, error) {
 	if _, err := add(disposition(in)); err != nil {
 		return Digest{}, err
 	}
-	// 4. Their faction's code, which shapes behaviour they never had written for them.
+	// 5. Their faction's code, which shapes behaviour they never had written for them.
 	if _, err := add(factions(in)); err != nil {
 		return Digest{}, err
 	}
-	// 5. Conditions currently on them.
+	// 6. Conditions currently on them.
 	if _, err := add(tags(in)); err != nil {
 		return Digest{}, err
 	}
 
-	// 6. Memories, ranked and added one at a time so the tail degrades gracefully.
-	for _, line := range rankedMemories(in) {
+	// 7. Memories, ranked and added one at a time so the tail degrades gracefully.
+	//
+	// The header travels with the first memory rather than as a line of its own. Before the
+	// card existed the budget almost never ran out before it; with 220 tokens of card ahead of
+	// it, "the header fits and no memory does" becomes the common case — and a heading with
+	// nothing under it is exactly the invitation to invent that empty sections are avoided for.
+	lines := rankedMemories(in)
+	for i, line := range lines {
+		if i == 0 {
+			line = memoryHeader + line
+		}
 		if ok, err := add(line); err != nil {
 			return Digest{}, err
 		} else if !ok {
-			break // once the budget is reached, everything after is lighter still
+			// add counted this one; the rest of the tail is omitted too. Counting only the
+			// first made Omitted a boolean wearing an integer's clothes.
+			d.Omitted += len(lines) - i - 1
+			break
 		}
 	}
 
@@ -298,6 +335,10 @@ func tags(in DigestInput) string {
 	}
 	return "\nCurrently affecting you: " + strings.Join(parts, ", ") + "\n"
 }
+
+// memoryHeader introduces the remembered lines. Kept separate from them so it can be attached
+// to the first one and never appear alone.
+const memoryHeader = "\nWhat you remember:\n"
 
 // rankedMemories orders episodes and facts by salience weighted against recency, so an NPC
 // recalls the three things that mattered rather than everything that happened.

@@ -32,6 +32,26 @@ export interface Campaign {
 }
 
 /**
+ * Card is the authored description of a character, in a fixed shape.
+ * 
+ * Fixed rather than freeform so each part can be ranked, budgeted and given to the agent that
+ * has a use for it: an NPC has no need of a description of their own face, and the Narrator
+ * must never be handed the player's secrets or speech samples.
+ * 
+ * Read and written on its own, never as part of Character. See 008_character_card.sql.
+ */
+export interface Card {
+    "appearance": string;
+    "manner": string;
+    "background": string;
+    "beliefs": string;
+    "fears": string;
+    "relationships": string;
+    "secrets": string;
+    "speech": string;
+}
+
+/**
  * Character is the player character or an NPC.
  */
 export interface Character {

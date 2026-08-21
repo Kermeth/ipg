@@ -80,6 +80,17 @@ export interface CastMember {
      * DigestTokens shows what the NPC costs of the context window.
      */
     "digestTokens": number;
+
+    /**
+     * DigestOmitted counts what did not fit. Non-zero means this character carries text the
+     * model will never see, which is the one thing about a budget worth telling the author.
+     */
+    "digestOmitted": number;
+
+    /**
+     * Card is the authored description, loaded here so the editor has it without a second call.
+     */
+    "card": store$0.Card;
 }
 
 /**

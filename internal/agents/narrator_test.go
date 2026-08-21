@@ -142,3 +142,52 @@ func TestNarratorHasSaneDefaults(t *testing.T) {
 		t.Errorf("Temperature = %v", n.Temperature)
 	}
 }
+
+// The card has to be used, not merely carried. Assembly is asserted here, where the prompt is
+// built; the service test asserts the wiring that fills these fields.
+func TestPlayerCardAndGoalReachThePrompt(t *testing.T) {
+	in := NarratorInput{
+		CharacterName: "Trancos",
+		Persona:       "A ranger with a debt.",
+		CardBlock:     "Appearance: Grey at the temples.\nManner: Watches the door.",
+		LongTermGoal:  "Clear his name",
+		PlayerInput:   "I push through the crowd.",
+	}
+	sys := (&Narrator{}).systemPrompt(in)
+
+	for _, want := range []string{"Grey at the temples", "Watches the door", "Clear his name"} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("prompt missing %q:\n%s", want, sys)
+		}
+	}
+	// All of it under the one heading the player character already had. A "## Appearance" of
+	// its own is an instruction to describe appearance every turn, and each extra section
+	// pushes the format and language directives further from the end, where a small model
+	// weights them most.
+	if strings.Contains(sys, "## Appearance") || strings.Contains(sys, "## Card") {
+		t.Errorf("the card grew its own section:\n%s", sys)
+	}
+	// The goal is phrased as a want, never as a next move.
+	if !strings.Contains(sys, "Trancos is ultimately after") {
+		t.Errorf("the goal is not attributed to the player by name:\n%s", sys)
+	}
+	// The directive still trails everything.
+	if !strings.HasSuffix(strings.TrimSpace(sys), languageDirective("en")) {
+		t.Error("the language directive is no longer last")
+	}
+}
+
+// The opening agent gets the same treatment, and needs it most: with no transcript yet, the
+// goal is the only thing a new scene can be aimed at.
+func TestOpeningCarriesTheCardAndGoal(t *testing.T) {
+	sys := (&Narrator{}).openingPrompt(OpeningInput{
+		CharacterName: "Trancos",
+		CardBlock:     "Manner: Watches the door.",
+		LongTermGoal:  "Clear his name",
+	})
+	for _, want := range []string{"Watches the door", "Clear his name"} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("opening prompt missing %q:\n%s", want, sys)
+		}
+	}
+}

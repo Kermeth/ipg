@@ -2,7 +2,6 @@ package agents
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"ipg/internal/kobold"
@@ -28,6 +27,10 @@ type OpeningInput struct {
 	Tags []rules.Tag
 	// Present is who is still around, by name. Empty means the player is alone.
 	Present []string
+	// CardBlock and LongTermGoal are as on NarratorInput. The goal earns its place here more
+	// than anywhere: an opening prompt otherwise has nothing to aim a new scene at.
+	CardBlock    string
+	LongTermGoal string
 }
 
 // openingSystem is the Narrator's brief for a scene change.
@@ -69,24 +72,6 @@ func (n *Narrator) Open(ctx context.Context, in OpeningInput, onChunk func(strin
 }
 
 func (n *Narrator) openingPrompt(in OpeningInput) string {
-	character := in.CharacterName
-	if in.Persona != "" {
-		character += " — " + in.Persona
-	}
-
-	var tags string
-	if len(in.Tags) > 0 {
-		parts := make([]string, 0, len(in.Tags))
-		for _, t := range in.Tags {
-			sign := "+"
-			if t.Polarity < 0 {
-				sign = "-"
-			}
-			parts = append(parts, fmt.Sprintf("%s%s", sign, t.Label))
-		}
-		tags = strings.Join(parts, ", ")
-	}
-
 	present := "No one else is with " + in.CharacterName + "."
 	if len(in.Present) > 0 {
 		present = strings.Join(in.Present, ", ") +
@@ -95,12 +80,13 @@ func (n *Narrator) openingPrompt(in OpeningInput) string {
 
 	return join(
 		openingSystem,
+		silenceRule(in.CharacterName),
 		section("World", in.Canon),
 		section("Campaign", in.Brief),
 		section("The story so far", in.StorySoFar),
 		section("The scene that just ended", in.LastScene),
-		section("Player character", character),
-		section("Still affecting them", tags),
+		section("Player character", playerBlock(in.CharacterName, in.Persona, in.LongTermGoal, in.CardBlock)),
+		section("Still affecting them", renderLabels(in.Tags)),
 		section("Others", present),
 		ProseFormat,
 		languageDirective(in.NarrativeLang),

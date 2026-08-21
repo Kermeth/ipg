@@ -462,6 +462,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 	if err != nil {
 		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
+	card, goal := s.playerCard(ctx, pc)
 	// Scoped to the scene for the same reason the transcript is: a closed scene has been
 	// replaced by its summary, and feeding its turns back verbatim would have the Narrator
 	// answering a situation the player has already left.
@@ -504,10 +505,38 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 		StorySoFar:    strings.Join(story, "\n"),
 		CharacterName: pc.Name,
 		Persona:       pc.Persona,
+		CardBlock:     card,
+		LongTermGoal:  goal,
 		Tags:          tags,
 		History:       exchanges,
 		PlayerInput:   input,
 	}, scene, c, pc, nil
+}
+
+// playerCard renders the player character's card for a narrating agent, and returns their
+// long-term goal alongside it.
+//
+// Best-effort on purpose: a card that fails to load costs description, and description must
+// never be enough to stop a turn. The renderer already withholds secrets, voice and speech
+// from this path — see memory.narratorCardOrder.
+//
+// The goal lives in npc_state, keyed by the player's own id. One home for "what this character
+// is ultimately after", whichever kind of character it is; play never writes the player's,
+// because the chronicler skips them and the world tick only ever targets NPCs.
+func (s *SessionService) playerCard(ctx context.Context, pc store.Character) (string, string) {
+	card, err := s.st.Card(ctx, pc.ID)
+	if err != nil {
+		return "", ""
+	}
+	block, err := memory.CardBlock(memoryCard(card), memory.CardBudget, nil)
+	if err != nil {
+		return "", ""
+	}
+	goal := ""
+	if state, err := s.st.NPCState(ctx, pc.ID); err == nil {
+		goal = state.LongTermGoal
+	}
+	return block.Text, goal
 }
 
 // Abort cancels the in-flight turn, both locally and at the server.
@@ -624,6 +653,7 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 	if err != nil {
 		return apperr.Wrap(apperr.CodeStorage, err)
 	}
+	card, goal := s.playerCard(ctx, pc)
 
 	worldRules, err := s.st.WorldRules(ctx, campaignID)
 	if err != nil {
@@ -676,6 +706,8 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 		LastScene:     last,
 		CharacterName: pc.Name,
 		Persona:       pc.Persona,
+		CardBlock:     card,
+		LongTermGoal:  goal,
 		Tags:          tags,
 		Present:       present,
 	}, func(chunk string) error {
@@ -1153,11 +1185,16 @@ func (s *SessionService) npcInput(
 		mfacts = append(mfacts, memory.Fact{Text: f.Text, Salience: f.Salience, Turn: f.CreatedTurn})
 	}
 
+	// Best-effort, like the player's: an NPC without their card is a thinner NPC, not a
+	// failed turn.
+	npcCard, _ := s.st.Card(ctx, npc.ID)
+
 	digest, err := memory.Build(memory.DigestInput{
 		Name:              npc.Name,
 		PlayerName:        pc.Name,
 		Persona:           npc.Persona,
 		Voice:             npc.Voice,
+		Card:              memoryCard(npcCard),
 		LongTermGoal:      state.LongTermGoal,
 		ShortTermGoal:     state.ShortTermGoal,
 		GoalStatus:        state.GoalStatus,

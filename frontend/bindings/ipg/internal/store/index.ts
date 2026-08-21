@@ -3,6 +3,7 @@
 
 export type {
     Campaign,
+    Card,
     Character,
     Contradiction,
     Faction,

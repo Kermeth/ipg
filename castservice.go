@@ -25,6 +25,11 @@ type CastMember struct {
 	Digest string `json:"digest"`
 	// DigestTokens shows what the NPC costs of the context window.
 	DigestTokens int `json:"digestTokens"`
+	// DigestOmitted counts what did not fit. Non-zero means this character carries text the
+	// model will never see, which is the one thing about a budget worth telling the author.
+	DigestOmitted int `json:"digestOmitted"`
+	// Card is the authored description, loaded here so the editor has it without a second call.
+	Card store.Card `json:"card"`
 }
 
 // CastView is the roster screen.
@@ -122,8 +127,14 @@ func (s *CastService) member(ctx context.Context, campaignID, playerName string,
 		})
 	}
 
+	card, err := s.st.Card(ctx, npc.ID)
+	if err != nil {
+		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+
 	digest, err := memory.Build(memory.DigestInput{
 		Name: npc.Name, Persona: npc.Persona, Voice: npc.Voice,
+		Card:         memoryCard(card),
 		PlayerName:   playerName,
 		LongTermGoal: state.LongTermGoal, ShortTermGoal: state.ShortTermGoal,
 		GoalStatus: state.GoalStatus, NextStep: state.NextStep,
@@ -135,8 +146,9 @@ func (s *CastService) member(ctx context.Context, campaignID, playerName string,
 	}
 
 	return CastMember{
-		Character: npc, State: state, Tags: tags,
+		Character: npc, State: state, Tags: tags, Card: card,
 		FactionID: factionID, Digest: digest.Text, DigestTokens: digest.Tokens,
+		DigestOmitted: digest.Omitted,
 	}, nil
 }
 
