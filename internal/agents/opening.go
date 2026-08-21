@@ -25,12 +25,23 @@ type OpeningInput struct {
 	// Tags are what the player still carries across the boundary — a wound does not heal
 	// because a scene ended, and the opening should not describe someone who is fine.
 	Tags []rules.Tag
-	// Present is who is still around, by name. Empty means the player is alone.
-	Present []string
+	// Present is who is still around, and what is still true of them. Empty means the player
+	// is alone.
+	Present []Presence
 	// CardBlock and LongTermGoal are as on NarratorInput. The goal earns its place here more
 	// than anywhere: an opening prompt otherwise has nothing to aim a new scene at.
 	CardBlock    string
 	LongTermGoal string
+}
+
+// Presence is one character a new scene may open with, and the state they are in.
+//
+// Their tags travel with them because a scene opening is exactly where continuity is lost: the
+// transcript has been cleared, so nothing else in the prompt remembers that the smith was
+// bleeding when the last scene ended.
+type Presence struct {
+	Name string
+	Tags []rules.Tag
 }
 
 // openingSystem is the Narrator's brief for a scene change.
@@ -43,6 +54,11 @@ const openingSystem = `You are the Narrator of a tabletop roleplaying game. The 
 Open the next one. Move time or place forward — later that evening, the road out of town, the
 hall beyond the door — and establish where the player character is now and what is in front of
 them. Ground it in one or two concrete details a person could see, hear or smell.
+
+Say plainly how everyone stands. A wound, an exhaustion or anything else carried out of the
+last scene is still carried: show it in how someone looks, moves or holds themselves. Do not
+list conditions and do not name them as game terms — a bleeding man favours the arm, a tired
+one is slow to rise. Anyone with nothing listed against them is simply well.
 
 Three to five sentences, present tense.
 
@@ -74,8 +90,19 @@ func (n *Narrator) Open(ctx context.Context, in OpeningInput, onChunk func(strin
 func (n *Narrator) openingPrompt(in OpeningInput) string {
 	present := "No one else is with " + in.CharacterName + "."
 	if len(in.Present) > 0 {
-		present = strings.Join(in.Present, ", ") +
-			" may still be nearby, if it makes sense that they are."
+		lines := make([]string, 0, len(in.Present)+1)
+		// Still optional. The cast is not obliged to follow the player into the next scene, and
+		// forcing everyone into it would make every opening a reunion.
+		lines = append(lines, "These people may still be nearby, if it makes sense that they are."+
+			" Whoever is in the scene, show the state they are in:")
+		for _, p := range in.Present {
+			state := renderLabels(p.Tags)
+			if state == "" {
+				state = "nothing marking them"
+			}
+			lines = append(lines, "- "+p.Name+" — "+state)
+		}
+		present = strings.Join(lines, "\n")
 	}
 
 	return join(
@@ -86,7 +113,7 @@ func (n *Narrator) openingPrompt(in OpeningInput) string {
 		section("The story so far", in.StorySoFar),
 		section("The scene that just ended", in.LastScene),
 		section("Player character", playerBlock(in.CharacterName, in.Persona, in.LongTermGoal, in.CardBlock)),
-		section("Still affecting them", renderLabels(in.Tags)),
+		section("Still affecting "+in.CharacterName, renderLabels(in.Tags)),
 		section("Others", present),
 		ProseFormat,
 		languageDirective(in.NarrativeLang),

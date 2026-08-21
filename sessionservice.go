@@ -672,11 +672,21 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 
 	// Only characters the campaign is committed to. Offering the walk-ons would invite the
 	// Narrator to reassemble a cast that was just, deliberately, dispersed.
+	//
+	// Each carries their live tags, because the opening is where continuity is most easily
+	// lost: the transcript has just been cleared, so nothing else in the prompt remembers that
+	// the smith was bleeding when the last scene ended.
 	npcs, _ := s.st.NPCs(ctx, campaignID)
-	present := make([]string, 0, len(npcs))
+	byOwner := map[string][]rules.Tag{}
+	if all, err := s.st.AllActiveTags(ctx, campaignID); err == nil {
+		for _, t := range all {
+			byOwner[t.OwnerID] = append(byOwner[t.OwnerID], t)
+		}
+	}
+	present := make([]agents.Presence, 0, len(npcs))
 	for _, n := range npcs {
 		if !n.Ephemeral {
-			present = append(present, n.Name)
+			present = append(present, agents.Presence{Name: n.Name, Tags: byOwner[n.ID]})
 		}
 	}
 

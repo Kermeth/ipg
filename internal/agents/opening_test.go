@@ -18,7 +18,7 @@ func TestOpeningPromptNamesThePlayerAndCarriesWhatSurvived(t *testing.T) {
 		CharacterName: "Trancos",
 		Persona:       "A ranger with a debt.",
 		Tags:          []rules.Tag{{Slug: "wounded", Label: "herido", Polarity: -1}},
-		Present:       []string{"Torvin"},
+		Present:       []Presence{{Name: "Torvin", Tags: []rules.Tag{{Slug: "wounded", Label: "wounded", Polarity: -1}}}},
 	})
 
 	// A wound does not heal because a scene ended, and an opening that describes someone
@@ -61,5 +61,46 @@ func TestSceneTitleIsHeldToAHeadline(t *testing.T) {
 	}
 	if got := trimTitle(""); got != "" {
 		t.Errorf("trimTitle(\"\") = %q", got)
+	}
+}
+
+// A scene opening is where continuity is most easily lost: the transcript has just been
+// cleared, so nothing else in the prompt remembers who was hurt when the last scene ended.
+func TestOpeningCarriesEveryonesState(t *testing.T) {
+	got := (&Narrator{}).openingPrompt(OpeningInput{
+		CharacterName: "Trancos",
+		Tags:          []rules.Tag{{Slug: "exhausted", Label: "exhausted", Polarity: -1}},
+		Present: []Presence{
+			{Name: "Torvin", Tags: []rules.Tag{
+				{Slug: "wounded", Label: "wounded", Polarity: -1},
+				{Slug: "armed", Label: "armed", Polarity: 1},
+			}},
+			{Name: "Mira"},
+		},
+	})
+
+	// Each person's state travels with their name, not as a separate list nobody can attach.
+	for _, want := range []string{
+		"Torvin — -wounded, +armed",
+		"Mira — nothing marking them",
+		"-exhausted",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("opening prompt missing %q:\n%s", want, got)
+		}
+	}
+	// The player's own state is attributed by name, since "them" collides with the "you" of
+	// the instructions.
+	if !strings.Contains(got, "Still affecting Trancos") {
+		t.Errorf("the player's conditions are not attributed to them:\n%s", got)
+	}
+	// And the instruction to show it rather than list it, since a model handed a tag list will
+	// otherwise recite one.
+	if !strings.Contains(got, "do not name them as game terms") {
+		t.Errorf("nothing tells it to show the state rather than list it:\n%s", got)
+	}
+	// Still optional: the cast is not obliged to follow the player into the next scene.
+	if !strings.Contains(got, "may still be nearby") {
+		t.Errorf("the cast was forced into the scene:\n%s", got)
 	}
 }
