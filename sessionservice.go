@@ -75,6 +75,24 @@ type SceneReport struct {
 	// is precisely the kind of unexplained change that makes a game feel broken, even when
 	// it is the correct thing to have happened.
 	Forgotten []string `json:"forgotten"`
+	// OpenErrorCode is set when the next scene could not be opened with a beat of narration.
+	//
+	// Separate from ErrorCode because they are separate failures with separate consequences:
+	// the first means the scene that ended was not remembered, this one means the scene that
+	// began has no opening and the player is looking at an empty transcript.
+	OpenErrorCode string `json:"openErrorCode"`
+}
+
+// SceneRecord is one entry in the campaign's journal: a scene, what it was called, and what
+// was written down about it.
+type SceneRecord struct {
+	Scene store.Scene `json:"scene"`
+	// Facts are what the scene made permanently true, most salient first.
+	Facts []string `json:"facts"`
+	// Turns is how long the scene ran, so a two-line scene reads differently from an hour.
+	Turns int `json:"turns"`
+	// Current marks the scene still being played.
+	Current bool `json:"current"`
 }
 
 // ConnectionState is a trimmed connection report for the play screen, so it can explain
@@ -139,11 +157,14 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 	if err != nil {
 		return PlayView{}, codedStorageErr(err)
 	}
-	turns, err := s.st.RecentTurns(ctx, campaignID, 200)
+	scene, err := s.st.CurrentScene(ctx, campaignID)
 	if err != nil {
 		return PlayView{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	scene, err := s.st.CurrentScene(ctx, campaignID)
+	// This scene only. The transcript is what the player is playing in, and a scene that has
+	// ended should visibly end; everything before it is in the journal and, for the model, in
+	// the scene summaries.
+	turns, err := s.st.SceneTurns(ctx, campaignID, scene.ID, 200)
 	if err != nil {
 		return PlayView{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
@@ -441,7 +462,10 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 	if err != nil {
 		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	history, err := s.st.RecentTurns(ctx, campaignID, HistoryTurns)
+	// Scoped to the scene for the same reason the transcript is: a closed scene has been
+	// replaced by its summary, and feeding its turns back verbatim would have the Narrator
+	// answering a situation the player has already left.
+	history, err := s.st.SceneTurns(ctx, campaignID, scene.ID, HistoryTurns)
 	if err != nil {
 		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
@@ -555,12 +579,164 @@ func (s *SessionService) EndScene(ctx context.Context, campaignID string) (Scene
 		return SceneReport{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
+	// Raise the curtain on the next one. Ending a scene is a transition, not a stop: without
+	// this the player is handed a blank transcript and a cursor, which is the least inviting
+	// thing a game can do. Best-effort like the chronicle — an unreachable model leaves an
+	// empty scene the player can still write the first line of themselves.
+	if client := s.settings.koboldClient(); client != nil {
+		if err := s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
+			return s.openScene(runCtx, campaignID)
+		}); err != nil {
+			report.OpenErrorCode = apperr.CodeOf(err)
+		}
+	} else {
+		report.OpenErrorCode = apperr.CodeNoModel
+	}
+
 	view, err := s.View(ctx, campaignID)
 	if err != nil {
 		return SceneReport{}, err
 	}
 	report.View = view
 	return report, nil
+}
+
+// openScene starts the next scene and has the Narrator set it up.
+//
+// CurrentScene creates the scene as a side effect of asking for it, which is what makes the
+// opening land in the new scene rather than the one that just closed. The narration streams
+// over the same event as any other, so the player watches the next scene arrive instead of
+// waiting on a silent pause.
+func (s *SessionService) openScene(ctx context.Context, campaignID string) error {
+	c, err := s.st.Campaign(ctx, campaignID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	pc, err := s.st.PlayerCharacter(ctx, campaignID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	scene, err := s.st.CurrentScene(ctx, campaignID)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeStorage, err)
+	}
+	tags, err := s.st.ActiveTags(ctx, campaignID, pc.ID)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	worldRules, err := s.st.WorldRules(ctx, campaignID)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeStorage, err)
+	}
+	factions, err := s.st.Factions(ctx, campaignID)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeStorage, err)
+	}
+	block, err := canon.Build(entriesFor(worldRules, factions), CanonBudget, canon.Estimate)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeInternal, err)
+	}
+
+	// Summaries arrive oldest first, so the last one is the scene that just closed — the only
+	// one the opening needs to follow on from directly.
+	summaries, _ := s.st.Summaries(ctx, campaignID, store.LevelScene, 6)
+	var story []string
+	last := ""
+	for i, sum := range summaries {
+		if i == len(summaries)-1 {
+			last = sum.Text
+			continue
+		}
+		story = append(story, "- "+sum.Text)
+	}
+
+	// Only characters the campaign is committed to. Offering the walk-ons would invite the
+	// Narrator to reassemble a cast that was just, deliberately, dispersed.
+	npcs, _ := s.st.NPCs(ctx, campaignID)
+	present := make([]string, 0, len(npcs))
+	for _, n := range npcs {
+		if !n.Ephemeral {
+			present = append(present, n.Name)
+		}
+	}
+
+	client := s.settings.koboldClient()
+	if client == nil {
+		return apperr.New(apperr.CodeNoModel, "no KoboldCpp endpoint configured")
+	}
+
+	var sb strings.Builder
+	q := s.queueFor(campaignID)
+	err = agents.NewNarrator(client).Open(ctx, agents.OpeningInput{
+		NarrativeLang: c.NarrativeLang,
+		Canon:         block.Text,
+		Brief:         c.Brief,
+		StorySoFar:    strings.Join(story, "\n"),
+		LastScene:     last,
+		CharacterName: pc.Name,
+		Persona:       pc.Persona,
+		Tags:          tags,
+		Present:       present,
+	}, func(chunk string) error {
+		if sb.Len() == 0 {
+			q.Streaming()
+		}
+		sb.WriteString(chunk)
+		s.emit(EventNarrationDelta, chunk)
+		return nil
+	})
+
+	text := strings.TrimSpace(sb.String())
+	if err != nil {
+		// Keep a partial opening for the same reason a partial narration is kept: half a
+		// paragraph the player already read must not vanish.
+		if text != "" {
+			_, _ = s.st.AppendTurn(ctx, campaignID, scene.ID, store.RoleNarrator, "", text, "", 0)
+		}
+		return err
+	}
+	if text == "" {
+		return apperr.New(apperr.CodeKoboldBadResponse, "the model returned nothing")
+	}
+	if _, err := s.st.AppendTurn(ctx, campaignID, scene.ID, store.RoleNarrator, "", text, "", 0); err != nil {
+		return apperr.Wrap(apperr.CodeStorage, err)
+	}
+	return nil
+}
+
+// Journal is the campaign's scene log, newest first.
+//
+// Read straight from the scene rows rather than reassembled from summaries: the journal is a
+// record of what was played, so a scene with no summary still belongs in it — that absence is
+// itself worth seeing, since it means the chronicler never ran or never succeeded.
+func (s *SessionService) Journal(ctx context.Context, campaignID string) ([]SceneRecord, error) {
+	scenes, err := s.st.Scenes(ctx, campaignID)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	counts, err := s.st.TurnsPerScene(ctx, campaignID)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	current, err := s.st.CurrentScene(ctx, campaignID)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	out := make([]SceneRecord, 0, len(scenes))
+	for _, sc := range scenes {
+		rec := SceneRecord{Scene: sc, Turns: counts[sc.ID], Current: sc.ID == current.ID, Facts: []string{}}
+		facts, err := s.st.FactsInScene(ctx, campaignID, sc.ID)
+		if err != nil {
+			return nil, apperr.Wrap(apperr.CodeStorage, err)
+		}
+		for _, f := range facts {
+			rec.Facts = append(rec.Facts, f.Text)
+		}
+		out = append(out, rec)
+	}
+	return out, nil
 }
 
 // chronicle extracts and applies the record of one scene, returning what landed.
@@ -577,17 +753,16 @@ func (s *SessionService) chronicle(ctx context.Context, campaignID string, c sto
 	if err != nil {
 		return nil, err
 	}
-	turns, err := s.st.RecentTurns(ctx, campaignID, 60)
+	// Only this scene's turns: the previous scene already has its own record. Asked for by
+	// scene rather than filtered out of the recent ones by turn index, so a long scene cannot
+	// be silently clipped by the limit on a campaign-wide read.
+	turns, err := s.st.SceneTurns(ctx, campaignID, scene.ID, 100)
 	if err != nil {
 		return nil, err
 	}
 
-	// Only this scene's turns: the previous scene already has its own record.
 	transcript := make([]agents.Exchange, 0, len(turns))
 	for _, t := range turns {
-		if t.Idx < scene.StartedTurn {
-			continue
-		}
 		transcript = append(transcript, agents.Exchange{Role: t.Role, Content: t.Content})
 	}
 	if len(transcript) == 0 {
@@ -679,6 +854,15 @@ func (s *SessionService) applyChronicle(
 	id := func(name string) (string, bool) {
 		v, ok := byName[strings.ToLower(strings.TrimSpace(name))]
 		return v, ok
+	}
+
+	// The scene row carries the title and summary for the journal; the summaries table carries
+	// the same text keyed by turn range, which is the shape prompt assembly reads. Two readers
+	// with genuinely different needs, so both are written rather than one derived from the other.
+	if ch.Title != "" || ch.Summary != "" {
+		if err := s.st.SetSceneRecord(ctx, scene.ID, ch.Title, ch.Summary); err == nil && ch.Title != "" {
+			applied = append(applied, "titled: "+ch.Title)
+		}
 	}
 
 	if ch.Summary != "" {

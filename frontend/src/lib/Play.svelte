@@ -207,15 +207,25 @@
     sceneReport = null;
     showRecorded = false;
     errorCode = '';
+    // The Narrator opens the next scene as part of this call, streaming over the same event
+    // as any other reply — so the live line is cleared to receive it, and the old transcript
+    // stays on screen until the new scene is ready to replace it.
+    streaming = '';
+    roll = '';
+    speaker = '';
     try {
       const report = await SessionService.EndScene(campaignId);
       sceneReport = report;
       view = report.view;
+      // The view is already scoped to the new scene, so this is where the transcript clears.
       turns = report.view.turns ?? [];
     } catch (e) {
       errorCode = codeOf(e);
+      await refresh();
     } finally {
       endingScene = false;
+      // Whatever streamed is now a persisted turn in the list above.
+      streaming = '';
     }
   }
 
@@ -312,7 +322,7 @@
   </div>
 
   {#if endingScene}
-    <p class="notice working">{t('play.endingScene')}</p>
+    <p class="notice working">{streaming ? t('play.openingScene') : t('play.endingScene')}</p>
   {:else if sceneReport}
     <div class="notice" class:bad={!!sceneReport.errorCode}>
       <span>
@@ -324,6 +334,11 @@
           {t('play.sceneEnded', { n: (sceneReport.recorded ?? []).length })}
         {/if}
       </span>
+      {#if sceneReport.openErrorCode}
+        <!-- The scene that ended was handled; the one that began has no opening. A separate
+             failure with a separate consequence, so it gets its own line. -->
+        <span class="forgotten">{t('play.sceneNotOpened')}</span>
+      {/if}
       {#if (sceneReport.forgotten ?? []).length > 0}
         <!-- Characters the story invented and did not keep. Said out loud, because a face
              quietly disappearing from the cast reads as a bug. -->

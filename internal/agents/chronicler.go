@@ -15,7 +15,7 @@ import (
 // Positive classes and no whitespace rule, for the reasons set out in grammar.go. This is the
 // longest generation in the app, so compactness matters most here. Prose allows ordinary
 // punctuation and accented letters so a Spanish campaign can be summarised properly.
-const ChroniclerGrammar = `root ::= "{\"summary\":" prose ",\"facts\":" facts ",\"episodes\":" episodes ",\"updates\":" updates "}"
+const ChroniclerGrammar = `root ::= "{\"title\":" prose ",\"summary\":" prose ",\"facts\":" facts ",\"episodes\":" episodes ",\"updates\":" updates "}"
 facts    ::= "[" (fact ("," fact)*)? "]"
 fact     ::= "{\"text\":" prose ",\"witnesses\":" names ",\"salience\":" sal "}"
 episodes ::= "[" (episode ("," episode)*)? "]"
@@ -66,6 +66,9 @@ type ChronicleUpdate struct {
 
 // Chronicle is the extraction, after validation.
 type Chronicle struct {
+	// Title names the scene in the journal. Short by instruction and by force: a model asked
+	// for six words will sometimes write a sentence, and a log of sentences is unreadable.
+	Title    string             `json:"title"`
 	Summary  string             `json:"summary"`
 	Facts    []ChronicleFact    `json:"facts"`
 	Episodes []ChronicleEpisode `json:"episodes"`
@@ -93,6 +96,7 @@ const chroniclerSystem = `You are the record-keeper of a tabletop roleplaying ga
 Extract what should be remembered. Be sparing: record what will still matter in ten sessions,
 not everything that happened.
 
+- "title": what to call this scene, at most six words. No punctuation at the end.
 - "summary": two or three sentences covering the scene.
 - "facts": things that are now true of the world. For each, list ONLY the characters who were
   present and actually saw or heard it. A character who was not there must not be listed.
@@ -157,7 +161,11 @@ func parseChronicle(out string, known map[string]string) (Chronicle, error) {
 		return canonical, ok
 	}
 
-	ch := Chronicle{Summary: strings.TrimSpace(raw.Summary), Raw: out}
+	ch := Chronicle{
+		Title:   trimTitle(raw.Title),
+		Summary: strings.TrimSpace(raw.Summary),
+		Raw:     out,
+	}
 
 	for _, f := range raw.Facts {
 		f.Text = strings.TrimSpace(f.Text)
@@ -278,6 +286,15 @@ func clamp(v, lo, hi int) int {
 		return hi
 	}
 	return v
+}
+
+// trimTitle keeps a scene name to a headline. The grammar cannot count words, so this does.
+func trimTitle(s string) string {
+	s = strings.Trim(strings.TrimSpace(s), " .,;:!?-")
+	if words := strings.Fields(s); len(words) > 8 {
+		s = strings.Join(words[:8], " ")
+	}
+	return s
 }
 
 func truncate(s string) string {

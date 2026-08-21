@@ -117,7 +117,48 @@ func TestLiveEndSceneRecordsAndReports(t *testing.T) {
 	t.Logf("%d facts the player witnessed", len(facts))
 
 	// The scene is closed regardless.
-	if s, _ := st.CurrentScene(ctx, c.ID); s.ID == scene.ID {
-		t.Error("the scene did not close")
+	next, _ := st.CurrentScene(ctx, c.ID)
+	if next.ID == scene.ID {
+		t.Fatal("the scene did not close")
 	}
+
+	// And the next one is open with a beat of narration in it. Ending a scene that leaves the
+	// same eight turns on screen is a button that visibly does nothing, which is how this was
+	// reported the second time.
+	if report.OpenErrorCode != "" {
+		t.Fatalf("the next scene was not opened: %s", report.OpenErrorCode)
+	}
+	if got := len(report.View.Turns); got != 1 {
+		t.Fatalf("the new scene holds %d turns, want just the opening", got)
+	}
+	opening := report.View.Turns[0]
+	if opening.Role != store.RoleNarrator || opening.SceneID != next.ID {
+		t.Errorf("opening turn = %+v", opening)
+	}
+	t.Logf("opening: %s", opening.Content)
+
+	// The journal reads the campaign back: the closed scene named and written down, the new
+	// one marked as the one being played.
+	journal, err := session.Journal(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(journal) != 2 {
+		t.Fatalf("journal has %d scenes, want 2", len(journal))
+	}
+	if !journal[0].Current || journal[1].Current {
+		t.Errorf("journal marked the wrong scene as current: %+v", journal)
+	}
+	closed := journal[1]
+	if closed.Scene.Title == "" {
+		t.Error("the closed scene has no title, so the journal has nothing to call it")
+	}
+	if closed.Scene.Summary == "" {
+		t.Error("the closed scene has no summary on its row")
+	}
+	if closed.Turns != 8 {
+		t.Errorf("closed scene turns = %d, want 8", closed.Turns)
+	}
+	t.Logf("journal: %q (%d turns, %d facts) — %s",
+		closed.Scene.Title, closed.Turns, len(closed.Facts), closed.Scene.Summary)
 }

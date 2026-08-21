@@ -155,6 +155,29 @@ export interface PlayView {
 }
 
 /**
+ * SceneRecord is one entry in the campaign's journal: a scene, what it was called, and what
+ * was written down about it.
+ */
+export interface SceneRecord {
+    "scene": store$0.Scene;
+
+    /**
+     * Facts are what the scene made permanently true, most salient first.
+     */
+    "facts": string[] | null;
+
+    /**
+     * Turns is how long the scene ran, so a two-line scene reads differently from an hour.
+     */
+    "turns": number;
+
+    /**
+     * Current marks the scene still being played.
+     */
+    "current": boolean;
+}
+
+/**
  * SceneReport is what ending a scene actually did.
  * 
  * Recorded and ErrorCode both exist because the chronicle pass is best-effort: the scene
@@ -182,6 +205,15 @@ export interface SceneReport {
      * it is the correct thing to have happened.
      */
     "forgotten": string[] | null;
+
+    /**
+     * OpenErrorCode is set when the next scene could not be opened with a beat of narration.
+     * 
+     * Separate from ErrorCode because they are separate failures with separate consequences:
+     * the first means the scene that ended was not remembered, this one means the scene that
+     * began has no opening and the player is looking at an empty transcript.
+     */
+    "openErrorCode": string;
 }
 
 /**

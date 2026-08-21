@@ -73,6 +73,20 @@ end with a plot checker validating it against canon; and the world advances off-
   — while the grammar's `name` class excluded the underscore, so a correct id was unemittable
   anyway. Entities are now offered as `Name (id: t1)` and `resolveTarget` maps the answer
   back; a target matching nobody present resolves to none rather than to a ghost.
+- **A scene is the unit the player reads and the model is prompted with.** The transcript and
+  `buildInput`'s history both come from `SceneTurns`, not `RecentTurns`. Campaign-wide reads
+  meant ending a scene left the same turns on screen — the button visibly did nothing — and
+  the Narrator kept answering a situation the player had already left, despite the summary
+  that exists precisely to replace it. `RecentTurns` survives for the two callers that really
+  do mean "the last thing that happened", chiefly `Retry` finding the reply to rewrite.
+- **Ending a scene is a transition, not a stop.** `EndScene` chronicles, expires, prunes
+  walk-ons, closes, and then has the Narrator *open the next scene* with a streamed beat
+  (`Narrator.Open`, `internal/agents/opening.go`). Without it the player is handed a blank
+  transcript and a cursor. The opening prompt spends more words on prohibitions than
+  instructions — no fight, no disaster, no deciding what the player does — because a model
+  asked to "open a scene" will otherwise resolve one. It is best-effort like the chronicle,
+  with its own `SceneReport.OpenErrorCode`: "the scene was not remembered" and "the next scene
+  has no opening" are different failures with different consequences.
 - **A target's tags invert.** They are read from the actor's point of view, so `wounded(-1)`
   on a bandit gives the attacker **+1** and `armoured(+1)` gives **-1**. This is the single
   least obvious rule in the engine; see `TestTargetTagsInvert`.
@@ -279,13 +293,19 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
   fails with "used by another process". Close the app first.
 - The `-race` detector needs cgo and there is no gcc here, so concurrency tests run with
   `-count=N` instead. Keep `internal/session` logic simple enough that this suffices.
+- The chronicler names the scene as well as summarising it, and the title and summary are
+  written onto the `scenes` row *as well as* into `summaries`. Two readers with genuinely
+  different needs: the journal wants a scene beside the account of it, prompt assembly wants
+  text keyed by turn range. `SetSceneRecord` leaves a field alone when the incoming value is
+  empty, so a later pass cannot blank a title an earlier one wrote.
 - Measured on a 26B Q4, after the compact grammars: a skill-check turn is ~12s (~1s routing,
   ~6s planning the check, ~5s narration) and plain narration ~5s. The plan's 3–8s estimate was
   optimistic. Generation is the whole cost — prompts run under 100 tokens — so output size is
   the only lever.
-- A scene-end pass is ~12s to chronicle a ten-turn scene plus ~4s to plot-check it. It runs on
-  the same queue as turns, so it cannot overlap play, and it is best-effort: a scene must
-  always be closable even with no model reachable.
+- A scene-end pass is ~15s end to end for an eight-turn scene: chronicle, plot check, then the
+  Narrator's opening beat for the next scene. It runs on the same queue as turns, so it cannot
+  overlap play, and every stage is best-effort: a scene must always be closable even with no
+  model reachable.
 - Turns store the speaker's name, not just a role. A transcript outlives its session, so
   deriving "who said this" from live state made every reopened NPC line anonymous. They store
   the roll readout for the same reason — and because **retry depends on it**.

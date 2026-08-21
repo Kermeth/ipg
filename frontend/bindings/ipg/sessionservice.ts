@@ -49,6 +49,17 @@ export function EndScene(campaignID: string): $CancellablePromise<$models.SceneR
 }
 
 /**
+ * Journal is the campaign's scene log, newest first.
+ * 
+ * Read straight from the scene rows rather than reassembled from summaries: the journal is a
+ * record of what was played, so a scene with no summary still belongs in it — that absence is
+ * itself worth seeing, since it means the chronicler never ran or never succeeded.
+ */
+export function Journal(campaignID: string): $CancellablePromise<$models.SceneRecord[] | null> {
+    return $Call.ByID(2767090884, campaignID);
+}
+
+/**
  * Retry writes the last reply again, with the same dice.
  * 
  * The outcome is reused verbatim from the stored turn rather than resolved afresh. That is

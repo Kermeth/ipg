@@ -164,15 +164,40 @@ func (s *Store) DeleteTurn(ctx context.Context, campaignID, turnID string) error
 	return nil
 }
 
-// RecentTurns returns the last n turns in chronological order — the shape a prompt needs.
+// RecentTurns returns the last n turns of the campaign in chronological order — the shape a
+// prompt needs.
+//
+// Campaign-wide, so it crosses scene boundaries. Use SceneTurns for anything the player reads
+// or the model is prompted with; this one is for the few callers that genuinely mean "the last
+// thing that happened", such as finding the reply a retry is about to rewrite.
 func (s *Store) RecentTurns(ctx context.Context, campaignID string, n int) ([]Turn, error) {
 	if n <= 0 {
 		return []Turn{}, nil
 	}
-	rows, err := s.db.QueryContext(ctx,
+	return s.queryTurns(ctx,
 		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, tokens
 		 FROM turns WHERE campaign_id = ?
 		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, n)
+}
+
+// SceneTurns returns the last n turns of one scene, in chronological order.
+//
+// A scene is the unit the player reads and the model is prompted with. Carrying the previous
+// scene's turns past its ending would mean the transcript never visibly closes and the Narrator
+// keeps answering a situation that is over — what the scene summary exists to replace.
+func (s *Store) SceneTurns(ctx context.Context, campaignID, sceneID string, n int) ([]Turn, error) {
+	if n <= 0 || sceneID == "" {
+		return []Turn{}, nil
+	}
+	return s.queryTurns(ctx,
+		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, tokens
+		 FROM turns WHERE campaign_id = ? AND scene_id = ?
+		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, sceneID, n)
+}
+
+// queryTurns runs a newest-first query and hands back the rows oldest-first.
+func (s *Store) queryTurns(ctx context.Context, query string, args ...any) ([]Turn, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing turns: %w", err)
 	}
@@ -203,4 +228,83 @@ func nullable(s string) any {
 		return nil
 	}
 	return s
+}
+
+// Scenes lists every scene of a campaign, newest first.
+//
+// EndedTurn is 0 for the scene still open, which is also the value a scene that ended on turn
+// zero would carry — a scene with no turns in it at all. The distinction has no consequence
+// for any reader, since both are equally empty.
+func (s *Store) Scenes(ctx context.Context, campaignID string) ([]Scene, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, campaign_id, title, started_turn, COALESCE(ended_turn, 0), summary
+		 FROM scenes WHERE campaign_id = ?
+		 ORDER BY started_turn DESC, id DESC`, campaignID)
+	if err != nil {
+		return nil, fmt.Errorf("listing scenes: %w", err)
+	}
+	defer rows.Close()
+
+	out := []Scene{}
+	for rows.Next() {
+		var sc Scene
+		if err := rows.Scan(&sc.ID, &sc.CampaignID, &sc.Title, &sc.StartedTurn,
+			&sc.EndedTurn, &sc.Summary); err != nil {
+			return nil, fmt.Errorf("scanning scene: %w", err)
+		}
+		out = append(out, sc)
+	}
+	return out, rows.Err()
+}
+
+// SetSceneRecord names a scene and stores the account of it.
+//
+// Both fields are left alone when the incoming value is empty, so a chronicler pass that
+// produced a summary but no title cannot blank a title an earlier pass wrote.
+func (s *Store) SetSceneRecord(ctx context.Context, sceneID, title, summary string) error {
+	title, summary = strings.TrimSpace(title), strings.TrimSpace(summary)
+	if title == "" && summary == "" {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE scenes
+		    SET title   = CASE WHEN ? = '' THEN title   ELSE ? END,
+		        summary = CASE WHEN ? = '' THEN summary ELSE ? END
+		  WHERE id = ?`, title, title, summary, summary, sceneID); err != nil {
+		return fmt.Errorf("recording scene: %w", err)
+	}
+	return nil
+}
+
+// FactsInScene returns what was recorded during one scene, most salient first.
+func (s *Store) FactsInScene(ctx context.Context, campaignID, sceneID string) ([]Fact, error) {
+	if sceneID == "" {
+		return []Fact{}, nil
+	}
+	return s.queryFacts(ctx,
+		`SELECT id, campaign_id, text, COALESCE(scene_id, ''), created_turn, salience
+		 FROM facts WHERE campaign_id = ? AND scene_id = ?
+		 ORDER BY salience DESC, created_turn DESC`, campaignID, sceneID)
+}
+
+// TurnsPerScene counts the turns recorded in each scene of a campaign.
+func (s *Store) TurnsPerScene(ctx context.Context, campaignID string) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT COALESCE(scene_id, ''), COUNT(*) FROM turns
+		 WHERE campaign_id = ? GROUP BY scene_id`, campaignID)
+	if err != nil {
+		return nil, fmt.Errorf("counting turns per scene: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, fmt.Errorf("scanning scene count: %w", err)
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
 }
