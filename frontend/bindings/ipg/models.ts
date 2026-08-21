@@ -156,6 +156,29 @@ export interface ConnectionStatus {
 }
 
 /**
+ * ImportedCard is a card read from a file, as a draft. Nothing is stored.
+ */
+export interface ImportedCard {
+    "name": string;
+    "persona": string;
+    "card": store$0.Card;
+
+    /**
+     * PortraitDataURL is the image the card travelled in, already normalised. Returned rather
+     * than written, so the whole import stays a draft — committing the picture while the text
+     * is still provisional is an inconsistency people notice.
+     */
+    "portraitDataUrl": string;
+
+    /**
+     * Shortened names the fields the length cap trimmed, because silently losing the end of
+     * somebody's paragraph is worse than saying so.
+     */
+    "shortened": string[] | null;
+    "errorCode": string;
+}
+
+/**
  * InferInput is a card to read. The card travels BY VALUE, not by id, so a brand-new NPC can
  * be read before their row exists — which is when an author most wants it.
  */

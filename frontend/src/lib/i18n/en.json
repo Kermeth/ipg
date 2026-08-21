@@ -336,5 +336,9 @@
   "sheet.longTermGoal": "What you want above all",
   "sheet.longTermGoalHint": "Reaches the Narrator every turn, and is what a new scene is aimed at. Play never changes it — only you do.",
   "sheet.longTermGoalPlaceholder": "Clear my family's name",
-  "cast.digestOverflow": "{n} things here do not fit and will not reach the model."
+  "cast.digestOverflow": "{n} things here do not fit and will not reach the model.",
+  "err.ERR_NOT_A_CARD": "That file is not a character card.",
+  "cast.import": "Import card…",
+  "cast.importHint": "A SillyTavern card, .json or .png. It arrives as a new character for you to correct — nothing is saved until you do.",
+  "cast.importShortened": "Shortened to fit: {fields}."
 }

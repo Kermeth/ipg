@@ -29,6 +29,7 @@ export type {
     CastView,
     ConnectionState,
     ConnectionStatus,
+    ImportedCard,
     InferInput,
     NPCInput,
     PaletteSet,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CastService, CharacterService } from '../../bindings/ipg';
+  import { CastService, CharacterService, PortraitService } from '../../bindings/ipg';
   import type { CastView, CastMember, NPCInput } from '../../bindings/ipg/models';
   import type { Card } from '../../bindings/ipg/internal/store/models';
   import { Scope } from '../../bindings/ipg/internal/rules/models';
@@ -99,6 +99,46 @@
     });
   }
 
+  // A card somebody else wrote. It lands as a NEW character and as a DRAFT: the parser drops
+  // the fields whose purpose is to override this app's own instructions, but a mapping is
+  // still a guess, and nothing is written until the author has looked at it.
+  let importShortened = $state<string[]>([]);
+  let pendingPortrait = $state('');
+
+  async function importCard(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = ''; // so choosing the same file twice fires again
+    if (!file) return;
+
+    const dataURL = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ''));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+
+    busy = true;
+    errorCode = '';
+    try {
+      const got = await CharacterService.Import(dataURL);
+      if (got.errorCode) {
+        errorCode = got.errorCode;
+        return;
+      }
+      draft = { ...blank(), name: got.name, persona: got.persona };
+      card = got.card;
+      cardDirty = false;
+      importShortened = got.shortened ?? [];
+      pendingPortrait = got.portraitDataUrl;
+      editing = 'new';
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function saveCard() {
     if (!draft.id || !card) return;
     const saving = card;
@@ -143,7 +183,25 @@
 
   async function save(event: Event) {
     event.preventDefault();
-    if (await run(() => CastService.Save(draft))) editing = '';
+    const drafted = card;
+    const portrait = pendingPortrait;
+    if (!(await run(() => CastService.Save(draft)))) return;
+
+    // An imported character exists only now, so their card and picture are committed here —
+    // together, so the text and the face never disagree about whether the import happened.
+    if (!draft.id && drafted) {
+      const created = (view?.members ?? []).find((m) => m.character.name === draft.name);
+      if (created) {
+        await run(async () => {
+          await CharacterService.SaveCard(campaignId, created.character.id, drafted);
+          if (portrait) await PortraitService.Set(created.character.id, portrait);
+          return CastService.View(campaignId);
+        });
+      }
+    }
+    pendingPortrait = '';
+    importShortened = [];
+    editing = '';
   }
 </script>
 
@@ -154,7 +212,15 @@
       <p class="hint">{t('cast.hint')}</p>
     </div>
     {#if editing !== 'new'}
-      <button onclick={() => { draft = blank(); editing = 'new'; }}>{t('cast.new')}</button>
+      <div class="head-actions">
+        <label class="import ghost">
+          {t('cast.import')}
+          <input type="file" accept=".json,.png,application/json,image/png" onchange={importCard} />
+        </label>
+        <button onclick={() => { draft = blank(); card = blankCard(); cardDirty = false; editing = 'new'; }}>
+          {t('cast.new')}
+        </button>
+      </div>
     {/if}
   </header>
 
@@ -206,7 +272,11 @@
         <input bind:value={draft.voice} placeholder={t('cast.voicePlaceholder')} />
       </label>
 
-      {#if card && draft.id}
+      {#if importShortened.length > 0}
+        <p class="hint warn">{t('cast.importShortened', { fields: importShortened.join(', ') })}</p>
+      {/if}
+
+      {#if card && (draft.id || editing === 'new')}
         <!-- Only once they exist: a card and a trait both need a character id to attach to,
              the same reason the portrait picker waits for a save. -->
         <div class="subcard">
@@ -398,6 +468,23 @@
 
 <style>
   .hint.warn { color: var(--bad); }
+
+  .head-actions { display: flex; align-items: center; gap: 0.5rem; }
+
+  /* A file input styled as a button: no Wails dialog, nothing platform-specific. The label
+     carries the button styling because a label is what a hidden file input needs. */
+  .import {
+    padding-block: 0.5rem;
+    padding-inline: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg);
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .import input { display: none; }
 
   /* A block inside the editor form, set off from the plain fields around it. */
   .subcard {

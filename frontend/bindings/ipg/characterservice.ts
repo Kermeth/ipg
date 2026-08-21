@@ -68,6 +68,16 @@ export function Goal(campaignID: string, characterID: string): $CancellablePromi
 }
 
 /**
+ * Import reads a SillyTavern card and returns it as an unsaved draft.
+ * 
+ * Everything hostile about the format is handled in internal/cards, which drops the fields
+ * whose purpose is to override this app's own agent instructions. Nothing here re-admits them.
+ */
+export function Import(dataURL: string): $CancellablePromise<$models.ImportedCard> {
+    return $Call.ByID(4083725971, dataURL);
+}
+
+/**
  * Infer reads a card and proposes traits and goals. It writes nothing.
  * 
  * Runs on the campaign's queue, so it can never overlap a turn — and is refused rather than

@@ -29,6 +29,10 @@ const (
 	// CodeNotATrait means the slug names a condition. Conditions are what play does to a
 	// character; traits are what they are made of, and only the second can be authored.
 	CodeNotATrait = "ERR_NOT_A_TRAIT"
+	// CodeNotACard means the file is neither a character card nor an image carrying one.
+	// Distinct from ERR_INVALID_INPUT because "that value is not valid" tells someone who
+	// picked the wrong file nothing at all.
+	CodeNotACard = "ERR_NOT_A_CARD"
 )
 
 // AllCodes lists every code. Kept in sync by TestCatalogsCoverEveryErrorCode, which fails
@@ -49,6 +53,7 @@ func AllCodes() []string {
 		CodeImageUnreadable,
 		CodeNothingToRetry,
 		CodeNotATrait,
+		CodeNotACard,
 	}
 }
 

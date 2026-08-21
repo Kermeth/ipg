@@ -34,9 +34,10 @@ type Card struct {
 // cardColumns is the SELECT list, in the same order as fields().
 const cardColumns = `appearance, manner, background, beliefs, fears, relationships, secrets, speech`
 
-// fields returns pointers to every field in column order, so reading and writing cannot
-// disagree about which text belongs where.
-func (c *Card) fields() []*string {
+// Fields returns pointers to every field in column order, so reading and writing cannot
+// disagree about which text belongs where — and so a caller can walk the eight without
+// repeating their names a third time.
+func (c *Card) Fields() []*string {
 	return []*string{
 		&c.Appearance, &c.Manner, &c.Background, &c.Beliefs,
 		&c.Fears, &c.Relationships, &c.Secrets, &c.Speech,
@@ -45,7 +46,7 @@ func (c *Card) fields() []*string {
 
 // Empty reports whether anything has been written at all.
 func (c Card) Empty() bool {
-	for _, f := range (&c).fields() {
+	for _, f := range (&c).Fields() {
 		if strings.TrimSpace(*f) != "" {
 			return false
 		}
@@ -58,7 +59,7 @@ func (c Card) Empty() bool {
 func (s *Store) Card(ctx context.Context, characterID string) (Card, error) {
 	var c Card
 	dest := make([]any, 0, 8)
-	for _, f := range (&c).fields() {
+	for _, f := range (&c).Fields() {
 		dest = append(dest, f)
 	}
 	err := s.db.QueryRowContext(ctx,
@@ -75,7 +76,7 @@ func (s *Store) Card(ctx context.Context, characterID string) (Card, error) {
 // SetCard saves one character's card, trimming each field to MaxCardField.
 func (s *Store) SetCard(ctx context.Context, characterID string, c Card) error {
 	args := make([]any, 0, 9)
-	for _, f := range (&c).fields() {
+	for _, f := range (&c).Fields() {
 		args = append(args, TrimField(*f))
 	}
 	args = append(args, characterID)
