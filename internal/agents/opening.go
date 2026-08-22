@@ -32,6 +32,10 @@ type OpeningInput struct {
 	// than anywhere: an opening prompt otherwise has nothing to aim a new scene at.
 	CardBlock    string
 	LongTermGoal string
+	// Place is where the new scene is, already rendered by PlaceBlock. Inherited from the
+	// scene that just closed, because ending a scene is a transition and not a journey: the
+	// player is still in the tavern unless they walk out of it.
+	Place string
 }
 
 // Presence is one character a new scene may open with, and the state they are in.
@@ -51,9 +55,10 @@ type Presence struct {
 // instructions therefore say what NOT to do at least as loudly as what to do.
 const openingSystem = `You are the Narrator of a tabletop roleplaying game. The previous scene has ended.
 
-Open the next one. Move time or place forward — later that evening, the road out of town, the
-hall beyond the door — and establish where the player character is now and what is in front of
-them. Ground it in one or two concrete details a person could see, hear or smell.
+Open the next one. Move time forward — later that evening, the small hours, the next morning —
+and establish what is now in front of the player character. Ground it in one or two concrete
+details a person could see, hear or smell. If a place is named below, the scene is still there;
+otherwise you may move them somewhere adjacent and say where.
 
 Say plainly how everyone stands. A wound, an exhaustion or anything else carried out of the
 last scene is still carried: show it in how someone looks, moves or holds themselves. Do not
@@ -112,6 +117,7 @@ func (n *Narrator) openingPrompt(in OpeningInput) string {
 		section("Campaign", in.Brief),
 		section("The story so far", in.StorySoFar),
 		section("The scene that just ended", in.LastScene),
+		section("Where you are", in.Place),
 		section("Player character", playerBlock(in.CharacterName, in.Persona, in.LongTermGoal, in.CardBlock)),
 		section("Still affecting "+in.CharacterName, renderLabels(in.Tags)),
 		section("Others", present),

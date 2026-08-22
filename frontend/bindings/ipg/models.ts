@@ -262,6 +262,101 @@ export interface PaletteSet {
 }
 
 /**
+ * PlaceConditionInput puts a condition on a place, or takes one off.
+ */
+export interface PlaceConditionInput {
+    "campaignId": string;
+    "placeId": string;
+    "slug": string;
+
+    /**
+     * Polarity is used only for a slug the catalog does not know. For a known one the catalog
+     * overrules it, exactly as it overrules a model.
+     */
+    "polarity": number;
+}
+
+/**
+ * PlaceEntry is one place with everything the screen shows about it.
+ */
+export interface PlaceEntry {
+    "id": string;
+    "campaignId": string;
+    "name": string;
+    "slug": string;
+    "description": string;
+    "parentId": string;
+
+    /**
+     * Ephemeral marks a place the story invented rather than one the player authored.
+     * Mirrors characters.ephemeral, and nothing sweeps these yet.
+     */
+    "ephemeral": boolean;
+    "createdTurn": number;
+
+    /**
+     * Conditions are the tags on this place, all of them campaign-scoped by catalog rule.
+     */
+    "conditions": rules$0.Tag[] | null;
+
+    /**
+     * Links are the ways out, in prose. A place with none is not cut off — travel is a
+     * player action and a missing link means "reachable, tell me how".
+     */
+    "links": PlaceLinkEntry[] | null;
+}
+
+/**
+ * PlaceInput creates or edits a place.
+ */
+export interface PlaceInput {
+    "campaignId": string;
+    "id": string;
+    "name": string;
+    "description": string;
+    "parentId": string;
+}
+
+/**
+ * PlaceLinkEntry is one way out, with the destination's name resolved for display.
+ */
+export interface PlaceLinkEntry {
+    "toId": string;
+    "toName": string;
+    "travel": string;
+}
+
+/**
+ * PlaceLinkInput records how to get from one place to another.
+ */
+export interface PlaceLinkInput {
+    "campaignId": string;
+    "fromId": string;
+    "toId": string;
+    "travel": string;
+}
+
+/**
+ * PlaceView is everything the places screen renders.
+ */
+export interface PlaceView {
+    "places": PlaceEntry[] | null;
+
+    /**
+     * Here is the id of the place the open scene is set in, empty for nowhere named.
+     */
+    "here": string;
+
+    /**
+     * ConditionSlugs is the place-condition vocabulary, from Go so the UI keeps no copy.
+     * 
+     * Offered as a picker for the reason the action-kind field became one: a free-text slug
+     * that matches nothing in the catalog is accepted, saved, shown, and inert.
+     */
+    "conditionSlugs": string[] | null;
+}
+
+/**
  * PlayView is the play screen's state.
  */
 export interface PlayView {
@@ -279,6 +374,20 @@ export interface PlayView {
      * and this is it. It is also what the player picks from when aiming a line at someone.
      */
     "cast": CastEntry[] | null;
+
+    /**
+     * Place is where this scene is, the zero value when it is nowhere named — which is every
+     * campaign before migration 012 and any that never uses places.
+     */
+    "place": store$0.Place;
+
+    /**
+     * KnownPlaces is everywhere the campaign has, for the "go to" control.
+     * 
+     * Everywhere, not just what links out from here: a missing link means "reachable, tell me
+     * how", so filtering by link would turn a note about the journey into a wall.
+     */
+    "knownPlaces": store$0.Place[] | null;
 }
 
 /**

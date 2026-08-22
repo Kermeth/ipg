@@ -147,6 +147,29 @@ export interface NewCampaign {
 }
 
 /**
+ * Place is somewhere the story happens.
+ * 
+ * Slug is language-neutral and unique per campaign, and is what deduplicates two passes naming
+ * the same tavern. Name keeps its article and its capitals, because that is what the sign
+ * outside says.
+ */
+export interface Place {
+    "id": string;
+    "campaignId": string;
+    "name": string;
+    "slug": string;
+    "description": string;
+    "parentId": string;
+
+    /**
+     * Ephemeral marks a place the story invented rather than one the player authored.
+     * Mirrors characters.ephemeral, and nothing sweeps these yet.
+     */
+    "ephemeral": boolean;
+    "createdTurn": number;
+}
+
+/**
  * Scene groups turns and bounds tag expiry.
  */
 export interface Scene {

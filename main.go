@@ -56,6 +56,9 @@ func main() {
 	// and the server does one thing at a time.
 	queues := newModelQueues()
 	characters := NewCharacterService(st, settings, queues)
+	// Places borrow the queue set only to refuse travel mid-turn: travel writes a line into
+	// the transcript a turn in flight is already reading. No model call of its own.
+	places := NewPlaceService(st, queues)
 	play := NewSessionService(st, settings, queues)
 
 	app := application.New(application.Options{
@@ -69,6 +72,7 @@ func main() {
 			application.NewService(characters),
 			application.NewService(portraits),
 			application.NewService(themes),
+			application.NewService(places),
 			application.NewService(play),
 		},
 		Assets: application.AssetOptions{

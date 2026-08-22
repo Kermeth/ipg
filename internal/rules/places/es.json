@@ -1,0 +1,11 @@
+{
+  "pitch-dark":          { "label": "oscuridad total" },
+  "cramped":             { "label": "angosto" },
+  "treacherous-footing": { "label": "suelo traicionero" },
+  "crowded":             { "label": "abarrotado" },
+  "on-fire":             { "label": "en llamas" },
+  "defensible":          { "label": "defendible" },
+  "sacred-ground":       { "label": "tierra sagrada" },
+  "familiar-ground":     { "label": "terreno conocido" },
+  "well-lit":            { "label": "bien iluminado" }
+}

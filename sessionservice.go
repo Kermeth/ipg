@@ -80,6 +80,14 @@ type PlayView struct {
 	// outlives the session. To draw that speaker's face the screen needs a name-to-id map,
 	// and this is it. It is also what the player picks from when aiming a line at someone.
 	Cast []CastEntry `json:"cast"`
+	// Place is where this scene is, the zero value when it is nowhere named — which is every
+	// campaign before migration 012 and any that never uses places.
+	Place store.Place `json:"place"`
+	// KnownPlaces is everywhere the campaign has, for the "go to" control.
+	//
+	// Everywhere, not just what links out from here: a missing link means "reachable, tell me
+	// how", so filtering by link would turn a note about the journey into a wall.
+	KnownPlaces []store.Place `json:"knownPlaces"`
 }
 
 // CastEntry identifies one character to the play screen. Never their portrait: that is
@@ -245,10 +253,18 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 		status.Connected, status.Model = true, info.Model
 	}
 
+	// Best-effort, like the cast: a campaign with no places, or a storage hiccup reading
+	// them, costs the travel control and must never cost the transcript.
+	place, _, _ := s.st.ScenePlace(ctx, campaignID, scene.ID)
+	known, err := s.st.Places(ctx, campaignID)
+	if err != nil {
+		known = []store.Place{}
+	}
+
 	return PlayView{
 		Campaign: c, Turns: turns, Scene: scene,
 		State: string(s.queueFor(campaignID).State()), Status: status,
-		Cast: s.castOf(ctx, campaignID, turns),
+		Cast: s.castOf(ctx, campaignID, turns), Place: place, KnownPlaces: known,
 	}, nil
 }
 
@@ -376,7 +392,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		var roll *rules.Detail
 		if decision.Kind == agents.KindSkillCheck {
 			s.stage(campaignID, StageChecking)
-			res, err := s.resolveCheck(runCtx, campaignID, c, pc, input)
+			res, err := s.resolveCheck(runCtx, campaignID, c, pc, tc.Place, input)
 			if err != nil {
 				// A failed check must not sink the turn: fall through and narrate, so the
 				// player gets prose rather than an error for an ordinary action.
@@ -606,6 +622,10 @@ type turnContext struct {
 	// need the same list, and disagreeing about who is in the room would be worse than either
 	// answer alone.
 	Present []store.Character
+	// Place is where the scene is, or the zero value when it is nowhere named. Carried
+	// because resolveCheck needs its riders and the prompt needs its description, and reading
+	// it twice would let a place changed mid-turn reach one and not the other.
+	Place store.Place
 }
 
 // buildInput assembles everything the Narrator sees for one turn.
@@ -664,6 +684,17 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 
 	present := s.presentIn(ctx, campaignID, history, MaxPressures)
 
+	// Where this is happening. Best-effort, like every other enrichment on this path: a
+	// storage hiccup costs the Narrator its sense of place for one turn and must not cost the
+	// turn. A scene set nowhere renders as nothing at all, which is how every campaign before
+	// migration 012 reads and how one that never names a place goes on reading.
+	place, _, _ := s.st.ScenePlace(ctx, campaignID, scene.ID)
+	placeBlock := ""
+	if place.ID != "" {
+		conditions, _ := s.st.ActiveTags(ctx, campaignID, place.ID)
+		placeBlock = agents.PlaceBlock(place.Name, place.Description, conditions)
+	}
+
 	return turnContext{
 		In: agents.NarratorInput{
 			NarrativeLang: c.NarrativeLang,
@@ -676,10 +707,11 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 			LongTermGoal:  goal,
 			Tags:          tags,
 			Pressures:     s.pressures(ctx, pc.Name, present),
+			Place:         placeBlock,
 			History:       exchanges,
 			PlayerInput:   input,
 		},
-		Scene: scene, Campaign: c, PC: pc, Present: present,
+		Scene: scene, Campaign: c, PC: pc, Present: present, Place: place,
 	}, nil
 }
 
@@ -1019,6 +1051,15 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 	}
 	card, goal := s.playerCard(ctx, pc)
 
+	// Inherited by CurrentScene when it created this scene, so the opening is told where it
+	// is opening. Without it the one prompt with no transcript behind it is also the one with
+	// no idea where anybody is standing.
+	placeBlock := ""
+	if place, ok, _ := s.st.ScenePlace(ctx, campaignID, scene.ID); ok {
+		conditions, _ := s.st.ActiveTags(ctx, campaignID, place.ID)
+		placeBlock = agents.PlaceBlock(place.Name, place.Description, conditions)
+	}
+
 	worldRules, err := s.st.WorldRules(ctx, campaignID)
 	if err != nil {
 		return apperr.Wrap(apperr.CodeStorage, err)
@@ -1084,6 +1125,7 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 		LongTermGoal:  goal,
 		Tags:          tags,
 		Present:       present,
+		Place:         placeBlock,
 	}, func(chunk string) error {
 		if sb.Len() == 0 {
 			q.Streaming()
@@ -1398,7 +1440,8 @@ type checkResult struct {
 }
 
 func (s *SessionService) resolveCheck(
-	ctx context.Context, campaignID string, c store.Campaign, pc store.Character, input string,
+	ctx context.Context, campaignID string, c store.Campaign, pc store.Character,
+	place store.Place, input string,
 ) (checkResult, error) {
 	client := s.settings.koboldClient()
 	if client == nil {
@@ -1435,13 +1478,26 @@ func (s *SessionService) resolveCheck(
 		scene = append(scene, agents.SceneEntity{ID: npc.ID, Name: npc.Name, Tags: byOwner[npc.ID]})
 	}
 
+	// The room, as slugs and nothing else. It is deliberately NOT in `scene`: an entity list
+	// is a list of things that can be swung at, and a referee offered "the Copper Kettle
+	// (id: t3)" will target the building.
+	placeSlugs := []string{}
+	placeConditions, err := s.st.ActiveTags(ctx, campaignID, place.ID)
+	if err != nil {
+		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	for _, t := range placeConditions {
+		placeSlugs = append(placeSlugs, t.Slug)
+	}
+
 	plan, err := agents.NewSkillCheck(client).Plan(ctx, agents.SkillCheckInput{
-		NarrativeLang: c.NarrativeLang,
-		ActorName:     pc.Name,
-		ActorTags:     actorTags,
-		Scene:         scene,
-		Vocabulary:    s.vocabulary(ctx, campaignID),
-		PlayerInput:   input,
+		NarrativeLang:   c.NarrativeLang,
+		ActorName:       pc.Name,
+		ActorTags:       actorTags,
+		Scene:           scene,
+		Vocabulary:      s.vocabulary(ctx, campaignID),
+		PlaceConditions: placeSlugs,
+		PlayerInput:     input,
 	})
 	if err != nil {
 		return checkResult{}, err
@@ -1465,6 +1521,11 @@ func (s *SessionService) resolveCheck(
 	if err != nil {
 		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
+	// The room's conditions ride along as always-true world rules rather than as tags on
+	// either participant. On the actor they would be optional — the referee has to notice and
+	// name them — and on both sides they cancel exactly, because a target's tags invert.
+	// Appended after the authored riders so a place can never displace one.
+	riders = append(riders, rules.PlaceRiders(placeConditions)...)
 
 	standing, disposition := s.feelingsToward(ctx, campaignID, plan.Target)
 

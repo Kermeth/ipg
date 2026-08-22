@@ -9,6 +9,7 @@ export type {
     Faction,
     NPCState,
     NewCampaign,
+    Place,
     Scene,
     Summary,
     Tenet,

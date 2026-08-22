@@ -23,8 +23,19 @@ type SkillCheckInput struct {
 	Scene []SceneEntity
 	// Vocabulary is the slugs already in use plus the built-in catalog. Reusing an existing
 	// slug is the first defence against a model coining "hurt" beside "wounded".
-	Vocabulary  []string
-	PlayerInput string
+	Vocabulary []string
+	// PlaceConditions are the SLUGS of what is true of the room — pitch-dark, crowded.
+	//
+	// Slugs and nothing else. The place's name and description belong to the agents that
+	// write prose; a referee handed "the Copper Kettle" will pick the building as a target
+	// and swing at it, which is why a place must never appear in Scene.
+	//
+	// They are context for choosing a CONSEQUENCE, not a modifier to apply: Go has already
+	// applied them as riders, so the prompt says so outright. Without that line a model
+	// reading a list of slugs puts them straight into actor_tags, where they match nothing on
+	// the actor and land in IgnoredSlugs — harmless, and noise in the one log that matters.
+	PlaceConditions []string
+	PlayerInput     string
 }
 
 // SceneEntity is a participant other than the player character.
@@ -45,6 +56,15 @@ type SceneEntity struct {
 // asking for the name back reintroduces spaces, accents, and the question of what happens
 // when two characters are both called the smith.
 func handleFor(i int) string { return fmt.Sprintf("t%d", i+1) }
+
+// placeConditionBlock states what is true of the room, and that it is already counted.
+func placeConditionBlock(slugs []string) string {
+	if len(slugs) == 0 {
+		return ""
+	}
+	return strings.Join(slugs, ", ") +
+		"\nThese already affect the roll. Do not list them as tags; use them to choose consequences."
+}
 
 // CheckPlan is the agent's pre-committed decision.
 //
@@ -249,6 +269,7 @@ func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
 		section("World", in.Canon),
 		section("Acting character", fmt.Sprintf("%s (id: actor) — %s", in.ActorName, renderTags(in.ActorTags))),
 		section("Others present", strings.Join(scene, "\n")),
+		section("Where this is happening", placeConditionBlock(in.PlaceConditions)),
 		section("Known tag slugs", strings.Join(in.Vocabulary, ", ")),
 		section("Kinds of attempt", strings.Join(rules.ActionKinds(), ", ")),
 	)

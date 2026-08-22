@@ -207,3 +207,30 @@ func TestPlaceholderSlugsAreRejected(t *testing.T) {
 		t.Errorf("real consequence lost: %+v", plan.OnFull)
 	}
 }
+
+// A referee offered "the Copper Kettle (id: t3)" will swing at the building. Places reach the
+// skill check as condition SLUGS and nothing else — no name, no description, and never in the
+// entity list.
+func TestTheRefereeIsNeverOfferedTheBuilding(t *testing.T) {
+	in := SkillCheckInput{
+		ActorName:       "Kess",
+		Scene:           []SceneEntity{{ID: "chr_1", Name: "Torvin"}},
+		PlaceConditions: []string{"pitch-dark", "cramped"},
+		PlayerInput:     "I swing at Torvin.",
+	}
+	prompt := (&SkillCheck{}).systemPrompt(in)
+
+	if !strings.Contains(prompt, "pitch-dark") || !strings.Contains(prompt, "cramped") {
+		t.Errorf("the referee was not told what the room is like:\n%s", prompt)
+	}
+	// The line that stops the model copying them into actor_tags, where they match nothing on
+	// the actor and land in IgnoredSlugs — harmless, and noise in the one log that matters.
+	if !strings.Contains(prompt, "already affect the roll") {
+		t.Errorf("the referee was not told the room is already counted:\n%s", prompt)
+	}
+	for _, forbidden := range []string{"Copper Kettle", "The Cellar"} {
+		if strings.Contains(prompt, forbidden) {
+			t.Errorf("a place name reached the referee: %q", forbidden)
+		}
+	}
+}

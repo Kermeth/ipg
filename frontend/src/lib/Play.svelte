@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Events } from '@wailsio/runtime';
-  import { SessionService } from '../../bindings/ipg';
+  import { PlaceService, SessionService } from '../../bindings/ipg';
   import type { PlayView, SceneReport } from '../../bindings/ipg/models';
   // Aliased: the transcript row and the component that draws it would otherwise share a
   // name, and the markup is where the plain one reads best.
@@ -257,6 +257,21 @@
     await refresh();
   }
 
+  // Travel is a player action with no model call in it: the scene moves, a system line lands
+  // in the transcript, and the Narrator reads it as history on the next turn like anything
+  // else that happened.
+  async function travel(placeId: string) {
+    if (busy) return;
+    errorCode = '';
+    try {
+      await PlaceService.Travel(campaignId, placeId);
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+    await refresh();
+    jumpToEnd();
+  }
+
   async function refresh() {
     try {
       const v = await SessionService.View(campaignId);
@@ -468,7 +483,10 @@
       cast={cast}
       scene={view.scene}
       turnCounter={view.campaign.turnCounter}
+      place={view.place}
+      knownPlaces={view.knownPlaces ?? []}
       onAim={aimAt}
+      onTravel={travel}
     />
   {/if}
 </section>

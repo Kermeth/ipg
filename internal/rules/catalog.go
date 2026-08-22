@@ -7,7 +7,7 @@ import (
 	"sort"
 )
 
-//go:embed tags/*.json traits/*.json
+//go:embed tags/*.json traits/*.json places/*.json
 var catalogFS embed.FS
 
 // CanonicalTag is a known condition with its correct polarity, lifetime and localized names.
@@ -39,6 +39,16 @@ var catalog = loadCatalog("tags")
 // their own map keeps Canonical, Normalize, NormalizeOp and CatalogSlugs untouched, so no
 // consequence can ever resolve to one.
 var traitCatalog = loadCatalog("traits")
+
+// placeCatalog is the third vocabulary, and separate for a different reason than traits are.
+//
+// Tag expiry is campaign-wide and scope-driven: ExpireBoundary retires every scene-scoped tag
+// when ANY scene ends, and ExpireExchange clears every exchange-scoped one when ANY check
+// resolves. Correct for the cast, who were in that scene; wrong for a room, which was not
+// party to a conversation a mile away. Every entry here is ScopeCampaign, which ExpiresAt
+// never clears — and because NormalizeOp overrides scope from the catalog, the catalog is the
+// only place the guarantee can live. See place.go.
+var placeCatalog = loadCatalog("places")
 
 // loadCatalog reads <dir>/en.json for the mechanics and every other <dir>/*.json for labels.
 // English is the source of truth: other languages supply translations only, so a condition

@@ -90,9 +90,20 @@ func (s *Store) CurrentScene(ctx context.Context, campaignID string) (Scene, err
 	if err != nil {
 		return Scene{}, err
 	}
+	// The new scene inherits where the last one was. Ending a scene is a transition, not a
+	// journey: the player is still in the tavern unless they walk out of it, and a scene that
+	// silently began nowhere would take the Narrator's only statement of place away at exactly
+	// the moment the transcript was cleared and nothing else remembered it.
+	//
+	// Done here rather than in EndScene so it holds for every path that opens a scene,
+	// including the one where the model was unreachable and no opening beat was written.
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO scenes (id, campaign_id, title, started_turn, summary)
-		 VALUES (?, ?, '', ?, '')`, id, campaignID, c.TurnCounter); err != nil {
+		`INSERT INTO scenes (id, campaign_id, title, started_turn, summary, place_id)
+		 VALUES (?, ?, '', ?, '',
+		         (SELECT place_id FROM scenes
+		           WHERE campaign_id = ? AND ended_turn IS NOT NULL
+		           ORDER BY ended_turn DESC, id DESC LIMIT 1))`,
+		id, campaignID, c.TurnCounter, campaignID); err != nil {
 		return Scene{}, fmt.Errorf("creating scene: %w", err)
 	}
 	return Scene{ID: id, CampaignID: campaignID, StartedTurn: c.TurnCounter}, nil

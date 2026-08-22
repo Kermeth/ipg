@@ -48,6 +48,10 @@ type NarratorInput struct {
 	// agent's own digest, so the agent writing the scene knew what the player was after and
 	// what nobody else was — and a world with no wants in it can only answer the player.
 	Pressures string
+	// Place is where the scene is, already rendered by PlaceBlock. Empty when the campaign
+	// has never named anywhere, which is every campaign before M12 and any that never uses
+	// places at all.
+	Place string
 	// PlayerInput is what the player just typed.
 	PlayerInput string
 	// Outcome, when non-empty, is the already-resolved roll the Narrator must describe.
@@ -94,6 +98,7 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		section("World", in.Canon),
 		section("Campaign", in.Brief),
 		section("The story so far", in.StorySoFar),
+		section("Where you are", in.Place),
 		section("Player character", playerBlock(in.CharacterName, in.Persona, in.LongTermGoal, in.CardBlock)),
 		section("Currently affecting them", renderLabels(in.Tags)),
 		section("What the people here want", pressureBlock(in.CharacterName, in.Pressures)),
@@ -169,6 +174,31 @@ func moveBlock(gloss, target, name string) string {
 	}
 	return gloss + "\nMake this move in the prose without naming it. End on something " +
 		name + " can answer."
+}
+
+// PlaceBlock renders where the scene is, for the two agents that write prose about it.
+//
+// Name, then description, then the conditions as LABELS in the campaign's language — the same
+// split as everywhere else: prose agents get words, the referee gets slugs. Under forty tokens
+// for a typical place, which is what lets it sit near the top of the prompt without pushing
+// the format and language directives away from the end.
+//
+// The conditions are stated as facts about the room rather than as instructions to mention
+// them. A model told "the cellar is pitch dark" writes in the dark; told "mention that the
+// cellar is pitch dark" it writes a sentence about darkness and then forgets.
+func PlaceBlock(name, description string, conditions []rules.Tag) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	parts := []string{name}
+	if d := strings.TrimSpace(description); d != "" {
+		parts[0] = name + " — " + d
+	}
+	if labels := renderLabels(conditions); labels != "" {
+		parts = append(parts, "True of this place right now: "+labels+".")
+	}
+	return join(parts...)
 }
 
 // pressureBlock frames what the people in the scene want as something to SPEND.

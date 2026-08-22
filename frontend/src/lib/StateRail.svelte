@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CastEntry } from '../../bindings/ipg/models';
-  import type { Scene } from '../../bindings/ipg/internal/store/models';
+  import type { Scene, Place } from '../../bindings/ipg/internal/store/models';
   import { Scope, type Tag } from '../../bindings/ipg/internal/rules/models';
   import { t } from './i18n/index.svelte';
   import Avatar from './Avatar.svelte';
@@ -12,13 +12,26 @@
     cast,
     scene,
     turnCounter,
+    place = undefined,
+    knownPlaces = [],
     onAim = undefined,
+    onTravel = undefined,
   }: {
     cast: CastEntry[];
     scene: Scene | undefined;
     turnCounter: number;
+    // Where the scene is. Undefined or unnamed means nowhere — the ordinary state of a
+    // campaign that does not use places, and of every scene recorded before they existed.
+    place?: Place | undefined;
+    knownPlaces?: Place[];
     onAim?: ((name: string) => void) | undefined;
+    onTravel?: ((placeId: string) => void) | undefined;
   } = $props();
+
+  // Everywhere except here. Not filtered by link: a missing link means "tell me how", not
+  // "you cannot", so hiding unlinked places would turn a note about a journey into a wall.
+  const elsewhere = $derived(knownPlaces.filter((p) => p.id !== place?.id));
+  let going = $state(false);
 
   const you = $derived(cast.find((c) => c.kind === 'pc'));
   // Present is the backend's approximation — spoke in this scene, or was named by it — and
@@ -45,7 +58,29 @@
 <aside class="rail">
   <section class="block">
     <h3>{scene?.title || t('rail.untitled')}</h3>
+    {#if place?.name}
+      <p class="place">{place.name}</p>
+    {/if}
     <p class="meta">{t('rail.turn', { n: turnCounter })}</p>
+
+    {#if onTravel && elsewhere.length > 0}
+      {#if going}
+        <select
+          onchange={(e) => {
+            const id = (e.currentTarget as HTMLSelectElement).value;
+            going = false;
+            if (id) onTravel(id);
+          }}
+        >
+          <option value="">{t('rail.pickPlace')}</option>
+          {#each elsewhere as p (p.id)}
+            <option value={p.id}>{p.name}</option>
+          {/each}
+        </select>
+      {:else}
+        <button class="go" onclick={() => (going = true)}>{t('rail.goTo')}</button>
+      {/if}
+    {/if}
   </section>
 
   <section class="block">
@@ -134,7 +169,32 @@
     color: var(--fg-faint);
   }
 
+  .place { margin: 0; font-size: 0.82rem; color: var(--fg-muted); }
   .sub { margin: 0.2rem 0 0; font-size: 0.75rem; color: var(--fg-muted); }
+
+  .go {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.76rem;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  select {
+    inline-size: 100%;
+    padding-block: 0.3rem;
+    padding-inline: 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-input);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.8rem;
+  }
   .meta { margin: 0; font-size: 0.76rem; color: var(--fg-faint); }
 
   .people { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.6rem; }

@@ -64,6 +64,41 @@ end with a plot checker validating it against canon; and the world advances off-
   and an unreachable model must not quietly empty the cast. `agents.ProposedName` is the only
   thing between free text and a permanent row — it strips articles so "the bandit" and
   "Bandit" are one character, and refuses descriptions, placeholders and non-names.
+- **A place's conditions are a THIRD catalog, and campaign scope is the whole reason.** Tag
+  expiry is campaign-wide and scope-driven: `ExpireBoundary` retires every scene-scoped tag in
+  the campaign when *any* scene ends, and `ExpireExchange` clears every exchange-scoped one
+  when *any* check resolves. Correct for the cast, who were in that scene; wrong for a room,
+  which was not party to a conversation two miles away — a `crowded` tavern would empty
+  because someone finished an argument in a cellar. Discipline at the call site cannot fix it,
+  because `NormalizeOp` overrides scope from the catalog, so the catalog is the fix:
+  `internal/rules/places/*.json` mirrors the trait split one for one, every entry is
+  `ScopeCampaign` (which `ExpiresAt` never clears), and `NormalizePlaceCondition` forces it
+  and refuses any slug the condition **or** trait catalogs know — a `wounded` tavern would
+  carry an until-healed tag no healing path reaches. **There is no sixth scope**: five are
+  baked into a CHECK, `ValidScopes`, `ExpiresAt` and the sheet.
+- **A place reaches the dice as a RIDER, never as tags on a participant.** `rules.PlaceRiders`
+  builds one always-true `WorldRule` per condition, id `place:<slug>`, appended after the
+  authored riders in `resolveCheck`. Put on the actor, a room's conditions are *optional* —
+  the referee has to notice and name them, and a small model listing its own modifiers drops
+  half of them. Put on both sides they cancel exactly, because a target's tags invert. As a
+  rider it applies once, in Go, whether or not any agent mentions it, and `FiredRules` gives
+  the roll box `place:pitch-dark` to explain the modifier with. Nothing in `internal/rules`
+  needed changing to support it, which is the argument that it is the right shape.
+- **The referee gets the room's SLUGS and never its name.** `SkillCheckInput.PlaceConditions`
+  is slugs only, and a place must never appear in `SkillCheckInput.Scene`: an entity list is
+  a list of things that can be swung at, and a referee offered "the Copper Kettle (id: t3)"
+  attacks the building. The prompt also says outright that they already affect the roll,
+  because a model handed a list of slugs otherwise copies them into `actor_tags`, where they
+  match nothing on the actor and land in `IgnoredSlugs`.
+- **A scene inherits its place, and travel is a player action with no model call.** The
+  inheritance lives in `store.CurrentScene`, not in `EndScene`, so it holds on every path that
+  opens a scene — including the one where the model was unreachable and no opening beat was
+  written. `PlaceService.Travel` repoints the scene and appends a **`RoleSystem`** turn, which
+  the Narrator then reads as history like anything else that happened; attributing that line
+  to the Narrator would put words in an agent's mouth that no model generated. **There is no
+  reachability check**: `place_links.travel` is prose, never a number, and a missing link
+  means "reachable, tell me how" rather than a wall — turning links into a graph the player
+  must satisfy would make authoring one mandatory before anybody could walk anywhere.
 - **Propose-then-accept is one table, and every kind still needs its own validator.** A walk-on
   and the card reader were two hand-rolled instances of the same rule with nothing in common,
   and places, items, objectives and fights would have made six. `proposals` (migration 011) is
@@ -354,7 +389,7 @@ implement Wails' optional `ServiceStartup(ctx, ServiceOptions) error` / `Service
 (see `pkg/application/services.go:98,118`): startup runs in registration order with a context
 live for the app's lifetime, shutdown in reverse.
 
-Eight are registered, in this order — and the order is load-bearing twice over:
+Nine are registered, in this order — and the order is load-bearing twice over:
 
 | Service | File | Owns |
 |---|---|---|
@@ -365,6 +400,7 @@ Eight are registered, in this order — and the order is load-bearing twice over
 | CharacterService | `characterservice.go` | the player and NPC sheets, cards, traits, and the reader's propose-then-accept |
 | PortraitService | `portraitservice.go` | portrait upload and normalisation |
 | ThemeService | `themeservice.go` | transcript palettes, validated again on the way out of storage |
+| PlaceService | `placeservice.go` | places, their conditions and links, and travel |
 | SessionService | `sessionservice.go` | the turn loop, retry, scene end, the journal |
 
 `CanonService` borrows `SettingsService` so token counts use the loaded model's own tokeniser,
@@ -382,6 +418,9 @@ in a migration, because `journal_mode` cannot run inside the transaction each mi
 ```
 internal/rules     THE game engine: dice, tags, riders. Pure — no I/O, no clock, no
                    global randomness. Nothing else may compute dice or tag arithmetic.
+                   THREE disjoint catalogs live here: tags/ (conditions, reachable from a
+                   roll), traits/ (permanent, reachable only from the reader) and places/
+                   (campaign-scoped, reachable from neither).
 internal/cards     reads a SillyTavern card, and drops the parts of that format whose
                    purpose is to override this app's own agent instructions. The one
                    hostile-input surface in the project. Pure.
@@ -416,10 +455,10 @@ agent receives means changing this table.
 
 | Agent | Receives | Must NOT receive |
 |---|---|---|
-| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`) | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit |
-| Opening | the same, plus the closed scene's summary and **each present character's live tags** | the same three |
+| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`) | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit |
+| Opening | the same, plus the closed scene's summary and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room | the same three |
 | NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did |
-| Skill check | the actor's name and tags **as slugs**, the others present as short handles (`t1`) with their tags, the condition vocabulary | store ids, personas, digests, and any **trait** slug — see the catalog split |
+| Skill check | the actor's name and tags **as slugs**, the others present as short handles (`t1`) with their tags, the condition vocabulary, and the room's conditions **as slugs**, labelled as already counted | store ids, personas, digests, any **trait** slug — see the catalog split — and a place's NAME or description: a referee offered a building will target it |
 | Chronicler | the scene's transcript and the cast's names **as a whitelist** | anything else; every entity it names is checked against that list |
 | Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
 | Reader | one card rendered at `ReaderBudget`, the traits already held, the **trait** vocabulary | the condition vocabulary, which would invite a permanent `wounded` |
