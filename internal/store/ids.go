@@ -19,6 +19,13 @@ const (
 	prefixEpisode   = "epi"
 	prefixRule      = "rul"
 	prefixFaction   = "fac"
+	prefixProposal  = "prp"
+	// The four things a proposal can become. Declared together with it, because a prefix is
+	// only self-describing if it was chosen before the first row rather than after.
+	prefixPlace     = "plc"
+	prefixItem      = "itm"
+	prefixObjective = "obj"
+	prefixFight     = "fgt"
 )
 
 // newID returns a random, prefixed identifier such as "cmp_9f2c1a7b40de".

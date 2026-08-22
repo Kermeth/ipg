@@ -64,6 +64,20 @@ end with a plot checker validating it against canon; and the world advances off-
   and an unreachable model must not quietly empty the cast. `agents.ProposedName` is the only
   thing between free text and a permanent row — it strips articles so "the bandit" and
   "Bandit" are one character, and refuses descriptions, placeholders and non-names.
+- **Propose-then-accept is one table, and every kind still needs its own validator.** A walk-on
+  and the card reader were two hand-rolled instances of the same rule with nothing in common,
+  and places, items, objectives and fights would have made six. `proposals` (migration 011) is
+  the shared spine: an agent writes a row, only a player turns one into a thing. The payload is
+  **immutable**, and the review that accepts one is **editable** — those two together are the
+  audit trail, exactly as `chronicle_log` is, because the row that says what the model wanted
+  and the row that says what landed are both needed to diagnose a bad pass. Resolving is
+  one-way from `pending`, so accepting twice cannot create the place twice.
+  `agents.ProposedName` **cannot be reused** for any of the four: it exists to refuse
+  descriptions, which is right for a person and wrong for everything else — an item IS a
+  description ("a rusted iron key" is the name), and a place keeps its article ("The Drowned
+  Crow"). `ProposedPlaceName`, `ProposedItemName` and `ProposedObjectiveTitle` share only what
+  they refuse. The failure they guard against is not a crash but a campaign slowly filling with
+  a place called "none", an item called "the item" and an objective called "TBD".
 - **The skill check is offered the CAST, not the tag owners.** `resolveCheck` once built its
   list of possible targets by grouping `AllActiveTags` by owner, so an NPC with no tags yet
   never appeared — and `resolveOps` drops any op owned by `target` when there is no target.
