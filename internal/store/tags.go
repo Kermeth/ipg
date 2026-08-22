@@ -191,7 +191,13 @@ func (s *Store) retire(ctx context.Context, campaignID string, cleared []rules.T
 
 // ApplyEffects persists the effects of a resolved action in one transaction, so a turn
 // never lands half-applied.
-func (s *Store) ApplyEffects(ctx context.Context, campaignID string, effects []rules.Effect) error {
+//
+// turn is when this happened, and it is passed in rather than read off the effect: rules.Effect
+// only carries a Tag for an ADD (see rules.resolveOps), so a removal used to be stamped with
+// the zero value and every tag the engine has ever retired claims to have been retired on turn
+// 0. Nothing reads removed_turn today beyond "is it NULL", which is why it went unnoticed —
+// and is exactly why it had to be fixed before something does.
+func (s *Store) ApplyEffects(ctx context.Context, campaignID string, effects []rules.Effect, turn int) error {
 	if len(effects) == 0 {
 		return nil
 	}
@@ -224,7 +230,7 @@ func (s *Store) ApplyEffects(ctx context.Context, campaignID string, effects []r
 			if _, err := tx.ExecContext(ctx,
 				`UPDATE tags SET removed_turn = ?
 				 WHERE campaign_id = ? AND owner_id = ? AND slug = ? AND removed_turn IS NULL`,
-				e.Tag.CreatedTurn, campaignID, e.OwnerID, e.Slug); err != nil {
+				turn, campaignID, e.OwnerID, e.Slug); err != nil {
 				return fmt.Errorf("removing %s: %w", e.Slug, err)
 			}
 		}

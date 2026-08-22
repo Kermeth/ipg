@@ -28,6 +28,12 @@ type Turn struct {
 	Speaker string `json:"speaker"`
 	Content string `json:"content"`
 	Tokens  int    `json:"tokens"`
+	// Move is the Director's beat for this turn, empty when nobody chose one: a slug from
+	// the move catalog, stored for the same two reasons Outcome is. The pacing rule reads the
+	// last few from the transcript, so holding them in memory would reset how hard the world
+	// has been pushing every time the app restarts; and a retry reuses the move verbatim,
+	// because a beat whose move was re-picked is a different beat.
+	Move string `json:"move"`
 	// Outcome is the roll readout that produced this reply, empty when no dice were thrown.
 	//
 	// Stored rather than recomputed: rolls derive from (seed, turn) and resolving a check
@@ -95,20 +101,36 @@ func (s *Store) EndScene(ctx context.Context, campaignID string) error {
 	return nil
 }
 
+// TurnDraft is one entry on its way into the transcript.
+//
+// A struct rather than a ninth positional parameter: seven of them would be strings, and a
+// call reading `"", "", ""` is a mistake no compiler and no reviewer catches. It became worth
+// the churn when the Director gave a turn a move to remember beside its outcome.
+type TurnDraft struct {
+	CampaignID string
+	SceneID    string
+	Role       string
+	Speaker    string
+	Content    string
+	Outcome    string
+	Move       string
+	Tokens     int
+}
+
 // AppendTurn records a turn and advances the campaign's turn counter.
 //
 // Both happen in one transaction: the counter seeds the RNG for every roll, so a turn that
 // landed without advancing it would replay the previous turn's dice.
-func (s *Store) AppendTurn(ctx context.Context, campaignID, sceneID, role, speaker, content, outcome string, tokens int) (Turn, error) {
-	content = strings.TrimSpace(content)
+func (s *Store) AppendTurn(ctx context.Context, d TurnDraft) (Turn, error) {
+	content := strings.TrimSpace(d.Content)
 	if content == "" {
 		return Turn{}, fmt.Errorf("turn content is empty")
 	}
+	speaker, outcome, move := strings.TrimSpace(d.Speaker), strings.TrimSpace(d.Outcome), strings.TrimSpace(d.Move)
 	id, err := newID(prefixTurn)
 	if err != nil {
 		return Turn{}, err
 	}
-
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Turn{}, fmt.Errorf("begin: %w", err)
@@ -117,7 +139,7 @@ func (s *Store) AppendTurn(ctx context.Context, campaignID, sceneID, role, speak
 
 	var idx int
 	if err := tx.QueryRowContext(ctx,
-		`SELECT turn_counter FROM campaigns WHERE id = ?`, campaignID).Scan(&idx); err != nil {
+		`SELECT turn_counter FROM campaigns WHERE id = ?`, d.CampaignID).Scan(&idx); err != nil {
 		if isNoRows(err) {
 			return Turn{}, ErrNotFound
 		}
@@ -125,14 +147,14 @@ func (s *Store) AppendTurn(ctx context.Context, campaignID, sceneID, role, speak
 	}
 
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO turns (id, campaign_id, scene_id, idx, role, speaker, content, outcome, tokens)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, campaignID, nullable(sceneID), idx, role, strings.TrimSpace(speaker), content,
-		strings.TrimSpace(outcome), tokens); err != nil {
+		`INSERT INTO turns (id, campaign_id, scene_id, idx, role, speaker, content, outcome, move, tokens)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, d.CampaignID, nullable(d.SceneID), idx, d.Role, speaker, content,
+		outcome, move, d.Tokens); err != nil {
 		return Turn{}, fmt.Errorf("inserting turn: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE campaigns SET turn_counter = turn_counter + 1 WHERE id = ?`, campaignID); err != nil {
+		`UPDATE campaigns SET turn_counter = turn_counter + 1 WHERE id = ?`, d.CampaignID); err != nil {
 		return Turn{}, fmt.Errorf("advancing turn counter: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -140,9 +162,9 @@ func (s *Store) AppendTurn(ctx context.Context, campaignID, sceneID, role, speak
 	}
 
 	return Turn{
-		ID: id, CampaignID: campaignID, SceneID: sceneID,
-		Idx: idx, Role: role, Speaker: strings.TrimSpace(speaker),
-		Content: content, Outcome: strings.TrimSpace(outcome), Tokens: tokens,
+		ID: id, CampaignID: d.CampaignID, SceneID: d.SceneID,
+		Idx: idx, Role: d.Role, Speaker: speaker,
+		Content: content, Outcome: outcome, Move: move, Tokens: d.Tokens,
 	}, nil
 }
 
@@ -175,7 +197,7 @@ func (s *Store) RecentTurns(ctx context.Context, campaignID string, n int) ([]Tu
 		return []Turn{}, nil
 	}
 	return s.queryTurns(ctx,
-		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, tokens
+		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, move, tokens
 		 FROM turns WHERE campaign_id = ?
 		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, n)
 }
@@ -190,9 +212,42 @@ func (s *Store) SceneTurns(ctx context.Context, campaignID, sceneID string, n in
 		return []Turn{}, nil
 	}
 	return s.queryTurns(ctx,
-		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, tokens
+		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, move, tokens
 		 FROM turns WHERE campaign_id = ? AND scene_id = ?
 		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, sceneID, n)
+}
+
+// RecentMoves lists the moves made in one scene, MOST RECENT FIRST.
+//
+// Newest-first is the order the pacing rule reads in — "were the last two hard?" — and the
+// order the Director's prompt lists them in, so reversing it here would only make both
+// callers reverse it back.
+//
+// Turns with no move (the player's own lines, NPC replies, and everything recorded before the
+// Director existed) are included as empty strings rather than skipped: a beat nobody chose a
+// move for breaks a run of hard or quiet ones, and dropping it would silently join two runs
+// that were never consecutive.
+func (s *Store) RecentMoves(ctx context.Context, campaignID, sceneID string, n int) ([]string, error) {
+	if n <= 0 || sceneID == "" {
+		return []string{}, nil
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT move FROM turns WHERE campaign_id = ? AND scene_id = ?
+		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, sceneID, n)
+	if err != nil {
+		return nil, fmt.Errorf("listing moves: %w", err)
+	}
+	defer rows.Close()
+
+	out := []string{}
+	for rows.Next() {
+		var move string
+		if err := rows.Scan(&move); err != nil {
+			return nil, fmt.Errorf("scanning move: %w", err)
+		}
+		out = append(out, move)
+	}
+	return out, rows.Err()
 }
 
 // queryTurns runs a newest-first query and hands back the rows oldest-first.
@@ -207,7 +262,7 @@ func (s *Store) queryTurns(ctx context.Context, query string, args ...any) ([]Tu
 	for rows.Next() {
 		var t Turn
 		if err := rows.Scan(&t.ID, &t.CampaignID, &t.SceneID, &t.Idx, &t.Role, &t.Speaker,
-			&t.Content, &t.Outcome, &t.Tokens); err != nil {
+			&t.Content, &t.Outcome, &t.Move, &t.Tokens); err != nil {
 			return nil, fmt.Errorf("scanning turn: %w", err)
 		}
 		out = append(out, t)

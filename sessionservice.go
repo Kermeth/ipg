@@ -11,6 +11,7 @@ import (
 	"ipg/internal/agents"
 	"ipg/internal/apperr"
 	"ipg/internal/canon"
+	"ipg/internal/kobold"
 	"ipg/internal/memory"
 	"ipg/internal/rules"
 	"ipg/internal/session"
@@ -221,14 +222,18 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 
 	var narration store.Turn
 	err := s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
-		in, scene, c, pc, err := s.buildInput(runCtx, campaignID, input)
+		tc, err := s.buildInput(runCtx, campaignID, input)
 		if err != nil {
 			return err
 		}
+		in, scene, c, pc := tc.In, tc.Scene, tc.Campaign, tc.PC
 
 		// The player's turn is recorded before generation, so an aborted or failed
 		// narration still leaves what they said in the transcript.
-		if _, err := s.st.AppendTurn(runCtx, campaignID, scene.ID, store.RolePlayer, "", input, "", 0); err != nil {
+		if _, err := s.st.AppendTurn(runCtx, store.TurnDraft{
+			CampaignID: campaignID, SceneID: scene.ID,
+			Role: store.RolePlayer, Content: input,
+		}); err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
 
@@ -255,15 +260,16 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 			decision, _ = agents.NewRouter(client).Route(runCtx, input, names)
 		}
 
+		band, rolled := rules.Miss, false
 		if decision.Kind == agents.KindSkillCheck {
-			readout, err := s.resolveCheck(runCtx, campaignID, c, pc, input)
+			res, err := s.resolveCheck(runCtx, campaignID, c, pc, input)
 			if err != nil {
 				// A failed check must not sink the turn: fall through and narrate, so the
 				// player gets prose rather than an error for an ordinary action.
 				s.emit(EventRoll, "")
 			} else {
-				in.Outcome = readout
-				s.emit(EventRoll, readout)
+				in.Outcome, band, rolled = res.Readout, res.Band, true
+				s.emit(EventRoll, res.Readout)
 			}
 		}
 
@@ -291,17 +297,34 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 			}
 		}
 
+		// The Director runs only when the NARRATOR answers. An NPC already knows what they
+		// want from their own digest, and handing them a move would push them into narrating
+		// the world, which their prompt forbids — it also keeps the extra second off dialogue
+		// turns, which are the most frequent kind.
+		move := ""
+		if npcIn == nil {
+			move = s.direct(runCtx, client, &in, tc, band, rolled)
+		}
+
 		text, err := s.generate(runCtx, campaignID, in, npcIn)
 		if err != nil {
 			// Keep whatever streamed before an abort: half a paragraph the player already
 			// read must not vanish from the transcript.
 			if text != "" {
-				narration, _ = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, speakerName, text, in.Outcome, 0)
+				narration, _ = s.st.AppendTurn(runCtx, store.TurnDraft{
+					CampaignID: campaignID, SceneID: scene.ID,
+					Role: speakerRole, Speaker: speakerName,
+					Content: text, Outcome: in.Outcome, Move: move,
+				})
 			}
 			return err
 		}
 
-		narration, err = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, speakerName, text, in.Outcome, 0)
+		narration, err = s.st.AppendTurn(runCtx, store.TurnDraft{
+			CampaignID: campaignID, SceneID: scene.ID,
+			Role: speakerRole, Speaker: speakerName,
+			Content: text, Outcome: in.Outcome, Move: move,
+		})
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
@@ -370,7 +393,15 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 
 	var reply store.Turn
 	err := s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
-		recent, err := s.st.RecentTurns(runCtx, campaignID, 2)
+		// Scene-scoped, like everything else the player reads. Campaign-wide, a retry taken
+		// as the first thing in a new scene reached back across the boundary and offered to
+		// rewrite the last scene's closing line — a turn the transcript on screen does not
+		// even show.
+		scene, err := s.st.CurrentScene(runCtx, campaignID)
+		if err != nil {
+			return apperr.Wrap(apperr.CodeStorage, err)
+		}
+		recent, err := s.st.SceneTurns(runCtx, campaignID, scene.ID, 2)
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
@@ -385,10 +416,11 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 			return apperr.New(apperr.CodeNothingToRetry, "the last turn is not a reply")
 		}
 
-		in, scene, c, pc, err := s.buildInput(runCtx, campaignID, prev.Content)
+		tc, err := s.buildInput(runCtx, campaignID, prev.Content)
 		if err != nil {
 			return err
 		}
+		in, c, pc := tc.In, tc.Campaign, tc.PC
 		// The transcript still holds both turns, and buildInput read them into the history.
 		// The reply is what is being replaced, and the player's line is passed separately as
 		// the input, so neither belongs in the history the model sees.
@@ -397,6 +429,11 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 		}
 		in.Outcome = last.Outcome
 		s.emit(EventRoll, last.Outcome)
+		// The beat is reused verbatim for the same reason the dice are: re-picking the move
+		// would make this a different beat rather than a better telling of the same one. The
+		// move's target is not stored and is not recovered — it is already in the prose being
+		// rewritten, and the Narrator is reading that prose as history.
+		in.Move = agents.MoveGloss(last.Move, c.NarrativeLang)
 
 		speakerRole, speakerName := last.Role, last.Speaker
 		var npcIn *agents.NPCInput
@@ -424,7 +461,11 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 		if err := s.st.DeleteTurn(runCtx, campaignID, last.ID); err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
-		reply, err = s.st.AppendTurn(runCtx, campaignID, scene.ID, speakerRole, speakerName, text, last.Outcome, 0)
+		reply, err = s.st.AppendTurn(runCtx, store.TurnDraft{
+			CampaignID: campaignID, SceneID: scene.ID,
+			Role: speakerRole, Speaker: speakerName,
+			Content: text, Outcome: last.Outcome, Move: last.Move,
+		})
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
@@ -433,23 +474,40 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 	return reply, err
 }
 
+// turnContext is everything one turn needs, assembled once.
+//
+// A struct because the list had grown to four values plus an error, and the Director needs a
+// fifth — who is actually in the scene. Five positional returns of which three are structs is
+// a call nobody can read at the call site.
+type turnContext struct {
+	In       agents.NarratorInput
+	Scene    store.Scene
+	Campaign store.Campaign
+	PC       store.Character
+	// Present is the approximation of who is in the scene: whoever spoke in it or was named
+	// by it. Carried rather than recomputed because both the pressure block and the Director
+	// need the same list, and disagreeing about who is in the room would be worse than either
+	// answer alone.
+	Present []store.Character
+}
+
 // buildInput assembles everything the Narrator sees for one turn.
-func (s *SessionService) buildInput(ctx context.Context, campaignID, input string) (agents.NarratorInput, store.Scene, store.Campaign, store.Character, error) {
+func (s *SessionService) buildInput(ctx context.Context, campaignID, input string) (turnContext, error) {
 	c, err := s.st.Campaign(ctx, campaignID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, codedStorageErr(err)
+		return turnContext{}, codedStorageErr(err)
 	}
 	pc, err := s.st.PlayerCharacter(ctx, campaignID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, codedStorageErr(err)
+		return turnContext{}, codedStorageErr(err)
 	}
 	scene, err := s.st.CurrentScene(ctx, campaignID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
+		return turnContext{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	tags, err := s.st.ActiveTags(ctx, campaignID, pc.ID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
+		return turnContext{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	card, goal := s.playerCard(ctx, pc)
 	// Scoped to the scene for the same reason the transcript is: a closed scene has been
@@ -457,21 +515,21 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 	// answering a situation the player has already left.
 	history, err := s.st.SceneTurns(ctx, campaignID, scene.ID, HistoryTurns)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
+		return turnContext{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
 	// Canon is rebuilt each turn so edits in the World tab take effect immediately.
 	worldRules, err := s.st.WorldRules(ctx, campaignID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
+		return turnContext{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	factions, err := s.st.Factions(ctx, campaignID)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeStorage, err)
+		return turnContext{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	block, err := canon.Build(entriesFor(worldRules, factions), CanonBudget, canon.Estimate)
 	if err != nil {
-		return agents.NarratorInput{}, store.Scene{}, store.Campaign{}, store.Character{}, apperr.Wrap(apperr.CodeInternal, err)
+		return turnContext{}, apperr.Wrap(apperr.CodeInternal, err)
 	}
 
 	// Scene summaries carry what happened before the verbatim window. Without them a long
@@ -487,19 +545,153 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 		exchanges = append(exchanges, agents.Exchange{Role: t.Role, Content: t.Content})
 	}
 
-	return agents.NarratorInput{
-		NarrativeLang: c.NarrativeLang,
-		Canon:         block.Text,
-		Brief:         c.Brief,
-		StorySoFar:    strings.Join(story, "\n"),
-		CharacterName: pc.Name,
-		Persona:       pc.Persona,
-		CardBlock:     card,
-		LongTermGoal:  goal,
-		Tags:          tags,
-		History:       exchanges,
-		PlayerInput:   input,
-	}, scene, c, pc, nil
+	present := s.presentIn(ctx, campaignID, history)
+
+	return turnContext{
+		In: agents.NarratorInput{
+			NarrativeLang: c.NarrativeLang,
+			Canon:         block.Text,
+			Brief:         c.Brief,
+			StorySoFar:    strings.Join(story, "\n"),
+			CharacterName: pc.Name,
+			Persona:       pc.Persona,
+			CardBlock:     card,
+			LongTermGoal:  goal,
+			Tags:          tags,
+			Pressures:     s.pressures(ctx, pc.Name, present),
+			History:       exchanges,
+			PlayerInput:   input,
+		},
+		Scene: scene, Campaign: c, PC: pc, Present: present,
+	}, nil
+}
+
+// RecentBeats is how far back the pacing rule looks.
+//
+// Six turns is three or four beats once the player's own lines are counted, which is enough
+// to see a run of hard moves or a run of quiet ones and not so much that a scene can never
+// change its temperature.
+const RecentBeats = 6
+
+// direct chooses the beat and writes it into the Narrator's input, returning the move's slug
+// for the transcript.
+//
+// Best-effort, like every other agent that is not the narration itself: an unreachable model,
+// an unparseable answer or a slug outside the allowed set all fall back to a move derived
+// from (seed, turn), so the turn still gets an instruction and the campaign still replays
+// identically. The error is deliberately dropped — there is nothing the player could do about
+// it and nothing about the turn that changes.
+func (s *SessionService) direct(
+	ctx context.Context, client *kobold.Client, in *agents.NarratorInput,
+	tc turnContext, band rules.Band, rolled bool,
+) string {
+	recent, _ := s.st.RecentMoves(ctx, tc.Campaign.ID, tc.Scene.ID, RecentBeats)
+	allowed := agents.AllowedMoves(agents.BandKey(band, rolled), recent)
+
+	names := make([]string, 0, len(tc.Present))
+	for _, npc := range tc.Present {
+		names = append(names, npc.Name)
+	}
+
+	beat, _ := agents.NewDirector(client).Choose(ctx, agents.DirectorInput{
+		NarrativeLang: tc.Campaign.NarrativeLang,
+		CharacterName: tc.PC.Name,
+		Pressures:     in.Pressures,
+		Present:       names,
+		Band:          agents.BandKey(band, rolled),
+		Outcome:       in.Outcome,
+		Recent:        recent,
+		History:       in.History,
+		PlayerInput:   in.PlayerInput,
+		Seed:          tc.Campaign.Seed,
+		Turn:          tc.Campaign.TurnCounter,
+	}, allowed)
+
+	in.Move = agents.MoveGloss(beat.Move, tc.Campaign.NarrativeLang)
+	in.MoveTarget = beat.Target
+	return beat.Move
+}
+
+// MaxPressures caps how many characters' wants reach the Narrator.
+//
+// Four, because the block sits between the player's card and the format directive, and a
+// campaign with thirty NPCs would otherwise push the directives a small model weights most
+// off the end of the prompt. Four is also about as many people as a scene has in it.
+const MaxPressures = 4
+
+// pressures renders what the other people in this scene want.
+//
+// Presence is APPROXIMATED, because the schema has no presence: store.NPCs returns the whole
+// campaign cast and nothing anywhere records who is in the room — the scene opening papers
+// over the same hole with "may still be nearby, if it makes sense that they are". Whoever has
+// spoken in this scene is certainly here; failing that, whoever this scene's prose has NAMED
+// is very probably here. Both are better than handing the Narrator thirty strangers, and both
+// are replaced by a real presence model when places land.
+//
+// Best-effort throughout: this is enrichment, and a storage hiccup must cost pressure rather
+// than the turn.
+func (s *SessionService) presentIn(
+	ctx context.Context, campaignID string, turns []store.Turn,
+) []store.Character {
+	npcs, err := s.st.NPCs(ctx, campaignID)
+	if err != nil || len(npcs) == 0 {
+		return nil
+	}
+
+	// Newest first: the people the scene has been about most recently are the ones worth
+	// spending prompt on.
+	seen := map[string]bool{}
+	present := make([]store.Character, 0, MaxPressures)
+	add := func(npc store.Character) {
+		if seen[npc.ID] || len(present) >= MaxPressures {
+			return
+		}
+		seen[npc.ID] = true
+		present = append(present, npc)
+	}
+	for i := len(turns) - 1; i >= 0 && len(present) < MaxPressures; i-- {
+		t := turns[i]
+		if t.Role == store.RoleNPC && t.Speaker != "" {
+			if npc, ok := findByName(npcs, t.Speaker); ok {
+				add(npc)
+			}
+		}
+		for _, npc := range npcs {
+			if agents.Mentions(t.Content, npc.Name) {
+				add(npc)
+			}
+		}
+	}
+
+	return present
+}
+
+// pressures renders what each of them wants.
+func (s *SessionService) pressures(
+	ctx context.Context, playerName string, present []store.Character,
+) string {
+	ps := make([]memory.Pressure, 0, len(present))
+	for _, npc := range present {
+		state, err := s.st.NPCState(ctx, npc.ID)
+		if err != nil {
+			continue
+		}
+		p := memory.Pressure{
+			Name:        npc.Name,
+			Wants:       state.ShortTermGoal,
+			Blocked:     state.GoalStatus == store.GoalBlocked,
+			NextStep:    state.NextStep,
+			Disposition: state.Disposition,
+		}
+		// A character whose short-term goal is done, abandoned or never written still wants
+		// what they have always wanted. Falling back to it keeps them a person with an aim
+		// rather than a name with a feeling.
+		if p.Wants == "" || state.GoalStatus == store.GoalAchieved || state.GoalStatus == store.GoalAbandoned {
+			p.Wants, p.Blocked, p.NextStep = state.LongTermGoal, false, ""
+		}
+		ps = append(ps, p)
+	}
+	return memory.Pressures(ps, playerName)
 }
 
 // playerCard renders the player character's card for a narrating agent, and returns their
@@ -723,14 +915,20 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 		// Keep a partial opening for the same reason a partial narration is kept: half a
 		// paragraph the player already read must not vanish.
 		if text != "" {
-			_, _ = s.st.AppendTurn(ctx, campaignID, scene.ID, store.RoleNarrator, "", text, "", 0)
+			_, _ = s.st.AppendTurn(ctx, store.TurnDraft{
+				CampaignID: campaignID, SceneID: scene.ID,
+				Role: store.RoleNarrator, Content: text,
+			})
 		}
 		return err
 	}
 	if text == "" {
 		return apperr.New(apperr.CodeKoboldBadResponse, "the model returned nothing")
 	}
-	if _, err := s.st.AppendTurn(ctx, campaignID, scene.ID, store.RoleNarrator, "", text, "", 0); err != nil {
+	if _, err := s.st.AppendTurn(ctx, store.TurnDraft{
+		CampaignID: campaignID, SceneID: scene.ID,
+		Role: store.RoleNarrator, Content: text,
+	}); err != nil {
 		return apperr.Wrap(apperr.CodeStorage, err)
 	}
 	return nil
@@ -978,21 +1176,56 @@ func (s *SessionService) applyChronicle(
 //
 // The agent commits to consequences for all three bands before the dice are rolled, so it
 // states the stakes without knowing the result. Go owns the arithmetic and the state change.
+// feelingsToward reports what the target thinks of the player and what their faction does.
+//
+// Both were declared on rules.Request from the first milestone and neither was ever set by the
+// one caller that builds one, so a stranger, a friend and someone who hates you all rolled
+// identically — and the readout, which exists to explain a roll, had nothing to explain.
+//
+// Best-effort: a missing row is a zero, which is the correct answer for someone nobody has
+// feelings about.
+func (s *SessionService) feelingsToward(
+	ctx context.Context, campaignID, targetID string,
+) (standing, disposition int) {
+	if targetID == "" {
+		return 0, 0
+	}
+	if state, err := s.st.NPCState(ctx, targetID); err == nil {
+		disposition = state.Disposition
+	}
+	if factions, err := s.st.FactionsOf(ctx, campaignID, targetID); err == nil && len(factions) > 0 {
+		// One membership's worth. Summing them would let a well-connected NPC carry three
+		// standings into a single roll, which no other input to the dice can do.
+		standing, _ = s.st.StandingWith(ctx, campaignID, factions[0].ID)
+	}
+	return standing, disposition
+}
+
+// checkResult is a resolved check: what to show the player, and what band it landed in.
+//
+// The band is separate from the readout rather than parsed back out of it. The Director's
+// allowed moves are chosen from the band, and recovering a mechanical fact by reading a string
+// built for human eyes is how that string becomes a format nobody can change.
+type checkResult struct {
+	Readout string
+	Band    rules.Band
+}
+
 func (s *SessionService) resolveCheck(
 	ctx context.Context, campaignID string, c store.Campaign, pc store.Character, input string,
-) (string, error) {
+) (checkResult, error) {
 	client := s.settings.koboldClient()
 	if client == nil {
-		return "", apperr.New(apperr.CodeNoModel, "no model")
+		return checkResult{}, apperr.New(apperr.CodeNoModel, "no model")
 	}
 
 	actorTags, err := s.st.ActiveTags(ctx, campaignID, pc.ID)
 	if err != nil {
-		return "", apperr.Wrap(apperr.CodeStorage, err)
+		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	all, err := s.st.AllActiveTags(ctx, campaignID)
 	if err != nil {
-		return "", apperr.Wrap(apperr.CodeStorage, err)
+		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
 	// Everything in the campaign that is not the player character is a potential target.
@@ -1009,7 +1242,7 @@ func (s *SessionService) resolveCheck(
 	// anyone unmarked silently did nothing.
 	npcs, err := s.st.NPCs(ctx, campaignID)
 	if err != nil {
-		return "", apperr.Wrap(apperr.CodeStorage, err)
+		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	scene := make([]agents.SceneEntity, 0, len(npcs))
 	for _, npc := range npcs {
@@ -1025,7 +1258,7 @@ func (s *SessionService) resolveCheck(
 		PlayerInput:   input,
 	})
 	if err != nil {
-		return "", err
+		return checkResult{}, err
 	}
 
 	// The referee named someone the cast has never held — a character the Narrator introduced
@@ -1044,29 +1277,33 @@ func (s *SessionService) resolveCheck(
 
 	riders, err := s.st.ActiveRiders(ctx, campaignID)
 	if err != nil {
-		return "", apperr.Wrap(apperr.CodeStorage, err)
+		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
+	standing, disposition := s.feelingsToward(ctx, campaignID, plan.Target)
+
 	res := rules.Resolve(rules.Request{
-		Kind: "check", Seed: c.Seed, Turn: c.TurnCounter,
+		Kind: plan.Kind, Seed: c.Seed, Turn: c.TurnCounter,
 		Actor:        rules.Participant{ID: pc.ID, Tags: actorTags},
 		Target:       target,
 		ActorSlugs:   plan.ActorTags,
 		TargetSlugs:  plan.TargetTags,
+		Standing:     standing,
+		Disposition:  disposition,
 		Rules:        riders,
 		Consequences: plan.Consequences(),
 	})
 
-	if err := s.st.ApplyEffects(ctx, campaignID, res.Effects); err != nil {
-		return "", apperr.Wrap(apperr.CodeStorage, err)
+	if err := s.st.ApplyEffects(ctx, campaignID, res.Effects, c.TurnCounter); err != nil {
+		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	// One check is one exchange. Clearing them here, after the effects land, is what makes an
 	// exchange tag last exactly one: the ones just created survive, and whatever was earned
 	// last turn has now been spent.
 	if _, err := s.st.ExpireExchange(ctx, campaignID, c.TurnCounter); err != nil {
-		return "", apperr.Wrap(apperr.CodeStorage, err)
+		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	return rules.Readout(res), nil
+	return checkResult{Readout: rules.Readout(res), Band: res.Outcome.Band}, nil
 }
 
 // walkOn returns the character of this name, creating them if the cast has none.

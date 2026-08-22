@@ -52,6 +52,12 @@ func handleFor(i int) string { return fmt.Sprintf("t%d", i+1) }
 // states the stakes without knowing the outcome and cannot soften a failure after the fact.
 // It also collapses a skill check to two model calls instead of three.
 type CheckPlan struct {
+	// Kind is what sort of attempt this was, from rules.ActionKinds().
+	//
+	// It exists so that a rider gated on an action kind can fire at all. For the whole of
+	// M0–M8 resolveCheck passed the literal "check", so every such rider was inert while the
+	// rule editor went on inviting authors to write them.
+	Kind   string `json:"kind"`
 	Target string `json:"target"`
 	// NewTarget is a character the referee named who is not in the scene yet.
 	//
@@ -84,10 +90,13 @@ const skillCheckSystem = `You are the referee of a tabletop roleplaying game.
 
 The player attempts an action. Decide two things.
 
-1. Which existing tags apply to this attempt. Only list tags that are already present, using
+1. What kind of attempt it is. Pick the closest from the list; "other" is a real answer and
+   a wrong box is worse than none, because the world's rules are attached to these.
+
+2. Which existing tags apply to this attempt. Only list tags that are already present, using
    their exact slug. A tag applies if it plausibly helps or hinders THIS action.
 
-2. What each possible outcome leaves behind. You must fill in all three bands, and you do NOT
+3. What each possible outcome leaves behind. You must fill in all three bands, and you do NOT
    know which one will happen — the dice have not been rolled. Be honest: a miss should cost
    something, a full success usually costs nothing.
 
@@ -174,6 +183,7 @@ func parsePlan(out, lang string) (CheckPlan, error) {
 
 	// Target is deliberately NOT run through NormalizeSlug: it is an identifier, not a slug,
 	// and normalising it rewrote every id into something that matched no entity at all.
+	plan.Kind = rules.NormalizeKind(plan.Kind)
 	plan.Target = strings.TrimSpace(plan.Target)
 	plan.ActorTags = normalizeSlugs(plan.ActorTags)
 	plan.TargetTags = normalizeSlugs(plan.TargetTags)
@@ -240,6 +250,7 @@ func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
 		section("Acting character", fmt.Sprintf("%s (id: actor) — %s", in.ActorName, renderTags(in.ActorTags))),
 		section("Others present", strings.Join(scene, "\n")),
 		section("Known tag slugs", strings.Join(in.Vocabulary, ", ")),
+		section("Kinds of attempt", strings.Join(rules.ActionKinds(), ", ")),
 	)
 }
 

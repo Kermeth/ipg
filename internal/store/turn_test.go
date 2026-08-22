@@ -12,10 +12,10 @@ func TestTurnOutcomeSurvivesReload(t *testing.T) {
 	c, _ := newCampaign(t, s)
 
 	readout := "2d6 (4+3) +1 wounded = 8 — partial"
-	if _, err := s.AppendTurn(ctx, c.ID, "", RolePlayer, "", "I swing at the bandit.", "", 0); err != nil {
+	if _, err := s.AppendTurn(ctx, TurnDraft{CampaignID: c.ID, Role: RolePlayer, Content: "I swing at the bandit."}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AppendTurn(ctx, c.ID, "", RoleNarrator, "", "The blade bites.", readout, 0); err != nil {
+	if _, err := s.AppendTurn(ctx, TurnDraft{CampaignID: c.ID, Role: RoleNarrator, Content: "The blade bites.", Outcome: readout}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -41,10 +41,10 @@ func TestDeleteTurnDoesNotRewindTheCounter(t *testing.T) {
 	ctx := context.Background()
 	c, _ := newCampaign(t, s)
 
-	if _, err := s.AppendTurn(ctx, c.ID, "", RolePlayer, "", "I knock.", "", 0); err != nil {
+	if _, err := s.AppendTurn(ctx, TurnDraft{CampaignID: c.ID, Role: RolePlayer, Content: "I knock."}); err != nil {
 		t.Fatal(err)
 	}
-	reply, err := s.AppendTurn(ctx, c.ID, "", RoleNarrator, "", "Nobody answers.", "", 0)
+	reply, err := s.AppendTurn(ctx, TurnDraft{CampaignID: c.ID, Role: RoleNarrator, Content: "Nobody answers."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestDeleteTurnDoesNotRewindTheCounter(t *testing.T) {
 		t.Errorf("turn counter moved on delete: %d then %d", before.TurnCounter, after.TurnCounter)
 	}
 
-	replacement, err := s.AppendTurn(ctx, c.ID, "", RoleNarrator, "", "The door swings open.", "", 0)
+	replacement, err := s.AppendTurn(ctx, TurnDraft{CampaignID: c.ID, Role: RoleNarrator, Content: "The door swings open."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestDeleteTurnIsScopedToItsCampaign(t *testing.T) {
 	one, _ := newCampaign(t, s)
 	two, _ := newCampaign(t, s)
 
-	turn, err := s.AppendTurn(ctx, one.ID, "", RolePlayer, "", "Mine.", "", 0)
+	turn, err := s.AppendTurn(ctx, TurnDraft{CampaignID: one.ID, Role: RolePlayer, Content: "Mine."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,5 +104,90 @@ func TestDeleteTurnIsScopedToItsCampaign(t *testing.T) {
 	}
 	if len(turns) != 1 {
 		t.Error("the turn was deleted from another campaign")
+	}
+}
+
+// The move is stored for the same two reasons the roll readout is: the pacing rule reads the
+// last few beats back out of the transcript, and a retry reuses the beat verbatim rather than
+// letting the world re-decide how hard to press.
+func TestAMoveSurvivesTheRoundTrip(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, _ := newCampaign(t, s)
+
+	scene, err := s.CurrentScene(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range []struct{ role, move string }{
+		{RolePlayer, ""},
+		{RoleNarrator, "inflict-a-cost"},
+		{RolePlayer, ""},
+		{RoleNarrator, "a-quiet-moment"},
+	} {
+		if _, err := s.AppendTurn(ctx, TurnDraft{
+			CampaignID: c.ID, SceneID: scene.ID,
+			Role: spec.role, Content: "Something happens.", Move: spec.move,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	turns, err := s.SceneTurns(ctx, c.ID, scene.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := turns[len(turns)-1].Move; got != "a-quiet-moment" {
+		t.Errorf("the last turn's move came back %q", got)
+	}
+
+	// Most recent first, and the blanks are kept: a turn nobody chose a move for breaks a run
+	// of hard or quiet beats, and dropping it would join two runs that were never consecutive.
+	moves, err := s.RecentMoves(ctx, c.ID, scene.ID, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a-quiet-moment", "", "inflict-a-cost", ""}
+	if len(moves) != len(want) {
+		t.Fatalf("got %v, want %v", moves, want)
+	}
+	for i := range want {
+		if moves[i] != want[i] {
+			t.Errorf("move %d = %q, want %q (%v)", i, moves[i], want[i], moves)
+		}
+	}
+}
+
+// Another scene's beats are another scene's pacing. The rule asks "how hard has this scene
+// been pressing", and a scene that has just opened has not been pressing at all.
+func TestRecentMovesStopAtTheSceneBoundary(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, _ := newCampaign(t, s)
+
+	first, err := s.CurrentScene(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AppendTurn(ctx, TurnDraft{
+		CampaignID: c.ID, SceneID: first.ID,
+		Role: RoleNarrator, Content: "The roof gives way.", Move: "inflict-a-cost",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EndScene(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.CurrentScene(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	moves, err := s.RecentMoves(ctx, c.ID, second.ID, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(moves) != 0 {
+		t.Errorf("a new scene inherited %v", moves)
 	}
 }

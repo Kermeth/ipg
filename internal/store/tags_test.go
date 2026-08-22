@@ -239,11 +239,8 @@ func TestApplyEffects(t *testing.T) {
 			Op: rules.OpAdd, OwnerID: pc.ID, Slug: "off-balance",
 			Tag: tag("off-balance", "desequilibrado", -1, rules.ScopeExchange, pc.ID, 4),
 		},
-		{
-			Op: rules.OpRemove, OwnerID: "bandit-1", Slug: "guarded",
-			Tag: rules.Tag{CreatedTurn: 4},
-		},
-	})
+		{Op: rules.OpRemove, OwnerID: "bandit-1", Slug: "guarded"},
+	}, 4)
 	if err != nil {
 		t.Fatalf("ApplyEffects: %v", err)
 	}
@@ -268,7 +265,7 @@ func TestApplyEffectsIsIdempotentForAdds(t *testing.T) {
 		Tag: tag("wounded", "herido", -1, rules.ScopeUntilHealed, "bandit-1", 4),
 	}
 	for i := 0; i < 3; i++ {
-		if err := s.ApplyEffects(ctx, c.ID, []rules.Effect{effect}); err != nil {
+		if err := s.ApplyEffects(ctx, c.ID, []rules.Effect{effect}, 4); err != nil {
 			t.Fatalf("pass %d: %v", i, err)
 		}
 	}
@@ -361,4 +358,32 @@ func hasSlug(t *testing.T, s *Store, campaignID, ownerID, slug string) bool {
 		}
 	}
 	return false
+}
+
+// A removal is stamped with the turn it happened on. rules.Effect carries a Tag only for an
+// ADD, so reading the turn off the effect stamped every retirement with the zero value: the
+// tag history said the wound was healed before the campaign began.
+func TestARemovalRecordsWhenItHappened(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, _ := newCampaign(t, s)
+
+	if _, err := s.AddTag(ctx, c.ID, tag("guarded", "en guardia", 1, rules.ScopeScene, "bandit-1", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyEffects(ctx, c.ID, []rules.Effect{
+		{Op: rules.OpRemove, OwnerID: "bandit-1", Slug: "guarded"},
+	}, 9); err != nil {
+		t.Fatal(err)
+	}
+
+	var removed int
+	if err := s.DB().QueryRowContext(ctx,
+		`SELECT removed_turn FROM tags WHERE campaign_id = ? AND owner_id = ? AND slug = ?`,
+		c.ID, "bandit-1", "guarded").Scan(&removed); err != nil {
+		t.Fatal(err)
+	}
+	if removed != 9 {
+		t.Errorf("removed_turn = %d, want 9", removed)
+	}
 }

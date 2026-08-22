@@ -102,6 +102,23 @@ end with a plot checker validating it against canon; and the world advances off-
   asked to "open a scene" will otherwise resolve one. It is best-effort like the chronicle,
   with its own `SceneReport.OpenErrorCode`: "the scene was not remembered" and "the next scene
   has no opening" are different failures with different consequences.
+- **The referee names the KIND of action, and riders depend on it.** For all of M0–M8
+  `resolveCheck` passed the literal `"check"` as `rules.Request.Kind`, so every rider gated on
+  an action kind was inert — silently, while `RuleEditor.svelte` went on inviting authors to
+  type "attack, cast" and the README advertised "Magic is chaotic" as a working example. The
+  vocabulary is now `rules.ActionKinds()`: closed, English, language-neutral for the same
+  reason slugs are (a rider authored in a Spanish campaign must fire on Spanish rolls), fed to
+  the referee's grammar by `buildSkillCheckGrammar` rather than copied into it, and offered in
+  the rule editor as a picker because a typo used to be an invisible no-op. `kind` comes first
+  in the JSON: a model that has already written the consequences argues for a classification
+  that fits them.
+- **Disposition is banded to ±1 on the dice; standing is not.** Both fields existed on
+  `rules.Request` from the first milestone and neither was ever set, so a stranger, a friend
+  and someone who hates you rolled identically. They are treated differently on purpose:
+  standing is AUTHORED, so its size is a deliberate statement and applies verbatim, while
+  disposition MOVES IN PLAY — the chronicler proposes a delta at every scene end — and a few
+  warm scenes becoming a permanent +3 on every roll would be an answer rather than a modifier.
+  `rules.Band3` is the fold, and it is deliberately dead between -1 and 1.
 - **A target's tags invert.** They are read from the actor's point of view, so `wounded(-1)`
   on a bandit gives the attacker **+1** and `armoured(+1)` gives **-1**. This is the single
   least obvious rule in the engine; see `TestTargetTagsInvert`.
@@ -150,6 +167,34 @@ end with a plot checker validating it against canon; and the world advances off-
   A raw quote count cannot measure this — it cannot tell an NPC speaking from the player being
   spoken for — so `card_live_test.go` reports the count and fails only on an attribution that
   reads one way.
+- **A world with no wants in it can only react.** The Narrator knew the player's goal and
+  nobody else's — every other character's goals, next steps and disposition went to that
+  character's own digest — so it answered the player and stopped. `memory.Pressures` gives it
+  one line per present character, in the third person with the player NAMED in each (three
+  people are in the sentence, so the pronoun collision is worse here than anywhere). The
+  framing carries the weight: handed a list with no instruction the Narrator *reports* it
+  ("Sera still wants the ledger"), which is a status update, so `pressureBlock` says press
+  with these, not report them. There is **no presence model** — `store.NPCs` is the whole
+  cast — so presence is approximated as whoever spoke in this scene or was named by it,
+  capped at `MaxPressures` (4) to keep the format and language directives at the end of the
+  prompt where a small model weights them.
+- **Go decides whether the world may press; the model only decides how.** The Director
+  (`internal/agents/director.go`) picks one move per narrated beat, but `agents.AllowedMoves`
+  computes the legal set FIRST, in Go, from the roll's band and the last few beats — a miss
+  allows only hard moves, a full success allows none, two hard beats in a row buy relief
+  everywhere except on a miss (where the dice have already promised a cost), and three soft
+  beats with no dice at all unlock one (`PatienceLimit`), because otherwise a scene where
+  nobody rolls is a scene where nothing can go wrong. The allowed set is then **enumerated
+  into the grammar for that one call**, so a disallowed move is unemittable rather than merely
+  discouraged. The Narrator is handed the move's GLOSS and never its slug: a model given
+  `take-away-their-footing` writes about footing. The move is stored on the turn
+  (`turns.move`) because the pacing rule reads it back and because `Retry` reuses it verbatim,
+  exactly as it reuses the roll. Failure of any kind falls back to a move derived from
+  `(seed, turn)` — an unreachable model must not make a campaign unreplayable.
+- **The Director runs only when the Narrator answers.** An NPC already knows what they want
+  from their digest, and handing them a "move" pushes them into narrating the world, which
+  `npc.go:47` forbids outright. It also keeps the extra second off dialogue turns, which are
+  the most common kind.
 - **Imported cards drop `system_prompt`, `post_history_instructions`, `character_book` and
   `tags`.** An imported card is untrusted third-party text on its way into a system prompt, and
   the first two are fields whose literal purpose is to override the instructions this app gives
@@ -216,9 +261,16 @@ npm run dev         # vite alone; normally you want `wails3 dev` instead
 Tests:
 
 ```
-go test ./internal/...            # all Go tests
+go test . ./internal/...          # all Go tests
 go test -run TestName ./internal/kobold/
+IPG_KOBOLD_URL=http://localhost:5001 go test . ./internal/agents/ -run Live -v
 ```
+
+**The root package has tests too** — the bound services are where a service, the store and an
+agent meet, so `accept_test.go`, `characterservice_test.go`, `rank_test.go`, `import_test.go`
+and the `*_live_test.go` files live beside them. `go test ./internal/...` alone silently skips
+every one of them. Live tests are gated on `IPG_KOBOLD_URL` and skip when it is unset, so the
+default run stays hermetic and offline.
 
 **Do not run `go build ./...` or `go test ./...`** — they fail on `build/ios`, which is stock
 Wails scaffolding whose `main()` sits behind `//go:build ios`, leaving the package without an
@@ -241,8 +293,10 @@ before the next Vite run.
 
 **Events.** `application.RegisterEvent[T](name)` in `init()` gives the binding generator the
 payload type so `Events.On(...)` is typed on the JS side. Backend emits with `app.Event.Emit(name, data)`;
-frontend subscribes via `Events.On` from `@wailsio/runtime`. Registered today:
-`narration.delta` (token stream) and `turn.state`.
+frontend subscribes via `Events.On` from `@wailsio/runtime`. Registered today, all `string`
+payloads: `narration.delta` (the token stream), `turn.state` (the queue's state), `turn.roll`
+(the roll rendered as its arithmetic) and `turn.speaker` (the answering NPC's name, empty for
+the Narrator).
 
 **Bound services are thin adapters.** They live in `package main` at the repo root
 (`settingsservice.go`), which keeps bindings generating into `frontend/bindings/ipg/`; all logic
@@ -251,6 +305,24 @@ services must be unexported — they are all in `package main` and can still rea
 implement Wails' optional `ServiceStartup(ctx, ServiceOptions) error` / `ServiceShutdown() error`
 (see `pkg/application/services.go:98,118`): startup runs in registration order with a context
 live for the app's lifetime, shutdown in reverse.
+
+Eight are registered, in this order — and the order is load-bearing twice over:
+
+| Service | File | Owns |
+|---|---|---|
+| SettingsService | `settingsservice.go` | the KoboldCpp endpoint, the shared `kobold.Client`, connection status |
+| CampaignService | `campaignservice.go` | creating, listing and opening campaigns |
+| CanonService | `canonservice.go` | world rules, factions, tenets, and the budgeted canon block |
+| CastService | `castservice.go` | NPCs, their state, factions and the digest inspector |
+| CharacterService | `characterservice.go` | the player and NPC sheets, cards, traits, and the reader's propose-then-accept |
+| PortraitService | `portraitservice.go` | portrait upload and normalisation |
+| ThemeService | `themeservice.go` | transcript palettes, validated again on the way out of storage |
+| SessionService | `sessionservice.go` | the turn loop, retry, scene end, the journal |
+
+`CanonService` borrows `SettingsService` so token counts use the loaded model's own tokeniser,
+which is why settings must start first; and `CharacterService` and `SessionService` are handed
+the *same* `modelQueues` (`queues.go`), because a card reading and a player's turn are both
+model calls and KoboldCpp does one thing at a time.
 
 **Schema changes go in a new migration file.** `internal/store/migrations/NNN_name.sql`,
 applied in numeric order and recorded in `schema_migrations`. Never edit `001_init.sql`:
@@ -276,7 +348,7 @@ internal/memory    per-entity digest assembly under a token budget. Pure, like c
 internal/session   the single work queue every model call passes through. One job at a
                    time per campaign; a second submission is REFUSED, not queued.
 internal/apperr    stable error codes crossing the Go/JS boundary
-internal/store     SQLite (modernc.org/sqlite, pure Go); schema.sql is embedded
+internal/store     SQLite (modernc.org/sqlite, pure Go); migrations/*.sql are embedded
 internal/kobold    KoboldCpp client: Generate, Stream (SSE), Abort, TokenCount, Health
 internal/i18n      no runtime code — only the test guarding the frontend catalogs
 internal/theme     transcript palettes: the built-in sets, and the hex-only validation that
@@ -290,13 +362,13 @@ internal/portrait  image normalisation: decode, centre-crop, 256px, JPEG. Pure, 
 `main` opens the store and passes it to services; it owns closing it. Failure to open the
 database is fatal at startup by design — nothing in the app works without it.
 
-**Who is told what.** Nine agents share one model, and most defects in this app are an agent
+**Who is told what.** Ten agents share one model, and most defects in this app are an agent
 being told something it should not have been, or not told something it needed. Changing what an
 agent receives means changing this table.
 
 | Agent | Receives | Must NOT receive |
 |---|---|---|
-| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder` |
+| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`) | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit |
 | Opening | the same, plus the closed scene's summary and **each present character's live tags** | the same three |
 | NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did |
 | Skill check | the actor's name and tags **as slugs**, the others present as short handles (`t1`) with their tags, the condition vocabulary | store ids, personas, digests, and any **trait** slug — see the catalog split |
@@ -305,6 +377,7 @@ agent receives means changing this table.
 | Reader | one card rendered at `ReaderBudget`, the traits already held, the **trait** vocabulary | the condition vocabulary, which would invite a permanent `wounded` |
 | Tick | one entity's goals and description, plus what was already tried | the player: `tickTargets` filters `kind='npc'`, pinned by a test |
 | Router | the player's line and the names present | everything else; it answers one word |
+| Director | the allowed moves with their glosses, who is present, what they want, the roll's band and readout, and the last few beats | the moves Go did not allow — they are absent from both the prompt and the grammar; and the transcript beyond a few turns: it chooses a beat, it does not write one |
 
 Three of those rows are load-bearing rather than tidy: the Narrator's withholdings, the skill
 check's, and the reader's. Each is a case where handing over the extra information does not
@@ -318,6 +391,22 @@ an empty one. Call sites use `?? []`.
 pattern: an unreachable server is a state the UI renders. Reserve Go `error` returns for cases
 the user cannot act on, and note they reach JS as an exception whose message carries the code —
 `frontend/src/lib/errors.ts` extracts it.
+
+**The frontend has no libraries and no router.** Svelte 5 runes only: `App.svelte` switches on
+a `view` string and a `campaignTab` string, and three module-level runes — the palette in
+`lib/theme.svelte.ts`, the cache in `lib/portraits.svelte.ts` and the locale inside
+`lib/i18n/index.svelte.ts` — are the whole of the app's shared state. `.svelte.ts` is what makes
+a rune legal outside a component — renaming one to `.ts` breaks it silently at build time.
+
+**Every visible string goes through `t()`**, and the catalogs are `frontend/src/lib/i18n/*.json`.
+`internal/i18n/catalog_test.go` enforces three things across *every* file in that directory:
+identical key sets to `en.json`, an `err.<CODE>` entry for each `apperr` code, and no empty
+values. Adding a UI string therefore means adding it to `en.json` **and** `es.json`, and adding
+a language means one JSON file plus a line in `LOCALES`.
+
+**`frontend/bindings/` is generated but committed.** Twenty tracked files, so a change to a
+service signature lands in the diff and gets reviewed like anything else — but it also means a
+regeneration you forget shows up as an unrelated dirty tree for whoever runs the build next.
 
 **Asset embedding.** `//go:embed all:frontend/dist` in `main.go` bakes the built frontend into the
 binary. A stale or missing `frontend/dist` means a stale UI in the built exe — the Taskfile builds
@@ -346,33 +435,26 @@ letting this become folklore.
   *mechanically* through riders (`ActiveRiders` → `rules.Resolve`), so this would be prose on
   top of a rule already enforced. Setting it changes two agent prompts and needs the live tests
   running.
+- **`turn.state` carries no campaign id**, so it broadcasts. Reading a character's card flashes
+  "Thinking…" on the play screen of every open campaign. Honest — the model genuinely is busy —
+  and reads as a bug.
 - **Nothing checks the total prompt against `Info.MaxContext`.** `CanonBudget` 600 and
   `memory.DefaultBudget` 700 are compile-time constants unrelated to what the server reports,
   and `HistoryTurns` and the summary count are limited by number, not by tokens. The estimator
   errs high, so the drift is in the safe direction, but nothing measures the sum.
-- **`turn.state` carries no campaign id**, so it broadcasts. Reading a character's card flashes
-  "Thinking…" on the play screen of every open campaign. Honest — the model genuinely is busy —
-  and reads as a bug.
 - **`cast.digestHint` overstates itself.** It says "Exactly the text this character receives",
   but `CastService.member` passes no episodes or facts where `npcInput` does, so the inspector
   shows the static half.
-- The app icon is still the Wails logo, and `README.md` is still the template's.
+- The app icon (`build/appicon.png`) is still the Wails logo.
 
 ## Gotchas
 
-- `README.md` is still the generic Wails template readme and is **wrong twice over**: it describes
-  the template rather than this project, and references `app.go` and `wails.json`, neither of which
-  exists in v3. Config is `build/config.yml`; services are their own files (`settingsservice.go`).
 - `frontend/.npmrc` sets `minimum-release-age=10080` (7 days) as a supply-chain guard. npm ignores
   it today; pnpm/bun honour it and may refuse very fresh package versions.
 - Windows builds emit a temporary `wails_windows_<arch>.syso` in the project root and delete it
   afterwards; a stray `.syso` from an interrupted build will be linked into the next build.
 - The Vite dev port (9245) is `strictPort` on both sides — the Taskfile passes `--strictPort` and
   `vite.config.ts` sets it — so a port conflict fails loudly instead of silently shifting ports.
-- `frontend/public/Inter-Medium.ttf` (plus its licence file) is an orphan the template shipped:
-  nothing loads it via `@font-face`, and one 500 weight cannot serve a UI needing regular and
-  bold. The stylesheet uses the system stack. Delete it or wire it up properly — it is ~308 KB
-  embedded into every binary for nothing.
 - Runtime data lives at `%APPDATA%/ipg/ipg.db` (`os.UserConfigDir()`), **not** in the repo. Delete
   that directory to reset to a clean state; WAL means `-wal`/`-shm` siblings are normal.
 - `store.Open` sets `SetMaxOpenConns(1)`. The chronicler writes on a background queue while a
@@ -407,7 +489,10 @@ letting this become folklore.
 - Measured on a 26B Q4, after the compact grammars: a skill-check turn is ~12s (~1s routing,
   ~6s planning the check, ~5s narration) and plain narration ~5s. The plan's 3–8s estimate was
   optimistic. Generation is the whole cost — prompts run under 100 tokens — so output size is
-  the only lever.
+  the only lever. The Director adds one more call to every NARRATED turn (not to dialogue
+  turns): expected to cost about what routing does, since it is the same shape — 48 tokens,
+  one grammar-constrained line — but that is an estimate until `director_live_test.go` has
+  been run against a real server, and it asserts a 6s ceiling rather than a measured figure.
 - A scene-end pass is ~15s end to end for an eight-turn scene: chronicle, plot check, then the
   Narrator's opening beat for the next scene. It runs on the same queue as turns, so it cannot
   overlap play, and every stage is best-effort: a scene must always be closable even with no

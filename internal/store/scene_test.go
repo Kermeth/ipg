@@ -18,7 +18,7 @@ func TestSceneTurnsStopAtTheSceneBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range []string{"I enter the tavern.", "The room falls quiet."} {
-		if _, err := s.AppendTurn(ctx, c.ID, first.ID, RoleNarrator, "", line, "", 0); err != nil {
+		if _, err := s.AppendTurn(ctx, TurnDraft{CampaignID: c.ID, SceneID: first.ID, Role: RoleNarrator, Content: line}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -33,7 +33,7 @@ func TestSceneTurnsStopAtTheSceneBoundary(t *testing.T) {
 	if second.ID == first.ID {
 		t.Fatal("asking for the current scene after ending one returned the closed scene")
 	}
-	if _, err := s.AppendTurn(ctx, c.ID, second.ID, RoleNarrator, "", "Morning, and the road.", "", 0); err != nil {
+	if _, err := s.AppendTurn(ctx, TurnDraft{CampaignID: c.ID, SceneID: second.ID, Role: RoleNarrator, Content: "Morning, and the road."}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,7 +62,7 @@ func TestSceneRecordAndJournalOrdering(t *testing.T) {
 	c, _ := newCampaign(t, s)
 
 	first, _ := s.CurrentScene(ctx, c.ID)
-	if _, err := s.AppendTurn(ctx, c.ID, first.ID, RoleNarrator, "", "The tavern.", "", 0); err != nil {
+	if _, err := s.AppendTurn(ctx, TurnDraft{CampaignID: c.ID, SceneID: first.ID, Role: RoleNarrator, Content: "The tavern."}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetSceneRecord(ctx, first.ID, "The Hollow Crown", "Trancos cornered the man."); err != nil {

@@ -246,3 +246,52 @@ func TestReadoutShowsTheArithmetic(t *testing.T) {
 		}
 	}
 }
+
+// Disposition reaches the dice, banded. The design always said standing feeds the roll
+// "exactly as NPC disposition does"; both fields existed from the start and neither was ever
+// set, so a stranger and someone who hates you were the same roll.
+func TestDispositionContributesBanded(t *testing.T) {
+	cases := []struct {
+		disposition, want int
+	}{
+		{-3, -1}, {-2, -1}, {-1, 0}, {0, 0}, {1, 0}, {2, 1}, {3, 1},
+	}
+	for _, c := range cases {
+		req := fight()
+		req.Disposition = c.disposition
+
+		res := Resolve(req)
+		if res.Outcome.Net != c.want {
+			t.Errorf("disposition %d gave net %d, want %d", c.disposition, res.Outcome.Net, c.want)
+		}
+		if c.want == 0 {
+			if len(res.Modifiers) != 0 {
+				t.Errorf("disposition %d rendered a modifier worth nothing: %+v", c.disposition, res.Modifiers)
+			}
+			continue
+		}
+		if res.Modifiers[0].Source != SourceDisposition {
+			t.Errorf("disposition %d has source %q", c.disposition, res.Modifiers[0].Source)
+		}
+	}
+}
+
+// Banded rather than verbatim BECAUSE it moves in play: the chronicler proposes a delta at
+// every scene end, so a few warm scenes would otherwise become a permanent +3 on every roll
+// against that character — on 2d6, not a modifier but an answer. Standing is authored, so it
+// keeps its size.
+func TestDispositionCannotOutgrowATag(t *testing.T) {
+	req := fight()
+	req.Disposition = 3
+	req.Standing = 3
+
+	res := Resolve(req)
+	for _, m := range res.Modifiers {
+		if m.Source == SourceDisposition && m.Value != 1 {
+			t.Errorf("disposition contributed %d", m.Value)
+		}
+		if m.Source == SourceStanding && m.Value != 3 {
+			t.Errorf("authored standing was banded down to %d", m.Value)
+		}
+	}
+}

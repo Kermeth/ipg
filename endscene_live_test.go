@@ -73,7 +73,7 @@ func TestLiveEndSceneRecordsAndReports(t *testing.T) {
 		{store.RolePlayer, "", `"Shit... I have no money on me right now... would you help anyway?"`},
 		{store.RoleNPC, "Torvin", "Empty pockets don't pay for steel. Come back when they aren't."},
 	} {
-		if _, err := st.AppendTurn(ctx, c.ID, scene.ID, turn.role, turn.speaker, turn.content, "", 0); err != nil {
+		if _, err := st.AppendTurn(ctx, store.TurnDraft{CampaignID: c.ID, SceneID: scene.ID, Role: turn.role, Speaker: turn.speaker, Content: turn.content}); err != nil {
 			t.Fatal(err)
 		}
 	}

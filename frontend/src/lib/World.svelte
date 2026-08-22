@@ -117,12 +117,14 @@
 
       {#if editing === 'new'}
         <RuleEditor rule={draftRule} kinds={view.ruleKinds ?? []}
+                    actionKinds={view.actionKinds ?? []}
                     onSave={saveRule} onCancel={() => (editing = '')} />
       {/if}
 
       {#each view.rules ?? [] as rule (rule.id)}
         {#if editing === rule.id}
           <RuleEditor {rule} kinds={view.ruleKinds ?? []}
+                      actionKinds={view.actionKinds ?? []}
                       onSave={saveRule} onCancel={() => (editing = '')} />
         {:else}
           <article class="card" class:dim={!rule.active}>

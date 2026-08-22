@@ -34,6 +34,20 @@ type NarratorInput struct {
 	// LongTermGoal is what the player is ultimately after, so the story can be aimed at it.
 	// Never their next step: that would be telling the Narrator what the player does.
 	LongTermGoal string
+	// Move is the beat the Director chose, rendered as its gloss in the campaign's language,
+	// and MoveTarget is who it lands on when it lands on someone.
+	//
+	// The Narrator is not told the slug: a slug is a key for Go to reason about, and a model
+	// handed "take-away-their-footing" writes about footing. The gloss is the instruction.
+	Move       string
+	MoveTarget string
+	// Pressures is what the other people in the scene want, one line each, already rendered
+	// by memory.Pressures.
+	//
+	// The Narrator had none of this. Goals, next steps and dispositions went only to the NPC
+	// agent's own digest, so the agent writing the scene knew what the player was after and
+	// what nobody else was — and a world with no wants in it can only answer the player.
+	Pressures string
 	// PlayerInput is what the player just typed.
 	PlayerInput string
 	// Outcome, when non-empty, is the already-resolved roll the Narrator must describe.
@@ -82,7 +96,9 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		section("The story so far", in.StorySoFar),
 		section("Player character", playerBlock(in.CharacterName, in.Persona, in.LongTermGoal, in.CardBlock)),
 		section("Currently affecting them", renderLabels(in.Tags)),
+		section("What the people here want", pressureBlock(in.CharacterName, in.Pressures)),
 		section("Resolved outcome to describe", in.Outcome),
+		section("Your move this beat", moveBlock(in.Move, in.MoveTarget, in.CharacterName)),
 		ProseFormat,
 		languageDirective(in.NarrativeLang),
 	)
@@ -131,6 +147,45 @@ func playerBlock(name, persona, longTermGoal, card string) string {
 		parts = append(parts, "What "+name+" is ultimately after: "+longTermGoal)
 	}
 	return join(parts...)
+}
+
+// moveBlock is the one instruction in the prompt about what this beat should DO.
+//
+// "Two to four sentences" was the whole of the Narrator's pacing guidance, and length is not
+// pacing. This says what the world does with the sentences, chosen per turn by the Director
+// from a list Go allowed, so the instruction changes as the scene changes rather than being
+// the same standing advice every turn.
+//
+// The closing line is lifted verbatim from the scene opening (openingSystem), where it is the
+// one instruction that reliably stops a beat trailing off — an ordinary turn wants it just as
+// much, and until now only the opening had it.
+func moveBlock(gloss, target, name string) string {
+	gloss = strings.TrimSpace(gloss)
+	if gloss == "" {
+		return ""
+	}
+	if target = strings.TrimSpace(target); target != "" {
+		gloss += " It lands on " + target + "."
+	}
+	return gloss + "\nMake this move in the prose without naming it. End on something " +
+		name + " can answer."
+}
+
+// pressureBlock frames what the people in the scene want as something to SPEND.
+//
+// The framing is the point. Handed a list of goals with no instruction, the Narrator reports
+// them — "Sera still wants the ledger" — which is a status update, not a scene. Handed the
+// same list and told to press with it, it has somewhere for the beat to go.
+//
+// The second sentence is a guard rather than decoration: an agent given what a character
+// wants starts speaking at length AS that character, which is the NPC agent's job and a
+// different voice. Nothing here overrides silenceRule; everyone except the player may speak.
+func pressureBlock(name, pressures string) string {
+	if strings.TrimSpace(pressures) == "" {
+		return ""
+	}
+	return "Use these to press " + name + ", not to report them. " +
+		"A line of speech is enough — someone else speaks for them at length.\n" + pressures
 }
 
 // renderLabels renders tags as the player sees them, for an agent writing prose. The skill

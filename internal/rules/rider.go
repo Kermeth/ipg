@@ -102,7 +102,7 @@ func (o TagOp) Valid() bool {
 //
 //	2d6=8  +sword-training  +flanking  -exhausted  = 9 -> PARTIAL
 type Modifier struct {
-	Source string `json:"source"` // SourceActorTag, SourceTargetTag, SourceRider, SourceStanding
+	Source string `json:"source"` // one of the Source* constants below
 	Slug   string `json:"slug"`
 	Label  string `json:"label"`
 	Value  int    `json:"value"`
@@ -114,6 +114,10 @@ const (
 	SourceTargetTag = "target-tag"
 	SourceRider     = "rider"
 	SourceStanding  = "standing"
+	// SourceDisposition is how the target feels about the actor, banded to ±1. Without it a
+	// stranger and someone who hates you were the same roll, and the whole disposition system
+	// reached the dice not at all — it only ever reached the NPC's own prompt.
+	SourceDisposition = "disposition"
 )
 
 // Rider is the optional mechanical arm of an authored world rule.

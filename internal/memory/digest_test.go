@@ -212,3 +212,56 @@ func BenchmarkDigestWithLargeMemory(b *testing.B) {
 		}
 	}
 }
+
+// The header is attached to the first memory that fits, and only there. rankedMemories used to
+// prepend it as well, so every digest with any memory at all said "What you remember:" twice —
+// and the header, being element zero, was counted as a memory that had been omitted.
+func TestTheMemoryHeaderAppearsExactlyOnce(t *testing.T) {
+	d, err := Build(DigestInput{
+		Name: "Torvin",
+		Episodes: []Episode{
+			{Text: "Kess paid for the ale.", Salience: 3, Turn: 4},
+			{Text: "The guild took the forge.", Salience: 5, Turn: 1},
+		},
+	}, DefaultBudget, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(d.Text, "What you remember:"); n != 1 {
+		t.Errorf("the header appears %d times:\n%s", n, d.Text)
+	}
+	if d.Omitted != 0 {
+		t.Errorf("Omitted = %d with room for everything:\n%s", d.Omitted, d.Text)
+	}
+}
+
+// And when the budget stops the tail, the count is of memories lost — not of memories plus a
+// header that was never a memory.
+func TestOmittedCountsMemoriesNotTheHeader(t *testing.T) {
+	in := DigestInput{
+		Name: "Torvin",
+		Episodes: []Episode{
+			{Text: "The guild took the forge on a wet morning in the ninth year.", Salience: 5, Turn: 1},
+			{Text: "Kess paid for the ale and said nothing about the debt.", Salience: 4, Turn: 4},
+			{Text: "A stranger asked after the old duke's blade.", Salience: 3, Turn: 6},
+		},
+	}
+	full, err := Build(in, DefaultBudget, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.Omitted != 0 {
+		t.Fatalf("the fixture does not fit its own budget: %+v", full)
+	}
+
+	// A budget that admits the identity and one memory, not three.
+	head, _ := estimate(identity(in))
+	one, _ := estimate("- " + in.Episodes[0].Text + "\n")
+	tight, err := Build(in, head+one+8, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tight.Omitted != 2 {
+		t.Errorf("Omitted = %d, want 2:\n%s", tight.Omitted, tight.Text)
+	}
+}

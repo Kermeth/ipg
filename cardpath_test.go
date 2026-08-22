@@ -59,10 +59,11 @@ func TestCardReachesBothPrompts(t *testing.T) {
 	session := NewSessionService(st, NewSettingsService(st), newModelQueues())
 
 	// --- the Narrator's view of the player ---
-	in, _, campaign, loadedPC, err := session.buildInput(ctx, c.ID, "I push through the crowd.")
+	tc, err := session.buildInput(ctx, c.ID, "I push through the crowd.")
 	if err != nil {
 		t.Fatal(err)
 	}
+	in, campaign, loadedPC := tc.In, tc.Campaign, tc.PC
 	for _, want := range []string{
 		"A weathered ranger", "Watches the door", "siege at Vaen",
 		"A debt sworn", "the charge against him",

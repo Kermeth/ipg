@@ -60,6 +60,15 @@ export interface CanonView {
     "goalStatuses": string[] | null;
 
     /**
+     * ActionKinds is what a rider's "the action is one of" may contain.
+     * 
+     * It reaches the UI as a list because the field used to be free text, and a typo in it
+     * was an invisible no-op: the rule saved, showed as active, and never fired. The engine
+     * matches these keys exactly, so the author must pick from them rather than spell them.
+     */
+    "actionKinds": string[] | null;
+
+    /**
      * Contradictions the plot checker raised, awaiting review. Suggestions only: nothing is
      * rewritten or blocked on their account.
      */

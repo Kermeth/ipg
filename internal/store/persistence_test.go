@@ -152,7 +152,7 @@ func TestResolveThenPersistClosesTheTagLoop(t *testing.T) {
 		if res.Outcome.Band != rules.Partial {
 			continue
 		}
-		if err := s.ApplyEffects(ctx, c.ID, res.Effects); err != nil {
+		if err := s.ApplyEffects(ctx, c.ID, res.Effects, 1); err != nil {
 			t.Fatalf("ApplyEffects: %v", err)
 		}
 		applied = true

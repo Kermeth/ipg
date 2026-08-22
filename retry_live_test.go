@@ -168,7 +168,7 @@ func TestLiveRetryRefusesWithNothingToRewrite(t *testing.T) {
 	}
 
 	// A player line with no reply yet is also nothing to rewrite.
-	if _, err := st.AppendTurn(ctx, c.ID, "", store.RolePlayer, "", "I wait.", "", 0); err != nil {
+	if _, err := st.AppendTurn(ctx, store.TurnDraft{CampaignID: c.ID, Role: store.RolePlayer, Content: "I wait."}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := session.Retry(ctx, c.ID); err == nil {

@@ -70,10 +70,11 @@ func TestLiveNPCCardReachesThemAndTheirSecretDoesNot(t *testing.T) {
 
 	ask := func(label, question string) (digest, reply string) {
 		t.Helper()
-		in, _, campaign, loadedPC, err := session.buildInput(ctx, c.ID, question)
+		tc, err := session.buildInput(ctx, c.ID, question)
 		if err != nil {
 			t.Fatal(err)
 		}
+		in, campaign, loadedPC := tc.In, tc.Campaign, tc.PC
 		npcIn, err := session.npcInput(ctx, c.ID, campaign, loadedPC, npc, in, question)
 		if err != nil {
 			t.Fatal(err)

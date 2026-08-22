@@ -6,6 +6,7 @@ import (
 
 	"ipg/internal/apperr"
 	"ipg/internal/canon"
+	"ipg/internal/rules"
 	"ipg/internal/store"
 )
 
@@ -26,6 +27,12 @@ type CanonView struct {
 	// RuleKinds and GoalStatuses come from Go so the UI keeps no copy of the vocabulary.
 	RuleKinds    []string `json:"ruleKinds"`
 	GoalStatuses []string `json:"goalStatuses"`
+	// ActionKinds is what a rider's "the action is one of" may contain.
+	//
+	// It reaches the UI as a list because the field used to be free text, and a typo in it
+	// was an invisible no-op: the rule saved, showed as active, and never fired. The engine
+	// matches these keys exactly, so the author must pick from them rather than spell them.
+	ActionKinds []string `json:"actionKinds"`
 	// Contradictions the plot checker raised, awaiting review. Suggestions only: nothing is
 	// rewritten or blocked on their account.
 	Contradictions []store.Contradiction `json:"contradictions"`
@@ -62,7 +69,7 @@ func NewCanonService(st *store.Store, settings *SettingsService) *CanonService {
 
 // View returns the campaign's canon with a live preview of the prompt block.
 func (s *CanonService) View(ctx context.Context, campaignID string) (CanonView, error) {
-	rules, err := s.st.WorldRules(ctx, campaignID)
+	worldRules, err := s.st.WorldRules(ctx, campaignID)
 	if err != nil {
 		return CanonView{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
@@ -71,7 +78,7 @@ func (s *CanonService) View(ctx context.Context, campaignID string) (CanonView, 
 		return CanonView{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
-	block, err := canon.Build(entriesFor(rules, factions), CanonBudget, s.counter(ctx))
+	block, err := canon.Build(entriesFor(worldRules, factions), CanonBudget, s.counter(ctx))
 	if err != nil {
 		return CanonView{}, apperr.Wrap(apperr.CodeInternal, err)
 	}
@@ -86,8 +93,9 @@ func (s *CanonService) View(ctx context.Context, campaignID string) (CanonView, 
 	}
 
 	return CanonView{
-		Rules: rules, Factions: factions, Preview: block,
+		Rules: worldRules, Factions: factions, Preview: block,
 		RuleKinds: store.ValidRuleKinds(), GoalStatuses: store.ValidGoalStatuses(),
+		ActionKinds:    rules.ActionKinds(),
 		Contradictions: contradictions, Summaries: summaries,
 	}, nil
 }

@@ -260,19 +260,53 @@ func disposition(in DigestInput) string {
 	return b.String()
 }
 
-func dispositionWord(v int) string {
+// Disposition bands. One table, two renderings: the digest speaks to the character who holds
+// the feeling (dispositionWord), the Narrator's pressure block describes them from outside
+// (dispositionToward). Splitting the thresholds would let the two disagree about what a -2 is.
+type dispBand int
+
+const (
+	bandHates dispBand = iota
+	bandDistrusts
+	bandWary
+	bandNeutral
+	bandWarm
+	bandTrusts
+	bandDevoted
+)
+
+func dispositionBand(v int) dispBand {
 	switch {
 	case v <= -3:
-		return "you hate them"
+		return bandHates
 	case v == -2:
-		return "you distrust them"
+		return bandDistrusts
 	case v == -1:
-		return "you are wary of them"
+		return bandWary
 	case v == 0:
-		return "you have no strong feeling"
+		return bandNeutral
 	case v == 1:
-		return "you are warm toward them"
+		return bandWarm
 	case v == 2:
+		return bandTrusts
+	default:
+		return bandDevoted
+	}
+}
+
+func dispositionWord(v int) string {
+	switch dispositionBand(v) {
+	case bandHates:
+		return "you hate them"
+	case bandDistrusts:
+		return "you distrust them"
+	case bandWary:
+		return "you are wary of them"
+	case bandNeutral:
+		return "you have no strong feeling"
+	case bandWarm:
+		return "you are warm toward them"
+	case bandTrusts:
 		return "you trust them"
 	default:
 		return "you are devoted to them"
@@ -361,8 +395,10 @@ func rankedMemories(in DigestInput) []string {
 
 	sort.SliceStable(all, func(i, j int) bool { return all[i].score > all[j].score })
 
-	out := make([]string, 0, len(all)+1)
-	out = append(out, "\nWhat you remember:\n")
+	// Memories only. The header is Build's to attach, to the first line that actually
+	// fits; prepending it here as well put "What you remember:" in every digest TWICE,
+	// and made the header count as a memory in the Omitted tally.
+	out := make([]string, 0, len(all))
 	for _, s := range all {
 		out = append(out, s.text)
 	}

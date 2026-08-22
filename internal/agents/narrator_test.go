@@ -191,3 +191,44 @@ func TestOpeningCarriesTheCardAndGoal(t *testing.T) {
 		}
 	}
 }
+
+// The Narrator could not push because it did not know what anyone wanted. It now does — but
+// a list of goals with no framing gets REPORTED ("Sera still wants the ledger"), which is a
+// status update rather than a scene, so the instruction to spend them travels with the list.
+func TestPressuresReachTheNarratorAsSomethingToSpend(t *testing.T) {
+	in := sampleInput()
+	in.Pressures = "Sera Vane — wants the ledger back; distrusts Aria."
+	sys := (&Narrator{}).systemPrompt(in)
+
+	if !strings.Contains(sys, "## What the people here want") {
+		t.Fatalf("no pressure section:\n%s", sys)
+	}
+	if !strings.Contains(sys, "Sera Vane — wants the ledger back") {
+		t.Errorf("the line itself did not survive:\n%s", sys)
+	}
+	if !strings.Contains(sys, "press Aria") {
+		t.Errorf("the block was handed over without being aimed at anyone:\n%s", sys)
+	}
+	// Everyone except the player may still speak, and the guard against monologuing must not
+	// read as a ban on dialogue.
+	if !strings.Contains(sys, silenceRule("Aria")) {
+		t.Error("the silence rule was displaced")
+	}
+	// Both directives still trail the whole prompt, which is where a small model weights them.
+	if !strings.HasSuffix(strings.TrimSpace(sys), languageDirective(in.NarrativeLang)) {
+		t.Error("the language directive is no longer last")
+	}
+	if strings.Index(sys, "## What the people here want") > strings.Index(sys, ProseFormat) {
+		t.Error("the pressure block was inserted after the format directive")
+	}
+}
+
+// An empty block must leave no heading behind: an empty section is an invitation to invent
+// content to fill it, which here means inventing people who are not in the scene.
+func TestNoPressuresMeansNoSection(t *testing.T) {
+	in := sampleInput()
+	in.Pressures = "   "
+	if sys := (&Narrator{}).systemPrompt(in); strings.Contains(sys, "What the people here want") {
+		t.Errorf("empty pressure section rendered:\n%s", sys)
+	}
+}

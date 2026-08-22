@@ -204,6 +204,15 @@ export interface Turn {
     "tokens": number;
 
     /**
+     * Move is the Director's beat for this turn, empty when nobody chose one: a slug from
+     * the move catalog, stored for the same two reasons Outcome is. The pacing rule reads the
+     * last few from the transcript, so holding them in memory would reset how hard the world
+     * has been pushing every time the app restarts; and a retry reuses the move verbatim,
+     * because a beat whose move was re-picked is a different beat.
+     */
+    "move": string;
+
+    /**
      * Outcome is the roll readout that produced this reply, empty when no dice were thrown.
      * 
      * Stored rather than recomputed: rolls derive from (seed, turn) and resolving a check

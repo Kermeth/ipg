@@ -1,0 +1,105 @@
+{
+  "reveal-an-unwelcome-truth": {
+    "label": "reveal an unwelcome truth",
+    "gloss": "Let something already true become plain — a name on a list, a door that was never locked, who someone answers to.",
+    "hardness": "soft",
+    "bands": [
+      "none",
+      "partial",
+      "full"
+    ]
+  },
+  "show-a-sign-of-an-approaching-threat": {
+    "label": "show a sign of an approaching threat",
+    "gloss": "Show the edge of something coming: hoofbeats, a shuttered window, a crowd going quiet. Not its arrival.",
+    "hardness": "soft",
+    "bands": [
+      "none",
+      "partial",
+      "full"
+    ]
+  },
+  "announce-offscreen-badness": {
+    "label": "announce offscreen badness",
+    "gloss": "Something has gone wrong elsewhere, and word of it arrives now.",
+    "hardness": "soft",
+    "bands": [
+      "none",
+      "full"
+    ]
+  },
+  "offer-a-deal-with-a-price": {
+    "label": "offer a deal with a price",
+    "gloss": "Someone here offers what is wanted and names what it costs. The offer is real and so is the cost.",
+    "hardness": "soft",
+    "bands": [
+      "none",
+      "partial",
+      "full"
+    ]
+  },
+  "a-quiet-moment": {
+    "label": "a quiet moment",
+    "gloss": "Nothing presses. Let the place breathe — a detail, a small kindness, someone finishing a task.",
+    "hardness": "soft",
+    "bands": [
+      "none",
+      "full"
+    ]
+  },
+  "put-someone-in-a-spot": {
+    "label": "put someone in a spot",
+    "gloss": "Force a choice on someone in the scene, in the open, where refusing is also an answer.",
+    "hardness": "hard",
+    "bands": [
+      "none",
+      "miss",
+      "partial"
+    ]
+  },
+  "separate-them": {
+    "label": "separate them",
+    "gloss": "Cut the way back, or take away the person being relied on. Put distance where there was none.",
+    "hardness": "hard",
+    "bands": [
+      "miss",
+      "partial"
+    ]
+  },
+  "take-away-their-footing": {
+    "label": "take away their footing",
+    "gloss": "Remove an advantage the world was providing: the light, the cover, the crowd, the quiet.",
+    "hardness": "hard",
+    "bands": [
+      "miss",
+      "partial"
+    ]
+  },
+  "inflict-a-cost": {
+    "label": "inflict a cost",
+    "gloss": "Something is spent, broken, hurt or lost. Say plainly what it was.",
+    "hardness": "hard",
+    "bands": [
+      "miss",
+      "partial"
+    ]
+  },
+  "turn-their-move-back-on-them": {
+    "label": "turn their move back on them",
+    "gloss": "The thing just attempted works, and its own consequence lands on the one who attempted it.",
+    "hardness": "hard",
+    "bands": [
+      "miss"
+    ]
+  },
+  "make-them-choose": {
+    "label": "make them choose",
+    "gloss": "Two things need answering at once and only one can be. Present both and stop.",
+    "hardness": "hard",
+    "bands": [
+      "none",
+      "miss",
+      "partial"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+-- Migration 009 — remember the move the world made on a turn.
+--
+-- The Director picks one move per narrated beat from a closed vocabulary, and the pacing rule
+-- that constrains the next one is derived from the last few: no two hard moves in a row, no
+-- three quiet beats in a row. Deriving that from the transcript means the moves have to be
+-- IN the transcript. Holding them in memory instead would reset the pacing every time the app
+-- restarts, which is exactly when a player comes back to a scene and the world should not
+-- suddenly forget how hard it has been pushing.
+--
+-- It is also what makes retrying honest, for the same reason migration 005 stored the roll.
+-- Retry reuses the outcome verbatim rather than resolving again; a beat whose move was
+-- re-picked would be a different beat, so the move is reused verbatim too. One rewrite of the
+-- prose, nothing else re-decided.
+--
+-- Existing rows keep an empty move, which reads as "nobody chose one" everywhere: the pacing
+-- rule treats it as neither hard nor quiet, and a retry of a pre-Director turn re-narrates
+-- without one, exactly as that turn was written.
+ALTER TABLE turns ADD COLUMN move TEXT NOT NULL DEFAULT '';

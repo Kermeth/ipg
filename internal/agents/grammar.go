@@ -1,5 +1,11 @@
 package agents
 
+import (
+	"strings"
+
+	"ipg/internal/rules"
+)
+
 // GBNF grammars constraining structured agent output.
 //
 // Three hard-won constraints, all measured against KoboldCpp 1.119:
@@ -40,7 +46,25 @@ name ::= [a-zA-Z0-9- ]*`
 // entity is offered under. The class was once `[a-z0-9- ]`, which excluded the underscore in
 // a store id — so at the time the prompt showed ids, the grammar made it impossible to
 // answer with one. It stays permissive because resolveTarget also accepts a character's name.
-const SkillCheckGrammar = `root  ::= "{\"target\":" name ",\"actor_tags\":" slugs ",\"target_tags\":" slugs ",\"on_miss\":" ops ",\"on_partial\":" ops ",\"on_full\":" ops "}"
+var SkillCheckGrammar = buildSkillCheckGrammar()
+
+// buildSkillCheckGrammar enumerates the action kinds from rules, rather than repeating them.
+//
+// The vocabulary is the engine's — riders match against it — so a copy here would be a second
+// list to keep in step, and the failure mode of them drifting is a rider that silently never
+// fires. That is exactly the bug this field was added to fix.
+//
+// Kind comes FIRST in the object. A model that has already named the consequences is arguing
+// for a classification that fits what it wrote; one that classifies first is answering the
+// question that was asked.
+func buildSkillCheckGrammar() string {
+	kinds := rules.ActionKinds()
+	quoted := make([]string, 0, len(kinds))
+	for _, k := range kinds {
+		quoted = append(quoted, `"\"`+k+`\""`)
+	}
+	return `root  ::= "{\"kind\":" kind ",\"target\":" name ",\"actor_tags\":" slugs ",\"target_tags\":" slugs ",\"on_miss\":" ops ",\"on_partial\":" ops ",\"on_full\":" ops "}"
+kind  ::= ` + strings.Join(quoted, " | ") + `
 slugs ::= "[" (slug ("," slug)*)? "]"
 ops   ::= "[" (op ("," op)*)? "]"
 op    ::= "{\"owner\":" owner ",\"slug\":" slug ",\"polarity\":" pol "}"
@@ -48,3 +72,4 @@ owner ::= "\"actor\"" | "\"target\""
 pol   ::= "-1" | "1"
 slug  ::= "\"" [a-z0-9-]+ "\""
 name  ::= "\"" [a-zA-Z0-9_-]* "\""`
+}

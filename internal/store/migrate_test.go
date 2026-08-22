@@ -111,7 +111,7 @@ func TestPreVersioningDatabaseUpgradesInPlace(t *testing.T) {
 	}
 
 	// And a new turn records one properly.
-	if _, err := s.AppendTurn(ctx, "c1", "", RoleNPC, "Torvin", "Mind the cold.", "", 0); err != nil {
+	if _, err := s.AppendTurn(ctx, TurnDraft{CampaignID: "c1", Role: RoleNPC, Speaker: "Torvin", Content: "Mind the cold."}); err != nil {
 		t.Fatal(err)
 	}
 	turns, _ = s.RecentTurns(ctx, "c1", 10)
@@ -143,7 +143,7 @@ func TestSpeakerSurvivesReopen(t *testing.T) {
 			{RoleNarrator, "", "The fire pops."},
 			{RoleNPC, "Barkeep", "Another round?"},
 		} {
-			if _, err := s.AppendTurn(ctx, campaignID, "", spec.role, spec.speaker, spec.content, "", 0); err != nil {
+			if _, err := s.AppendTurn(ctx, TurnDraft{CampaignID: campaignID, Role: spec.role, Speaker: spec.speaker, Content: spec.content}); err != nil {
 				t.Fatal(err)
 			}
 		}

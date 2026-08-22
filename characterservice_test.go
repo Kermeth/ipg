@@ -150,7 +150,7 @@ func TestTraitsAreDatedWhenTheyWereAdded(t *testing.T) {
 	}
 	scene, _ := st.CurrentScene(ctx, c.ID)
 	for i := 0; i < 3; i++ {
-		if _, err := st.AppendTurn(ctx, c.ID, scene.ID, store.RolePlayer, "", "I walk on.", "", 0); err != nil {
+		if _, err := st.AppendTurn(ctx, store.TurnDraft{CampaignID: c.ID, SceneID: scene.ID, Role: store.RolePlayer, Content: "I walk on."}); err != nil {
 			t.Fatal(err)
 		}
 	}

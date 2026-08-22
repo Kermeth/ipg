@@ -137,6 +137,39 @@ func SameName(a, b string) bool {
 	return strings.EqualFold(bareName(a), bareName(b))
 }
 
+// Mentions reports whether a passage of prose names someone.
+//
+// Bounded on both sides, because the naive substring test finds "Kes" inside "Kessler" and
+// would put the wrong person in the room. The boundary is "not a letter or digit", so a name
+// in dialogue, in possessive form or against punctuation still counts: `"Kes," he says` and
+// `Kes's hand` both name Kes.
+//
+// Case-insensitive and article-insensitive, matching SameName, so an NPC recorded as "The
+// Warden" is found in prose that says "the warden".
+func Mentions(text, name string) bool {
+	bare := strings.ToLower(bareName(name))
+	if bare == "" {
+		return false
+	}
+	hay := []rune(strings.ToLower(text))
+	needle := []rune(bare)
+	for i := 0; i+len(needle) <= len(hay); i++ {
+		if string(hay[i:i+len(needle)]) != bare {
+			continue
+		}
+		if i > 0 && isNameRune(hay[i-1]) {
+			continue
+		}
+		if end := i + len(needle); end < len(hay) && isNameRune(hay[end]) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func isNameRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
 func bareName(s string) string {
 	fields := strings.Fields(strings.TrimSpace(s))
 	if len(fields) > 0 && articles[strings.ToLower(fields[0])] {

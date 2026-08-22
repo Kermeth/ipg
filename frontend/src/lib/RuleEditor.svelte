@@ -8,11 +8,16 @@
   let {
     rule,
     kinds,
+    actionKinds,
     onSave,
     onCancel,
   }: {
     rule: WorldRule;
     kinds: string[];
+    // The engine's own action-kind vocabulary. A picker rather than free text because the
+    // engine matches these keys exactly: a typo here used to save, show as active, and never
+    // fire once.
+    actionKinds: string[];
     onSave: (r: WorldRule) => void;
     onCancel: () => void;
   } = $props();
@@ -26,7 +31,13 @@
   // Comma-separated mirrors of the predicate lists, far easier to type than add/remove rows
   // for what is usually one or two words.
   let anyTagText = $state(untrack(() => (rule.rider?.when?.any_tag ?? []).join(', ')));
-  let actionKindText = $state(untrack(() => (rule.rider?.when?.action_kind ?? []).join(', ')));
+  let pickedKinds = $state<string[]>(untrack(() => [...(rule.rider?.when?.action_kind ?? [])]));
+
+  function toggleKind(kind: string) {
+    pickedKinds = pickedKinds.includes(kind)
+      ? pickedKinds.filter((k) => k !== kind)
+      : [...pickedKinds, kind];
+  }
 
   const OWNERS = ['actor', 'target', 'scene'];
   const SCOPES = [Scope.ScopeExchange, Scope.ScopeScene, Scope.ScopeUntilHealed, Scope.ScopeCampaign];
@@ -68,7 +79,7 @@
     if (!hasRider) return false;
     const r = draft.rider;
     if (!r) return true;
-    const noConditions = !r.when?.always && splitList(anyTagText).length === 0 && splitList(actionKindText).length === 0;
+    const noConditions = !r.when?.always && splitList(anyTagText).length === 0 && pickedKinds.length === 0;
     const noEffects =
       (r.apply?.length ?? 0) === 0 &&
       (r.on_miss?.length ?? 0) === 0 &&
@@ -85,7 +96,7 @@
       out.rider.when = {
         always: out.rider.when?.always ?? false,
         any_tag: splitList(anyTagText),
-        action_kind: splitList(actionKindText),
+        action_kind: [...pickedKinds],
       };
       // Labels default to the tag name so a chip never renders blank.
       for (const m of out.rider.apply ?? []) m.label ||= m.slug;
@@ -149,10 +160,19 @@
           <span class="label">{t('rider.anyTag')}</span>
           <input bind:value={anyTagText} placeholder={t('rider.anyTagHint')} />
         </label>
-        <label class="field">
-          <span class="label">{t('rider.actionKind')}</span>
-          <input bind:value={actionKindText} placeholder={t('rider.actionKindHint')} />
-        </label>
+        <fieldset class="kinds">
+          <legend class="label">{t('rider.actionKind')}</legend>
+          {#each actionKinds as kind (kind)}
+            <label class="check">
+              <input
+                type="checkbox"
+                checked={pickedKinds.includes(kind)}
+                onchange={() => toggleKind(kind)}
+              />
+              <span>{t(`actionKind.${kind}`)}</span>
+            </label>
+          {/each}
+        </fieldset>
       {/if}
     </fieldset>
 
@@ -264,6 +284,9 @@
   }
 
   legend { padding-inline: 0.4rem; font-size: 0.8rem; font-weight: 600; color: var(--fg-muted); }
+
+  /* Nine short labels: a wrapping row reads as a set of choices, a column reads as a form. */
+  .kinds { flex-direction: row; flex-wrap: wrap; gap: 0.35rem 0.9rem; }
 
   .row { display: flex; gap: 0.4rem; align-items: center; }
   .row input { flex: 2; }

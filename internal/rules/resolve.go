@@ -21,9 +21,22 @@ type Request struct {
 	ActorSlugs  []string `json:"actorSlugs"`
 	TargetSlugs []string `json:"targetSlugs,omitempty"`
 
-	// Standing is the actor's faction standing with the target's faction (M6). Applied
-	// verbatim as a modifier; zero until factions exist.
+	// Standing is the actor's faction standing with the target's faction (M6), applied
+	// verbatim: it is AUTHORED, so its size is a deliberate statement by the person who wrote
+	// the world rather than something a model decided.
 	Standing int `json:"standing,omitempty"`
+
+	// Disposition is how the TARGET feels about the actor, -3..3, banded to ±1 by Band3.
+	//
+	// Banded because, unlike standing, this number MOVES IN PLAY — the chronicler proposes
+	// deltas at every scene end. Applied verbatim, a few scenes of a character warming to the
+	// player would quietly become a permanent +3 on every roll against them, which on 2d6 is
+	// not a modifier but an answer.
+	//
+	// The design always said standing feeds the roll "exactly as NPC disposition does". Both
+	// were declared, neither was ever set, and a stranger rolled the same as someone who
+	// hates you.
+	Disposition int `json:"disposition,omitempty"`
 
 	// Rules is active canon. Only entries with a rider can affect the roll.
 	Rules []WorldRule `json:"rules,omitempty"`
@@ -114,6 +127,11 @@ func Resolve(req Request) Result {
 			Source: SourceStanding, Slug: "standing", Label: "standing", Value: req.Standing,
 		})
 	}
+	if v := Band3(req.Disposition); v != 0 {
+		res.Modifiers = append(res.Modifiers, Modifier{
+			Source: SourceDisposition, Slug: "disposition", Label: "disposition", Value: v,
+		})
+	}
 
 	// Riders are evaluated against the participants' applied tags only, never against
 	// modifiers other riders added. Without that rule, riders could cascade and the result
@@ -161,6 +179,22 @@ func Resolve(req Request) Result {
 	}
 
 	return res
+}
+
+// Band3 folds a -3..3 feeling into the ±1 the engine speaks in.
+//
+// Flat, and deliberately dead in the middle: a feeling has to be real before it moves a roll,
+// and the difference between wary and neutral is not worth a die face. Used for disposition,
+// which moves in play; NOT for standing, which is authored and applies verbatim.
+func Band3(v int) int {
+	switch {
+	case v <= -2:
+		return -1
+	case v >= 2:
+		return 1
+	default:
+		return 0
+	}
 }
 
 // resolveOps validates operations and turns symbolic owners into concrete entity ids.
