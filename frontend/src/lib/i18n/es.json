@@ -495,5 +495,18 @@
   "condition.grazed": "rozado",
   "condition.wounded": "herido",
   "condition.badly-wounded": "malherido",
-  "condition.down": "fuera de combate"
+  "condition.down": "fuera de combate",
+  "proposals.title": "La última escena sugirió",
+  "proposals.hint": "Nada de esto es real todavía. Corrige lo que esté casi bien y acéptalo, o di que no y quedará como una sugerencia que el registro recuerda.",
+  "proposals.name": "Cómo llamarlo",
+  "proposals.accept": "Aceptar",
+  "proposals.dismiss": "No",
+  "proposals.lost": "perdido",
+  "proposals.placeEffect": "Lo añade a tus lugares. Nada sobre cómo es: eso lo escribes tú.",
+  "proposals.itemEffect": "Se lo da a {holder}, sin efecto mecánico hasta que le pongas uno.",
+  "proposals.objectiveEffect": "Lo marca como {status}.",
+  "proposalKind.place": "Lugar",
+  "proposalKind.item": "Objeto",
+  "proposalKind.objective": "Objetivo",
+  "proposalKind.fight": "Combate"
 }

@@ -33,6 +33,22 @@ export interface AcceptInput {
 }
 
 /**
+ * AcceptProposal turns a proposal into a real row, with whatever the player corrected.
+ * 
+ * Named apart from the reader's AcceptInput: they are both "the player said yes to what an
+ * agent suggested", and every service is in package main, so one of them has to say which.
+ */
+export interface AcceptProposal {
+    "campaignId": string;
+    "id": string;
+
+    /**
+     * Name is the corrected name or title. Empty keeps what was proposed.
+     */
+    "name": string;
+}
+
+/**
  * Accepted is the character after the proposals landed.
  */
 export interface Accepted {
@@ -567,6 +583,50 @@ export interface PlayView {
      * the panel reloads on its own: it changes every round and this travels every turn.
      */
     "fighting": boolean;
+}
+
+/**
+ * ProposalEntry is one thing waiting to be ruled on, with the payload already unpacked.
+ * 
+ * Unpacked here rather than parsed in the frontend: the payload's shape belongs to its kind
+ * and both halves of that knowledge should live in one place, which is Go — the frontend
+ * renders fields, it does not decide what a place proposal contains.
+ */
+export interface ProposalEntry {
+    "id": string;
+    "kind": string;
+    "source": string;
+    "atTurn": number;
+    "reason": string;
+
+    /**
+     * Name is the thing being proposed: a place's name, an item's name, an objective's title.
+     * Editable in the review, which is the whole difference between this and a yes/no.
+     */
+    "name": string;
+
+    /**
+     * Holder is who an item would go to, by name. Empty for the other kinds.
+     */
+    "holder": string;
+
+    /**
+     * Lost marks an item the scene said was destroyed, spent or left behind.
+     */
+    "lost": boolean;
+
+    /**
+     * ObjectiveID and Status carry a proposed close: which quest, and to what.
+     */
+    "objectiveId": string;
+    "status": string;
+}
+
+/**
+ * ProposalView is the review panel.
+ */
+export interface ProposalView {
+    "pending": ProposalEntry[] | null;
 }
 
 /**

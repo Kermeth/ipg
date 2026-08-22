@@ -1,0 +1,236 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"ipg/internal/agents"
+	"ipg/internal/apperr"
+	"ipg/internal/store"
+)
+
+// ProposalView is the review panel.
+type ProposalView struct {
+	Pending []ProposalEntry `json:"pending"`
+}
+
+// ProposalEntry is one thing waiting to be ruled on, with the payload already unpacked.
+//
+// Unpacked here rather than parsed in the frontend: the payload's shape belongs to its kind
+// and both halves of that knowledge should live in one place, which is Go — the frontend
+// renders fields, it does not decide what a place proposal contains.
+type ProposalEntry struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+	AtTurn int    `json:"atTurn"`
+	Reason string `json:"reason"`
+
+	// Name is the thing being proposed: a place's name, an item's name, an objective's title.
+	// Editable in the review, which is the whole difference between this and a yes/no.
+	Name string `json:"name"`
+	// Holder is who an item would go to, by name. Empty for the other kinds.
+	Holder string `json:"holder"`
+	// Lost marks an item the scene said was destroyed, spent or left behind.
+	Lost bool `json:"lost"`
+	// ObjectiveID and Status carry a proposed close: which quest, and to what.
+	ObjectiveID string `json:"objectiveId"`
+	Status      string `json:"status"`
+}
+
+// AcceptProposal turns a proposal into a real row, with whatever the player corrected.
+//
+// Named apart from the reader's AcceptInput: they are both "the player said yes to what an
+// agent suggested", and every service is in package main, so one of them has to say which.
+type AcceptProposal struct {
+	CampaignID string `json:"campaignId"`
+	ID         string `json:"id"`
+	// Name is the corrected name or title. Empty keeps what was proposed.
+	Name string `json:"name"`
+}
+
+// ProposalService is the review: what agents suggested, and what the player did about it.
+//
+// It is the only place a proposal becomes a row, and it writes the row FIRST and resolves the
+// proposal second — a resolve that lands with no row would lose the suggestion silently,
+// whereas a row with an unresolved proposal shows up again in the review and is dismissed in
+// one click.
+type ProposalService struct {
+	st *store.Store
+}
+
+// NewProposalService builds the service.
+func NewProposalService(st *store.Store) *ProposalService { return &ProposalService{st: st} }
+
+// View lists what is waiting.
+func (s *ProposalService) View(ctx context.Context, campaignID string) (ProposalView, error) {
+	pending, err := s.st.PendingProposals(ctx, campaignID)
+	if err != nil {
+		return ProposalView{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	out := ProposalView{Pending: make([]ProposalEntry, 0, len(pending))}
+	for _, p := range pending {
+		out.Pending = append(out.Pending, entryForProposal(p))
+	}
+	return out, nil
+}
+
+// Count is how many are waiting, for a badge. Its own method because the play screen wants the
+// number every turn and the payloads never.
+func (s *ProposalService) Count(ctx context.Context, campaignID string) (int, error) {
+	pending, err := s.st.PendingProposals(ctx, campaignID)
+	if err != nil {
+		return 0, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	return len(pending), nil
+}
+
+// Dismiss says no. The row is kept rather than deleted, so a model suggesting the same tavern
+// at every scene end is visibly doing that.
+func (s *ProposalService) Dismiss(ctx context.Context, campaignID, id string) error {
+	if err := s.st.ResolveProposal(ctx, campaignID, id, store.ProposalDismissed); err != nil {
+		return codedStorageErr(err)
+	}
+	return nil
+}
+
+// Accept turns a proposal into a real row.
+//
+// The name is revalidated even though it came from a validator, because the player may have
+// edited it — and an editable review whose edits skip validation is a validator with a hole
+// in it.
+//
+// A proposed close is the only kind that does not create anything: it changes an objective
+// the campaign already holds. Everything else is a new row that nothing but this call makes.
+func (s *ProposalService) Accept(ctx context.Context, in AcceptProposal) error {
+	p, err := s.st.Proposal(ctx, in.CampaignID, in.ID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	if p.Status != store.ProposalPending {
+		return apperr.New(apperr.CodeInvalidInput, "that has already been ruled on")
+	}
+	c, err := s.st.Campaign(ctx, in.CampaignID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	entry := entryForProposal(p)
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = entry.Name
+	}
+
+	switch p.Kind {
+	case store.ProposalPlace:
+		place := agents.ProposedPlaceName(name)
+		if place == "" {
+			return apperr.New(apperr.CodeInvalidInput, "that is not a place name")
+		}
+		if _, err := s.st.CreatePlace(ctx, in.CampaignID, store.NewPlace{
+			// Ephemeral: the story invented it, and nothing has committed to keeping it yet.
+			// Editing it in the Places tab is what promotes it, exactly as with a walk-on.
+			Name: place, Ephemeral: true, CreatedTurn: c.TurnCounter,
+		}); err != nil {
+			return apperr.Wrap(apperr.CodeInvalidInput, err)
+		}
+
+	case store.ProposalItem:
+		item := agents.ProposedItemName(name)
+		if item == "" {
+			return apperr.New(apperr.CodeInvalidInput, "that is not an item name")
+		}
+		holder, err := s.holderID(ctx, in.CampaignID, entry.Holder)
+		if err != nil {
+			return err
+		}
+		// No grant and a quantity of one. A model that decides an item is worth +1 has
+		// decided the difficulty of every future roll, so the mechanical half is left empty
+		// for the player to fill in on the sheet.
+		if _, err := s.st.CreateItem(ctx, in.CampaignID, store.NewItem{
+			OwnerID: holder, Name: item, Kind: store.ItemGear,
+			Qty: 1, CreatedTurn: c.TurnCounter,
+		}); err != nil {
+			return apperr.Wrap(apperr.CodeInvalidInput, err)
+		}
+
+	case store.ProposalObjective:
+		objective, err := s.st.Objective(ctx, in.CampaignID, entry.ObjectiveID)
+		if err != nil {
+			return codedStorageErr(err)
+		}
+		if entry.Status != store.GoalAchieved && entry.Status != store.GoalAbandoned {
+			return apperr.New(apperr.CodeInvalidInput, "an objective closes as achieved or abandoned")
+		}
+		objective.Status = entry.Status
+		if entry.Status == store.GoalAchieved {
+			objective.Progress = store.ProgressMax
+		}
+		if err := s.st.UpdateObjective(
+			ctx, in.CampaignID, objective, c.TurnCounter,
+			store.MovedByPlayer, "accepted the chronicler's "+entry.Status,
+		); err != nil {
+			return apperr.Wrap(apperr.CodeInvalidInput, err)
+		}
+
+	default:
+		return apperr.New(apperr.CodeInvalidInput, "nothing can accept that yet")
+	}
+
+	// Resolved AFTER the row exists. The other order loses the suggestion when the write
+	// fails; this one leaves it in the review, where one click clears it.
+	if err := s.st.ResolveProposal(ctx, in.CampaignID, in.ID, store.ProposalAccepted); err != nil {
+		return codedStorageErr(err)
+	}
+	return nil
+}
+
+// holderID resolves an item's holder by name, since the payload carries what the chronicler
+// was allowed to say rather than a store id.
+func (s *ProposalService) holderID(ctx context.Context, campaignID, name string) (string, error) {
+	if pc, err := s.st.PlayerCharacter(ctx, campaignID); err == nil && agents.SameName(pc.Name, name) {
+		return pc.ID, nil
+	}
+	npcs, err := s.st.NPCs(ctx, campaignID)
+	if err != nil {
+		return "", apperr.Wrap(apperr.CodeStorage, err)
+	}
+	for _, npc := range npcs {
+		if agents.SameName(npc.Name, name) {
+			return npc.ID, nil
+		}
+	}
+	// The holder was on the whitelist when the proposal was written and is not now — deleted
+	// between scene end and the review, or forgotten as a walk-on. Refused rather than given
+	// to somebody else.
+	return "", apperr.New(apperr.CodeNotFound, "nobody by that name is in the cast any more")
+}
+
+// entryForProposal unpacks a payload into the shape the panel renders.
+//
+// A payload that will not parse still produces an entry, with whatever fields survived. The
+// row exists and the player is entitled to dismiss it; refusing to render it would leave
+// something in the review that nothing could ever clear.
+func entryForProposal(p store.Proposal) ProposalEntry {
+	entry := ProposalEntry{
+		ID: p.ID, Kind: p.Kind, Source: p.Source, AtTurn: p.AtTurn, Reason: p.Reason,
+	}
+	var payload struct {
+		Name        string `json:"name"`
+		Title       string `json:"title"`
+		Holder      string `json:"holder"`
+		Lost        bool   `json:"lost"`
+		ObjectiveID string `json:"objectiveId"`
+		Status      string `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(p.Payload), &payload); err != nil {
+		return entry
+	}
+	entry.Name = payload.Name
+	if entry.Name == "" {
+		entry.Name = payload.Title
+	}
+	entry.Holder, entry.Lost = payload.Holder, payload.Lost
+	entry.ObjectiveID, entry.Status = payload.ObjectiveID, payload.Status
+	return entry
+}

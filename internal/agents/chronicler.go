@@ -15,14 +15,28 @@ import (
 // Positive classes and no whitespace rule, for the reasons set out in grammar.go. This is the
 // longest generation in the app, so compactness matters most here. Prose allows ordinary
 // punctuation and accented letters so a Spanish campaign can be summarised properly.
-const ChroniclerGrammar = `root ::= "{\"title\":" prose ",\"summary\":" prose ",\"facts\":" facts ",\"episodes\":" episodes ",\"updates\":" updates "}"
+// Three arrays were added at once rather than one per milestone, deliberately: this is the
+// longest generation in the app and the riskiest agent in it, so it earns ONE measurement
+// against endscene_live_test.go rather than three. If the pass regresses, `items` is the array
+// to drop — it is the one system with a good manual path.
+//
+// `places` reuses `names`, which means a place name is limited to the same class a character
+// name is: no accents. That is a pre-existing limit on this grammar rather than a new one, and
+// sharing the rule is worth more than a fourth prose class.
+const ChroniclerGrammar = `root ::= "{\"title\":" prose ",\"summary\":" prose ",\"facts\":" facts ",\"episodes\":" episodes ",\"updates\":" updates ",\"places\":" names ",\"items\":" items ",\"objectives\":" objs "}"
 facts    ::= "[" (fact ("," fact)*)? "]"
 fact     ::= "{\"text\":" prose ",\"witnesses\":" names ",\"salience\":" sal "}"
 episodes ::= "[" (episode ("," episode)*)? "]"
 episode  ::= "{\"entity\":" name ",\"text\":" prose ",\"salience\":" sal "}"
 updates  ::= "[" (update ("," update)*)? "]"
 update   ::= "{\"entity\":" name ",\"disposition_delta\":" delta ",\"reason\":" prose ",\"short_term_goal\":" prose ",\"goal_status\":" status "}"
+items    ::= "[" (item ("," item)*)? "]"
+item     ::= "{\"holder\":" name ",\"item\":" prose ",\"lost\":" bool "}"
+objs     ::= "[" (obj ("," obj)*)? "]"
+obj      ::= "{\"id\":" name ",\"move\":" mv ",\"status\":" status ",\"note\":" prose "}"
 names    ::= "[" (name ("," name)*)? "]"
+bool     ::= "true" | "false"
+mv       ::= "-1" | "0" | "1"
 status   ::= "\"active\"" | "\"blocked\"" | "\"achieved\"" | "\"abandoned\""
 delta    ::= "-2" | "-1" | "0" | "1" | "2"
 sal      ::= "1" | "2" | "3" | "4" | "5"
@@ -39,7 +53,27 @@ type ChronicleInput struct {
 	Present    []string
 	// Transcript is the scene, oldest first.
 	Transcript []Exchange
+	// KnownPlaces are the places the campaign already holds, so the chronicler proposes the
+	// tavern once rather than at every scene end that happens in it.
+	KnownPlaces []string
+	// Objectives are what the player is working on, offered as short handles exactly as the
+	// skill check offers its targets. A store id is a hex string a small model has no reason
+	// to reproduce accurately, and the grammar's name class would not permit one anyway.
+	Objectives []OpenObjective
 }
+
+// OpenObjective is one thing the player is working on, as the chronicler is shown it.
+type OpenObjective struct {
+	// ID is the store id, never sent to the model — the handle is what crosses.
+	ID       string
+	Title    string
+	Progress int
+}
+
+// objectiveHandle is the short label an objective is offered under, by position. A mirror of
+// handleFor, and separate so the two vocabularies cannot be confused for each other in a
+// prompt that contains both.
+func objectiveHandle(i int) string { return fmt.Sprintf("o%d", i+1) }
 
 // ChronicleFact is something that happened and who saw it.
 type ChronicleFact struct {
@@ -64,6 +98,34 @@ type ChronicleUpdate struct {
 	GoalStatus       string `json:"goal_status"`
 }
 
+// ChronicleItem is something changing hands, or being lost.
+//
+// No quantity and no grant, ever. A model that decides an item is worth +1 has decided the
+// difficulty of every future roll, unreviewably, and one that decides a purse holds forty
+// marks has done arithmetic across a transcript. Both are set by the player on accept.
+type ChronicleItem struct {
+	Holder string `json:"holder"`
+	Item   string `json:"item"`
+	Lost   bool   `json:"lost"`
+}
+
+// ChronicleObjectiveMove is a nudge to something the player is working on.
+type ChronicleObjectiveMove struct {
+	// Handle is what the model answered with; ID is what it resolved to. Kept apart so a
+	// handle matching nothing is visibly a rejection rather than an empty id nobody noticed.
+	Handle string `json:"id"`
+	ID     string `json:"-"`
+	// Move is -1, 0 or +1: one rung per scene at most, whatever was asked for.
+	Move   int    `json:"move"`
+	Status string `json:"status"`
+	Note   string `json:"note"`
+	// NeedsConfirming marks a close — achieved or abandoned. Completing a quest is the
+	// payload of the whole system, so it is downgraded to a proposal rather than applied:
+	// a model firing it unattended will fire it wrong, and unlike a disposition swing it is
+	// not reversible in the player's head.
+	NeedsConfirming bool `json:"-"`
+}
+
 // Chronicle is the extraction, after validation.
 type Chronicle struct {
 	// Title names the scene in the journal. Short by instruction and by force: a model asked
@@ -73,6 +135,16 @@ type Chronicle struct {
 	Facts    []ChronicleFact    `json:"facts"`
 	Episodes []ChronicleEpisode `json:"episodes"`
 	Updates  []ChronicleUpdate  `json:"updates"`
+	// Places, Items and Objectives are PROPOSALS, with one exception: an objective move that
+	// only nudges progress or marks something stuck is applied, because both are reversible
+	// in a click and neither is the payload of the system.
+	//
+	// Places are NAMES and nothing else. A description would be the model deciding what a
+	// place is like, which is a paragraph in every future prompt written by an agent nobody
+	// reviewed — the player writes that when they accept it.
+	Places     []string                 `json:"places"`
+	Items      []ChronicleItem          `json:"items"`
+	Objectives []ChronicleObjectiveMove `json:"objectives"`
 	// Raw is the model's unmodified reply, stored in the audit trail so a bad pass can be
 	// diagnosed against what was actually applied.
 	Raw string `json:"-"`
@@ -102,6 +174,15 @@ not everything that happened.
   present and actually saw or heard it. A character who was not there must not be listed.
 - "episodes": what a specific character will personally remember, in their own terms.
 - "updates": how a character's feelings or goals changed, if they did.
+- "places": somewhere the scene happened that is not already on the list of known places.
+  The name only, as it would be written on a sign. Leave it empty if nowhere new was named.
+- "items": things that changed hands or were lost. "holder" is who has it now, from the
+  character list; "lost" is true when it was destroyed, spent or left behind. Name the thing
+  as it would be said — "a rusted iron key" — and never its worth, its quantity or what it
+  does for whoever holds it.
+- "objectives": progress on what the player is working on, by the id in brackets. "move" is
+  -1, 0 or 1 and nothing else: one step per scene. Say "achieved" or "abandoned" only when the
+  scene truly settled it.
 
 Salience is 1 for a detail and 5 for something that changes everything.
 Only ever refer to characters by their exact name from the list given.
@@ -119,7 +200,12 @@ func (c *Chronicler) Extract(ctx context.Context, in ChronicleInput) (Chronicle,
 			{Role: kobold.RoleSystem, Content: c.systemPrompt(in)},
 			{Role: kobold.RoleUser, Content: renderTranscript(in.Transcript)},
 		},
-		MaxTokens: 700,
+		// Raised from 700 when the three proposal arrays were added. The old ceiling was set
+		// for five keys, and the failure mode of overrunning it is the worst one this agent
+		// has: the arrays are LAST in the root rule, so a truncated answer has already
+		// emitted the title, the summary and the facts — and then loses all of them, because
+		// unterminated JSON does not parse. closeJSON is the second half of that defence.
+		MaxTokens: 820,
 		// Low: this is bookkeeping, not storytelling.
 		Temperature: 0.2,
 		Grammar:     ChroniclerGrammar,
@@ -128,7 +214,7 @@ func (c *Chronicler) Extract(ctx context.Context, in ChronicleInput) (Chronicle,
 		return Chronicle{}, err
 	}
 
-	ch, err := parseChronicle(out, in.knownNames())
+	ch, err := parseChronicle(out, in)
 	if err != nil {
 		return Chronicle{}, apperr.New(apperr.CodeKoboldBadResponse, "chronicle unusable: %v", err)
 	}
@@ -146,13 +232,33 @@ func (in ChronicleInput) knownNames() map[string]string {
 	return known
 }
 
-// parseChronicle decodes and validates, dropping anything that names an unknown entity.
-func parseChronicle(out string, known map[string]string) (Chronicle, error) {
+// ParseChronicle decodes and validates, dropping anything that names an unknown entity.
+//
+// Exported so the tests use the same validation the live path does — this pass rewrites world
+// state unattended, and a second implementation of "what is allowed" would be the last place
+// anybody would look for a divergence.
+func ParseChronicle(out string, in ChronicleInput) (Chronicle, error) {
+	return parseChronicle(out, in)
+}
+
+func parseChronicle(out string, in ChronicleInput) (Chronicle, error) {
+	known := in.knownNames()
 	text := extractJSON(out)
 
 	var raw Chronicle
 	if err := json.Unmarshal([]byte(text), &raw); err != nil {
-		return Chronicle{}, fmt.Errorf("decoding: %w", err)
+		// A truncated answer is the expected shape of failure here, not an exotic one: this
+		// is the longest generation in the app and the proposal arrays sit at the end of it.
+		// Closing the brackets turns "the scene was not remembered at all" into "the last
+		// array is short", which is a far better trade for a pass that also carries the
+		// title, the summary and every fact.
+		repaired := closeJSON(text)
+		if repaired == text {
+			return Chronicle{}, fmt.Errorf("decoding: %w", err)
+		}
+		if err := json.Unmarshal([]byte(repaired), &raw); err != nil {
+			return Chronicle{}, fmt.Errorf("decoding: %w", err)
+		}
 	}
 	raw.Raw = out
 
@@ -224,7 +330,95 @@ func parseChronicle(out string, known map[string]string) (Chronicle, error) {
 		ch.Updates = append(ch.Updates, u)
 	}
 
+	parseProposals(&ch, raw, known, in)
 	return ch, nil
+}
+
+// parseProposals validates the three arrays that become proposals rather than rows.
+//
+// Split out from parseChronicle because it needs things that pass does not: the places the
+// campaign already holds, and the objective handles that were offered. Everything here is a
+// suggestion for a player to rule on, so a rejection costs nothing and is recorded.
+func parseProposals(ch *Chronicle, raw Chronicle, known map[string]string, in ChronicleInput) {
+	heldPlace := make(map[string]bool, len(in.KnownPlaces))
+	for _, p := range in.KnownPlaces {
+		heldPlace[strings.ToLower(strings.TrimSpace(p))] = true
+	}
+
+	for _, name := range raw.Places {
+		place := ProposedPlaceName(name)
+		if place == "" {
+			ch.Rejected = append(ch.Rejected, fmt.Sprintf("not a place name: %q", truncate(name)))
+			continue
+		}
+		if heldPlace[strings.ToLower(place)] {
+			continue // already on the map; proposing it again every scene is noise
+		}
+		// A place called Torvin is the model confusing a person for a room, which is exactly
+		// the mistake a scene full of people and one tavern invites.
+		if _, isPerson := known[strings.ToLower(place)]; isPerson {
+			ch.Rejected = append(ch.Rejected, fmt.Sprintf("%q is a character, not a place", place))
+			continue
+		}
+		heldPlace[strings.ToLower(place)] = true
+		ch.Places = append(ch.Places, place)
+	}
+
+	for _, item := range raw.Items {
+		name := ProposedItemName(item.Item)
+		if name == "" {
+			ch.Rejected = append(ch.Rejected, fmt.Sprintf("not an item name: %q", truncate(item.Item)))
+			continue
+		}
+		holder, ok := known[strings.ToLower(strings.TrimSpace(item.Holder))]
+		if !ok {
+			// The same whitelist witnesses are checked against. An item held by somebody who
+			// does not exist is an invented character arriving through a side door.
+			ch.Rejected = append(ch.Rejected,
+				fmt.Sprintf("unknown holder %q for item %q", item.Holder, truncate(name)))
+			continue
+		}
+		ch.Items = append(ch.Items, ChronicleItem{Holder: holder, Item: name, Lost: item.Lost})
+	}
+
+	byHandle := make(map[string]string, len(in.Objectives))
+	for i, o := range in.Objectives {
+		byHandle[objectiveHandle(i)] = o.ID
+	}
+	moved := map[string]bool{}
+	for _, o := range raw.Objectives {
+		id, ok := byHandle[strings.ToLower(strings.TrimSpace(o.Handle))]
+		if !ok {
+			// A handle matching nothing resolves to NONE, never to a guess. Advancing the
+			// wrong quest is worse than advancing none, because nobody would think to look.
+			ch.Rejected = append(ch.Rejected, fmt.Sprintf("unknown objective %q", o.Handle))
+			continue
+		}
+		if moved[id] {
+			ch.Rejected = append(ch.Rejected, fmt.Sprintf("objective %q moved twice", o.Handle))
+			continue
+		}
+		moved[id] = true
+
+		// One rung per scene, whatever was asked for. The grammar already says -1|0|1, but a
+		// grammar KoboldCpp cannot parse is discarded silently, so the cap is enforced here
+		// as well.
+		move := clamp(o.Move, -1, 1)
+		status := o.Status
+		switch status {
+		case "active", "blocked", "achieved", "abandoned":
+		default:
+			status = ""
+		}
+		needs := status == "achieved" || status == "abandoned"
+		if move == 0 && status == "" {
+			continue // nothing to say about it
+		}
+		ch.Objectives = append(ch.Objectives, ChronicleObjectiveMove{
+			Handle: o.Handle, ID: id, Move: move, Status: status,
+			Note: strings.TrimSpace(o.Note), NeedsConfirming: needs,
+		})
+	}
 }
 
 func (c *Chronicler) systemPrompt(in ChronicleInput) string {
@@ -234,10 +428,18 @@ func (c *Chronicler) systemPrompt(in ChronicleInput) string {
 	}
 	names = append(names, in.Present...)
 
+	objectives := make([]string, 0, len(in.Objectives))
+	for i, o := range in.Objectives {
+		objectives = append(objectives,
+			"- "+o.Title+" ["+objectiveHandle(i)+"] — "+ProgressWord(o.Progress))
+	}
+
 	return join(
 		chroniclerSystem,
 		section("World", in.Canon),
 		section("Characters", strings.Join(names, ", ")),
+		section("Places already known", strings.Join(in.KnownPlaces, ", ")),
+		section("What the player is working on", strings.Join(objectives, "\n")),
 		// The record is written in the campaign's language because everything downstream —
 		// digests, retrieval, summaries — reads it back in that language.
 		languageDirective(in.NarrativeLang),

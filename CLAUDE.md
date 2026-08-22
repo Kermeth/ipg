@@ -205,6 +205,34 @@ end with a plot checker validating it against canon; and the world advances off-
   Crow"). `ProposedPlaceName`, `ProposedItemName` and `ProposedObjectiveTitle` share only what
   they refuse. The failure they guard against is not a crash but a campaign slowly filling with
   a place called "none", an item called "the item" and an objective called "TBD".
+- **The chronicler proposes places, items and quest movement in ONE pass, and the arrays are
+  last.** Three systems emerged from play and none of them bought a call: the chronicler
+  already reads the whole transcript and already validates names against the cast, so
+  `places`, `items` and `objectives` were appended to a grammar that was already running.
+  Their position is the risk. Being last in the root rule, a truncated answer loses the title,
+  the summary and every fact ALONG WITH them — the failure is total rather than partial, which
+  is the opposite of how the rest of the chronicler degrades. Two defences, both needed:
+  `MaxTokens` went 700 → 820, and `agents.closeJSON` (`jsonrepair.go`) drops back to the last
+  point where a complete value had been written and closes what was open **at that point**,
+  not at the end of the input — `{"a":1,"b":[` opens a bracket the usable text has no room
+  for. It repairs truncation and nothing else: garbage comes back unchanged so the unmarshal
+  after it fails exactly as it would have, because a repair that invented valid JSON out of
+  nonsense would be far worse than a clean failure. **Still unmeasured**: the plan requires
+  `endscene_live_test.go` timed before and after, and `items` is the array to drop if it
+  regresses, being the one system with a good manual path.
+- **A nudge is applied and a close is proposed, and the asymmetry is the point.** An objective
+  `move` of ±1 lands immediately through `UpdateObjective` with `MovedByChronicler`, because it
+  is one clamped rung, it is logged in `objective_log` beside what was proposed, and it is
+  reversible in a click. `achieved` and `abandoned` are downgraded to a `proposals` row:
+  completing a quest is the payload of the whole system, a model firing it unattended will fire
+  it wrong, and unlike a disposition swing the player cannot undo it in their head. Objectives
+  are offered to the chronicler as handles (`o1`), exactly as the skill check offers entities as
+  `t1`, and a handle matching nothing resolves to none rather than to a ghost. A proposed item
+  arrives with **no grant and no quantity** — a model that decides an item is worth +1 has
+  decided the difficulty of every future roll — and a proposed place is created `ephemeral`,
+  promoted by editing it, exactly as a walk-on is. `ProposalService.Accept` writes the real row
+  FIRST and resolves the proposal second, so a refused write leaves the suggestion in the
+  review rather than consuming it.
 - **The skill check is offered the CAST, not the tag owners.** `resolveCheck` once built its
   list of possible targets by grouping `AllActiveTags` by owner, so an NPC with no tags yet
   never appeared — and `resolveOps` drops any op owned by `target` when there is no target.
@@ -481,7 +509,7 @@ implement Wails' optional `ServiceStartup(ctx, ServiceOptions) error` / `Service
 (see `pkg/application/services.go:98,118`): startup runs in registration order with a context
 live for the app's lifetime, shutdown in reverse.
 
-Twelve are registered, in this order — and the order is load-bearing twice over:
+Thirteen are registered, in this order — and the order is load-bearing twice over:
 
 | Service | File | Owns |
 |---|---|---|
@@ -496,6 +524,7 @@ Twelve are registered, in this order — and the order is load-bearing twice ove
 | ItemService | `itemservice.go` | what characters carry, and what it grants them |
 | ObjectiveService | `objectiveservice.go` | what the player is working on, and the log of what moved it |
 | FightService | `fightservice.go` | opening, correcting and closing a fight; rounds resolve inside a turn |
+| ProposalService | `proposalservice.go` | the shared review: what an agent suggested, and what a player accepted |
 | SessionService | `sessionservice.go` | the turn loop, retry, scene end, the journal |
 
 `CanonService` borrows `SettingsService` so token counts use the loaded model's own tokeniser,
@@ -554,7 +583,7 @@ agent receives means changing this table.
 | Opening | the same, plus the closed scene's summary and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room | the same three |
 | NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did |
 | Skill check | the actor's name and tags **as slugs**, the others present as short handles (`t1`) with their tags, the condition vocabulary, and the room's conditions **as slugs**, labelled as already counted | store ids, personas, digests, any **trait** slug — see the catalog split — a place's NAME or description (a referee offered a building will target it), and **the player's objectives**: a referee that knows the roll matters will decide it succeeds |
-| Chronicler | the scene's transcript and the cast's names **as a whitelist** | anything else; every entity it names is checked against that list |
+| Chronicler | the scene's transcript, the cast's names **as a whitelist**, the places already known by name, and the open objectives as handles (`o1`) with their progress in words | anything else; every entity it names is checked against that list, and every handle against that list |
 | Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
 | Reader | one card rendered at `ReaderBudget`, the traits already held, the **trait** vocabulary | the condition vocabulary, which would invite a permanent `wounded` |
 | Tick | one entity's goals and description, plus what was already tried | the player: `tickTargets` filters `kind='npc'`, pinned by a test |

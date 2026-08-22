@@ -495,5 +495,18 @@
   "condition.grazed": "grazed",
   "condition.wounded": "wounded",
   "condition.badly-wounded": "badly wounded",
-  "condition.down": "down"
+  "condition.down": "down",
+  "proposals.title": "The last scene suggested",
+  "proposals.hint": "Nothing here is real yet. Correct anything that is nearly right, then accept it — or say no and it stays a suggestion the log remembers.",
+  "proposals.name": "What to call it",
+  "proposals.accept": "Accept",
+  "proposals.dismiss": "No",
+  "proposals.lost": "lost",
+  "proposals.placeEffect": "Adds it to your places. Nothing about what it is like — you write that.",
+  "proposals.itemEffect": "Gives it to {holder}, with no mechanical effect until you set one.",
+  "proposals.objectiveEffect": "Marks it {status}.",
+  "proposalKind.place": "Place",
+  "proposalKind.item": "Item",
+  "proposalKind.objective": "Objective",
+  "proposalKind.fight": "Fight"
 }

@@ -4,6 +4,7 @@
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import Objectives from './Objectives.svelte';
+  import Proposals from './Proposals.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
@@ -11,8 +12,16 @@
   let errorCode = $state('');
   let loading = $state(true);
 
+  // Bumped when accepting a proposal changes something this tab shows.
+  let revision = $state(0);
+
+  function reload() {
+    revision += 1;
+  }
+
   $effect(() => {
     const id = campaignId;
+    void revision;
     void (async () => {
       loading = true;
       try {
@@ -38,6 +47,10 @@
     <h2>{t('journal.title')}</h2>
     <p>{t('journal.hint')}</p>
   </header>
+
+  <!-- What the last scene end suggested, waiting to be ruled on. Above everything else
+       because it is the only part of this tab that is asking the player a question. -->
+  <Proposals {campaignId} onChange={reload} />
 
   <!-- What the player is working on sits above what has already happened, because it is the
        half they act on. Both are the campaign's memory of itself. -->

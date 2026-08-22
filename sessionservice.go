@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -1298,11 +1299,30 @@ func (s *SessionService) chronicle(ctx context.Context, campaignID string, c sto
 		isNPC[n.ID] = true
 	}
 
+	// The map the campaign already holds, so the tavern is proposed once rather than at
+	// every scene end that happens in it.
+	knownPlaces := []string{}
+	if places, err := s.st.Places(ctx, campaignID); err == nil {
+		for _, p := range places {
+			knownPlaces = append(knownPlaces, p.Name)
+		}
+	}
+	// Open objectives only, offered as handles. A finished quest cannot be advanced and an
+	// abandoned one should not be.
+	open := []agents.OpenObjective{}
+	if objectives, err := s.st.OpenObjectives(ctx, campaignID, pc.ID); err == nil {
+		for _, o := range objectives {
+			open = append(open, agents.OpenObjective{ID: o.ID, Title: o.Title, Progress: o.Progress})
+		}
+	}
+
 	ch, err := agents.NewChronicler(client).Extract(ctx, agents.ChronicleInput{
 		NarrativeLang: c.NarrativeLang,
 		PlayerName:    pc.Name,
 		Present:       present,
 		Transcript:    transcript,
+		KnownPlaces:   knownPlaces,
+		Objectives:    open,
 	})
 	if err != nil {
 		// A pass that produced nothing is exactly the one worth diagnosing, so it is logged
@@ -1454,8 +1474,91 @@ func (s *SessionService) applyChronicle(
 		}
 	}
 
+	applied = append(applied, s.proposeFromChronicle(ctx, campaignID, c, ch)...)
+
 	for _, r := range ch.Rejected {
 		applied = append(applied, "REJECTED "+r)
+	}
+	return applied
+}
+
+// proposeFromChronicle turns the scene's places, items and objectives into things the player
+// can rule on.
+//
+// Nothing here creates a place or an item. They go to `proposals`, which is the whole point of
+// the spine: an agent writes a proposal and only a player turns one into a row. Objectives are
+// the one exception, and only halfway — a nudge to progress or a "stuck" is applied, because
+// both are reversible in a click, while achieved and abandoned are downgraded to proposals.
+func (s *SessionService) proposeFromChronicle(
+	ctx context.Context, campaignID string, c store.Campaign, ch agents.Chronicle,
+) []string {
+	var applied []string
+
+	propose := func(kind, payload, reason string) bool {
+		_, err := s.st.AddProposal(ctx, campaignID, store.NewProposal{
+			Kind: kind, Payload: payload, Source: store.SourceChronicler,
+			AtTurn: c.TurnCounter, Reason: reason,
+		})
+		return err == nil
+	}
+
+	for _, name := range ch.Places {
+		payload, err := json.Marshal(map[string]string{"name": name})
+		if err != nil {
+			continue
+		}
+		if propose(store.ProposalPlace, string(payload), "the scene happened here") {
+			applied = append(applied, "proposed place: "+name)
+		}
+	}
+
+	for _, item := range ch.Items {
+		payload, err := json.Marshal(map[string]any{
+			"name": item.Item, "holder": item.Holder, "lost": item.Lost,
+		})
+		if err != nil {
+			continue
+		}
+		reason := item.Holder + " has it now"
+		if item.Lost {
+			reason = item.Holder + " lost it"
+		}
+		if propose(store.ProposalItem, string(payload), reason) {
+			applied = append(applied, "proposed item: "+item.Item)
+		}
+	}
+
+	for _, move := range ch.Objectives {
+		objective, err := s.st.Objective(ctx, campaignID, move.ID)
+		if err != nil {
+			continue
+		}
+		if move.NeedsConfirming {
+			payload, err := json.Marshal(map[string]any{
+				"objectiveId": move.ID, "title": objective.Title, "status": move.Status,
+			})
+			if err != nil {
+				continue
+			}
+			if propose(store.ProposalObjective, string(payload), move.Note) {
+				applied = append(applied, "proposed "+move.Status+": "+objective.Title)
+			}
+			continue
+		}
+
+		proposed := fmt.Sprintf("move %+d status=%s", move.Move, move.Status)
+		objective.Progress += move.Move
+		if move.Status != "" {
+			objective.Status = move.Status
+		}
+		if move.Note != "" {
+			objective.NextStep = move.Note
+		}
+		if err := s.st.UpdateObjective(
+			ctx, campaignID, objective, c.TurnCounter, store.MovedByChronicler, proposed,
+		); err == nil {
+			applied = append(applied, "moved objective: "+objective.Title)
+		}
 	}
 	return applied
 }

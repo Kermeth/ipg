@@ -5,8 +5,11 @@ import (
 	"testing"
 )
 
-func knownCast() map[string]string {
-	return map[string]string{"aria": "Aria", "torvin": "Torvin", "barkeep": "Barkeep"}
+// The cast the chronicler is allowed to name. Built as a ChronicleInput rather than a bare
+// map because validation now needs more than the names: the places already on the map and the
+// objectives that were offered are part of what "allowed" means.
+func knownCast() ChronicleInput {
+	return ChronicleInput{PlayerName: "Aria", Present: []string{"Torvin", "Barkeep"}}
 }
 
 func TestParseChronicleHappyPath(t *testing.T) {
@@ -188,5 +191,163 @@ func TestRenderTranscriptLabelsSpeakers(t *testing.T) {
 	}
 	if renderTranscript(nil) == "" {
 		t.Error("an empty scene should still render something the model can answer about")
+	}
+}
+
+// The three arrays that became proposals rather than rows, all landing in one pass because
+// this is the longest generation in the app and earns one measurement rather than three.
+func proposalCast() ChronicleInput {
+	return ChronicleInput{
+		PlayerName:  "Aria",
+		Present:     []string{"Torvin", "Barkeep"},
+		KnownPlaces: []string{"The Drowned Crow"},
+		Objectives: []OpenObjective{
+			{ID: "obj_ledger", Title: "Recover the harbour ledger", Progress: 1},
+			{ID: "obj_forge", Title: "Buy back the forge", Progress: 0},
+		},
+	}
+}
+
+// A place the campaign already holds must not be proposed again at every scene end that
+// happens in it, and a character is not a room.
+func TestOnlyGenuinelyNewPlacesAreProposed(t *testing.T) {
+	raw := `{"summary":"x","facts":[],"episodes":[],"updates":[],
+	 "places":["the drowned crow","The Harbour Steps","Torvin","none",""],
+	 "items":[],"objectives":[]}`
+
+	ch, err := parseChronicle(raw, proposalCast())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ch.Places) != 1 || ch.Places[0] != "The Harbour Steps" {
+		t.Fatalf("places = %+v", ch.Places)
+	}
+	// The already-known one is skipped quietly; the other two are rejections worth recording.
+	if len(ch.Rejected) != 3 {
+		t.Errorf("rejections = %v", ch.Rejected)
+	}
+}
+
+// An item's holder goes through the same whitelist witnesses do: an item held by somebody who
+// does not exist is an invented character arriving through a side door.
+func TestAnItemNeedsAHolderWhoExists(t *testing.T) {
+	raw := `{"summary":"x","facts":[],"episodes":[],"updates":[],"places":[],
+	 "items":[{"holder":"Torvin","item":"a rusted iron key","lost":false},
+	          {"holder":"Gorlok the Unseen","item":"a black blade","lost":false},
+	          {"holder":"Aria","item":"the item","lost":true}],
+	 "objectives":[]}`
+
+	ch, err := parseChronicle(raw, proposalCast())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ch.Items) != 1 {
+		t.Fatalf("items = %+v", ch.Items)
+	}
+	// The article and the casing survive: an item IS a description, and "rusted iron key" is
+	// not what anybody says.
+	if ch.Items[0].Item != "a rusted iron key" || ch.Items[0].Holder != "Torvin" {
+		t.Errorf("item = %+v", ch.Items[0])
+	}
+	if len(ch.Rejected) != 2 {
+		t.Errorf("rejections = %v", ch.Rejected)
+	}
+}
+
+// Objectives are addressed by handle, and a handle matching nothing resolves to NONE rather
+// than to a guess: advancing the wrong quest is worse than advancing none, because nobody
+// would think to look.
+func TestAnObjectiveMoveNeedsAHandleThatResolves(t *testing.T) {
+	raw := `{"summary":"x","facts":[],"episodes":[],"updates":[],"places":[],"items":[],
+	 "objectives":[{"id":"o1","move":1,"status":"active","note":"the clerk talked"},
+	               {"id":"o9","move":1,"status":"active","note":"nobody"},
+	               {"id":"o1","move":1,"status":"active","note":"again"}]}`
+
+	ch, err := parseChronicle(raw, proposalCast())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ch.Objectives) != 1 {
+		t.Fatalf("objectives = %+v", ch.Objectives)
+	}
+	if ch.Objectives[0].ID != "obj_ledger" || ch.Objectives[0].Move != 1 {
+		t.Errorf("objective = %+v", ch.Objectives[0])
+	}
+	// One unknown handle, and one attempt to move the same quest twice in a scene.
+	if len(ch.Rejected) != 2 {
+		t.Errorf("rejections = %v", ch.Rejected)
+	}
+}
+
+// Completing a quest is the payload of the whole system, so it is downgraded to a proposal
+// rather than applied: a model firing it unattended will fire it wrong, and unlike a
+// disposition swing it is not reversible in the player's head. Nudging progress and marking
+// something stuck are both reversible in a click, and are applied.
+func TestClosingAnObjectiveIsDowngradedToAProposal(t *testing.T) {
+	raw := `{"summary":"x","facts":[],"episodes":[],"updates":[],"places":[],"items":[],
+	 "objectives":[{"id":"o1","move":1,"status":"achieved","note":"they got it"},
+	               {"id":"o2","move":0,"status":"blocked","note":"the guild refused"}]}`
+
+	ch, err := parseChronicle(raw, proposalCast())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ch.Objectives) != 2 {
+		t.Fatalf("objectives = %+v", ch.Objectives)
+	}
+	if !ch.Objectives[0].NeedsConfirming {
+		t.Error("an achieved quest was going to be applied unattended")
+	}
+	if ch.Objectives[1].NeedsConfirming {
+		t.Error("marking something stuck needs no confirmation — it is a click to undo")
+	}
+}
+
+// The grammar says -1|0|1, but a grammar KoboldCpp cannot parse is discarded silently and
+// generation proceeds completely unconstrained. The cap is enforced here as well.
+func TestAnObjectiveMovesOneRungPerSceneAtMost(t *testing.T) {
+	raw := `{"summary":"x","facts":[],"episodes":[],"updates":[],"places":[],"items":[],
+	 "objectives":[{"id":"o1","move":99,"status":"active","note":""},
+	               {"id":"o2","move":-99,"status":"active","note":""}]}`
+
+	ch, _ := parseChronicle(raw, proposalCast())
+	if len(ch.Objectives) != 2 {
+		t.Fatalf("%+v", ch.Objectives)
+	}
+	if ch.Objectives[0].Move != 1 || ch.Objectives[1].Move != -1 {
+		t.Errorf("moves not capped: %+v", ch.Objectives)
+	}
+}
+
+// Every scene that adds nothing must cost nothing: three empty arrays are the ordinary case,
+// and a pass that invented a place every time would fill the review with noise.
+func TestASceneThatChangesNothingProposesNothing(t *testing.T) {
+	raw := `{"summary":"They talked.","facts":[],"episodes":[],"updates":[],
+	 "places":[],"items":[],"objectives":[{"id":"o1","move":0,"status":"","note":"no change"}]}`
+
+	ch, err := parseChronicle(raw, proposalCast())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ch.Places) != 0 || len(ch.Items) != 0 || len(ch.Objectives) != 0 {
+		t.Errorf("something was proposed for a quiet scene: %+v", ch)
+	}
+	if len(ch.Rejected) != 0 {
+		t.Errorf("a no-op was recorded as a rejection: %v", ch.Rejected)
+	}
+}
+
+// The chronicler is offered objectives as handles for the reason the skill check offers
+// targets as handles: a store id is a hex string a small model has no reason to reproduce, and
+// the grammar's name class would not permit one anyway.
+func TestTheChroniclerSeesObjectivesAsHandlesAndPlacesItKnows(t *testing.T) {
+	sys := (&Chronicler{}).systemPrompt(proposalCast())
+	for _, want := range []string{"[o1]", "[o2]", "Recover the harbour ledger", "underway", "The Drowned Crow"} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("prompt missing %q:\n%s", want, sys)
+		}
+	}
+	if strings.Contains(sys, "obj_ledger") {
+		t.Error("a store id reached the chronicler")
 	}
 }

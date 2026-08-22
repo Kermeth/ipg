@@ -10,6 +10,7 @@ import * as ItemService from "./itemservice.js";
 import * as ObjectiveService from "./objectiveservice.js";
 import * as PlaceService from "./placeservice.js";
 import * as PortraitService from "./portraitservice.js";
+import * as ProposalService from "./proposalservice.js";
 import * as SessionService from "./sessionservice.js";
 import * as SettingsService from "./settingsservice.js";
 import * as ThemeService from "./themeservice.js";
@@ -23,6 +24,7 @@ export {
     ObjectiveService,
     PlaceService,
     PortraitService,
+    ProposalService,
     SessionService,
     SettingsService,
     ThemeService
@@ -30,6 +32,7 @@ export {
 
 export type {
     AcceptInput,
+    AcceptProposal,
     Accepted,
     CanonView,
     CastEntry,
@@ -56,6 +59,8 @@ export type {
     PlaceLinkInput,
     PlaceView,
     PlayView,
+    ProposalEntry,
+    ProposalView,
     Proposals,
     SceneRecord,
     SceneReport,
