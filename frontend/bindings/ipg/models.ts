@@ -191,6 +191,15 @@ export interface ConnectionStatus {
 }
 
 /**
+ * GrantOption is one thing an item may give its owner.
+ */
+export interface GrantOption {
+    "slug": string;
+    "label": string;
+    "polarity": number;
+}
+
+/**
  * ImportedCard is a card read from a file, as a draft. Nothing is stored.
  */
 export interface ImportedCard {
@@ -223,6 +232,58 @@ export interface InferInput {
     "name": string;
     "kind": string;
     "card": store$0.Card;
+}
+
+/**
+ * InventoryView is what one character's gear panel renders.
+ */
+export interface InventoryView {
+    "items": store$0.Item[] | null;
+
+    /**
+     * Granted is what those items are currently giving their owner — derived, never stored,
+     * and shown as its own list rather than mixed into the sheet's conditions. A granted tag
+     * cannot be cleared on its own: the way to lose it is to drop the thing.
+     */
+    "granted": rules$0.Tag[] | null;
+
+    /**
+     * Kinds and Grants come from Go so the UI keeps no copy of either vocabulary.
+     */
+    "kinds": string[] | null;
+
+    /**
+     * Grants is the CONDITION catalog, with each entry's polarity and its label in the
+     * campaign's language.
+     * 
+     * A grant may only be something the catalog already knows: a modifier applies to every
+     * roll for as long as the thing is carried, and an invented one is a difficulty nobody
+     * agreed on that never expires. The labels travel with it rather than being duplicated
+     * into the i18n catalogs, because the tag catalog is the authority on what a condition is
+     * called and two copies of that would eventually disagree.
+     */
+    "grants": GrantOption[] | null;
+}
+
+/**
+ * ItemInput creates or edits an item.
+ * 
+ * No polarity field anywhere. The catalog supplies it from the slug, exactly as it does for a
+ * condition a model proposes — a grant whose strength was typed in by whoever added the row
+ * is the difficulty of every future roll, set by nobody in particular.
+ */
+export interface ItemInput {
+    "campaignId": string;
+    "id": string;
+    "ownerId": string;
+    "name": string;
+    "kind": string;
+    "qty": number;
+    "equipped": boolean;
+    "grantsSlug": string;
+    "emptySlug": string;
+    "needsEquipped": boolean;
+    "notes": string;
 }
 
 /**

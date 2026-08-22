@@ -8,6 +8,7 @@
   import { codeOf } from './errors';
   import PortraitPicker from './PortraitPicker.svelte';
   import CharacterCard from './CharacterCard.svelte';
+  import Inventory from './Inventory.svelte';
 
   let { campaignId, onBack }: { campaignId: string; onBack: () => void } = $props();
 
@@ -305,6 +306,12 @@
         <button type="submit" disabled={busy || !newTrait.trim()}>{t('sheet.addTrait')}</button>
       </form>
     </div>
+
+    <!-- Gear sits between what a character IS and what has happened to them, which is where
+         it belongs: an item's mechanical arm is derived at read time, so what it grants is
+         shown against the thing rather than in a conditions list with a clear button that
+         could not work. -->
+    <Inventory {campaignId} ownerId={sheet.character.id} />
 
     {#if conditions.length > 0}
       <div class="card">

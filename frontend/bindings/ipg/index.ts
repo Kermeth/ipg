@@ -5,6 +5,7 @@ import * as CampaignService from "./campaignservice.js";
 import * as CanonService from "./canonservice.js";
 import * as CastService from "./castservice.js";
 import * as CharacterService from "./characterservice.js";
+import * as ItemService from "./itemservice.js";
 import * as PlaceService from "./placeservice.js";
 import * as PortraitService from "./portraitservice.js";
 import * as SessionService from "./sessionservice.js";
@@ -15,6 +16,7 @@ export {
     CanonService,
     CastService,
     CharacterService,
+    ItemService,
     PlaceService,
     PortraitService,
     SessionService,
@@ -31,8 +33,11 @@ export type {
     CastView,
     ConnectionState,
     ConnectionStatus,
+    GrantOption,
     ImportedCard,
     InferInput,
+    InventoryView,
+    ItemInput,
     NPCInput,
     PaletteSet,
     PlaceConditionInput,

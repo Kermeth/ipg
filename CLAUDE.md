@@ -64,6 +64,32 @@ end with a plot checker validating it against canon; and the world advances off-
   and an unreachable model must not quietly empty the cast. `agents.ProposedName` is the only
   thing between free text and a permanent row — it strips articles so "the bandit" and
   "Bandit" are one character, and refuses descriptions, placeholders and non-names.
+- **An item's mechanical arm is a DERIVED tag, composed at read time and never written.** The
+  reason is two lines of `001_init.sql`: `idx_tags_active_unique` allows one active `armed` per
+  owner, and `AddTag` returns the existing row for a duplicate rather than erroring — so two
+  swords writing tags would share one, and dropping the first would retire the tag the second
+  was relying on. A wrong modifier on every roll afterwards, with nothing in the data to show
+  where it went. `store.GrantedTags` composes them, `EffectiveTags` is written-plus-granted
+  with a **written tag winning** (a wound somebody rolled for is a fact about them), and
+  `AllEffectiveTags` does the whole cast in two queries for the three callers that want
+  everyone at once. Five call sites read effective rather than active: the actor and the
+  target list in `resolveCheck`, `buildInput`, `openScene`, and the play screen's rail. The
+  **character sheet deliberately does not** — a granted tag cannot be cleared on its own, so
+  listing one beside a "clear this condition" button offers an action that cannot work; the
+  sheet shows what an item grants against the item. `internal/rules` never learns the word
+  "item". `GrantedTags` also suppresses anything with `needs_equipped` while `disarmed` is on
+  the owner: keyed on that flag rather than on a notion of "weapon", because the schema has no
+  such notion and a signet ring goes on working when the sword is on the floor.
+- **A grant comes from the condition catalog or it is not a grant.** `normalizeGrant` resolves
+  the slug through `rules.Canonical` and takes the polarity from there; an invented slug is
+  dropped, not kept. Unlike a condition a missed roll writes, which expires, a grant applies to
+  every roll for as long as the thing is carried — so a strength nobody agreed on is the
+  difficulty of the rest of the campaign, set by whoever happened to type the row. **No unique
+  index on `(owner_id, slug)`**: two daggers are two rows, because they are two things and are
+  dropped separately. Resources fall out of the same row — the grant applies while `qty > 0`
+  and `empty_slug` applies at zero, so one `rations` row with `empty_slug: exhausted` is supply
+  pressure with nothing new invented. Money is `kind='money'` with grants forced empty: it buys
+  things, it does not modify rolls.
 - **A place's conditions are a THIRD catalog, and campaign scope is the whole reason.** Tag
   expiry is campaign-wide and scope-driven: `ExpireBoundary` retires every scene-scoped tag in
   the campaign when *any* scene ends, and `ExpireExchange` clears every exchange-scoped one
@@ -389,7 +415,7 @@ implement Wails' optional `ServiceStartup(ctx, ServiceOptions) error` / `Service
 (see `pkg/application/services.go:98,118`): startup runs in registration order with a context
 live for the app's lifetime, shutdown in reverse.
 
-Nine are registered, in this order — and the order is load-bearing twice over:
+Ten are registered, in this order — and the order is load-bearing twice over:
 
 | Service | File | Owns |
 |---|---|---|
@@ -401,6 +427,7 @@ Nine are registered, in this order — and the order is load-bearing twice over:
 | PortraitService | `portraitservice.go` | portrait upload and normalisation |
 | ThemeService | `themeservice.go` | transcript palettes, validated again on the way out of storage |
 | PlaceService | `placeservice.go` | places, their conditions and links, and travel |
+| ItemService | `itemservice.go` | what characters carry, and what it grants them |
 | SessionService | `sessionservice.go` | the turn loop, retry, scene end, the journal |
 
 `CanonService` borrows `SettingsService` so token counts use the loaded model's own tokeniser,

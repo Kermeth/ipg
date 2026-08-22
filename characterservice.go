@@ -479,6 +479,12 @@ func (s *CharacterService) owned(ctx context.Context, campaignID, characterID st
 	return ch, nil
 }
 
+// tagsFor is what the SHEET shows in its tag lists: written tags only.
+//
+// Deliberately not EffectiveTags, which is what the engine reads. A granted tag is derived
+// from an item and cannot be cleared on its own, so putting one in a list beside a "clear this
+// condition" button would offer an action that cannot work. The sheet shows what an item
+// grants against the item instead, where the way to remove it is to drop the thing.
 func (s *CharacterService) tagsFor(ctx context.Context, campaignID, ownerID string) ([]rules.Tag, error) {
 	tags, err := s.st.ActiveTags(ctx, campaignID, ownerID)
 	if err != nil {

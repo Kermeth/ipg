@@ -7,6 +7,7 @@ export type {
     Character,
     Contradiction,
     Faction,
+    Item,
     NPCState,
     NewCampaign,
     Place,

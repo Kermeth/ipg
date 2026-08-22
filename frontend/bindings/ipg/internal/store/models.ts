@@ -117,6 +117,31 @@ export interface Faction {
 }
 
 /**
+ * Item is a thing somebody is carrying.
+ * 
+ * GrantsSlug is the mechanical arm, and it is never written into `tags` — see GrantedTags and
+ * migration 013 for why. EmptySlug is what running out gives you, which is how a supply
+ * becomes pressure without a second concept.
+ */
+export interface Item {
+    "id": string;
+    "campaignId": string;
+    "ownerId": string;
+    "name": string;
+    "slug": string;
+    "kind": string;
+    "qty": number;
+    "equipped": boolean;
+    "grantsSlug": string;
+    "grantsPolarity": number;
+    "emptySlug": string;
+    "emptyPolarity": number;
+    "needsEquipped": boolean;
+    "notes": string;
+    "createdTurn": number;
+}
+
+/**
  * NPCState is what an NPC wants and how they feel about the player.
  * 
  * Goals are a state machine rather than prose: a long-term drive that rarely changes, plus a

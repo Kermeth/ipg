@@ -282,14 +282,13 @@ const RailLimit = 8
 // Best-effort: a cast that fails to load costs faces and the ability to address someone by
 // clicking them, which must never be enough to stop the transcript rendering.
 func (s *SessionService) castOf(ctx context.Context, campaignID string, turns []store.Turn) []CastEntry {
-	// One query for every tag in the campaign rather than one per character: the rail wants
-	// all of them, and the cast is small enough that the grouping costs less than the round
-	// trips would.
-	byOwner := map[string][]rules.Tag{}
-	if all, err := s.st.AllActiveTags(ctx, campaignID); err == nil {
-		for _, t := range all {
-			byOwner[t.OwnerID] = append(byOwner[t.OwnerID], t)
-		}
+	// Two queries for the whole campaign rather than two per character: the rail wants
+	// everyone, and the cast is small enough that the grouping costs less than the round
+	// trips would. Effective, not just written — a sword on the sheet and no `armed` beside
+	// it would be a rail that disagrees with the dice.
+	byOwner, err := s.st.AllEffectiveTags(ctx, campaignID)
+	if err != nil {
+		byOwner = map[string][]rules.Tag{}
 	}
 	here := map[string]bool{}
 	for _, npc := range s.presentIn(ctx, campaignID, turns, RailLimit) {
@@ -642,7 +641,9 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 	if err != nil {
 		return turnContext{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	tags, err := s.st.ActiveTags(ctx, campaignID, pc.ID)
+	// Effective: what is written on them plus what their gear grants. An item's mechanical
+	// arm is derived at read time and never stored, so this is the only place it exists.
+	tags, err := s.st.EffectiveTags(ctx, campaignID, pc.ID)
 	if err != nil {
 		return turnContext{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
@@ -1045,7 +1046,7 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 	if err != nil {
 		return apperr.Wrap(apperr.CodeStorage, err)
 	}
-	tags, err := s.st.ActiveTags(ctx, campaignID, pc.ID)
+	tags, err := s.st.EffectiveTags(ctx, campaignID, pc.ID)
 	if err != nil {
 		return apperr.Wrap(apperr.CodeStorage, err)
 	}
@@ -1093,11 +1094,9 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 	// lost: the transcript has just been cleared, so nothing else in the prompt remembers that
 	// the smith was bleeding when the last scene ended.
 	npcs, _ := s.st.NPCs(ctx, campaignID)
-	byOwner := map[string][]rules.Tag{}
-	if all, err := s.st.AllActiveTags(ctx, campaignID); err == nil {
-		for _, t := range all {
-			byOwner[t.OwnerID] = append(byOwner[t.OwnerID], t)
-		}
+	byOwner, err := s.st.AllEffectiveTags(ctx, campaignID)
+	if err != nil {
+		byOwner = map[string][]rules.Tag{}
 	}
 	present := make([]agents.Presence, 0, len(npcs))
 	for _, n := range npcs {
@@ -1448,23 +1447,18 @@ func (s *SessionService) resolveCheck(
 		return checkResult{}, apperr.New(apperr.CodeNoModel, "no model")
 	}
 
-	actorTags, err := s.st.ActiveTags(ctx, campaignID, pc.ID)
+	actorTags, err := s.st.EffectiveTags(ctx, campaignID, pc.ID)
 	if err != nil {
 		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	all, err := s.st.AllActiveTags(ctx, campaignID)
+	// Everything in the campaign that is not the player character is a potential target, and
+	// everyone's gear counts: an armoured bandit is harder to hit whether the armour is a tag
+	// somebody wrote or a coat they are wearing.
+	byOwner, err := s.st.AllEffectiveTags(ctx, campaignID)
 	if err != nil {
 		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-
-	// Everything in the campaign that is not the player character is a potential target.
-	byOwner := map[string][]rules.Tag{}
-	for _, t := range all {
-		if t.OwnerID == pc.ID {
-			continue
-		}
-		byOwner[t.OwnerID] = append(byOwner[t.OwnerID], t)
-	}
+	delete(byOwner, pc.ID)
 	// The cast, not the tag owners. Building this list from tags meant an NPC who had none
 	// yet never appeared as a possible target — and an op owned by "target" is rejected when
 	// there is no target, so a bandit could never take their FIRST wound. Every attack on
@@ -1660,7 +1654,7 @@ func (s *SessionService) npcInput(
 	if err != nil {
 		return agents.NPCInput{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	tags, err := s.st.ActiveTags(ctx, campaignID, npc.ID)
+	tags, err := s.st.EffectiveTags(ctx, campaignID, npc.ID)
 	if err != nil {
 		return agents.NPCInput{}, apperr.Wrap(apperr.CodeStorage, err)
 	}

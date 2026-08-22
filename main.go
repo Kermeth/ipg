@@ -59,6 +59,9 @@ func main() {
 	// Places borrow the queue set only to refuse travel mid-turn: travel writes a line into
 	// the transcript a turn in flight is already reading. No model call of its own.
 	places := NewPlaceService(st, queues)
+	// Items never call a model: an item's mechanical arm is derived from the row at read
+	// time, so nothing here needs the queue.
+	items := NewItemService(st)
 	play := NewSessionService(st, settings, queues)
 
 	app := application.New(application.Options{
@@ -73,6 +76,7 @@ func main() {
 			application.NewService(portraits),
 			application.NewService(themes),
 			application.NewService(places),
+			application.NewService(items),
 			application.NewService(play),
 		},
 		Assets: application.AssetOptions{
