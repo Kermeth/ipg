@@ -45,8 +45,16 @@ type DirectorInput struct {
 	// Pressures is the same block the Narrator gets: who is here and what they want. It is the
 	// raw material for most of the moves, so choosing without it produces generic beats.
 	Pressures string
-	// Present are the names a move may be aimed at.
+	// Present are the names a move may be aimed at, and the names one of whom may answer.
 	Present []string
+	// MayVoice is whether anyone is allowed to answer aloud this beat at all.
+	//
+	// Go's decision, not the model's, and the same shape as AllowedMoves: a spontaneous reply
+	// is a second generation on a sequential server, so how OFTEN one may happen is a budget
+	// and a pacing rule rather than a judgement about this sentence. False also drops the
+	// speaker question out of the prompt entirely, because a question whose only correct
+	// answer is "nobody" is a question a small model will answer wrongly.
+	MayVoice bool
 	// Band is the outcome key this beat follows: "miss", "partial", "full", or "none".
 	Band string
 	// Outcome is the roll readout, when there was one.
@@ -68,6 +76,18 @@ type Beat struct {
 	Move string `json:"move"`
 	// Target is who the move is aimed at, empty when it is aimed at the situation.
 	Target string `json:"target"`
+	// Speaker is the one person who answers the player out loud this beat, empty when nobody
+	// does — which is most beats, and must stay most beats.
+	//
+	// A separate field rather than a reuse of Target, because the two genuinely differ: a move
+	// can land on a locked door while the woman beside it is the one who has something to say,
+	// and a move can land on someone who says nothing at all. Reusing Target would have made
+	// every aimed beat a talking beat.
+	//
+	// It costs nothing to ask. The Director is already one grammar-constrained call of a few
+	// dozen tokens with the pressures and the cast in front of it, which is exactly the
+	// context this question needs; the alternative was a call of its own for one name.
+	Speaker string `json:"speaker"`
 }
 
 // Choose picks the beat.
@@ -88,7 +108,7 @@ func (d *Director) Choose(ctx context.Context, in DirectorInput, allowed []strin
 		},
 		MaxTokens:   d.MaxTokens,
 		Temperature: d.Temperature,
-		Grammar:     DirectorGrammar(allowed),
+		Grammar:     DirectorGrammar(allowed, in.MayVoice),
 	})
 	if err != nil {
 		return fallback, err
@@ -109,6 +129,22 @@ func (d *Director) Choose(ctx context.Context, in DirectorInput, allowed []strin
 	parsed.Target = strings.TrimSpace(parsed.Target)
 	if parsed.Target != "" && !containsFold(in.Present, parsed.Target) {
 		parsed.Target = ""
+	}
+	// The speaker is held to the same rule, harder. A target nobody matches costs a beat its
+	// aim; a SPEAKER nobody matches would be a second model call generating a digest for a
+	// person who does not exist, and a row in the transcript signed by them. Unlike the
+	// router's npc_talk, an invented name here is not promoted to a walk-on: nobody asked for
+	// this line, so an unusable name means the beat simply has no answer in it.
+	parsed.Speaker = strings.TrimSpace(parsed.Speaker)
+	if !in.MayVoice || !containsFold(in.Present, parsed.Speaker) {
+		parsed.Speaker = ""
+	}
+	// A voiced move with nobody to voice it cannot be made by anyone — see Move.Voiced. The
+	// grammar should already have made this unreachable, since WorldMoves narrows the set
+	// whenever nobody may answer; it is caught here because a grammar KoboldCpp cannot parse
+	// is discarded silently, and because the Director may name nobody even when it could have.
+	if parsed.Speaker == "" && VoicedMove(parsed.Move) {
+		return Beat{Move: FallbackMove(WorldMoves(allowed), in.Seed, in.Turn), Target: parsed.Target}, nil
 	}
 	return parsed, nil
 }
@@ -151,12 +187,35 @@ func (d *Director) systemPrompt(in DirectorInput, allowed []string) string {
 		directorSystem,
 		section("Moves you may make", strings.TrimRight(moves.String(), "\n")),
 		section("Who is here", presentList(in.Present, in.CharacterName)),
+		section("Who answers out loud", speakerQuestion(in)),
 		section("What they want", in.Pressures),
 		section("What just happened", outcome),
 		section("Recent beats", recent),
 		// No language directive: the answer is a slug and a name, both of which stay in the
 		// language the cast is stored in whatever the campaign narrates in.
 	)
+}
+
+// speakerQuestion asks for the one person who answers aloud, and spends most of its words
+// arguing for nobody.
+//
+// The bias has to be pushed hard in that direction. A model asked "who speaks?" with four
+// names in front of it picks one every single time, and a cast that comments on everything the
+// player does is both a second five-second generation per turn and a world of people who
+// cannot keep quiet. Speech is for when somebody has a reason: they were addressed, they were
+// hurt, they want something that is walking away.
+//
+// It renders to nothing when Go has already decided nobody may answer, so the question is
+// absent rather than asked-and-refused; see DirectorInput.MayVoice.
+func speakerQuestion(in DirectorInput) string {
+	if !in.MayVoice || len(in.Present) == 0 {
+		return ""
+	}
+	return "Usually nobody: leave speaker empty. " + in.CharacterName +
+		" is not owed an answer, and people who comment on everything are not people.\n" +
+		"Name one of " + strings.Join(in.Present, ", ") + " as speaker ONLY if they have a " +
+		"reason to open their mouth right now — they were spoken to, something was just done " +
+		"to them, or what they want is about to walk out of the room."
 }
 
 // presentList names who a move may be aimed at, and says plainly that it may be aimed at
@@ -190,7 +249,11 @@ func knownRecent(recent []string) []string {
 //
 // Compact, no whitespace rule, positive classes only — see grammar.go for why all three
 // matter.
-func DirectorGrammar(allowed []string) string {
+// The speaker field is omitted entirely when nobody may answer, rather than being present and
+// required to be empty. An unemittable field is the same guarantee as an unemittable move, and
+// it keeps the answer as short as it was before this question existed on the turns — the great
+// majority — where the question does not apply.
+func DirectorGrammar(allowed []string, mayVoice bool) string {
 	if len(allowed) == 0 {
 		return ""
 	}
@@ -198,7 +261,11 @@ func DirectorGrammar(allowed []string) string {
 	for _, slug := range allowed {
 		quoted = append(quoted, `"`+slug+`"`)
 	}
-	return `root ::= "{\"move\":\"" move "\",\"target\":\"" name "\"}"
+	root := `root ::= "{\"move\":\"" move "\",\"target\":\"" name "\"}"`
+	if mayVoice {
+		root = `root ::= "{\"move\":\"" move "\",\"target\":\"" name "\",\"speaker\":\"" name "\"}"`
+	}
+	return root + `
 move ::= ` + strings.Join(quoted, " | ") + `
 name ::= [a-zA-Z0-9- ]*`
 }

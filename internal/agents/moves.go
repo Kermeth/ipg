@@ -32,6 +32,17 @@ type Move struct {
 	// Hard marks a move that costs the player something. Hard moves are reserved for a miss,
 	// or for a world that has been patient for several beats — never handed out freely.
 	Hard bool
+	// Voiced marks a move that only a PERSON can make. Once the Narrator stopped writing
+	// dialogue (see castRule) two entries in this catalog became unmakeable by it: an offer
+	// with a price is a thing somebody says, and putting someone in a spot in the open is a
+	// thing somebody does to them. Handed to a Narrator forbidden from both, they produce
+	// either a broken rule or a beat that gestures at an offer nobody made.
+	//
+	// So the move goes to whoever can enact it: a voiced move is given to the character who
+	// answers this beat, as their instruction, and the Narrator gets none. Which is also why
+	// a voiced move must never be allowed on a beat where nobody is going to speak — see
+	// WorldMoves.
+	Voiced bool
 	// Bands are the outcomes this move may follow: "miss", "partial", "full", or "none" for a
 	// turn with no dice in it.
 	Bands []string
@@ -41,6 +52,7 @@ type moveEntry struct {
 	Label    string   `json:"label"`
 	Gloss    string   `json:"gloss"`
 	Hardness string   `json:"hardness"`
+	Voice    string   `json:"voice"`
 	Bands    []string `json:"bands"`
 }
 
@@ -58,6 +70,12 @@ func loadMoves() map[string]Move {
 		if e.Hardness != "hard" && e.Hardness != "soft" {
 			panic(fmt.Sprintf("moves: %s has hardness %q", slug, e.Hardness))
 		}
+		// Explicit, like hardness, and for the same reason: a missing field defaulting to
+		// "world" would quietly hand the Narrator a move it is forbidden to make, and the
+		// symptom would be one flat beat rather than an error.
+		if e.Voice != "world" && e.Voice != "person" {
+			panic(fmt.Sprintf("moves: %s has voice %q", slug, e.Voice))
+		}
 		if len(e.Bands) == 0 {
 			panic(fmt.Sprintf("moves: %s is available for no band at all", slug))
 		}
@@ -68,7 +86,7 @@ func loadMoves() map[string]Move {
 		}
 		out[slug] = Move{
 			Slug: slug, Label: e.Label, Gloss: e.Gloss,
-			Hard: e.Hardness == "hard", Bands: e.Bands,
+			Hard: e.Hardness == "hard", Voiced: e.Voice == "person", Bands: e.Bands,
 		}
 	}
 	return out
@@ -174,6 +192,39 @@ func AllowedMoves(band string, recent []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// WorldMoves narrows an allowed set to the moves the Narrator can make on its own.
+//
+// A second Go-side gate on the Director's grammar, and it belongs beside AllowedMoves for the
+// same reason that one does: whether the world MAY press with a person's mouth is a decision
+// about this turn's shape, and a model asked to notice that nobody is going to speak will not.
+// A voiced move offered on a beat with no responder is a beat that cannot be made by anybody —
+// the Narrator is forbidden and the character is not being called on.
+//
+// Never returns nothing: if narrowing empties the set, the unnarrowed one is handed back. A
+// Director with an empty grammar is a turn that cannot be narrated, which is the worse failure
+// by a distance — and the escalation rules already make the same trade.
+func WorldMoves(allowed []string) []string {
+	out := make([]string, 0, len(allowed))
+	for _, slug := range allowed {
+		if !VoicedMove(slug) {
+			out = append(out, slug)
+		}
+	}
+	if len(out) == 0 {
+		return allowed
+	}
+	return out
+}
+
+// VoicedMove reports whether a move has to be enacted by a person rather than by the world.
+//
+// An unknown slug is not voiced: the Narrator making an ordinary beat is the safe answer for
+// text no catalog recognises, exactly as narrate is the router's.
+func VoicedMove(slug string) bool {
+	m, ok := moveCatalog[strings.TrimSpace(slug)]
+	return ok && m.Voiced
 }
 
 // QuietMove is the pressure valve, and it is named here because two rules refer to it: it can

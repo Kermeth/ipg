@@ -402,7 +402,7 @@ func (s *SessionService) applyMove(
 				},
 			})
 		}
-		if err := s.st.ApplyEffects(ctx, campaignID, effects, c.TurnCounter); err != nil {
+		if _, err := s.st.ApplyEffects(ctx, campaignID, effects, c.TurnCounter); err != nil {
 			return who + " lands a blow on " + target + ".", ""
 		}
 		// Keep the in-memory view in step so the next enemy this round sees the new rung.

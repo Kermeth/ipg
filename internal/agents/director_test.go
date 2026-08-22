@@ -10,7 +10,7 @@ import (
 // request when the thing being asked is a small quantized model.
 func TestTheGrammarEnumeratesOnlyTheAllowedMoves(t *testing.T) {
 	allowed := []string{"inflict-a-cost", "separate-them"}
-	g := DirectorGrammar(allowed)
+	g := DirectorGrammar(allowed, false)
 
 	for _, slug := range allowed {
 		if !strings.Contains(g, `"`+slug+`"`) {
@@ -34,7 +34,7 @@ func TestTheGrammarEnumeratesOnlyTheAllowedMoves(t *testing.T) {
 }
 
 func TestNoAllowedMovesMeansNoGrammar(t *testing.T) {
-	if g := DirectorGrammar(nil); g != "" {
+	if g := DirectorGrammar(nil, true); g != "" {
 		t.Errorf("got a grammar for an empty move list:\n%s", g)
 	}
 }
@@ -113,5 +113,58 @@ func TestAnEmptySceneSaysSoExplicitly(t *testing.T) {
 	sys := (&Director{}).systemPrompt(DirectorInput{CharacterName: "Kess"}, []string{QuietMove})
 	if !strings.Contains(sys, "Leave the target empty") {
 		t.Errorf("no instruction for an empty scene:\n%s", sys)
+	}
+}
+
+// Whether anyone MAY answer is Go's decision, so the question is absent from the grammar
+// rather than present and required to be empty. An unemittable field is the same guarantee as
+// an unemittable move, and it keeps the answer as short as it was before the question existed
+// on the great majority of turns where nobody is going to speak.
+func TestTheSpeakerFieldExistsOnlyWhenSomebodyMayAnswer(t *testing.T) {
+	allowed := []string{"inflict-a-cost"}
+
+	if g := DirectorGrammar(allowed, false); strings.Contains(g, "speaker") {
+		t.Errorf("a speaker is emittable on a beat where nobody may answer:\n%s", g)
+	}
+	g := DirectorGrammar(allowed, true)
+	if !strings.Contains(g, `speaker`) {
+		t.Errorf("the speaker field is missing:\n%s", g)
+	}
+	// The same three measured constraints as every other grammar here. A grammar KoboldCpp
+	// cannot parse is discarded SILENTLY, and generation then runs unconstrained.
+	if strings.Contains(g, "ws ") || strings.Contains(g, `[ \t\n]`) {
+		t.Errorf("the grammar has a whitespace rule:\n%s", g)
+	}
+	if strings.Contains(g, `\]`) || strings.Contains(g, `[^`) {
+		t.Errorf("the grammar uses a negated or escaped class:\n%s", g)
+	}
+}
+
+// A model asked "who speaks?" with four names in front of it picks one every single time. The
+// prompt therefore spends most of its words arguing for nobody: speech is for somebody with a
+// reason, and a cast that comments on everything is both a second five-second generation per
+// turn and a world of people who cannot keep quiet.
+func TestTheSpeakerQuestionArguesForSilence(t *testing.T) {
+	in := DirectorInput{CharacterName: "Aria", Present: []string{"Torvin", "Sera"}, MayVoice: true}
+
+	q := speakerQuestion(in)
+	if !strings.Contains(q, "Usually nobody") {
+		t.Errorf("the question does not bias towards silence:\n%s", q)
+	}
+	for _, name := range in.Present {
+		if !strings.Contains(q, name) {
+			t.Errorf("%q is not offered as a possible speaker:\n%s", name, q)
+		}
+	}
+
+	// Asked-and-refused is worse than not asked: a question whose only correct answer is
+	// "nobody" is one a small model will answer wrongly.
+	in.MayVoice = false
+	if q := speakerQuestion(in); q != "" {
+		t.Errorf("the question was asked on a beat where nobody may answer:\n%s", q)
+	}
+	in.MayVoice, in.Present = true, nil
+	if q := speakerQuestion(in); q != "" {
+		t.Errorf("the question was asked with nobody in the room:\n%s", q)
 	}
 }

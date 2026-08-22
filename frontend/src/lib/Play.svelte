@@ -144,7 +144,30 @@
       scrollToEnd();
     });
     const offSpeaker = Events.On('turn.speaker', (e: any) => {
-      speaker = e.data ?? '';
+      const next = e.data ?? '';
+      // One submission can now produce two replies: the world answers, and then one of the
+      // people standing in it does. They arrive over the same token stream, so the change of
+      // speaker is the only seam there is — and without acting on it the character's first
+      // words appear glued to the end of the Narrator's paragraph, wearing the Narrator's name
+      // and the Narrator's colours, which is exactly the thing the split exists to stop.
+      //
+      // The row pushed here is provisional: the refresh after Submit replaces the whole
+      // transcript with what was actually persisted, so this only has to be right for the few
+      // seconds the second reply is generating.
+      if (next !== speaker && streaming.trim()) {
+        turns = [
+          ...turns,
+          {
+            role: speaker ? 'npc' : 'narrator',
+            speaker,
+            content: streaming.trim(),
+            id: `local-${Date.now()}`,
+          } as TurnRow,
+        ];
+        streaming = '';
+      }
+      speaker = next;
+      scrollToEnd();
     });
     return () => {
       offDelta?.();
@@ -221,6 +244,10 @@
   async function retry() {
     if (busy || !canRetry) return;
     streaming = '';
+    // Cleared for the same reason submit clears it: a narrated beat can end with somebody's
+    // name still on the live line, and the backend only announces a speaker when there is one
+    // to announce. Left over, it would draw the rewritten narration under their face.
+    speaker = '';
     errorCode = '';
     sceneReport = null;
     try {

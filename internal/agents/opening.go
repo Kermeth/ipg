@@ -118,6 +118,9 @@ func (n *Narrator) openingPrompt(in OpeningInput) string {
 
 	return join(
 		openingSystem,
+		// The opening is the one prose agent that may still put words in a character's mouth;
+		// see othersMaySpeak for why it keeps what the Narrator lost.
+		othersMaySpeak,
 		silenceRule(in.CharacterName),
 		section("World", in.Canon),
 		section("Campaign", in.Brief),

@@ -60,10 +60,15 @@ type TurnStage struct {
 // The stages of a turn, in the order they can occur. Rendered by the frontend, which owns
 // the words: Go returns codes, never prose.
 const (
-	StageRouting     = "routing"
-	StageChecking    = "checking"
-	StageDirecting   = "directing"
-	StageNarrating   = "narrating"
+	StageRouting   = "routing"
+	StageChecking  = "checking"
+	StageDirecting = "directing"
+	StageNarrating = "narrating"
+	// StageSpeaking is the second generation on a narrated turn: the world has answered, and
+	// now one of the people standing in it does. Its own stage rather than a second
+	// "narrating", because it is a second five-second wait and a spinner that does not change
+	// looks like a spinner that is stuck — the same argument that produced turn.stage at all.
+	StageSpeaking    = "speaking"
 	StageChronicling = "chronicling"
 	StageOpening     = "opening"
 )
@@ -405,7 +410,8 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 				// player gets prose rather than an error for an ordinary action.
 				s.emitRoll(nil)
 			} else {
-				in.Outcome, band, rolled, roll = res.Readout, res.Band, true, res.Detail
+				in.Outcome, in.Aftermath = res.Readout, res.Aftermath
+				band, rolled, roll = res.Band, true, res.Detail
 				s.emitRoll(roll)
 			}
 		}
@@ -456,10 +462,17 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		// want from their own digest, and handing them a move would push them into narrating
 		// the world, which their prompt forbids — it also keeps the extra second off dialogue
 		// turns, which are the most frequent kind.
-		move := ""
+		var plan beatPlan
 		if npcIn == nil {
 			s.stage(campaignID, StageDirecting)
-			move = s.direct(runCtx, client, &in, tc, band, rolled)
+			plan = s.direct(runCtx, client, &in, tc, band, rolled, mayVoice(tc.Turns, fight.Open()))
+		}
+		// The move is stored on the turn that ENACTS it. A voiced move is made by the
+		// character, so putting its slug on the narration would tell the pacing rule the world
+		// pressed in a paragraph where nothing pressed at all.
+		move := plan.Move
+		if plan.NPCBeat != "" {
+			move = ""
 		}
 
 		// One player input is one round is one exchange, and until now ExpireExchange was
@@ -483,7 +496,8 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 				narration, _ = s.st.AppendTurn(runCtx, store.TurnDraft{
 					CampaignID: campaignID, SceneID: scene.ID,
 					Role: speakerRole, Speaker: speakerName,
-					Content: text, Outcome: in.Outcome, Move: move, Roll: roll,
+					Content: text, Outcome: in.Outcome, Effects: in.Aftermath,
+					Move: move, Roll: roll,
 				})
 			}
 			return err
@@ -492,10 +506,28 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		narration, err = s.st.AppendTurn(runCtx, store.TurnDraft{
 			CampaignID: campaignID, SceneID: scene.ID,
 			Role: speakerRole, Speaker: speakerName,
-			Content: text, Outcome: in.Outcome, Move: move, Roll: roll,
+			Content: text, Outcome: in.Outcome, Effects: in.Aftermath,
+			Move: move, Roll: roll,
 		})
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
+		}
+
+		// The world has answered; now one of the people standing in it does, in their own
+		// turn, with their own name on it and their own digest behind it.
+		//
+		// This is the whole point of the split. The Narrator is denied every NPC's card,
+		// secrets, voice and memory on purpose, so a line it wrote for somebody was a line
+		// from the one agent that could not know what they know. That line now comes from the
+		// agent that does — and it costs a second generation, which is why mayVoice keeps it
+		// rare and why nothing here may sink the turn.
+		if plan.Speaker != "" && npcIn == nil {
+			// Keyed on the row landing rather than on the error: an aborted answer still
+			// persists what streamed before the player stopped it, exactly as the narration
+			// does, and that row is the last thing that happened.
+			if spoke, _ := s.voice(runCtx, campaignID, c, pc, plan, tc, text); spoke.ID != "" {
+				narration = spoke
+			}
 		}
 		return nil
 	})
@@ -570,39 +602,51 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
-		recent, err := s.st.SceneTurns(runCtx, campaignID, scene.ID, 2)
+		// Four rather than two. One player input is no longer one reply: a narrated beat that
+		// somebody answered is a narration turn and a character's turn, and reading back
+		// exactly two rows would find the answer sitting behind the narration rather than
+		// behind the player, and refuse to retry anything at all.
+		recent, err := s.st.SceneTurns(runCtx, campaignID, scene.ID, 4)
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
-		// Retrying needs a reply to redo and the line that prompted it. Anything else — an
-		// empty transcript, or a player line still waiting on an answer — has nothing to
-		// write again.
-		if len(recent) < 2 {
-			return apperr.New(apperr.CodeNothingToRetry, "not enough transcript")
-		}
-		prev, last := recent[0], recent[1]
-		if last.Role == store.RolePlayer || prev.Role != store.RolePlayer {
+		beat, ok := lastBeat(recent)
+		if !ok {
 			return apperr.New(apperr.CodeNothingToRetry, "the last turn is not a reply")
 		}
+		prev, last, happening := recent[beat.PlayerAt], beat.Reply, beat.Happening
 
 		tc, err := s.buildInput(runCtx, campaignID, prev.Content)
 		if err != nil {
 			return err
 		}
 		in, c, pc := tc.In, tc.Campaign, tc.PC
-		// The transcript still holds both turns, and buildInput read them into the history.
-		// The reply is what is being replaced, and the player's line is passed separately as
-		// the input, so neither belongs in the history the model sees.
-		if n := len(in.History); n >= 2 {
-			in.History = in.History[:n-2]
+		// The transcript still holds the whole beat, and buildInput read it into the history.
+		// Everything from the player's line onward is either being replaced or is passed
+		// separately, so none of it belongs in the history the model sees — the narration a
+		// retried answer is answering into reaches it as Happening instead, where it is
+		// something to react to rather than another turn to continue.
+		if n, rows := len(in.History), len(recent)-beat.PlayerAt; n >= rows {
+			in.History = in.History[:n-rows]
 		}
 		in.Outcome = last.Outcome
+		// Reused verbatim beside the readout, and for the same reason the readout is: nothing
+		// is re-resolved, so the consequences are not re-derived either. Without this a retried
+		// beat would be handed the arithmetic and not the wound, and would omit it exactly as
+		// the beat it is replacing did — which is the bug, surviving the fix.
+		in.Aftermath = last.Effects
 		s.emitRoll(last.Roll)
 		// The beat is reused verbatim for the same reason the dice are: re-picking the move
 		// would make this a different beat rather than a better telling of the same one. The
 		// move's target is not stored and is not recovered — it is already in the prose being
 		// rewritten, and the Narrator is reading that prose as history.
-		in.Move = agents.MoveGloss(last.Move, c.NarrativeLang)
+		//
+		// It goes to whoever it went to the first time. A move stored on a character's row was
+		// a move only a character could make (see agents.Move.Voiced), and handing it to the
+		// Narrator on the way past would ask it for the one thing it is forbidden to write.
+		if last.Role != store.RoleNPC {
+			in.Move = agents.MoveGloss(last.Move, c.NarrativeLang)
+		}
 
 		speakerRole, speakerName := last.Role, last.Speaker
 		var npcIn *agents.NPCInput
@@ -610,6 +654,8 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 			npcs, _ := s.st.NPCs(runCtx, campaignID)
 			if npc, ok := findByName(npcs, last.Speaker); ok {
 				if built, buildErr := s.npcInput(runCtx, campaignID, c, pc, npc, in, prev.Content); buildErr == nil {
+					built.Happening = happening
+					built.Beat = agents.MoveGloss(last.Move, c.NarrativeLang)
 					npcIn = &built
 					s.emit(EventSpeaker, npc.Name)
 				}
@@ -634,7 +680,8 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 		reply, err = s.st.AppendTurn(runCtx, store.TurnDraft{
 			CampaignID: campaignID, SceneID: scene.ID,
 			Role: speakerRole, Speaker: speakerName,
-			Content: text, Outcome: last.Outcome, Move: last.Move, Roll: last.Roll,
+			Content: text, Outcome: last.Outcome, Effects: last.Effects,
+			Move: last.Move, Roll: last.Roll,
 		})
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
@@ -642,6 +689,57 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 		return nil
 	})
 	return reply, err
+}
+
+// retryBeat is what a retry needs out of the transcript: the row to rewrite, the player's line
+// behind it, and — for a character's line — the narration they were answering into.
+type retryBeat struct {
+	// Reply is the last row in the scene, and the only one a retry ever replaces.
+	Reply store.Turn
+	// PlayerAt indexes the line that prompted the beat, which is not always the row before.
+	PlayerAt int
+	// Happening is the narration standing between the two, empty when there is none.
+	Happening string
+}
+
+// lastBeat finds the reply to rewrite and the player line that prompted it.
+//
+// One player input is no longer one reply. A narrated beat that somebody answered is a
+// narration row and a character's row, so the old rule — the last two turns must be a player
+// line and then a reply — found the answer sitting behind the narration rather than behind the
+// player, and refused to retry anything at all.
+//
+// Only the LAST row is ever rewritten. Retry has always meant "say that again, better", and
+// re-running the whole beat would throw away a narration the player was happy with in order to
+// get a different reply out of it — a control that destroys something the player did not point
+// at is worse than no control, which is the same argument the edit and delete catalogs make.
+//
+// The narration is recovered from the transcript rather than stored anywhere, because it IS
+// the transcript: the row is right there, and a copy of it could only disagree with it.
+func lastBeat(recent []store.Turn) (retryBeat, bool) {
+	if len(recent) < 2 {
+		return retryBeat{}, false
+	}
+	beat := retryBeat{Reply: recent[len(recent)-1], PlayerAt: len(recent) - 1}
+	if beat.Reply.Role == store.RolePlayer {
+		return retryBeat{}, false
+	}
+	for beat.PlayerAt >= 0 && recent[beat.PlayerAt].Role != store.RolePlayer {
+		beat.PlayerAt--
+	}
+	// The scene begins mid-beat: an opening the chronicler wrote, or a window that starts
+	// after the line being answered. There is nothing to pass as the input.
+	if beat.PlayerAt < 0 {
+		return retryBeat{}, false
+	}
+	if beat.Reply.Role == store.RoleNPC {
+		for j := beat.PlayerAt + 1; j < len(recent)-1; j++ {
+			if recent[j].Role == store.RoleNarrator {
+				beat.Happening = recent[j].Content
+			}
+		}
+	}
+	return beat, true
 }
 
 // turnContext is everything one turn needs, assembled once.
@@ -663,6 +761,14 @@ type turnContext struct {
 	// because resolveCheck needs its riders and the prompt needs its description, and reading
 	// it twice would let a place changed mid-turn reach one and not the other.
 	Place store.Place
+	// Turns is this scene's recent transcript as rows, the same read the history and the
+	// present list are built from.
+	//
+	// Carried rather than re-read because mayVoice asks a question about ROLES — who answered
+	// last — and agents.Exchange has flattened them into narrator-or-player by then. Reading
+	// the scene a second time inside the turn would also let the player's own line, appended
+	// moments earlier, change the answer.
+	Turns []store.Turn
 }
 
 // buildInput assembles everything the Narrator sees for one turn.
@@ -751,7 +857,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 			History:       exchanges,
 			PlayerInput:   input,
 		},
-		Scene: scene, Campaign: c, PC: pc, Present: present, Place: place,
+		Scene: scene, Campaign: c, PC: pc, Present: present, Place: place, Turns: history,
 	}, nil
 }
 
@@ -762,8 +868,23 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 // change its temperature.
 const RecentBeats = 6
 
-// direct chooses the beat and writes it into the Narrator's input, returning the move's slug
-// for the transcript.
+// beatPlan is one beat split between the two agents that can enact it.
+//
+// The Director answers with a move and, sometimes, a name; who receives what is Go's decision
+// afterwards. A voiced move is the character's instruction and the Narrator gets none, because
+// the Narrator can no longer make it (see agents.Move.Voiced) and a room told to make an offer
+// nobody can speak writes around the gap.
+type beatPlan struct {
+	// Move is the slug, for storage. It goes on whichever turn actually enacted it, so the
+	// pacing rule reads back a truthful history of how hard the world has been pressing.
+	Move string
+	// Speaker is the NPC who answers aloud after the narration, empty when nobody does.
+	Speaker string
+	// NPCBeat is the move's gloss when the move was the character's to make.
+	NPCBeat string
+}
+
+// direct chooses the beat, writes the Narrator's half into its input, and returns the rest.
 //
 // Best-effort, like every other agent that is not the narration itself: an unreachable model,
 // an unparseable answer or a slug outside the allowed set all fall back to a move derived
@@ -772,8 +893,8 @@ const RecentBeats = 6
 // it and nothing about the turn that changes.
 func (s *SessionService) direct(
 	ctx context.Context, client *kobold.Client, in *agents.NarratorInput,
-	tc turnContext, band rules.Band, rolled bool,
-) string {
+	tc turnContext, band rules.Band, rolled bool, mayVoice bool,
+) beatPlan {
 	recent, _ := s.st.RecentMoves(ctx, tc.Campaign.ID, tc.Scene.ID, RecentBeats)
 	allowed := agents.AllowedMoves(agents.BandKey(band, rolled), recent)
 
@@ -781,12 +902,20 @@ func (s *SessionService) direct(
 	for _, npc := range tc.Present {
 		names = append(names, npc.Name)
 	}
+	// Nobody can answer, so nothing that needs answering may be chosen. Narrowing the GRAMMAR
+	// rather than fixing it up afterwards is the same discipline as the pacing rule's: an
+	// unmakeable beat is unemittable instead of merely unlikely.
+	mayVoice = mayVoice && len(names) > 0
+	if !mayVoice {
+		allowed = agents.WorldMoves(allowed)
+	}
 
 	beat, _ := agents.NewDirector(client).Choose(ctx, agents.DirectorInput{
 		NarrativeLang: tc.Campaign.NarrativeLang,
 		CharacterName: tc.PC.Name,
 		Pressures:     in.Pressures,
 		Present:       names,
+		MayVoice:      mayVoice,
 		Band:          agents.BandKey(band, rolled),
 		Outcome:       in.Outcome,
 		Recent:        recent,
@@ -796,9 +925,122 @@ func (s *SessionService) direct(
 		Turn:          tc.Campaign.TurnCounter,
 	}, allowed)
 
-	in.Move = agents.MoveGloss(beat.Move, tc.Campaign.NarrativeLang)
+	plan := beatPlan{Move: beat.Move, Speaker: beat.Speaker}
+	gloss := agents.MoveGloss(beat.Move, tc.Campaign.NarrativeLang)
+	if agents.VoicedMove(beat.Move) && plan.Speaker != "" {
+		// The move belongs to the person. The Narrator still writes the room — it simply has
+		// no instruction about what the room should do to anybody, which is correct: on this
+		// beat the pressure arrives through somebody's mouth.
+		plan.NPCBeat = gloss
+		return plan
+	}
+	in.Move = gloss
 	in.MoveTarget = beat.Target
-	return beat.Move
+	return plan
+}
+
+// voice runs the second generation of a narrated turn: the character the Director named
+// answers, in their own row of the transcript.
+//
+// Best-effort throughout, and the ordering is what makes that safe — the narration is already
+// persisted before this is called, so every failure here costs a line of dialogue and nothing
+// else. A missing NPC, an unbuildable digest and an unreachable model all leave the player
+// with the beat they already read.
+//
+// Nothing about it is retried and nothing about it is announced. The player cannot tell a turn
+// where somebody chose to speak from one where somebody was going to and the model fell over,
+// and that is the correct amount of ceremony for an optional line.
+func (s *SessionService) voice(
+	ctx context.Context, campaignID string, c store.Campaign, pc store.Character,
+	plan beatPlan, tc turnContext, narration string,
+) (store.Turn, error) {
+	npcs, err := s.st.NPCs(ctx, campaignID)
+	if err != nil {
+		return store.Turn{}, err
+	}
+	npc, ok := findByName(npcs, plan.Speaker)
+	if !ok {
+		// The Director validated the name against the present list, so this is a character
+		// deleted mid-turn. Nobody is invented to cover for them: unlike an npc_talk, the
+		// player never asked for this line.
+		return store.Turn{}, apperr.New(apperr.CodeNotFound, "the speaker is gone")
+	}
+
+	built, err := s.npcInput(ctx, campaignID, c, pc, npc, tc.In, tc.In.PlayerInput)
+	if err != nil {
+		return store.Turn{}, err
+	}
+	// What they are answering INTO. The player's line is already the last message and their
+	// own digest is already in the system prompt; this is the part they would have watched
+	// happen while deciding to speak.
+	built.Happening = narration
+	built.Beat = plan.NPCBeat
+
+	s.stage(campaignID, StageSpeaking)
+	// Before generating, not after: the play screen closes off the narration it has been
+	// streaming when the speaker changes, so a late signal would leave the first words of the
+	// answer appended to the Narrator's paragraph and wearing its colours.
+	s.emit(EventSpeaker, npc.Name)
+
+	text, genErr := s.generate(ctx, campaignID, tc.In, &built)
+	if text == "" {
+		return store.Turn{}, genErr
+	}
+	// A voiced move was this character's to make, so its slug belongs on this row — the
+	// pacing rule reads moves back out of the transcript, and a beat recorded nowhere is a
+	// beat the world gets to make again immediately.
+	spoke, err := s.st.AppendTurn(ctx, store.TurnDraft{
+		CampaignID: campaignID, SceneID: tc.Scene.ID,
+		Role: store.RoleNPC, Speaker: npc.Name,
+		Content: text, Move: moveOf(plan),
+	})
+	if err != nil {
+		return store.Turn{}, err
+	}
+	return spoke, genErr
+}
+
+// moveOf returns the slug to store against the character's line: the move, when the move was
+// theirs to make, and nothing otherwise.
+func moveOf(plan beatPlan) string {
+	if plan.NPCBeat == "" {
+		return ""
+	}
+	return plan.Move
+}
+
+// mayVoice reports whether someone is allowed to answer the player unprompted this beat.
+//
+// Go's decision, like every other question of whether rather than how. Two rules, both of them
+// about cost as much as about pacing:
+//
+// Not twice running. A spontaneous answer is a second generation of about five seconds on a
+// server that does one thing at a time, so a cast that replies to everything would double the
+// length of every turn in the game. It also stops being remarkable: the whole value of somebody
+// speaking up is that they chose to, and a character who speaks on every beat has not chosen
+// anything. If the player wants a conversation they can have one — addressing someone routes to
+// npc_talk, where the answer is the point of the turn and costs nothing extra.
+//
+// Not during a fight. A fight turn is already the longest in the app — the check, the enemies'
+// round, then the narration — and the enemies have just acted through rules.Resolve rather than
+// through anybody's voice. Somebody shouting mid-melee is worth having, but not at the price of
+// a turn that runs past twenty seconds, and it is one line in this function to change.
+//
+// The transcript is the state: whoever answered last is in it, so nothing new is stored and
+// nothing can drift out of step with what the player is reading.
+func mayVoice(turns []store.Turn, fighting bool) bool {
+	if fighting {
+		return false
+	}
+	for i := len(turns) - 1; i >= 0; i-- {
+		switch turns[i].Role {
+		case store.RoleNPC:
+			return false
+		case store.RoleNarrator:
+			return true
+		}
+	}
+	return true
 }
 
 // MaxPressures caps how many characters' wants reach the Narrator.
@@ -1600,7 +1842,13 @@ func (s *SessionService) feelingsToward(
 // built for human eyes is how that string becomes a format nobody can change.
 type checkResult struct {
 	Readout string
-	Band    rules.Band
+	// Aftermath is what the roll changed, rendered for the Narrator and stored on the turn.
+	//
+	// Separate from Readout because the two answer different questions and neither implies the
+	// other: the readout is the arithmetic, this is the cost. The Narrator had only the first,
+	// which is how a missed ambush produced a beat with no wound in it.
+	Aftermath string
+	Band      rules.Band
 	// Detail is the same roll as a structure, for the screen. Never nil on a successful
 	// check: a roll the player cannot take apart is a tag system they cannot see working.
 	Detail *rules.Detail
@@ -1703,7 +1951,11 @@ func (s *SessionService) resolveCheck(
 		Consequences: plan.Consequences(),
 	})
 
-	if err := s.st.ApplyEffects(ctx, campaignID, res.Effects, c.TurnCounter); err != nil {
+	// LANDED, not proposed. A referee that answers `wounded` for somebody already wounded
+	// proposes a change the store correctly ignores, and telling the Narrator about it would
+	// have it write a fresh injury for a state that never moved.
+	landed, err := s.st.ApplyEffects(ctx, campaignID, res.Effects, c.TurnCounter)
+	if err != nil {
 		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 	// One check is one exchange. Clearing them here, after the effects land, is what makes an
@@ -1723,7 +1975,75 @@ func (s *SessionService) resolveCheck(
 	}
 
 	detail := rules.Describe(plan.Kind, targetName, res)
-	return checkResult{Readout: rules.Readout(res), Band: res.Outcome.Band, Detail: &detail}, nil
+	return checkResult{
+		Readout:   rules.Readout(res),
+		Aftermath: agents.AftermathBlock(consequencesOf(landed, pc, npcs, c.NarrativeLang)),
+		Band:      res.Outcome.Band,
+		Detail:    &detail,
+	}, nil
+}
+
+// consequencesOf turns applied effects into something a prose agent can write from.
+//
+// Two jobs. Names, because an effect carries a store id and a prompt must never see one — and
+// resolving them HERE rather than at read time is what keeps the line legible after a walk-on
+// has been pruned, the same argument that put a speaker's name on a turn.
+//
+// And pairing. The wound ladder replaces rather than stacks, so `grazed → wounded` arrives as a
+// remove and an add together; handing both over as separate facts would ask for a beat about
+// somebody ceasing to be grazed AND becoming wounded, which is one event described as two and
+// reads as a contradiction. An owner that gained something is therefore reported only on what
+// they gained. A removal with no add beside it is a real event on its own — a condition lifted
+// is worth a sentence — so it survives.
+func consequencesOf(
+	effects []rules.Effect, pc store.Character, npcs []store.Character, lang string,
+) []agents.Consequence {
+	nameOf := func(id string) string {
+		if id == pc.ID {
+			return pc.Name
+		}
+		if npc, ok := findByID(npcs, id); ok {
+			return npc.Name
+		}
+		// Somebody the cast no longer holds. Nothing is invented to cover for them: a beat
+		// told to describe a change to a person nobody can name would name one.
+		return ""
+	}
+
+	gained := map[string]bool{}
+	for _, e := range effects {
+		if e.Op == rules.OpAdd {
+			gained[e.OwnerID] = true
+		}
+	}
+
+	out := make([]agents.Consequence, 0, len(effects))
+	for _, e := range effects {
+		who := nameOf(e.OwnerID)
+		if who == "" {
+			continue
+		}
+		switch e.Op {
+		case rules.OpAdd:
+			out = append(out, agents.Consequence{Who: who, Label: e.Tag.Label, Good: e.Tag.Polarity > 0})
+		case rules.OpRemove:
+			if gained[e.OwnerID] {
+				continue // the other half of a ladder step; the add says it better
+			}
+			// A remove carries no Tag, so the wording and the polarity both come from the
+			// catalog — which is the authority on both anyway, and the only place a removed
+			// tag's meaning still exists once the row is retired. An unknown slug falls back
+			// to itself, which reads as a game term but is better than dropping the fact.
+			good := false
+			if c, ok := rules.Canonical(e.Slug); ok {
+				good = c.Polarity > 0
+			}
+			out = append(out, agents.Consequence{
+				Who: who, Label: rules.CanonicalLabel(e.Slug, lang), Gone: true, Good: good,
+			})
+		}
+	}
+	return out
 }
 
 // walkOn returns the character of this name, creating them if the cast has none.

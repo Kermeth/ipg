@@ -65,6 +65,16 @@ type NarratorInput struct {
 	// Outcome, when non-empty, is the already-resolved roll the Narrator must describe.
 	// Empty during M4, where the Narrator simply responds to input.
 	Outcome string
+	// Aftermath is what the roll CHANGED, already rendered by AftermathBlock.
+	//
+	// Outcome and this are not recoverable from each other, which is the whole reason both
+	// exist. `2d6=6 -exposed +suspicious-of-you = 6 -> MISS` says what the dice were and what
+	// band they fell in; it does not say that missing cost the player a wound. For every
+	// milestone up to this one it was the only thing the Narrator got, so an agent describing
+	// a failed ambush wrote a blade glancing off a gambeson and a guard stumbling clear —
+	// accurate about the miss, silent about the price — and the player found out they were
+	// hurt by opening their character sheet.
+	Aftermath string
 }
 
 // Exchange is one prior turn.
@@ -95,8 +105,10 @@ func NewNarrator(client *kobold.Client) *Narrator {
 func (n *Narrator) systemPrompt(in NarratorInput) string {
 	role := strings.Join([]string{
 		"You are the Narrator of a tabletop roleplaying game.",
-		"Describe what happens in response to " + in.CharacterName + "'s action: concrete, sensory, present tense.",
+		"You describe the WORLD as it answers " + in.CharacterName + "'s action: the place, the light, " +
+			"the weather, objects, sounds, distance, and what the action changed. Concrete, sensory, present tense.",
 		"Two to four sentences.",
+		castRule(),
 		silenceRule(in.CharacterName),
 		"Never invent dice results, and never contradict the world rules below.",
 	}, " ")
@@ -114,7 +126,14 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		section("Resolved outcome to describe", in.Outcome),
 		section("What everyone else did this round", in.Round),
 		section("Your move this beat", moveBlock(in.Move, in.MoveTarget, in.CharacterName)),
-		ProseFormat,
+		// Last of the situation blocks, immediately before the format and language directives.
+		// Measured: sitting beside the readout, one consequence of two was reliably shown and
+		// the other dropped — the beat has a move, a round and a roll competing for two to four
+		// sentences, and this is the block that must survive that competition, because it is
+		// the only one describing something already written to the database. The end of the
+		// prompt is where a small model weights hardest, which is why the directives live there.
+		section("What the dice changed", in.Aftermath),
+		ProseFormatNarration,
 		languageDirective(in.NarrativeLang),
 	)
 }
@@ -132,11 +151,44 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 // governs every other prompt here. Specific to the player, because everyone ELSE speaking is
 // wanted: the bartender shouting across the room is good narration.
 func silenceRule(name string) string {
-	return "Other people may speak, and should. " + name +
-		" may not: their words are the player's to write, never yours. " +
+	return name +
+		" may not speak: their words are the player's to write, never yours. " +
 		"Never put a line of dialogue in " + name + "'s mouth, and never decide what " +
 		name + " does, thinks or feels next."
 }
+
+// castRule is silenceRule widened to everyone, and it is what makes the Narrator a Narrator.
+//
+// The Narrator was told "other people may speak, and should", and it obliged: an ordinary turn
+// came back as one narrator-attributed block containing the room, three people's actions and
+// two people's dialogue. That is not merely a presentation problem. The "who is told what"
+// table denies the Narrator every NPC's card, secrets, voice and memory ON PURPOSE, so every
+// line it wrote for a character was written by the one agent in the app that knows nothing
+// about them — a well-formed sentence in a voice nobody authored, from someone who could not
+// have known what they just said.
+//
+// So the split is not cosmetic: whoever holds the digest holds the mouth. The Narrator gets
+// the world, a named character gets their own turn, and the seam between them is a row in the
+// transcript with a face beside it.
+//
+// State is still allowed, and has to be: a scene in which nobody may be described at all is a
+// scene with nobody in it. "The guard is still on the landing, one hand on the rail" is where
+// somebody is; "the guard steps down to block the stair" is what somebody DOES, and that is
+// theirs to do. The line is drawn at choice, not at mention.
+func castRule() string {
+	return "The other people here are not yours to play. Never write anyone's dialogue, " +
+		"and never decide what a named character does, chooses or feels — they answer for " +
+		"themselves, in their own turn, and one of them may be about to. " +
+		"You may say where someone is and what state they are already in; you may not move them."
+}
+
+// othersMaySpeak is the allowance castRule removes, kept for the scene opening alone.
+//
+// An opening has no responder behind it: it is one establishing beat with an empty transcript
+// under it, raised before any turn loop exists to hand a character their own line. Denying it
+// dialogue would buy nothing and cost the one moment where a room full of people is meant to
+// sound like one.
+const othersMaySpeak = "Other people may speak here, and should."
 
 // playerBlock renders everything a narrating agent knows about the player character.
 //
@@ -182,8 +234,11 @@ func moveBlock(gloss, target, name string) string {
 	if target = strings.TrimSpace(target); target != "" {
 		gloss += " It lands on " + target + "."
 	}
+	// "End on something they can answer" is a good instruction that pulls the wrong way here:
+	// with a person in the room the cheapest thing to end on is that person's line, which is
+	// the one thing this agent may not write. Naming what to end on instead costs six words.
 	return gloss + "\nMake this move in the prose without naming it. End on something " +
-		name + " can answer."
+		name + " can answer — a change in the room, never a line of dialogue."
 }
 
 // RoundBlock renders what the enemies did, for the Narrator to turn into prose.
@@ -203,9 +258,70 @@ func RoundBlock(lines []string) string {
 		return ""
 	}
 	kept = append(kept,
-		"All of this has already happened. Describe it as one continuous moment — do not "+
-			"list it back, do not change who hit whom, and do not soften or worsen any of it.")
+		"These are the one exception to the rule about other people: they have already happened, "+
+			"the dice decided them, and describing them is your job. Describe it as one continuous "+
+			"moment — do not list it back, do not change who hit whom, and do not soften or worsen "+
+			"any of it. They may still not speak.")
 	return strings.Join(kept, "\n")
+}
+
+// Consequence is one thing a resolved roll changed, worded for an agent writing prose.
+//
+// A name and a label, never an id and never a slug: the same split every prose agent gets. The
+// polarity travels with it because it decides which way the sentence cuts — the difference
+// between somebody who has just been hurt and somebody who has just got their footing — and a
+// model reading only "armed" cannot tell whether that is good news.
+type Consequence struct {
+	// Who it landed on, by name.
+	Who string
+	// Label is the condition in the campaign's language.
+	Label string
+	// Gone marks a condition that was LIFTED rather than gained.
+	Gone bool
+	// Good is the tag's polarity: true for something that helps whoever now has it.
+	Good bool
+}
+
+// AftermathBlock renders what the dice changed, as facts the beat has to contain.
+//
+// The framing is lifted from RoundBlock, and for the identical reason: a model handed a
+// mechanical result with no instruction re-adjudicates it. There, that showed up as a hit
+// softened into a near miss; here it would be a wound written as a scare. Both leave the prose
+// disagreeing with state the engine has already committed to the database.
+//
+// The prohibition on naming conditions is lifted from the scene opening, which has always had
+// it — "a bleeding man favours the arm, a tired one is slow to rise". Without it a model reads
+// a list of labels and hands them back as a list of labels, and the transcript acquires a line
+// of game terms in the middle of the prose.
+//
+// The closing line is the one that matters. "Describe this" is advice; "this is true by the end
+// of the beat, whatever else you write" is a constraint, and the failure being fixed is a beat
+// that had room for the wound and simply did not spend it.
+func AftermathBlock(cs []Consequence) string {
+	lines := make([]string, 0, len(cs)+2)
+	for _, c := range cs {
+		who, label := strings.TrimSpace(c.Who), strings.TrimSpace(c.Label)
+		if who == "" || label == "" {
+			continue
+		}
+		switch {
+		case c.Gone && c.Good:
+			lines = append(lines, "- "+who+" has lost "+label+".")
+		case c.Gone:
+			lines = append(lines, "- "+who+" is no longer "+label+".")
+		default:
+			lines = append(lines, "- "+who+" is now "+label+".")
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	lines = append(lines,
+		"The dice decided these and they have already been written down. Show each one in the "+
+			"prose — in how someone looks, moves, holds themselves or fails to — without naming "+
+			"it as a condition and without softening it into a near miss.",
+		"Whatever else happens in this beat, all of the above is true by the end of it.")
+	return strings.Join(lines, "\n")
 }
 
 // Objective is one thing the player is working on, as a prose agent sees it.
@@ -307,15 +423,32 @@ func PlaceBlock(name, description string, conditions []rules.Tag) string {
 // them — "Sera still wants the ledger" — which is a status update, not a scene. Handed the
 // same list and told to press with it, it has somewhere for the beat to go.
 //
-// The second sentence is a guard rather than decoration: an agent given what a character
-// wants starts speaking at length AS that character, which is the NPC agent's job and a
-// different voice. Nothing here overrides silenceRule; everyone except the player may speak.
+// The second sentence used to read "a line of speech is enough — someone else speaks for them
+// at length", which was a licence to write one line in a voice this agent has never been shown.
+// Now that someone else really does speak, it says where the want goes instead.
+//
+// The first attempt sent it entirely into the scenery — "a closed road, a summons, a price, a
+// noise in the next room" — and measured worse than what it replaced: across five turns with
+// two people standing in the scene wanting things, the Narrator mentioned neither, twice out of
+// three runs. Every example was a thing rather than a person, and beneath a rule saying the
+// cast is not yours to play, that reads as "leave them out". A world of doors and weather is
+// not the fix for a world that could only react.
+//
+// So the examples are people now, and they stay inside castRule's allowance by being about
+// STATE rather than choice: where somebody stands, what they are watching, what they have not
+// let go of. All of that is visible from outside, none of it decides anything for them, and the
+// person who does decide is one turn away with their own name on it.
+//
+// Measured over the same five turns, three runs each: scenery examples gave 0/5, 0/5, 3/5.
+// These give 5/5, 4/5, 5/5, with no dialogue reappearing in any of them.
 func pressureBlock(name, pressures string) string {
 	if strings.TrimSpace(pressures) == "" {
 		return ""
 	}
-	return "Use these to press " + name + ", not to report them. " +
-		"A line of speech is enough — someone else speaks for them at length.\n" + pressures
+	return "Use these to press " + name + ", not to report them, and not by speaking for anyone. " +
+		"Show the people below still wanting what they want — where they are standing, what they " +
+		"are watching, what they have not let go of, what the room costs them — and let the world " +
+		"close in around it. Do not decide what any of them does or says next.\n" + pressures
 }
 
 // renderLabels renders tags as the player sees them, for an agent writing prose. The skill

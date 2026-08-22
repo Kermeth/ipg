@@ -172,3 +172,66 @@ func TestEveryMoveIsTranslatedAndPhrasedAsSomethingTheWorldDoes(t *testing.T) {
 		}
 	}
 }
+
+// Two entries in this catalog are things a PERSON does — an offer with a price is a sentence
+// somebody says — and the Narrator may no longer write either. Marking them is what routes the
+// move to the mouth that can make it instead of handing the room an instruction it must break
+// a rule to follow.
+func TestOnlySomeMovesNeedAMouth(t *testing.T) {
+	if !VoicedMove("offer-a-deal-with-a-price") {
+		t.Error("an offer with a price is not something the room can say")
+	}
+	if VoicedMove("take-away-their-footing") {
+		t.Error("taking away the light needs nobody to speak")
+	}
+	// Unknown text is not voiced: the Narrator making an ordinary beat is the safe answer for
+	// a slug no catalog recognises, exactly as narrate is the router's.
+	if VoicedMove("") || VoicedMove("not-a-move") {
+		t.Error("text outside the catalog was treated as somebody's line")
+	}
+}
+
+// Every entry declares it, and the loader panics on anything else. A missing field defaulting
+// to "world" would quietly hand the Narrator a move it is forbidden to make, and the symptom
+// would be one flat beat rather than an error.
+func TestEveryMoveDeclaresWhoMakesIt(t *testing.T) {
+	voiced := 0
+	for slug, m := range moveCatalog {
+		if m.Voiced {
+			voiced++
+		}
+		if m.Gloss == "" || m.Label == "" {
+			t.Errorf("%s has no wording", slug)
+		}
+	}
+	if voiced == 0 {
+		t.Error("no move needs a person, so the routing this exists for can never fire")
+	}
+	if voiced == len(moveCatalog) {
+		t.Error("every move needs a person, so the Narrator can never press on its own")
+	}
+}
+
+// A voiced move offered on a beat with no responder is a beat nobody can make: the Narrator is
+// forbidden and no character is being called on. Narrowing the grammar is the same discipline
+// as the pacing rule's — unmakeable rather than merely unlikely.
+func TestWorldMovesDropWhatNobodyCanSay(t *testing.T) {
+	allowed := []string{"offer-a-deal-with-a-price", "take-away-their-footing", "put-someone-in-a-spot"}
+
+	got := WorldMoves(allowed)
+	for _, slug := range got {
+		if VoicedMove(slug) {
+			t.Errorf("%q survived the narrowing", slug)
+		}
+	}
+	if len(got) != 1 || got[0] != "take-away-their-footing" {
+		t.Errorf("WorldMoves = %v", got)
+	}
+
+	// Never nothing. A Director with an empty grammar is a turn that cannot be narrated, which
+	// is the worse failure by a distance — the escalation rules already make the same trade.
+	only := []string{"offer-a-deal-with-a-price"}
+	if got := WorldMoves(only); len(got) != 1 {
+		t.Errorf("narrowing emptied the set: %v", got)
+	}
+}

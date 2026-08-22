@@ -360,6 +360,85 @@ end with a plot checker validating it against canon; and the world advances off-
   (`turns.move`) because the pacing rule reads it back and because `Retry` reuses it verbatim,
   exactly as it reuses the roll. Failure of any kind falls back to a move derived from
   `(seed, turn)` — an unreachable model must not make a campaign unreplayable.
+- **The roll is told twice more: what it WAS and what it DID.** `turns.outcome` is
+  `rules.Readout` — dice, modifiers, total, band — and for every milestone up to this one it was
+  the only thing the Narrator got about a check. The consequences the referee pre-committed and
+  Go applied reached the prompt by no route at all. The reported symptom was a player asking why
+  they were carrying `wounded`: the answer was an ambush three turns back that missed by one, and
+  the beat describing it has a blade glancing off a gambeson and a guard stumbling clear —
+  accurate about the miss, silent about the price. The engine was right the whole way down; the
+  sentence had no idea. `turns.effects` (migration 016) now holds `agents.AftermathBlock`'s line
+  beside the readout, and neither is recoverable from the other. Three things make it work:
+  it is **stored**, because `Retry` reuses the outcome verbatim rather than re-resolving and
+  would otherwise omit the wound exactly as the beat it replaces did; it carries **names**
+  resolved at the time, the `turns.speaker` argument, since the walk-on it names may be pruned
+  before anyone reads it back; and it is rendered **last of the situation blocks**, because
+  measured beside the readout one consequence of two was shown and the other dropped — a beat
+  has a move, a round and a roll competing for two to four sentences, and this is the block
+  describing something already committed to the database. The framing is `RoundBlock`'s ("already
+  written down", "without softening it") plus the scene opening's ban on naming game terms.
+  Fight rounds never had this gap: `applyMove` already says "hits Trancos and marks them:
+  wounded".
+- **`ApplyEffects` returns what LANDED, not what was proposed.** Adding an already-active tag is
+  a no-op, so a referee answering `wounded` on three consecutive misses proposes three wounds and
+  applies one — and a Narrator handed all three writes a fresh injury each time for somebody
+  whose state never moved. The consequence block is built from the returned slice, so the prose
+  describes the same world the tags do. `internal/rules` still decides what SHOULD change; the
+  store is the only thing that knows what did.
+- **The Narrator does not play the cast, and whoever holds the digest holds the mouth.** For
+  all of M0–M12 `silenceRule` said "Other people may speak, and should", and the Narrator
+  obliged: one turn came back as a single `Narrator:` block holding the room, three people's
+  actions and two people's dialogue. Not a presentation bug — the *Who is told what* table
+  denies the Narrator every NPC's card, secrets, voice and memory ON PURPOSE, so each of those
+  lines came from the one agent that cannot know what the character knows. `castRule` now
+  forbids writing anyone's dialogue or deciding what a named character does, and a **second
+  generation** gives the answer its own `RoleNPC` row, its own face and its own 700-token
+  digest. State is still allowed and has to be — a scene where nobody may be described is a
+  scene with nobody in it — so the line is drawn at **choice**: "the guard is still on the
+  landing" is where somebody is, "the guard steps down to block the stair" is theirs to do.
+  Two exemptions, both load-bearing: the **fight round** (`RoundBlock` says so in the block
+  itself, because otherwise the round block and the rule are a flat contradiction and the model
+  resolves it by doing neither properly — deeds only, they still may not speak), and the
+  **scene opening**, which keeps `othersMaySpeak` because it has no responder behind it: one
+  establishing beat over an empty transcript, raised before any turn loop exists to hand
+  anybody a line. **The pressure block had to be re-aimed, not just de-voiced.** Rewritten to
+  press with scenery — "a closed road, a summons, a price, a noise in the next room" — it
+  measured WORSE than what it replaced: across five turns with two people in the scene wanting
+  things, the Narrator mentioned neither, twice in three runs. Every example was a thing rather
+  than a person, and under a rule saying the cast is not yours to play that reads as "leave them
+  out". A world of doors and weather is not the fix for a world that could only react. The
+  examples are people again, kept inside castRule by being about STATE rather than choice —
+  where somebody stands, what they are watching, what they have not let go of. 0/5, 0/5, 3/5
+  became 5/5, 4/5, 5/5, with no dialogue returning.
+- **Go decides whether anyone may answer; the Director decides who.** A spontaneous line is a
+  second ~5s generation on a sequential server, so how OFTEN one may happen is a budget, not a
+  judgement about a sentence — the same split as `AllowedMoves`. `mayVoice` allows one only
+  when the last reply in the scene was **not** an NPC turn (a cast that answers everything
+  doubles every turn in the game, and speaking up stops meaning anything when it is not a
+  choice) and **never during a fight** (already the longest turn in the app, and the enemies
+  just acted through `rules.Resolve` rather than through anybody's voice). If the player wants
+  a conversation they address someone: `npc_talk` costs nothing extra. The *who* rides on the
+  Director's existing call as a `speaker` field — it already has the pressures and the cast in
+  front of it — and the field is **absent from the grammar** when nobody may answer, because a
+  question whose only correct answer is "nobody" is one a small model answers wrongly. The
+  prompt spends most of its words arguing for silence for the same reason.
+- **A move goes to whoever can enact it, and two of them need a mouth.** Once the Narrator
+  stopped writing dialogue, `offer-a-deal-with-a-price` and `put-someone-in-a-spot` became
+  unmakeable by it — an offer with a price is a sentence somebody says. `Move.Voiced` (the
+  catalog's `voice: world|person`, explicit and panicking like `hardness`) routes those to the
+  answering character as their instruction, and the Narrator gets none that beat. `WorldMoves`
+  narrows the allowed set whenever nobody may answer, so an unmakeable beat is **unemittable**
+  rather than merely unlikely — the pacing rule's discipline exactly. The slug is stored on the
+  turn that ENACTED it (`moveOf`), because the pacing rule reads moves back out of the
+  transcript and a voiced move filed against the narration would claim the world pressed in a
+  paragraph where nothing pressed.
+- **Retry rewrites the last row, not the beat.** One player input is no longer one reply, so
+  the old rule — last two turns must be a player line then a reply — found the answer sitting
+  behind the narration and refused to retry anything at all. `lastBeat` walks back to the
+  player line and hands the narration between them to the character as `Happening`. Only the
+  final row is replaced: re-running the whole beat would destroy a narration the player was
+  happy with to get a different reply out of it, which is the argument the edit and delete
+  catalogs already make.
 - **The Director runs only when the Narrator answers.** An NPC already knows what they want
   from their digest, and handing them a "move" pushes them into narrating the world, which
   `npc.go:47` forbids outright. It also keeps the extra second off dialogue turns, which are
@@ -492,7 +571,7 @@ payload type so `Events.On(...)` is typed on the JS side. Backend emits with `ap
 frontend subscribes via `Events.On` from `@wailsio/runtime`. Registered today: `narration.delta`
 (the token stream), `turn.state` (`TurnState` — the queue's state and **whose**), `turn.stage`
 (`TurnStage` — which part of the turn is running: routing, checking, directing, narrating,
-chronicling, opening), `turn.roll` (a `rules.Detail` as JSON, empty string for no roll) and
+speaking, chronicling, opening), `turn.roll` (a `rules.Detail` as JSON, empty string for no roll) and
 `turn.speaker` (the answering NPC's name, empty for the Narrator).
 
 The two campaign-scoped payloads are structs for one reason: **one queue set serves every
@@ -579,9 +658,9 @@ agent receives means changing this table.
 
 | Agent | Receives | Must NOT receive |
 |---|---|---|
-| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), **what the player is working on** (open objectives, progress as words, `agents.ObjectiveBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`) | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit |
-| Opening | the same, plus the closed scene's summary and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room | the same three |
-| NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did |
+| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), **what the player is working on** (open objectives, progress as words, `agents.ObjectiveBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`), the resolved roll AND **what that roll changed** (`agents.AftermathBlock`, last of the situation blocks) | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit. It also may not WRITE any of them: no dialogue for anyone and no deciding what a named character does — see `castRule`, and the fight round's stated exemption |
+| Opening | the same, plus the closed scene's summary and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room | the same three — but it KEEPS the licence to write other people's dialogue (`othersMaySpeak`), being the one prose beat with no responder behind it |
+| NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns, plus **the beat they are answering into** when the Narrator just wrote one (`Happening`, in the system prompt: the transcript is a strict alternation ending in the player's line, so a second assistant message would leave the request ending on an assistant turn) and **the Director's move as a gloss** when it was a voiced one (`Beat`) | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did |
 | Skill check | the actor's name and tags **as slugs**, the others present as short handles (`t1`) with their tags, the condition vocabulary, and the room's conditions **as slugs**, labelled as already counted | store ids, personas, digests, any **trait** slug — see the catalog split — a place's NAME or description (a referee offered a building will target it), and **the player's objectives**: a referee that knows the roll matters will decide it succeeds |
 | Chronicler | the scene's transcript, the cast's names **as a whitelist**, the places already known by name, and the open objectives as handles (`o1`) with their progress in words | anything else; every entity it names is checked against that list, and every handle against that list |
 | Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
@@ -589,7 +668,7 @@ agent receives means changing this table.
 | Tick | one entity's goals and description, plus what was already tried | the player: `tickTargets` filters `kind='npc'`, pinned by a test |
 | Router | the player's line and the names present | everything else; it answers one word |
 | Skirmish | where the fight is, the player's name, everyone present as handles with their tags, and the last few lines of transcript | anything else — it lays out a fight once and never resolves one; every round after it is decided in Go |
-| Director | the allowed moves with their glosses, who is present, what they want, the roll's band and readout, and the last few beats | the moves Go did not allow — they are absent from both the prompt and the grammar; and the transcript beyond a few turns: it chooses a beat, it does not write one |
+| Director | the allowed moves with their glosses, who is present, what they want, the roll's band and readout, the last few beats, and — only when `mayVoice` allowed it — the question of **who answers out loud** | the moves Go did not allow — they are absent from both the prompt and the grammar, as is the speaker field itself when nobody may answer; and the transcript beyond a few turns: it chooses a beat, it does not write one |
 
 Three of those rows are load-bearing rather than tidy: the Narrator's withholdings, the skill
 check's, and the reader's. Each is a case where handing over the extra information does not
@@ -708,6 +787,11 @@ letting this become folklore.
   turns): expected to cost about what routing does, since it is the same shape — 48 tokens,
   one grammar-constrained line — but that is an estimate until `director_live_test.go` has
   been run against a real server, and it asserts a 6s ceiling rather than a measured figure.
+  A narrated beat somebody **answers** costs a second prose generation on top — ~5s, the same
+  shape as an `npc_talk` — so such a turn runs ~10s and a check that is answered ~17s. That is
+  what `mayVoice` exists to ration: never twice running, never during a fight. **Unmeasured**:
+  no live test times the two-generation turn, and how often the Director names somebody once it
+  is allowed to is exactly the number that decides whether the ceiling is 10s or 7s on average.
 - A scene-end pass is ~15s end to end for an eight-turn scene: chronicle, plot check, then the
   Narrator's opening beat for the next scene. It runs on the same queue as turns, so it cannot
   overlap play, and every stage is best-effort: a scene must always be closable even with no

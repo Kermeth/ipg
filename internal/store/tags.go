@@ -190,32 +190,42 @@ func (s *Store) retire(ctx context.Context, campaignID string, cleared []rules.T
 }
 
 // ApplyEffects persists the effects of a resolved action in one transaction, so a turn
-// never lands half-applied.
+// never lands half-applied, and returns the ones that actually CHANGED something.
+//
+// The return value exists because "what the engine decided" and "what the database now says"
+// are not the same list, and the difference is visible to the player. Adding an already-active
+// tag is a no-op here, so a referee that answers `wounded` on three consecutive misses proposes
+// three wounds and applies one — and the Narrator, handed all three, writes a fresh injury each
+// time for somebody whose state never moved. Reporting only what landed is what keeps the prose
+// describing the same world the tags describe.
 //
 // turn is when this happened, and it is passed in rather than read off the effect: rules.Effect
 // only carries a Tag for an ADD (see rules.resolveOps), so a removal used to be stamped with
 // the zero value and every tag the engine has ever retired claims to have been retired on turn
 // 0. Nothing reads removed_turn today beyond "is it NULL", which is why it went unnoticed —
 // and is exactly why it had to be fixed before something does.
-func (s *Store) ApplyEffects(ctx context.Context, campaignID string, effects []rules.Effect, turn int) error {
+func (s *Store) ApplyEffects(
+	ctx context.Context, campaignID string, effects []rules.Effect, turn int,
+) ([]rules.Effect, error) {
 	if len(effects) == 0 {
-		return nil
+		return nil, nil
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin: %w", err)
+		return nil, fmt.Errorf("begin: %w", err)
 	}
 	defer tx.Rollback()
 
+	landed := make([]rules.Effect, 0, len(effects))
 	for _, e := range effects {
 		switch e.Op {
 		case rules.OpAdd:
 			id, err := newID(prefixTag)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			// Adding an already-active tag is a no-op, matching AddTag.
-			if _, err := tx.ExecContext(ctx,
+			res, err := tx.ExecContext(ctx,
 				`INSERT INTO tags (id, campaign_id, owner_id, slug, label, polarity, scope, created_turn)
 				 SELECT ?, ?, ?, ?, ?, ?, ?, ?
 				 WHERE NOT EXISTS (
@@ -223,19 +233,30 @@ func (s *Store) ApplyEffects(ctx context.Context, campaignID string, effects []r
 				     WHERE campaign_id = ? AND owner_id = ? AND slug = ? AND removed_turn IS NULL)`,
 				id, campaignID, e.OwnerID, e.Slug, e.Tag.Label, e.Tag.Polarity,
 				string(e.Tag.Scope), e.Tag.CreatedTurn,
-				campaignID, e.OwnerID, e.Slug); err != nil {
-				return fmt.Errorf("adding %s: %w", e.Slug, err)
+				campaignID, e.OwnerID, e.Slug)
+			if err != nil {
+				return nil, fmt.Errorf("adding %s: %w", e.Slug, err)
+			}
+			if n, err := res.RowsAffected(); err == nil && n > 0 {
+				landed = append(landed, e)
 			}
 		case rules.OpRemove:
-			if _, err := tx.ExecContext(ctx,
+			res, err := tx.ExecContext(ctx,
 				`UPDATE tags SET removed_turn = ?
 				 WHERE campaign_id = ? AND owner_id = ? AND slug = ? AND removed_turn IS NULL`,
-				turn, campaignID, e.OwnerID, e.Slug); err != nil {
-				return fmt.Errorf("removing %s: %w", e.Slug, err)
+				turn, campaignID, e.OwnerID, e.Slug)
+			if err != nil {
+				return nil, fmt.Errorf("removing %s: %w", e.Slug, err)
+			}
+			if n, err := res.RowsAffected(); err == nil && n > 0 {
+				landed = append(landed, e)
 			}
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return landed, nil
 }
 
 func (s *Store) queryTags(ctx context.Context, query string, args ...any) ([]rules.Tag, error) {

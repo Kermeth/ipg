@@ -53,6 +53,30 @@ Wrap everything that is not spoken aloud in asterisks. Put spoken words in doubl
 Every sentence belongs to one or the other. Never use asterisks for emphasis, never put
 asterisks inside asterisks, and never mark a single word on its own.`
 
+// ProseFormatNarration is the same convention for the agent that may not speak for anyone.
+//
+// The shared directive's example is a line of dialogue — *He steps back...* "Who sent you?" —
+// and it sat at the end of the Narrator's prompt, on every turn, beneath a rule forbidding
+// exactly that. The end of the prompt is where a small model weights hardest, which is the
+// whole reason the directives live there.
+//
+// Measured against a 26B Q4 across four narrated beats with two people in the room, castRule
+// already in place: with the shared directive, three came back clean and the fourth closed on a
+// line of Sera's, in precisely the shape of the example. With this one, four of four. The
+// prohibition is stated as a fact about the format rather than as another rule, because it is
+// one — an agent that never speaks has no use for the half of the convention that marks speech.
+//
+// The other half of that fix is in moveBlock: "end on something they can answer" is the other
+// thing in the prompt that pulls towards a closing line of dialogue.
+const ProseFormatNarration = `## Format
+Wrap everything you write in asterisks. All of it is narration; none of it is speech.
+
+*He steps back, boots grinding on the wet stone. Behind him the rain finds the gap under the door.*
+
+There are no quotation marks anywhere in what you write, because nobody speaks in it. Never
+use asterisks for emphasis, never put asterisks inside asterisks, and never mark a single word
+on its own.`
+
 // section renders a titled prompt block, or nothing when the body is empty. Empty headings
 // waste context and invite the model to invent content to fill them.
 func section(title, body string) string {

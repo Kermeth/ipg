@@ -1,0 +1,28 @@
+-- Migration 016 — remember what the dice CHANGED, not just what they said.
+--
+-- The reported symptom: a player asked why they were carrying `wounded`. The answer was three
+-- turns back — an ambush that missed by one — and nothing in the prose had told them. Reading
+-- the transcript, the beat describes a blade failing to find a path and a guard stumbling
+-- away. The player is never hurt in it.
+--
+-- The cause is a gap in what the Narrator is told. `turns.outcome` holds rules.Readout, which
+-- is dice, modifiers, total and band — the arithmetic and nothing else. The consequences the
+-- referee pre-committed and Go applied are not in it, and they never reached the prompt by any
+-- other route, so the agent describing the miss did not know a wound had landed and could not
+-- have written one. The engine was right the whole way down; the sentence had no idea.
+--
+-- Stored as a rendered line rather than as structured effects, for the reason migration 005
+-- stored the readout as a sentence: this is a thing a prompt receives, and a prompt wants a
+-- sentence. It carries NAMES resolved at the time, which is the argument migration 002 made
+-- for storing a speaker's name — a walk-on who took a wound may not exist by the time anyone
+-- reads the turn back, and a row that says "chr_9f2c… is wounded" says nothing.
+--
+-- Retry is the second reason it is stored at all. Retry reuses the outcome verbatim rather
+-- than resolving again, because resolving twice would apply the consequences twice; without
+-- this column a retried beat would be handed the arithmetic and not the wound, and would omit
+-- it exactly as the beat being replaced did.
+--
+-- Existing rows keep an empty string, which reads as "the dice changed nothing anyone needs to
+-- describe" — true of every turn with no check in it, and the honest answer for the turns
+-- written before this column existed.
+ALTER TABLE turns ADD COLUMN effects TEXT NOT NULL DEFAULT '';

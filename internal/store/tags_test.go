@@ -230,7 +230,7 @@ func TestApplyEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := s.ApplyEffects(ctx, c.ID, []rules.Effect{
+	_, err := s.ApplyEffects(ctx, c.ID, []rules.Effect{
 		{
 			Op: rules.OpAdd, OwnerID: "bandit-1", Slug: "wounded",
 			Tag: tag("wounded", "herido", -1, rules.ScopeUntilHealed, "bandit-1", 4),
@@ -264,14 +264,59 @@ func TestApplyEffectsIsIdempotentForAdds(t *testing.T) {
 		Op: rules.OpAdd, OwnerID: "bandit-1", Slug: "wounded",
 		Tag: tag("wounded", "herido", -1, rules.ScopeUntilHealed, "bandit-1", 4),
 	}
-	for i := 0; i < 3; i++ {
-		if err := s.ApplyEffects(ctx, c.ID, []rules.Effect{effect}, 4); err != nil {
+	for i := range 3 {
+		landed, err := s.ApplyEffects(ctx, c.ID, []rules.Effect{effect}, 4)
+		if err != nil {
 			t.Fatalf("pass %d: %v", i, err)
+		}
+		// The first pass changes the world; the two after it change nothing, and saying so is
+		// what stops a caller reporting a wound that did not happen. A referee answering
+		// `wounded` for somebody already wounded proposes exactly this, and the Narrator handed
+		// it writes a fresh injury for a state that never moved.
+		if want := 1; i == 0 && len(landed) != want {
+			t.Errorf("the first pass reported %d effects, want %d", len(landed), want)
+		}
+		if i > 0 && len(landed) != 0 {
+			t.Errorf("pass %d reported %d effects for a no-op", i, len(landed))
 		}
 	}
 	got, _ := s.ActiveTags(ctx, c.ID, "bandit-1")
 	if len(got) != 1 {
 		t.Fatalf("wounded applied %d times", len(got))
+	}
+}
+
+// The mirror of the above for removals: retiring a tag nobody has changes nothing and must be
+// reported as nothing.
+func TestApplyEffectsReportsOnlyWhatChanged(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, _ := newCampaign(t, s)
+
+	landed, err := s.ApplyEffects(ctx, c.ID, []rules.Effect{
+		{Op: rules.OpRemove, OwnerID: "bandit-1", Slug: "wounded"},
+	}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(landed) != 0 {
+		t.Errorf("removing a tag nobody had reported %d effects", len(landed))
+	}
+
+	if _, err := s.ApplyEffects(ctx, c.ID, []rules.Effect{{
+		Op: rules.OpAdd, OwnerID: "bandit-1", Slug: "wounded",
+		Tag: tag("wounded", "herido", -1, rules.ScopeUntilHealed, "bandit-1", 4),
+	}}, 4); err != nil {
+		t.Fatal(err)
+	}
+	landed, err = s.ApplyEffects(ctx, c.ID, []rules.Effect{
+		{Op: rules.OpRemove, OwnerID: "bandit-1", Slug: "wounded"},
+	}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(landed) != 1 {
+		t.Errorf("a real healing reported %d effects, want 1", len(landed))
 	}
 }
 
@@ -371,7 +416,7 @@ func TestARemovalRecordsWhenItHappened(t *testing.T) {
 	if _, err := s.AddTag(ctx, c.ID, tag("guarded", "en guardia", 1, rules.ScopeScene, "bandit-1", 1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ApplyEffects(ctx, c.ID, []rules.Effect{
+	if _, err := s.ApplyEffects(ctx, c.ID, []rules.Effect{
 		{Op: rules.OpRemove, OwnerID: "bandit-1", Slug: "guarded"},
 	}, 9); err != nil {
 		t.Fatal(err)

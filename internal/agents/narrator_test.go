@@ -218,7 +218,7 @@ func TestPressuresReachTheNarratorAsSomethingToSpend(t *testing.T) {
 	if !strings.HasSuffix(strings.TrimSpace(sys), languageDirective(in.NarrativeLang)) {
 		t.Error("the language directive is no longer last")
 	}
-	if strings.Index(sys, "## What the people here want") > strings.Index(sys, ProseFormat) {
+	if strings.Index(sys, "## What the people here want") > strings.Index(sys, ProseFormatNarration) {
 		t.Error("the pressure block was inserted after the format directive")
 	}
 }

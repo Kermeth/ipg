@@ -301,6 +301,22 @@ export interface Turn {
     "outcome": string;
 
     /**
+     * Effects is what the dice CHANGED, as one rendered line naming the people it changed —
+     * "Trancos is wounded. The Guard has drawn a weapon." Empty when no dice were thrown and
+     * when they threw but changed nothing.
+     * 
+     * Outcome says what the roll WAS; this says what it DID, and the two are not recoverable
+     * from each other. A player once had to ask why they were carrying a wound, because the
+     * beat describing the miss that caused it never mentioned being hurt: the Narrator is
+     * handed the readout, and the readout is arithmetic. See migration 016.
+     * 
+     * Rendered rather than structured, like Outcome and for the same reason — a prompt wants a
+     * sentence — and carrying names resolved at the time, like Speaker and for the same
+     * reason: the walk-on it names may be gone by the time anyone reads it back.
+     */
+    "effects": string;
+
+    /**
      * Roll is the same throw as a structure, nil when no dice were thrown or when the turn
      * predates migration 010.
      * 
