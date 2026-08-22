@@ -63,6 +63,9 @@ func main() {
 	// time, so nothing here needs the queue.
 	items := NewItemService(st)
 	objectives := NewObjectiveService(st)
+	// Fights borrow settings and the queue for one call: laying a fight out, once, when it
+	// starts. Every round after that is decided in Go.
+	fights := NewFightService(st, settings, queues)
 	play := NewSessionService(st, settings, queues)
 
 	app := application.New(application.Options{
@@ -79,6 +82,7 @@ func main() {
 			application.NewService(places),
 			application.NewService(items),
 			application.NewService(objectives),
+			application.NewService(fights),
 			application.NewService(play),
 		},
 		Assets: application.AssetOptions{

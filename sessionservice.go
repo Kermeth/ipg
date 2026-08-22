@@ -88,6 +88,10 @@ type PlayView struct {
 	// Everywhere, not just what links out from here: a missing link means "reachable, tell me
 	// how", so filtering by link would turn a note about the journey into a wall.
 	KnownPlaces []store.Place `json:"knownPlaces"`
+	// Fighting is true while a fight is running, so the play screen can show the board and
+	// stop offering to start another one. The board itself comes from FightService, which
+	// the panel reloads on its own: it changes every round and this travels every turn.
+	Fighting bool `json:"fighting"`
 }
 
 // CastEntry identifies one character to the play screen. Never their portrait: that is
@@ -260,11 +264,14 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 	if err != nil {
 		known = []store.Place{}
 	}
+	fight, _ := s.st.OpenFightOf(ctx, campaignID)
+	fighting := fight.Open()
 
 	return PlayView{
 		Campaign: c, Turns: turns, Scene: scene,
 		State: string(s.queueFor(campaignID).State()), Status: status,
 		Cast: s.castOf(ctx, campaignID, turns), Place: place, KnownPlaces: known,
+		Fighting: fighting,
 	}, nil
 }
 
@@ -426,6 +433,24 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 			}
 		}
 
+		// The enemies act. No model call: Go decides every one of them and the Narrator
+		// describes the round, which is the whole budget argument for tactical combat.
+		//
+		// After the player's check, so their blow lands before the answering ones — one
+		// player input is one round, and within it they go first.
+		var round roundReport
+		fight, _ := s.st.OpenFightOf(runCtx, campaignID)
+		if fight.Open() {
+			round = s.resolveRound(runCtx, campaignID, c, fight)
+			in.Round = agents.RoundBlock(round.Lines)
+			if round.FoesLeft == 0 {
+				// Nobody left standing. The fight closes itself rather than waiting to be
+				// dismissed, because a board with no enemies on it cannot resolve another
+				// round and would sit there claiming the campaign's one fight slot.
+				_ = s.st.EndFight(runCtx, campaignID, "no one left standing", c.TurnCounter)
+			}
+		}
+
 		// The Director runs only when the NARRATOR answers. An NPC already knows what they
 		// want from their own digest, and handing them a move would push them into narrating
 		// the world, which their prompt forbids — it also keeps the extra second off dialogue
@@ -434,6 +459,18 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		if npcIn == nil {
 			s.stage(campaignID, StageDirecting)
 			move = s.direct(runCtx, client, &in, tc, band, rolled)
+		}
+
+		// One player input is one round is one exchange, and until now ExpireExchange was
+		// called only from resolveCheck. A fight round that routed to npc_talk or narrate
+		// therefore expired nothing, so a `braced` earned three rounds ago was still on the
+		// roll — precisely the bug CLAUDE.md records as fixed, coming back through a door the
+		// fix did not cover. While a fight is open the exchange ends every turn, whatever the
+		// router said.
+		if fight.Open() && !rolled {
+			if _, err := s.st.ExpireExchange(runCtx, campaignID, c.TurnCounter); err != nil {
+				return apperr.Wrap(apperr.CodeStorage, err)
+			}
 		}
 
 		s.stage(campaignID, StageNarrating)

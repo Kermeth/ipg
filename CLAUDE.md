@@ -64,6 +64,52 @@ end with a plot checker validating it against canon; and the world advances off-
   and an unreachable model must not quietly empty the cast. `agents.ProposedName` is the only
   thing between free text and a permanent row — it strips articles so "the bandit" and
   "Bandit" are one character, and refuses descriptions, placeholders and non-names.
+- **The wound ladder REPLACES rather than stacks, and the reason is the dice.** `grazed →
+  wounded → badly-wounded → down`, all until-healed, with `rules.Advance` returning the remove
+  and the add together so an add without the remove cannot become a stack. Target tags invert,
+  so a stacking ladder would hand the attacker +1, +2, +3 as the enemy weakens — and on a 2d6
+  curve a +3 is not a modifier but an answer, so the first solid hit would decide the fight.
+  The cost, stated plainly: a `badly-wounded` bandit is exactly as easy to hit as a `grazed`
+  one, and the track is narrative depth plus a countdown rather than escalating advantage.
+  Nothing in the engine forbids stacking, so this is a dice-curve judgement, not a constraint;
+  `bleeding` is the separate consequence for anyone who wants escalation. `Rung` reads the
+  WORST rung present, because a hand edit or a chronicler pass could leave two and reading the
+  lighter one would let a `down` enemy keep fighting.
+- **Enemies never get a model call.** Four enemies at five seconds each is twenty seconds of
+  spinner between the player's turns, so `internal/rules/tactics.go` decides every enemy action
+  — pure, deterministic, seeded from `(seed, turn, index)` so a fight replays identically — and
+  ONE Narrator call describes the round. The policy is ordered and that order is the whole of
+  it: down → skip; badly wounded and not pressing → withdraw; someone in reach → attack;
+  otherwise close one zone, which **costs the action**, because without that zones are
+  decoration. `rng` breaks ties only, never whether something happens. Each attack is an
+  ordinary `rules.Resolve` with the NPC as actor, so a fight uses the same dice and the same
+  inversion rule as everything else. The round reaches the Narrator through
+  `agents.RoundBlock`, which says twice that it has already happened: a model handed a list of
+  outcomes re-adjudicates them, and softening a hit into a near miss is the commonest way a
+  narrated fight stops matching the board the player is looking at.
+- **A fight has no round column and no hit points.** One player input is one round is one
+  campaign turn is one exchange, and `turn_counter` already counts it — a second clock would
+  drift from the one tag lifetimes are measured against. Wound tracks are ladder tags on the
+  character, so they survive the fight, show on the sheet, heal by the ordinary path and cost
+  no storage; a fight-shaped second idea of how hurt somebody is would disagree with the first
+  the moment anyone was hurt outside one. Zones are an ordered list and range is index
+  distance — no grid, since this frontend has no libraries by design — and initiative is
+  before-or-after the player, because with a batched enemy round nothing finer can be honoured.
+- **`ExpireExchange` has a second caller now, and it had to.** It was called only from
+  `resolveCheck`, so a fight round that routed to `npc_talk` or `narrate` expired nothing and a
+  `braced` earned three rounds ago was still on the roll — precisely the bug this file records
+  as fixed, coming back through a door the fix did not cover. While a fight is open, `Submit`
+  ends the exchange every turn whatever the router said.
+- **A fight is opened by the player, never by the router.** `internal/agents/skirmish.go` runs
+  ONCE per fight and never per round, laying out zones and who stands where. It is triggered
+  emergently but **confirmed**: the prose describes violence, the screen offers the affordance,
+  the player accepts, and only then does the call run — a fight is a mode change and a router
+  misfire must never drop somebody into one. Unknown handles are DROPPED rather than becoming
+  walk-ons (everywhere else an unknown name is a character the story introduced; here it would
+  be an enemy nobody described, appearing as the fight opens), zones and stances default, and
+  a layout with no enemies is refused outright because it would open, never resolve, and hold
+  the campaign's one fight slot. The board panel is an editable review, which is what makes
+  that call optional rather than required.
 - **Objectives reach the prose agents and never the referee.** `## What <Name> is working on`
   goes to the Narrator and the Opening as WANTS rather than instructions, with the closing line
   saying to put the world in the way of them — handed a bare list a model reports it back, the
@@ -435,7 +481,7 @@ implement Wails' optional `ServiceStartup(ctx, ServiceOptions) error` / `Service
 (see `pkg/application/services.go:98,118`): startup runs in registration order with a context
 live for the app's lifetime, shutdown in reverse.
 
-Eleven are registered, in this order — and the order is load-bearing twice over:
+Twelve are registered, in this order — and the order is load-bearing twice over:
 
 | Service | File | Owns |
 |---|---|---|
@@ -449,6 +495,7 @@ Eleven are registered, in this order — and the order is load-bearing twice ove
 | PlaceService | `placeservice.go` | places, their conditions and links, and travel |
 | ItemService | `itemservice.go` | what characters carry, and what it grants them |
 | ObjectiveService | `objectiveservice.go` | what the player is working on, and the log of what moved it |
+| FightService | `fightservice.go` | opening, correcting and closing a fight; rounds resolve inside a turn |
 | SessionService | `sessionservice.go` | the turn loop, retry, scene end, the journal |
 
 `CanonService` borrows `SettingsService` so token counts use the loaded model's own tokeniser,
@@ -497,7 +544,7 @@ internal/portrait  image normalisation: decode, centre-crop, 256px, JPEG. Pure, 
 `main` opens the store and passes it to services; it owns closing it. Failure to open the
 database is fatal at startup by design — nothing in the app works without it.
 
-**Who is told what.** Ten agents share one model, and most defects in this app are an agent
+**Who is told what.** Eleven agents share one model, and most defects in this app are an agent
 being told something it should not have been, or not told something it needed. Changing what an
 agent receives means changing this table.
 
@@ -512,6 +559,7 @@ agent receives means changing this table.
 | Reader | one card rendered at `ReaderBudget`, the traits already held, the **trait** vocabulary | the condition vocabulary, which would invite a permanent `wounded` |
 | Tick | one entity's goals and description, plus what was already tried | the player: `tickTargets` filters `kind='npc'`, pinned by a test |
 | Router | the player's line and the names present | everything else; it answers one word |
+| Skirmish | where the fight is, the player's name, everyone present as handles with their tags, and the last few lines of transcript | anything else — it lays out a fight once and never resolves one; every round after it is decided in Go |
 | Director | the allowed moves with their glosses, who is present, what they want, the roll's band and readout, and the last few beats | the moves Go did not allow — they are absent from both the prompt and the grammar; and the transcript beyond a few turns: it chooses a beat, it does not write one |
 
 Three of those rows are load-bearing rather than tidy: the Narrator's withholdings, the skill

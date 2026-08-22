@@ -57,6 +57,9 @@ type NarratorInput struct {
 	// has never named anywhere, which is every campaign before M12 and any that never uses
 	// places at all.
 	Place string
+	// Round is the mechanical digest of the enemies' actions this round, already rendered by
+	// RoundBlock. Empty when no fight is running, which is most turns.
+	Round string
 	// PlayerInput is what the player just typed.
 	PlayerInput string
 	// Outcome, when non-empty, is the already-resolved roll the Narrator must describe.
@@ -109,6 +112,7 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		section("Currently affecting them", renderLabels(in.Tags)),
 		section("What the people here want", pressureBlock(in.CharacterName, in.Pressures)),
 		section("Resolved outcome to describe", in.Outcome),
+		section("What everyone else did this round", in.Round),
 		section("Your move this beat", moveBlock(in.Move, in.MoveTarget, in.CharacterName)),
 		ProseFormat,
 		languageDirective(in.NarrativeLang),
@@ -180,6 +184,28 @@ func moveBlock(gloss, target, name string) string {
 	}
 	return gloss + "\nMake this move in the prose without naming it. End on something " +
 		name + " can answer."
+}
+
+// RoundBlock renders what the enemies did, for the Narrator to turn into prose.
+//
+// Already decided, and the framing says so twice: these are facts to describe, not options to
+// weigh. A model handed a list of outcomes will otherwise re-adjudicate them — softening a hit
+// into a near miss is the single most common way a narrated fight stops matching its own
+// arithmetic, and the player is looking at the board while they read it.
+func RoundBlock(lines []string) string {
+	kept := make([]string, 0, len(lines)+1)
+	for _, l := range lines {
+		if l = strings.TrimSpace(l); l != "" {
+			kept = append(kept, "- "+l)
+		}
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	kept = append(kept,
+		"All of this has already happened. Describe it as one continuous moment — do not "+
+			"list it back, do not change who hit whom, and do not soften or worsen any of it.")
+	return strings.Join(kept, "\n")
 }
 
 // Objective is one thing the player is working on, as a prose agent sees it.

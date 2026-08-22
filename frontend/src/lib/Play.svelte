@@ -480,13 +480,16 @@
 
   {#if showRail && view}
     <StateRail
+      {campaignId}
       cast={cast}
       scene={view.scene}
       turnCounter={view.campaign.turnCounter}
       place={view.place}
       knownPlaces={view.knownPlaces ?? []}
+      round={view.campaign.turnCounter}
       onAim={aimAt}
       onTravel={travel}
+      onFightChange={refresh}
     />
   {/if}
 </section>

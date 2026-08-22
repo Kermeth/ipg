@@ -191,6 +191,46 @@ export interface ConnectionStatus {
 }
 
 /**
+ * FightView is the board, as the play screen renders it.
+ */
+export interface FightView {
+    /**
+     * Open is false when nothing is running, which is most of the time. The zero value of
+     * everything else is then meaningless and the screen shows no board.
+     */
+    "open": boolean;
+    "zones": string[] | null;
+
+    /**
+     * Standing lists everyone in the fight, friends first then by zone.
+     */
+    "standing": FighterView[] | null;
+
+    /**
+     * Stances is the vocabulary, from Go so the UI keeps no copy.
+     */
+    "stances": string[] | null;
+}
+
+/**
+ * FighterView is one combatant, with the display state the board needs.
+ */
+export interface FighterView {
+    "id": string;
+    "name": string;
+    "side": string;
+    "zone": number;
+
+    /**
+     * Stance is what they mean to do, and Hurt is how far up the wound ladder they are —
+     * read from their tags, not from a column, so it is the same wound their sheet shows.
+     */
+    "stance": string;
+    "hurt": string;
+    "down": boolean;
+}
+
+/**
  * GrantOption is one thing an item may give its owner.
  */
 export interface GrantOption {
@@ -520,6 +560,13 @@ export interface PlayView {
      * how", so filtering by link would turn a note about the journey into a wall.
      */
     "knownPlaces": store$0.Place[] | null;
+
+    /**
+     * Fighting is true while a fight is running, so the play screen can show the board and
+     * stop offering to start another one. The board itself comes from FightService, which
+     * the panel reloads on its own: it changes every round and this travels every turn.
+     */
+    "fighting": boolean;
 }
 
 /**
