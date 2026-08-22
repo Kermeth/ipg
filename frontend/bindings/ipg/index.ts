@@ -6,6 +6,7 @@ import * as CanonService from "./canonservice.js";
 import * as CastService from "./castservice.js";
 import * as CharacterService from "./characterservice.js";
 import * as ItemService from "./itemservice.js";
+import * as ObjectiveService from "./objectiveservice.js";
 import * as PlaceService from "./placeservice.js";
 import * as PortraitService from "./portraitservice.js";
 import * as SessionService from "./sessionservice.js";
@@ -17,6 +18,7 @@ export {
     CastService,
     CharacterService,
     ItemService,
+    ObjectiveService,
     PlaceService,
     PortraitService,
     SessionService,
@@ -39,6 +41,9 @@ export type {
     InventoryView,
     ItemInput,
     NPCInput,
+    ObjectiveEntry,
+    ObjectiveInput,
+    ObjectiveView,
     PaletteSet,
     PlaceConditionInput,
     PlaceEntry,

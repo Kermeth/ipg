@@ -306,6 +306,77 @@ export interface NPCInput {
 }
 
 /**
+ * ObjectiveEntry is one objective plus what the screen needs to show about it.
+ */
+export interface ObjectiveEntry {
+    "id": string;
+    "campaignId": string;
+    "ownerId": string;
+    "title": string;
+    "detail": string;
+    "status": string;
+    "progress": number;
+    "nextStep": string;
+    "placeId": string;
+    "createdTurn": number;
+    "closedTurn": number;
+
+    /**
+     * ProgressWord is the rung as the MODEL sees it. Shown to the player too, so the panel
+     * and the prompt cannot describe the same objective differently.
+     */
+    "progressWord": string;
+
+    /**
+     * PlaceName resolves PlaceID for display; empty when it is pinned nowhere.
+     */
+    "placeName": string;
+}
+
+/**
+ * ObjectiveInput creates or edits an objective.
+ */
+export interface ObjectiveInput {
+    "campaignId": string;
+    "id": string;
+    "title": string;
+    "detail": string;
+    "status": string;
+    "progress": number;
+    "nextStep": string;
+    "placeId": string;
+}
+
+/**
+ * ObjectiveView is what the objectives panel renders.
+ */
+export interface ObjectiveView {
+    "objectives": ObjectiveEntry[] | null;
+
+    /**
+     * Statuses is the goal vocabulary, from Go so the UI keeps no copy. It is npc_state's and
+     * factions' vocabulary verbatim — a fifth list meaning the same four things is how a
+     * codebase acquires two words for one state.
+     */
+    "statuses": string[] | null;
+
+    /**
+     * Places lets an objective be pinned to somewhere, and gives the panel names to show.
+     */
+    "places": store$0.Place[] | null;
+
+    /**
+     * Movements is the audit trail, newest first: what was proposed beside what landed.
+     */
+    "movements": store$0.ObjectiveMovement[] | null;
+
+    /**
+     * MaxProgress is the top rung, so the UI does not hardcode the height of the ladder.
+     */
+    "maxProgress": number;
+}
+
+/**
  * PaletteSet is every palette the UI can offer, plus which one is in use.
  * 
  * Mutations return the whole set rather than an acknowledgement, so the screen never has to

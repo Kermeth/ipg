@@ -3,6 +3,7 @@
   import type { SceneRecord } from '../../bindings/ipg/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
+  import Objectives from './Objectives.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
@@ -37,6 +38,10 @@
     <h2>{t('journal.title')}</h2>
     <p>{t('journal.hint')}</p>
   </header>
+
+  <!-- What the player is working on sits above what has already happened, because it is the
+       half they act on. Both are the campaign's memory of itself. -->
+  <Objectives {campaignId} />
 
   {#if errorCode}
     <p class="error">{tError(errorCode)}</p>

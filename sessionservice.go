@@ -709,6 +709,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 			Tags:          tags,
 			Pressures:     s.pressures(ctx, pc.Name, present),
 			Place:         placeBlock,
+			Objectives:    s.objectives(ctx, campaignID, pc),
 			History:       exchanges,
 			PlayerInput:   input,
 		},
@@ -842,6 +843,32 @@ func (s *SessionService) pressures(
 		ps = append(ps, p)
 	}
 	return memory.Pressures(ps, playerName)
+}
+
+// objectives renders what the player is working on, for the two agents that write prose.
+//
+// Open ones only: a finished quest is not a want and an abandoned one is the opposite of one,
+// and both would be prompt spent on something the player has stopped caring about.
+//
+// Best-effort, like every other enrichment on this path: a storage hiccup costs the Narrator
+// a section and must never cost the turn.
+//
+// The SKILL CHECK does not get this, and that is the load-bearing half. A referee that knows
+// the player needs this roll to succeed will decide that it does — it is already choosing the
+// consequences, and handing it the stakes turns a check into a formality.
+func (s *SessionService) objectives(ctx context.Context, campaignID string, pc store.Character) string {
+	open, err := s.st.OpenObjectives(ctx, campaignID, pc.ID)
+	if err != nil || len(open) == 0 {
+		return ""
+	}
+	out := make([]agents.Objective, 0, len(open))
+	for _, o := range open {
+		out = append(out, agents.Objective{
+			Title: o.Title, Progress: o.Progress, NextStep: o.NextStep,
+			Blocked: o.Status == store.GoalBlocked,
+		})
+	}
+	return agents.ObjectiveBlock(pc.Name, out)
 }
 
 // playerCard renders the player character's card for a narrating agent, and returns their
@@ -1125,6 +1152,7 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 		Tags:          tags,
 		Present:       present,
 		Place:         placeBlock,
+		Objectives:    s.objectives(ctx, campaignID, pc),
 	}, func(chunk string) error {
 		if sb.Len() == 0 {
 			q.Streaming()

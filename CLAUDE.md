@@ -64,6 +64,26 @@ end with a plot checker validating it against canon; and the world advances off-
   and an unreachable model must not quietly empty the cast. `agents.ProposedName` is the only
   thing between free text and a permanent row — it strips articles so "the bandit" and
   "Bandit" are one character, and refuses descriptions, placeholders and non-names.
+- **Objectives reach the prose agents and never the referee.** `## What <Name> is working on`
+  goes to the Narrator and the Opening as WANTS rather than instructions, with the closing line
+  saying to put the world in the way of them — handed a bare list a model reports it back, the
+  same finding as the pressure block's. The skill check gets none of it, and that is the
+  load-bearing half: the referee is already choosing consequences for all three bands, so a
+  referee that knows the player needs this roll to succeed will decide that it does. Only OPEN
+  objectives are rendered — a finished quest is not a want and an abandoned one is the opposite
+  of one. Progress is a four-rung ladder shown as **words** (`just begun / underway / nearly
+  there / done`), for the reason dispositions are words: "nearly there" drives prose and "2"
+  does not, and a percentage invites arithmetic on a story. The status vocabulary is
+  `npc_state`'s and `factions`' verbatim; a fifth list meaning the same four things is how a
+  codebase acquires two words for one state.
+- **Completing a quest is a player action, and every movement is logged.** `objective_log`
+  records what was proposed beside what landed with a `source` of `player` or `chronicler`,
+  because a quest that quietly advanced two rungs is invisible and by the time it matters the
+  scene that moved it is twenty turns back — the same argument as `chronicle_log`, harder.
+  Progress is CLAMPED rather than refused (asking for a fifth rung means "as far as it goes",
+  and refusing loses a movement that was directionally right), and reaching the top rung does
+  not close anything: `Close` is its own method with no path from an agent to it. When the
+  chronicler is wired in it will propose `achieved` and `abandoned` rather than apply them.
 - **An item's mechanical arm is a DERIVED tag, composed at read time and never written.** The
   reason is two lines of `001_init.sql`: `idx_tags_active_unique` allows one active `armed` per
   owner, and `AddTag` returns the existing row for a duplicate rather than erroring — so two
@@ -415,7 +435,7 @@ implement Wails' optional `ServiceStartup(ctx, ServiceOptions) error` / `Service
 (see `pkg/application/services.go:98,118`): startup runs in registration order with a context
 live for the app's lifetime, shutdown in reverse.
 
-Ten are registered, in this order — and the order is load-bearing twice over:
+Eleven are registered, in this order — and the order is load-bearing twice over:
 
 | Service | File | Owns |
 |---|---|---|
@@ -428,6 +448,7 @@ Ten are registered, in this order — and the order is load-bearing twice over:
 | ThemeService | `themeservice.go` | transcript palettes, validated again on the way out of storage |
 | PlaceService | `placeservice.go` | places, their conditions and links, and travel |
 | ItemService | `itemservice.go` | what characters carry, and what it grants them |
+| ObjectiveService | `objectiveservice.go` | what the player is working on, and the log of what moved it |
 | SessionService | `sessionservice.go` | the turn loop, retry, scene end, the journal |
 
 `CanonService` borrows `SettingsService` so token counts use the loaded model's own tokeniser,
@@ -482,10 +503,10 @@ agent receives means changing this table.
 
 | Agent | Receives | Must NOT receive |
 |---|---|---|
-| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`) | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit |
+| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), **what the player is working on** (open objectives, progress as words, `agents.ObjectiveBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`) | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit |
 | Opening | the same, plus the closed scene's summary and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room | the same three |
 | NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did |
-| Skill check | the actor's name and tags **as slugs**, the others present as short handles (`t1`) with their tags, the condition vocabulary, and the room's conditions **as slugs**, labelled as already counted | store ids, personas, digests, any **trait** slug — see the catalog split — and a place's NAME or description: a referee offered a building will target it |
+| Skill check | the actor's name and tags **as slugs**, the others present as short handles (`t1`) with their tags, the condition vocabulary, and the room's conditions **as slugs**, labelled as already counted | store ids, personas, digests, any **trait** slug — see the catalog split — a place's NAME or description (a referee offered a building will target it), and **the player's objectives**: a referee that knows the roll matters will decide it succeeds |
 | Chronicler | the scene's transcript and the cast's names **as a whitelist** | anything else; every entity it names is checked against that list |
 | Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
 | Reader | one card rendered at `ReaderBudget`, the traits already held, the **trait** vocabulary | the condition vocabulary, which would invite a permanent `wounded` |

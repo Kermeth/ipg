@@ -62,6 +62,7 @@ func main() {
 	// Items never call a model: an item's mechanical arm is derived from the row at read
 	// time, so nothing here needs the queue.
 	items := NewItemService(st)
+	objectives := NewObjectiveService(st)
 	play := NewSessionService(st, settings, queues)
 
 	app := application.New(application.Options{
@@ -77,6 +78,7 @@ func main() {
 			application.NewService(themes),
 			application.NewService(places),
 			application.NewService(items),
+			application.NewService(objectives),
 			application.NewService(play),
 		},
 		Assets: application.AssetOptions{

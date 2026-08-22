@@ -172,6 +172,37 @@ export interface NewCampaign {
 }
 
 /**
+ * Objective is something somebody is working on.
+ * 
+ * Status reuses the goal vocabulary of npc_state and factions verbatim — a fifth vocabulary
+ * meaning the same four things is how a codebase acquires two words for one state.
+ */
+export interface Objective {
+    "id": string;
+    "campaignId": string;
+    "ownerId": string;
+    "title": string;
+    "detail": string;
+    "status": string;
+    "progress": number;
+    "nextStep": string;
+    "placeId": string;
+    "createdTurn": number;
+    "closedTurn": number;
+}
+
+/**
+ * ObjectiveMovement is one line of the audit trail.
+ */
+export interface ObjectiveMovement {
+    "objectiveId": string;
+    "atTurn": number;
+    "source": string;
+    "proposed": string;
+    "applied": string;
+}
+
+/**
  * Place is somewhere the story happens.
  * 
  * Slug is language-neutral and unique per campaign, and is what deduplicates two passes naming

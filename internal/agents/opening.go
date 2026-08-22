@@ -32,6 +32,12 @@ type OpeningInput struct {
 	// than anywhere: an opening prompt otherwise has nothing to aim a new scene at.
 	CardBlock    string
 	LongTermGoal string
+	// Objectives is what the player is working on, already rendered by ObjectiveBlock.
+	//
+	// It earns its place here as much as the long-term goal does: an opening has no transcript
+	// behind it, so without this the only thing a new scene can be aimed at is a goal that has
+	// not moved since the campaign began.
+	Objectives string
 	// Place is where the new scene is, already rendered by PlaceBlock. Inherited from the
 	// scene that just closed, because ending a scene is a transition and not a journey: the
 	// player is still in the tavern unless they walk out of it.
@@ -119,6 +125,7 @@ func (n *Narrator) openingPrompt(in OpeningInput) string {
 		section("The scene that just ended", in.LastScene),
 		section("Where you are", in.Place),
 		section("Player character", playerBlock(in.CharacterName, in.Persona, in.LongTermGoal, in.CardBlock)),
+		section("What "+in.CharacterName+" is working on", in.Objectives),
 		section("Still affecting "+in.CharacterName, renderLabels(in.Tags)),
 		section("Others", present),
 		ProseFormat,

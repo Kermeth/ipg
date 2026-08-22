@@ -10,6 +10,8 @@ export type {
     Item,
     NPCState,
     NewCampaign,
+    Objective,
+    ObjectiveMovement,
     Place,
     Scene,
     Summary,

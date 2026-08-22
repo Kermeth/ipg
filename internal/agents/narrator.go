@@ -48,6 +48,11 @@ type NarratorInput struct {
 	// agent's own digest, so the agent writing the scene knew what the player was after and
 	// what nobody else was — and a world with no wants in it can only answer the player.
 	Pressures string
+	// Objectives is what the player is working on, already rendered by ObjectiveBlock.
+	//
+	// The Narrator has always known the player's LONG-TERM goal, which never changes, and
+	// nothing about the three things they are actually chasing this week.
+	Objectives string
 	// Place is where the scene is, already rendered by PlaceBlock. Empty when the campaign
 	// has never named anywhere, which is every campaign before M12 and any that never uses
 	// places at all.
@@ -100,6 +105,7 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		section("The story so far", in.StorySoFar),
 		section("Where you are", in.Place),
 		section("Player character", playerBlock(in.CharacterName, in.Persona, in.LongTermGoal, in.CardBlock)),
+		section("What "+in.CharacterName+" is working on", in.Objectives),
 		section("Currently affecting them", renderLabels(in.Tags)),
 		section("What the people here want", pressureBlock(in.CharacterName, in.Pressures)),
 		section("Resolved outcome to describe", in.Outcome),
@@ -174,6 +180,74 @@ func moveBlock(gloss, target, name string) string {
 	}
 	return gloss + "\nMake this move in the prose without naming it. End on something " +
 		name + " can answer."
+}
+
+// Objective is one thing the player is working on, as a prose agent sees it.
+//
+// No id, no integer and no status field. What a narrating agent needs is what somebody wants
+// and how far along it is; a handle is for the agent that MOVES one, and this agent does not.
+type Objective struct {
+	Title    string
+	Progress int
+	NextStep string
+	Blocked  bool
+}
+
+// progressWords is the ladder rendered for a model, and the ladder is coarse on purpose.
+//
+// Words rather than the integer, for the reason dispositions are words: "nearly there" drives
+// prose and "2" does not. A percentage would be worse than either — it invites a model to do
+// arithmetic on a story and to report the number back as if it were a fact of the world.
+var progressWords = [...]string{"just begun", "underway", "nearly there", "done"}
+
+// ProgressWord renders a 0..3 rung, clamping anything outside it.
+func ProgressWord(n int) string {
+	if n < 0 {
+		n = 0
+	}
+	if n >= len(progressWords) {
+		n = len(progressWords) - 1
+	}
+	return progressWords[n]
+}
+
+// ObjectiveBlock renders what somebody is working on, as wants rather than as instructions.
+//
+// Phrased that way deliberately, and it is the same finding as the pressure block's. Handed a
+// list with no framing a model REPORTS it — "Kess is nearly there with the ledger" is a status
+// update, not a scene — so the closing line says what to do with it: put the world in the way,
+// which is the only thing a list of wants is good for.
+func ObjectiveBlock(name string, objectives []Objective) string {
+	if len(objectives) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(objectives)+1)
+	for _, o := range objectives {
+		title := strings.TrimSpace(o.Title)
+		if title == "" {
+			continue
+		}
+		line := "- " + title + " — " + ProgressWord(o.Progress)
+		if o.Blocked {
+			line += ", and stuck"
+		}
+		if step := strings.TrimSpace(o.NextStep); step != "" {
+			line += "; next: " + trimStop(step)
+		}
+		lines = append(lines, line+".")
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	lines = append(lines,
+		"Put the world in the way of these, or offer a way through one. Do not list them back, "+
+			"and do not decide whether "+name+" makes progress — that is what the dice are for.")
+	return strings.Join(lines, "\n")
+}
+
+// trimStop drops a trailing full stop so a fragment can be joined into a sentence.
+func trimStop(s string) string {
+	return strings.TrimRight(strings.TrimSpace(s), ".")
 }
 
 // PlaceBlock renders where the scene is, for the two agents that write prose about it.

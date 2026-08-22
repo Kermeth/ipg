@@ -234,3 +234,23 @@ func TestTheRefereeIsNeverOfferedTheBuilding(t *testing.T) {
 		}
 	}
 }
+
+// The load-bearing withholding. A referee that knows the player needs this roll to succeed
+// will decide that it does — it is already choosing the consequences for all three bands, and
+// handing it the stakes turns a check into a formality.
+func TestTheRefereeIsNeverToldWhatIsAtStake(t *testing.T) {
+	prompt := (&SkillCheck{}).systemPrompt(SkillCheckInput{
+		ActorName:   "Kess",
+		Scene:       []SceneEntity{{ID: "chr_1", Name: "Torvin"}},
+		PlayerInput: "I pick the lock on the clerk's desk.",
+	})
+	for _, forbidden := range []string{"working on", "ledger", "nearly there", "objective"} {
+		if strings.Contains(strings.ToLower(prompt), strings.ToLower(forbidden)) {
+			t.Errorf("the referee's prompt mentions %q:\n%s", forbidden, prompt)
+		}
+	}
+	// And there is no field to put one in, which is the half that survives a refactor.
+	if strings.Contains(prompt, "What Kess is working on") {
+		t.Error("objectives reached the skill check")
+	}
+}
