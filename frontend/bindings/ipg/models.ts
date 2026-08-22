@@ -83,6 +83,10 @@ export interface CanonView {
 /**
  * CastEntry identifies one character to the play screen. Never their portrait: that is
  * fetched once per character and cached, whereas this travels on every turn.
+ * 
+ * It also carries the mechanical state the rail shows, which is small enough to travel: a
+ * disposition is an int and a tag is three short strings. The alternative was a second call
+ * from the play screen for state it needs on exactly the same schedule as this one.
  */
 export interface CastEntry {
     "id": string;
@@ -90,6 +94,28 @@ export interface CastEntry {
     "kind": string;
     "hasPortrait": boolean;
     "portraitVersion": number;
+
+    /**
+     * Present marks someone this scene has been about: they spoke in it, or it named them.
+     * 
+     * An approximation, and the same one the Narrator's pressures use — there is no presence
+     * model in the schema, store.NPCs is the entire cast, and inventing a second rule here
+     * would mean the rail and the prompt disagreeing about who is in the room.
+     */
+    "present": boolean;
+
+    /**
+     * Disposition is how they feel about the player, -3..3, rendered as words by the UI.
+     * Always zero for the player character, who has no opinion of themselves to track.
+     */
+    "disposition": number;
+
+    /**
+     * Tags are everything currently on them, traits and conditions together. The screen
+     * splits them by Scope exactly as the character sheet does; the split is a presentation
+     * decision and belongs where the labels are.
+     */
+    "tags": rules$0.Tag[] | null;
 }
 
 /**
@@ -440,4 +466,33 @@ export interface TraitProposal {
      * reading that silently dropped them would look like it had changed its mind.
      */
     "existing": boolean;
+}
+
+/**
+ * TurnStage is which part of a turn is running, addressed to one campaign.
+ * 
+ * Separate from TurnState because they answer different questions. The queue knows whether a
+ * job is in flight and whether tokens are arriving, and reported both as one grey "Rolling…"
+ * — for routing, for a check, for narration, and for the fifteen seconds of a scene end,
+ * which is the wait that most needed explaining. Any long backend step needs its own visible
+ * state or it reads as a hang.
+ */
+export interface TurnStage {
+    "campaignId": string;
+
+    /**
+     * Stage is one of the Stage* constants, or empty when nothing is running.
+     */
+    "stage": string;
+}
+
+/**
+ * TurnState is the queue's state, addressed to one campaign.
+ * 
+ * The queue's own State enum is unchanged and stays shared with the authoring services: what
+ * was missing was never a finer state, it was whose state it is.
+ */
+export interface TurnState {
+    "campaignId": string;
+    "state": string;
 }

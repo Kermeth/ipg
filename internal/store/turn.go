@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
+
+	"ipg/internal/rules"
 )
 
 // Turn roles.
@@ -40,6 +43,14 @@ type Turn struct {
 	// applies tags as it goes, so re-deriving it later would change the dice and apply the
 	// consequences a second time.
 	Outcome string `json:"outcome"`
+	// Roll is the same throw as a structure, nil when no dice were thrown or when the turn
+	// predates migration 010.
+	//
+	// A pointer rather than a zero value, because a Detail full of zeroes is a legible roll —
+	// snake eyes, no modifiers, a MISS — and the screen must be able to tell "there was no
+	// check here" from "the check went badly". Outcome stays beside it: that line is what the
+	// Narrator's prompt receives, and a prompt wants a sentence, not a tree.
+	Roll *rules.Detail `json:"roll,omitempty"`
 }
 
 // Scene groups turns and bounds tag expiry.
@@ -115,6 +126,8 @@ type TurnDraft struct {
 	Outcome    string
 	Move       string
 	Tokens     int
+	// Roll is the structured throw behind Outcome, nil when there were no dice.
+	Roll *rules.Detail
 }
 
 // AppendTurn records a turn and advances the campaign's turn counter.
@@ -131,6 +144,16 @@ func (s *Store) AppendTurn(ctx context.Context, d TurnDraft) (Turn, error) {
 	if err != nil {
 		return Turn{}, err
 	}
+	// A roll that will not marshal is a bug in rules.Detail, not a reason to lose the turn:
+	// the prose the player just watched arrive matters more than the arithmetic beside it,
+	// and Outcome still carries the same numbers as a line of text.
+	roll := ""
+	if d.Roll != nil {
+		if encoded, err := json.Marshal(d.Roll); err == nil {
+			roll = string(encoded)
+		}
+	}
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Turn{}, fmt.Errorf("begin: %w", err)
@@ -147,10 +170,10 @@ func (s *Store) AppendTurn(ctx context.Context, d TurnDraft) (Turn, error) {
 	}
 
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO turns (id, campaign_id, scene_id, idx, role, speaker, content, outcome, move, tokens)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO turns (id, campaign_id, scene_id, idx, role, speaker, content, outcome, move, roll, tokens)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, d.CampaignID, nullable(d.SceneID), idx, d.Role, speaker, content,
-		outcome, move, d.Tokens); err != nil {
+		outcome, move, roll, d.Tokens); err != nil {
 		return Turn{}, fmt.Errorf("inserting turn: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -164,8 +187,34 @@ func (s *Store) AppendTurn(ctx context.Context, d TurnDraft) (Turn, error) {
 	return Turn{
 		ID: id, CampaignID: d.CampaignID, SceneID: d.SceneID,
 		Idx: idx, Role: d.Role, Speaker: speaker,
-		Content: content, Outcome: outcome, Move: move, Tokens: d.Tokens,
+		Content: content, Outcome: outcome, Move: move, Roll: d.Roll, Tokens: d.Tokens,
 	}, nil
+}
+
+// UpdateTurn rewrites one turn's prose, and nothing else.
+//
+// Content only, deliberately. idx anchors the roll's (seed, turn) point and every tag lifetime
+// measured against it; role and speaker are what the transcript remembers about who was
+// talking after the session that knew is gone; and outcome, move and roll are the record of
+// what the engine already decided and already applied. A screen that let any of those be typed
+// over would be offering to edit history rather than to fix a sentence.
+func (s *Store) UpdateTurn(ctx context.Context, campaignID, turnID, content string) error {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return fmt.Errorf("turn content is empty")
+	}
+	// Tokens are left as they were. The count fed a budget at the moment the turn was
+	// generated; recomputing it here would need the model's tokeniser, and guessing would be
+	// worse than a slightly stale number on a turn a person shortened by hand.
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE turns SET content = ? WHERE id = ? AND campaign_id = ?`, content, turnID, campaignID)
+	if err != nil {
+		return fmt.Errorf("updating turn: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // DeleteTurn removes one turn.
@@ -197,7 +246,7 @@ func (s *Store) RecentTurns(ctx context.Context, campaignID string, n int) ([]Tu
 		return []Turn{}, nil
 	}
 	return s.queryTurns(ctx,
-		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, move, tokens
+		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, move, roll, tokens
 		 FROM turns WHERE campaign_id = ?
 		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, n)
 }
@@ -212,7 +261,7 @@ func (s *Store) SceneTurns(ctx context.Context, campaignID, sceneID string, n in
 		return []Turn{}, nil
 	}
 	return s.queryTurns(ctx,
-		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, move, tokens
+		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, move, roll, tokens
 		 FROM turns WHERE campaign_id = ? AND scene_id = ?
 		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, sceneID, n)
 }
@@ -261,9 +310,19 @@ func (s *Store) queryTurns(ctx context.Context, query string, args ...any) ([]Tu
 	out := []Turn{}
 	for rows.Next() {
 		var t Turn
+		var roll string
 		if err := rows.Scan(&t.ID, &t.CampaignID, &t.SceneID, &t.Idx, &t.Role, &t.Speaker,
-			&t.Content, &t.Outcome, &t.Move, &t.Tokens); err != nil {
+			&t.Content, &t.Outcome, &t.Move, &roll, &t.Tokens); err != nil {
 			return nil, fmt.Errorf("scanning turn: %w", err)
+		}
+		// Unreadable JSON leaves Roll nil, which is what every turn written before migration
+		// 010 looks like anyway. The transcript renders without it; refusing to load the
+		// scene over one malformed blob would lose the prose as well.
+		if roll != "" {
+			var d rules.Detail
+			if err := json.Unmarshal([]byte(roll), &d); err == nil {
+				t.Roll = &d
+			}
 		}
 		out = append(out, t)
 	}

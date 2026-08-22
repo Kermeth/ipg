@@ -16,8 +16,15 @@ func init() {
 	// Registering events gives the binding generator the payload type, so the JS side
 	// gets a typed API. Narration streams token-by-token over narration.delta.
 	application.RegisterEvent[string]("narration.delta")
-	application.RegisterEvent[string]("turn.state")
-	// The resolved roll, rendered as its arithmetic so the player can see why it went that way.
+	// Both carry the campaign, because one queue set serves them all and a card being read in
+	// another campaign must not put "Thinking…" on this play screen.
+	application.RegisterEvent[TurnState]("turn.state")
+	// Which part of the turn is running. The queue only knows "busy" and "streaming", which
+	// described routing, a check, narration and a fifteen-second scene end identically.
+	application.RegisterEvent[TurnStage]("turn.stage")
+	// The resolved roll as a JSON rules.Detail, so the player can take the arithmetic apart:
+	// every modifier with its source, whether a target's tag inverted, the net and the band.
+	// Empty string means there is no roll to show — an ordinary turn, or a check that failed.
 	application.RegisterEvent[string]("turn.roll")
 	// Who is speaking this turn: an NPC's name, or empty for the Narrator.
 	application.RegisterEvent[string]("turn.speaker")

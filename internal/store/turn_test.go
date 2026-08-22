@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"ipg/internal/rules"
 )
 
 func TestTurnOutcomeSurvivesReload(t *testing.T) {
@@ -189,5 +191,107 @@ func TestRecentMovesStopAtTheSceneBoundary(t *testing.T) {
 	}
 	if len(moves) != 0 {
 		t.Errorf("a new scene inherited %v", moves)
+	}
+}
+
+// The structured roll is what the play screen takes apart, and it is only worth storing if it
+// comes back the way it went in. Nil for turns that threw no dice is the other half: a Detail
+// full of zeroes is a legible roll, so the screen cannot use emptiness to mean absence.
+func TestTheStructuredRollSurvivesReload(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, _ := newCampaign(t, s)
+
+	detail := rules.Describe(rules.KindAttack, "the bandit", rules.Result{
+		Outcome: rules.Outcome{Dice: [2]int{4, 3}, Net: 1, Total: 8, Band: rules.Partial},
+		Modifiers: []rules.Modifier{
+			{Source: rules.SourceTargetTag, Slug: "wounded", Label: "wounded", Value: 1},
+		},
+	})
+
+	if _, err := s.AppendTurn(ctx, TurnDraft{
+		CampaignID: c.ID, Role: RolePlayer, Content: "I swing at the bandit.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AppendTurn(ctx, TurnDraft{
+		CampaignID: c.ID, Role: RoleNarrator, Content: "The blade bites.",
+		Outcome: rules.Readout(rules.Result{}), Roll: &detail,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	turns, err := s.RecentTurns(ctx, c.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(turns) != 2 {
+		t.Fatalf("turns %+v", turns)
+	}
+	if turns[0].Roll != nil {
+		t.Errorf("the player's line came back with a roll: %+v", turns[0].Roll)
+	}
+	got := turns[1].Roll
+	if got == nil {
+		t.Fatal("the reply came back with no roll")
+	}
+	if got.Kind != rules.KindAttack || got.Target != "the bandit" || got.Band != "PARTIAL" ||
+		got.Dice != [2]int{4, 3} || got.Total != 8 {
+		t.Errorf("roll came back changed: %+v", got)
+	}
+	if len(got.Modifiers) != 1 || !got.Modifiers[0].Inverted() {
+		t.Errorf("the target's inverted tag did not survive: %+v", got.Modifiers)
+	}
+}
+
+// Every turn written before migration 010 has an empty roll column, and there are campaigns
+// full of them. They must read back as "no structured roll" rather than as a broken row.
+func TestATurnFromBeforeTheColumnStillLoads(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, _ := newCampaign(t, s)
+
+	turn, err := s.AppendTurn(ctx, TurnDraft{
+		CampaignID: c.ID, Role: RoleNarrator, Content: "The blade bites.", Outcome: "2d6=8  = 8 -> PARTIAL",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Exactly what an old row looks like: a readout and nothing behind it.
+	if _, err := s.db.ExecContext(ctx, `UPDATE turns SET roll = '' WHERE id = ?`, turn.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	turns, err := s.RecentTurns(ctx, c.ID, 10)
+	if err != nil {
+		t.Fatalf("an old turn made the scene unreadable: %v", err)
+	}
+	if len(turns) != 1 || turns[0].Roll != nil || turns[0].Outcome == "" {
+		t.Errorf("old turn read back as %+v", turns)
+	}
+}
+
+// A blob the current Detail cannot parse must cost the arithmetic and nothing else. Losing
+// the prose of a whole scene over one unreadable column would be a far worse trade than
+// showing a reply with no numbers beside it.
+func TestAnUnreadableRollDoesNotLoseTheProse(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, _ := newCampaign(t, s)
+
+	turn, err := s.AppendTurn(ctx, TurnDraft{CampaignID: c.ID, Role: RoleNarrator, Content: "The blade bites."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE turns SET roll = ? WHERE id = ?`, "{not json", turn.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	turns, err := s.RecentTurns(ctx, c.ID, 10)
+	if err != nil {
+		t.Fatalf("a malformed roll made the scene unreadable: %v", err)
+	}
+	if len(turns) != 1 || turns[0].Content != "The blade bites." || turns[0].Roll != nil {
+		t.Errorf("read back as %+v", turns)
 	}
 }

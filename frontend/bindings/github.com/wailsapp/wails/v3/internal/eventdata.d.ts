@@ -5,13 +5,18 @@
 // @ts-ignore: Unused imports
 import type { Events } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as main$0 from "../../../../../ipg/models.js";
+
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "narration.delta": string;
             "turn.roll": string;
             "turn.speaker": string;
-            "turn.state": string;
+            "turn.stage": main$0.TurnStage;
+            "turn.state": main$0.TurnState;
         }
     }
 }

@@ -38,6 +38,23 @@ export function AdvanceWorld(campaignID: string, elapsed: string): $CancellableP
 }
 
 /**
+ * EditTurn rewrites the prose of one turn, leaving everything the engine decided alone.
+ * 
+ * A director's tool: a model that mangled a name, a line the player wants tightened, a reply
+ * that contradicts what was on the page two beats ago. It changes the transcript, which is
+ * what the Narrator's history is read from, so the next turn is answered against the corrected
+ * text — which is the whole point.
+ * 
+ * What it does NOT do is unwind anything. A check that wounded a bandit wounded them; deleting
+ * the sentence describing it does not heal them, and the turn counter does not move. The UI
+ * says so in as many words, because a control that looks like an undo and is not is worse than
+ * no control at all.
+ */
+export function EditTurn(campaignID: string, turnID: string, content: string): $CancellablePromise<store$0.Turn> {
+    return $Call.ByID(2011475970, campaignID, turnID, content);
+}
+
+/**
  * EndScene closes the current scene, records what should be remembered, and expires the tags
  * that only lasted the scene.
  * 
@@ -58,6 +75,18 @@ export function EndScene(campaignID: string): $CancellablePromise<$models.SceneR
  */
 export function Journal(campaignID: string): $CancellablePromise<$models.SceneRecord[] | null> {
     return $Call.ByID(2767090884, campaignID);
+}
+
+/**
+ * RemoveTurn deletes one turn from the transcript.
+ * 
+ * Same caveat as EditTurn and a larger one: the turn counter is NOT rewound. Reusing a turn
+ * number would put two different generations at the same (seed, turn) point, and tag lifetimes
+ * are measured against the same counter. The gap in idx costs nothing — every read orders by
+ * it — but it does mean deleting a turn is not the same as it never having happened.
+ */
+export function RemoveTurn(campaignID: string, turnID: string): $CancellablePromise<void> {
+    return $Call.ByID(3518001702, campaignID, turnID);
 }
 
 /**

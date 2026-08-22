@@ -2,17 +2,22 @@
   import { Events } from '@wailsio/runtime';
   import { SessionService } from '../../bindings/ipg';
   import type { PlayView, SceneReport } from '../../bindings/ipg/models';
-  import type { Turn } from '../../bindings/ipg/internal/store/models';
+  // Aliased: the transcript row and the component that draws it would otherwise share a
+  // name, and the markup is where the plain one reads best.
+  import type { Turn as TurnRow } from '../../bindings/ipg/internal/store/models';
+  import type { Detail } from '../../bindings/ipg/internal/rules/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import TimePasses from './TimePasses.svelte';
   import Avatar from './Avatar.svelte';
-  import Prose from './Prose.svelte';
+  import Roll from './Roll.svelte';
+  import Turn from './Turn.svelte';
+  import StateRail from './StateRail.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
   let view = $state<PlayView | null>(null);
-  let turns = $state<Turn[]>([]);
+  let turns = $state<TurnRow[]>([]);
   let input = $state('');
   let errorCode = $state('');
 
@@ -20,9 +25,13 @@
   // first words appear while the rest is still generating.
   let streaming = $state('');
   let turnState = $state('idle');
+  // Which part of the turn is running. The queue's own state says only "busy", which was the
+  // same word for a one-second route, a six-second check and a fifteen-second scene end.
+  let stage = $state('');
   // The roll arrives before narration begins, so the player sees the arithmetic first and
-  // the prose describes a result they already know is honest.
-  let roll = $state('');
+  // the prose describes a result they already know is honest. It arrives as a structure
+  // rather than a line of text: which side each modifier came from is the part worth seeing.
+  let roll = $state<Detail | null>(null);
   // Who is answering this turn: an NPC's name, or empty for the Narrator.
   let speaker = $state('');
 
@@ -38,6 +47,11 @@
   // thing the player actually types into. It is a deliberate act, so it gets a deliberate
   // reveal instead.
   let showTime = $state(false);
+
+  // The mechanical state beside the prose. Open by default: the whole point of building it
+  // was that tags, dispositions and the scene itself were invisible from the play screen, and
+  // a panel nobody discovers fixes nothing.
+  let showRail = $state(true);
 
   // Who the next line is aimed at, by name. Empty means "let the router decide", which is
   // the behaviour that existed before and is still right most of the time.
@@ -93,6 +107,11 @@
         turns = v.turns ?? [];
         turnState = v.state || 'idle';
         errorCode = '';
+        // Opening a campaign used to land at the top of the transcript, so the first thing
+        // the player saw was the oldest thing in the scene. scrollToEnd only follows when
+        // already near the bottom, and a container that has not rendered yet is at zero with
+        // a clientHeight of zero — near the bottom by that measure only by accident.
+        jumpToEnd();
       } catch (e) {
         errorCode = codeOf(e);
       }
@@ -105,10 +124,23 @@
       scrollToEnd();
     });
     const offState = Events.On('turn.state', (e: any) => {
-      turnState = e.data;
+      // Every campaign's queue reports over one event, so a card being read elsewhere used to
+      // put "Thinking…" on this screen. Honest about the model, wrong about this campaign.
+      if (e.data?.campaignId !== campaignId) return;
+      turnState = e.data.state ?? 'idle';
+      // Nothing is running, so nothing is a stage. Clearing here rather than in Go covers
+      // aborts and failures too: whatever went wrong, the queue always reaches idle.
+      if (turnState === 'idle') stage = '';
+    });
+    const offStage = Events.On('turn.stage', (e: any) => {
+      if (e.data?.campaignId !== campaignId) return;
+      stage = e.data.stage ?? '';
     });
     const offRoll = Events.On('turn.roll', (e: any) => {
-      roll = e.data ?? '';
+      // Empty means there is nothing to show — an ordinary turn, or a check that could not
+      // be resolved. A blob that will not parse is treated the same way: the prose is still
+      // coming, and a broken roll box would be the only thing on screen while it does.
+      roll = parseRoll(e.data);
       scrollToEnd();
     });
     const offSpeaker = Events.On('turn.speaker', (e: any) => {
@@ -117,10 +149,28 @@
     return () => {
       offDelta?.();
       offState?.();
+      offStage?.();
       offRoll?.();
       offSpeaker?.();
     };
   });
+
+  function parseRoll(data: unknown): Detail | null {
+    if (typeof data !== 'string' || data === '') return null;
+    try {
+      return JSON.parse(data) as Detail;
+    } catch {
+      return null;
+    }
+  }
+
+  // Unconditional, for the moments where "keep following" is not the question: arriving at a
+  // campaign, and arriving at the scene a scene end just opened.
+  function jumpToEnd() {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => transcriptEl?.scrollTo({ top: transcriptEl.scrollHeight }));
+    });
+  }
 
   function scrollToEnd() {
     // Follow the stream, but only when already near the bottom, so scrolling back to reread
@@ -142,11 +192,11 @@
     const target = addressing || mentioned(text);
 
     // Show the player's line immediately; the backend records it before generating too.
-    turns = [...turns, { role: 'player', content: text, id: `local-${Date.now()}` } as Turn];
+    turns = [...turns, { role: 'player', content: text, id: `local-${Date.now()}` } as TurnRow];
     input = '';
     addressing = '';
     streaming = '';
-    roll = '';
+    roll = null;
     speaker = '';
     errorCode = '';
     scrollToEnd();
@@ -160,9 +210,9 @@
       // what was actually persisted, including a partial reply kept after an abort.
       await refresh();
       streaming = '';
-      // The persisted turn now carries the outcome itself, so the transient copy would be a
-      // second rendering of the same roll.
-      roll = '';
+      // The persisted turn now carries the roll itself, so the transient copy would be a
+      // second rendering of the same arithmetic.
+      roll = null;
     }
   }
 
@@ -180,8 +230,31 @@
     } finally {
       await refresh();
       streaming = '';
-      roll = '';
+      roll = null;
     }
+  }
+
+  // Fixing what the model wrote. The transcript is what the next prompt's history is read
+  // from, so a corrected line is a corrected premise — which is the point. Nothing the engine
+  // decided moves: the roll, the beat and the turn counter all stay exactly as they were.
+  async function editTurn(id: string, text: string) {
+    errorCode = '';
+    try {
+      await SessionService.EditTurn(campaignId, id, text);
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+    await refresh();
+  }
+
+  async function removeTurn(id: string) {
+    errorCode = '';
+    try {
+      await SessionService.RemoveTurn(campaignId, id);
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+    await refresh();
   }
 
   async function refresh() {
@@ -212,7 +285,7 @@
     // as any other reply — so the live line is cleared to receive it, and the old transcript
     // stays on screen until the new scene is ready to replace it.
     streaming = '';
-    roll = '';
+    roll = null;
     speaker = '';
     try {
       const report = await SessionService.EndScene(campaignId);
@@ -220,6 +293,7 @@
       view = report.view;
       // The view is already scoped to the new scene, so this is where the transcript clears.
       turns = report.view.turns ?? [];
+      jumpToEnd();
     } catch (e) {
       errorCode = codeOf(e);
       await refresh();
@@ -228,12 +302,6 @@
       // Whatever streamed is now a persisted turn in the list above.
       streaming = '';
     }
-  }
-
-  // The turn carries its own speaker, so a reopened campaign still knows who said what.
-  // Turns recorded before that was stored fall back to a neutral label.
-  function speakerFor(turn: Turn): string {
-    return turn.speaker || t('play.npc');
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -246,6 +314,7 @@
 </script>
 
 <section class="play">
+  <div class="column">
   <div class="topbar">
     {#if view && !view.status.connected}
       <p class="banner">{view.status.errorCode ? tError(view.status.errorCode) : t('play.disconnected')}</p>
@@ -254,6 +323,9 @@
     {/if}
     <button class="link" onclick={() => (showTime = !showTime)}>
       {showTime ? t('tick.hide') : t('tick.title')}
+    </button>
+    <button class="link" onclick={() => (showRail = !showRail)}>
+      {showRail ? t('rail.hide') : t('rail.show')}
     </button>
   </div>
 
@@ -272,58 +344,39 @@
 
     {#each turns as turn (turn.id)}
       {@const who = turn.role === 'npc' ? castByName(turn.speaker) : turn.role === 'player' ? player : undefined}
-      <article class="turn {turn.role}">
-        <Avatar
-          characterId={who?.id ?? ''}
-          version={who?.portraitVersion ?? 0}
-          name={who?.name ?? (turn.role === 'npc' ? speakerFor(turn) : '')}
-          narrator={turn.role !== 'player' && turn.role !== 'npc'}
-          onclick={turn.role === 'npc' && who ? () => aimAt(who.name) : undefined}
-        />
-        <div class="body">
-          <span class="who">
-            {#if turn.role === 'player'}{t('play.you')}
-            {:else if turn.role === 'npc'}{speakerFor(turn)}
-            {:else}{t('play.narrator')}{/if}
-          </span>
-          {#if turn.outcome}
-            <!-- The arithmetic stays attached to the reply it produced, so it is still there
-                 when the campaign is reopened rather than living only in the live event. -->
-            <code class="outcome">{turn.outcome}</code>
-          {/if}
-          <Prose text={turn.content} />
-        </div>
-      </article>
+      <Turn
+        role={turn.role}
+        speaker={turn.speaker}
+        {who}
+        content={turn.content}
+        roll={turn.roll ?? null}
+        outcome={turn.outcome}
+        editable={!busy && !turn.id.startsWith('local-')}
+        onAim={aimAt}
+        onEdit={(text) => editTurn(turn.id, text)}
+        onRemove={() => removeTurn(turn.id)}
+      />
     {/each}
 
     {#if roll}
-      <div class="roll">
-        <span class="who">{t('play.roll')}</span>
-        <code>{roll}</code>
-      </div>
+      <Roll detail={roll} live />
     {/if}
 
     {#if streaming}
-      {@const live = speaker ? castByName(speaker) : undefined}
-      <article class="turn narrator live">
-        <Avatar
-          characterId={live?.id ?? ''}
-          version={live?.portraitVersion ?? 0}
-          name={live?.name ?? speaker}
-          narrator={!speaker}
-        />
-        <div class="body">
-          <span class="who">{speaker || t('play.narrator')}</span>
-          <Prose text={streaming} live />
-        </div>
-      </article>
+      {@const who = speaker ? castByName(speaker) : undefined}
+      <Turn role={speaker ? 'npc' : 'narrator'} {speaker} {who} content={streaming} live />
     {:else if turnState === 'thinking'}
-      <p class="thinking">{roll ? t('play.narrating') : t('play.checking')}</p>
+      <!-- Named by the backend, worded here. A guess from what had already arrived said
+           "Rolling…" through routing, the check, the Director and the first seconds of
+           narration alike. -->
+      <p class="thinking">{stage ? t(`play.stage.${stage}`) : t('play.thinking')}</p>
     {/if}
   </div>
 
   {#if endingScene}
-    <p class="notice working">{streaming ? t('play.openingScene') : t('play.endingScene')}</p>
+    <p class="notice working">
+      {stage === 'opening' || streaming ? t('play.openingScene') : t('play.endingScene')}
+    </p>
   {:else if sceneReport}
     <div class="notice" class:bad={!!sceneReport.errorCode}>
       <span>
@@ -408,15 +461,40 @@
     </div>
   </form>
   <p class="hint">{t('play.endSceneHint')}</p>
+  </div>
+
+  {#if showRail && view}
+    <StateRail
+      cast={cast}
+      scene={view.scene}
+      turnCounter={view.campaign.turnCounter}
+      onAim={aimAt}
+    />
+  {/if}
 </section>
 
 <style>
+  /* Prose on the left, the engine on the right. The transcript keeps its reading width; the
+     rail is what the page grew by, so a screen too narrow for both drops it rather than
+     squeezing the words. */
   .play {
+    display: flex;
+    gap: 0.9rem;
+    block-size: 100%;
+    max-inline-size: 64rem;
+  }
+
+  .column {
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    block-size: 100%;
+    min-inline-size: 0;
     max-inline-size: 48rem;
+  }
+
+  @media (max-inline-size: 60rem) {
+    .play :global(aside.rail) { display: none; }
   }
 
   .banner {
@@ -456,31 +534,7 @@
     --wails-draggable: no-drag;
   }
 
-  /* Face beside the words: the avatar column is fixed, the body takes the rest. minmax(0,1fr)
-     rather than 1fr so a long unbroken word cannot push the column wider than the panel. */
-  .turn {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-    gap: 0.7rem;
-  }
-  .body { display: flex; flex-direction: column; gap: 0.2rem; min-inline-size: 0; }
-
-  .who {
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--fg-faint);
-  }
-
   .thinking { margin: 0; font-size: 0.88rem; color: var(--fg-faint); }
-
-  .outcome {
-    align-self: flex-start;
-    font-size: 0.78rem;
-    color: color-mix(in srgb, var(--accent) 70%, var(--fg-muted));
-  }
 
   .forgotten { color: var(--fg-faint); font-size: 0.82rem; font-style: italic; }
 
@@ -490,24 +544,6 @@
     gap: 0.5rem;
     font-size: 0.85rem;
     color: var(--fg-muted);
-  }
-
-  /* The arithmetic, shown plainly: a tag system nobody can see is not worth having. */
-  .roll {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.6rem 0.75rem;
-    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
-    border-radius: 8px;
-    background: var(--bg-input);
-  }
-
-  .roll code {
-    font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
-    font-size: 0.82rem;
-    color: var(--fg);
-    overflow-x: auto;
   }
 
   .notice {

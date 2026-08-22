@@ -28,9 +28,43 @@ const HistoryTurns = 12
 const (
 	EventNarrationDelta = "narration.delta"
 	EventTurnState      = "turn.state"
+	EventTurnStage      = "turn.stage"
 	EventRoll           = "turn.roll"
 	EventSpeaker        = "turn.speaker"
 	EventChronicle      = "scene.chronicled"
+)
+
+// TurnState is the queue's state, addressed to one campaign.
+//
+// The queue's own State enum is unchanged and stays shared with the authoring services: what
+// was missing was never a finer state, it was whose state it is.
+type TurnState struct {
+	CampaignID string `json:"campaignId"`
+	State      string `json:"state"`
+}
+
+// TurnStage is which part of a turn is running, addressed to one campaign.
+//
+// Separate from TurnState because they answer different questions. The queue knows whether a
+// job is in flight and whether tokens are arriving, and reported both as one grey "Rolling…"
+// — for routing, for a check, for narration, and for the fifteen seconds of a scene end,
+// which is the wait that most needed explaining. Any long backend step needs its own visible
+// state or it reads as a hang.
+type TurnStage struct {
+	CampaignID string `json:"campaignId"`
+	// Stage is one of the Stage* constants, or empty when nothing is running.
+	Stage string `json:"stage"`
+}
+
+// The stages of a turn, in the order they can occur. Rendered by the frontend, which owns
+// the words: Go returns codes, never prose.
+const (
+	StageRouting     = "routing"
+	StageChecking    = "checking"
+	StageDirecting   = "directing"
+	StageNarrating   = "narrating"
+	StageChronicling = "chronicling"
+	StageOpening     = "opening"
 )
 
 // PlayView is the play screen's state.
@@ -50,12 +84,30 @@ type PlayView struct {
 
 // CastEntry identifies one character to the play screen. Never their portrait: that is
 // fetched once per character and cached, whereas this travels on every turn.
+//
+// It also carries the mechanical state the rail shows, which is small enough to travel: a
+// disposition is an int and a tag is three short strings. The alternative was a second call
+// from the play screen for state it needs on exactly the same schedule as this one.
 type CastEntry struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
 	Kind            string `json:"kind"`
 	HasPortrait     bool   `json:"hasPortrait"`
 	PortraitVersion int    `json:"portraitVersion"`
+
+	// Present marks someone this scene has been about: they spoke in it, or it named them.
+	//
+	// An approximation, and the same one the Narrator's pressures use — there is no presence
+	// model in the schema, store.NPCs is the entire cast, and inventing a second rule here
+	// would mean the rail and the prompt disagreeing about who is in the room.
+	Present bool `json:"present"`
+	// Disposition is how they feel about the player, -3..3, rendered as words by the UI.
+	// Always zero for the player character, who has no opinion of themselves to track.
+	Disposition int `json:"disposition"`
+	// Tags are everything currently on them, traits and conditions together. The screen
+	// splits them by Scope exactly as the character sheet does; the split is a presentation
+	// decision and belongs where the labels are.
+	Tags []rules.Tag `json:"tags"`
 }
 
 // SceneReport is what ending a scene actually did.
@@ -133,11 +185,36 @@ func (s *SessionService) queueFor(campaignID string) *session.Queue {
 	return s.queues.For(campaignID)
 }
 
-func (s *SessionService) emit(name, data string) {
+func (s *SessionService) emit(name string, data any) {
 	if s.app == nil {
 		return
 	}
 	s.app.Event.Emit(name, data)
+}
+
+// stage announces which part of a turn is running. An empty stage clears it.
+func (s *SessionService) stage(campaignID, stage string) {
+	s.emit(EventTurnStage, TurnStage{CampaignID: campaignID, Stage: stage})
+}
+
+// emitRoll sends the roll to the screen, ahead of the prose that will describe it.
+//
+// The whole structure rather than the readout line: the screen shows which side each modifier
+// came from and whether it inverted, and a display that has to parse the readout back out
+// again is a display that pins that string as a format. nil clears the box — a check that
+// could not be resolved has no arithmetic to show, and leaving the previous one up would
+// attach it to the wrong beat.
+func (s *SessionService) emitRoll(d *rules.Detail) {
+	if d == nil {
+		s.emit(EventRoll, "")
+		return
+	}
+	encoded, err := json.Marshal(d)
+	if err != nil {
+		s.emit(EventRoll, "")
+		return
+	}
+	s.emit(EventRoll, string(encoded))
 }
 
 // View loads the play screen: the transcript, the current scene, and whether a model is
@@ -171,25 +248,59 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 	return PlayView{
 		Campaign: c, Turns: turns, Scene: scene,
 		State: string(s.queueFor(campaignID).State()), Status: status,
-		Cast: s.castOf(ctx, campaignID),
+		Cast: s.castOf(ctx, campaignID, turns),
 	}, nil
 }
+
+// RailLimit is how many present characters the state rail will name.
+//
+// Larger than MaxPressures, which is a prompt budget: four is what fits before the format
+// directives at the end of the Narrator's prompt stop being weighted, and a screen has no
+// such constraint. The two answers to "who is here" come from the same scan for the same
+// reason, but a rail that hid the fifth person in the room would be lying about the cast
+// rather than economising on tokens.
+const RailLimit = 8
 
 // castOf lists the player character and the NPCs for the play screen.
 //
 // Best-effort: a cast that fails to load costs faces and the ability to address someone by
 // clicking them, which must never be enough to stop the transcript rendering.
-func (s *SessionService) castOf(ctx context.Context, campaignID string) []CastEntry {
+func (s *SessionService) castOf(ctx context.Context, campaignID string, turns []store.Turn) []CastEntry {
+	// One query for every tag in the campaign rather than one per character: the rail wants
+	// all of them, and the cast is small enough that the grouping costs less than the round
+	// trips would.
+	byOwner := map[string][]rules.Tag{}
+	if all, err := s.st.AllActiveTags(ctx, campaignID); err == nil {
+		for _, t := range all {
+			byOwner[t.OwnerID] = append(byOwner[t.OwnerID], t)
+		}
+	}
+	here := map[string]bool{}
+	for _, npc := range s.presentIn(ctx, campaignID, turns, RailLimit) {
+		here[npc.ID] = true
+	}
+
 	out := []CastEntry{}
 	if pc, err := s.st.PlayerCharacter(ctx, campaignID); err == nil {
-		out = append(out, entryFor(pc))
+		entry := entryFor(pc)
+		entry.Tags = byOwner[pc.ID]
+		// The player is in every scene they are playing, by definition, and no scan of the
+		// transcript is going to establish that: they are named in the prose as "you".
+		entry.Present = true
+		out = append(out, entry)
 	}
 	npcs, err := s.st.NPCs(ctx, campaignID)
 	if err != nil {
 		return out
 	}
 	for _, npc := range npcs {
-		out = append(out, entryFor(npc))
+		entry := entryFor(npc)
+		entry.Tags = byOwner[npc.ID]
+		entry.Present = here[npc.ID]
+		if state, err := s.st.NPCState(ctx, npc.ID); err == nil {
+			entry.Disposition = state.Disposition
+		}
+		out = append(out, entry)
 	}
 	return out
 }
@@ -239,6 +350,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 
 		// Route first so only the agents that are needed run. A sequential server makes
 		// every avoidable call seconds of dead time.
+		s.stage(campaignID, StageRouting)
 		npcs, _ := s.st.NPCs(runCtx, campaignID)
 		names := make([]string, 0, len(npcs))
 		for _, n := range npcs {
@@ -261,15 +373,17 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		}
 
 		band, rolled := rules.Miss, false
+		var roll *rules.Detail
 		if decision.Kind == agents.KindSkillCheck {
+			s.stage(campaignID, StageChecking)
 			res, err := s.resolveCheck(runCtx, campaignID, c, pc, input)
 			if err != nil {
 				// A failed check must not sink the turn: fall through and narrate, so the
 				// player gets prose rather than an error for an ordinary action.
-				s.emit(EventRoll, "")
+				s.emitRoll(nil)
 			} else {
-				in.Outcome, band, rolled = res.Readout, res.Band, true
-				s.emit(EventRoll, res.Readout)
+				in.Outcome, band, rolled, roll = res.Readout, res.Band, true, res.Detail
+				s.emitRoll(roll)
 			}
 		}
 
@@ -303,9 +417,11 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		// turns, which are the most frequent kind.
 		move := ""
 		if npcIn == nil {
+			s.stage(campaignID, StageDirecting)
 			move = s.direct(runCtx, client, &in, tc, band, rolled)
 		}
 
+		s.stage(campaignID, StageNarrating)
 		text, err := s.generate(runCtx, campaignID, in, npcIn)
 		if err != nil {
 			// Keep whatever streamed before an abort: half a paragraph the player already
@@ -314,7 +430,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 				narration, _ = s.st.AppendTurn(runCtx, store.TurnDraft{
 					CampaignID: campaignID, SceneID: scene.ID,
 					Role: speakerRole, Speaker: speakerName,
-					Content: text, Outcome: in.Outcome, Move: move,
+					Content: text, Outcome: in.Outcome, Move: move, Roll: roll,
 				})
 			}
 			return err
@@ -323,7 +439,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		narration, err = s.st.AppendTurn(runCtx, store.TurnDraft{
 			CampaignID: campaignID, SceneID: scene.ID,
 			Role: speakerRole, Speaker: speakerName,
-			Content: text, Outcome: in.Outcome, Move: move,
+			Content: text, Outcome: in.Outcome, Move: move, Roll: roll,
 		})
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
@@ -428,7 +544,7 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 			in.History = in.History[:n-2]
 		}
 		in.Outcome = last.Outcome
-		s.emit(EventRoll, last.Outcome)
+		s.emitRoll(last.Roll)
 		// The beat is reused verbatim for the same reason the dice are: re-picking the move
 		// would make this a different beat rather than a better telling of the same one. The
 		// move's target is not stored and is not recovered — it is already in the prose being
@@ -452,6 +568,7 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 			}
 		}
 
+		s.stage(campaignID, StageNarrating)
 		text, err := s.generate(runCtx, campaignID, in, npcIn)
 		if err != nil {
 			// The original reply is untouched, so an aborted or failed retry costs nothing.
@@ -464,7 +581,7 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 		reply, err = s.st.AppendTurn(runCtx, store.TurnDraft{
 			CampaignID: campaignID, SceneID: scene.ID,
 			Role: speakerRole, Speaker: speakerName,
-			Content: text, Outcome: last.Outcome, Move: last.Move,
+			Content: text, Outcome: last.Outcome, Move: last.Move, Roll: last.Roll,
 		})
 		if err != nil {
 			return apperr.Wrap(apperr.CodeStorage, err)
@@ -545,7 +662,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 		exchanges = append(exchanges, agents.Exchange{Role: t.Role, Content: t.Content})
 	}
 
-	present := s.presentIn(ctx, campaignID, history)
+	present := s.presentIn(ctx, campaignID, history, MaxPressures)
 
 	return turnContext{
 		In: agents.NarratorInput{
@@ -631,7 +748,7 @@ const MaxPressures = 4
 // Best-effort throughout: this is enrichment, and a storage hiccup must cost pressure rather
 // than the turn.
 func (s *SessionService) presentIn(
-	ctx context.Context, campaignID string, turns []store.Turn,
+	ctx context.Context, campaignID string, turns []store.Turn, limit int,
 ) []store.Character {
 	npcs, err := s.st.NPCs(ctx, campaignID)
 	if err != nil || len(npcs) == 0 {
@@ -641,15 +758,15 @@ func (s *SessionService) presentIn(
 	// Newest first: the people the scene has been about most recently are the ones worth
 	// spending prompt on.
 	seen := map[string]bool{}
-	present := make([]store.Character, 0, MaxPressures)
+	present := make([]store.Character, 0, limit)
 	add := func(npc store.Character) {
-		if seen[npc.ID] || len(present) >= MaxPressures {
+		if seen[npc.ID] || len(present) >= limit {
 			return
 		}
 		seen[npc.ID] = true
 		present = append(present, npc)
 	}
-	for i := len(turns) - 1; i >= 0 && len(present) < MaxPressures; i-- {
+	for i := len(turns) - 1; i >= 0 && len(present) < limit; i-- {
 		t := turns[i]
 		if t.Role == store.RoleNPC && t.Speaker != "" {
 			if npc, ok := findByName(npcs, t.Speaker); ok {
@@ -720,6 +837,70 @@ func (s *SessionService) playerCard(ctx context.Context, pc store.Character) (st
 	return block.Text, goal
 }
 
+// EditTurn rewrites the prose of one turn, leaving everything the engine decided alone.
+//
+// A director's tool: a model that mangled a name, a line the player wants tightened, a reply
+// that contradicts what was on the page two beats ago. It changes the transcript, which is
+// what the Narrator's history is read from, so the next turn is answered against the corrected
+// text — which is the whole point.
+//
+// What it does NOT do is unwind anything. A check that wounded a bandit wounded them; deleting
+// the sentence describing it does not heal them, and the turn counter does not move. The UI
+// says so in as many words, because a control that looks like an undo and is not is worse than
+// no control at all.
+func (s *SessionService) EditTurn(ctx context.Context, campaignID, turnID, content string) (store.Turn, error) {
+	if strings.TrimSpace(content) == "" {
+		return store.Turn{}, apperr.New(apperr.CodeInvalidInput, "empty content")
+	}
+	// Refused rather than queued. A turn in flight is reading the transcript to build its
+	// prompt and will append to it when it lands, and editing underneath that is a race with
+	// nothing useful on the other side of it — the player can wait the few seconds.
+	if s.queueFor(campaignID).Busy() {
+		return store.Turn{}, apperr.New(apperr.CodeBusy, "a turn is in progress")
+	}
+	if err := s.st.UpdateTurn(ctx, campaignID, turnID, content); err != nil {
+		return store.Turn{}, codedStorageErr(err)
+	}
+	return s.turnByID(ctx, campaignID, turnID)
+}
+
+// RemoveTurn deletes one turn from the transcript.
+//
+// Same caveat as EditTurn and a larger one: the turn counter is NOT rewound. Reusing a turn
+// number would put two different generations at the same (seed, turn) point, and tag lifetimes
+// are measured against the same counter. The gap in idx costs nothing — every read orders by
+// it — but it does mean deleting a turn is not the same as it never having happened.
+func (s *SessionService) RemoveTurn(ctx context.Context, campaignID, turnID string) error {
+	if s.queueFor(campaignID).Busy() {
+		return apperr.New(apperr.CodeBusy, "a turn is in progress")
+	}
+	if err := s.st.DeleteTurn(ctx, campaignID, turnID); err != nil {
+		return codedStorageErr(err)
+	}
+	return nil
+}
+
+// turnByID reads one turn back out of the current scene.
+//
+// Scene-scoped like everything else the player reads: an id that is not in the scene on screen
+// is not a turn this screen can be showing.
+func (s *SessionService) turnByID(ctx context.Context, campaignID, turnID string) (store.Turn, error) {
+	scene, err := s.st.CurrentScene(ctx, campaignID)
+	if err != nil {
+		return store.Turn{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	turns, err := s.st.SceneTurns(ctx, campaignID, scene.ID, 200)
+	if err != nil {
+		return store.Turn{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	for _, t := range turns {
+		if t.ID == turnID {
+			return t, nil
+		}
+	}
+	return store.Turn{}, apperr.New(apperr.CodeNotFound, "no such turn in this scene")
+}
+
 // Abort cancels the in-flight turn, both locally and at the server.
 func (s *SessionService) Abort(ctx context.Context, campaignID string) error {
 	s.queueFor(campaignID).Abort()
@@ -758,6 +939,7 @@ func (s *SessionService) EndScene(ctx context.Context, campaignID string) (Scene
 	// button again because nothing appeared to happen.
 	if client := s.settings.koboldClient(); client != nil {
 		if err := s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
+			s.stage(campaignID, StageChronicling)
 			recorded, err := s.chronicle(runCtx, campaignID, c, scene)
 			report.Recorded = recorded
 			return err
@@ -795,6 +977,7 @@ func (s *SessionService) EndScene(ctx context.Context, campaignID string) (Scene
 	// empty scene the player can still write the first line of themselves.
 	if client := s.settings.koboldClient(); client != nil {
 		if err := s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
+			s.stage(campaignID, StageOpening)
 			return s.openScene(runCtx, campaignID)
 		}); err != nil {
 			report.OpenErrorCode = apperr.CodeOf(err)
@@ -1209,6 +1392,9 @@ func (s *SessionService) feelingsToward(
 type checkResult struct {
 	Readout string
 	Band    rules.Band
+	// Detail is the same roll as a structure, for the screen. Never nil on a successful
+	// check: a roll the player cannot take apart is a tag system they cannot see working.
+	Detail *rules.Detail
 }
 
 func (s *SessionService) resolveCheck(
@@ -1303,7 +1489,18 @@ func (s *SessionService) resolveCheck(
 	if _, err := s.st.ExpireExchange(ctx, campaignID, c.TurnCounter); err != nil {
 		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	return checkResult{Readout: rules.Readout(res), Band: res.Outcome.Band}, nil
+	// The target as a NAME. The referee answers with a handle, resolveTarget turns that into
+	// a store id, and neither is a thing to show a player — least of all a walk-on's id, which
+	// may not name anybody by the time the scene ends.
+	targetName := ""
+	if plan.Target != "" {
+		if named, ok := findByID(npcs, plan.Target); ok {
+			targetName = named.Name
+		}
+	}
+
+	detail := rules.Describe(plan.Kind, targetName, res)
+	return checkResult{Readout: rules.Readout(res), Band: res.Outcome.Band, Detail: &detail}, nil
 }
 
 // walkOn returns the character of this name, creating them if the cast has none.
@@ -1361,6 +1558,21 @@ func (s *SessionService) vocabulary(ctx context.Context, campaignID string) []st
 
 // findByName resolves the router's target to a character, matching case-insensitively
 // because the model echoes the name as it appeared in the player's sentence.
+// findByID resolves a store id against the cast. Separate from findByName because ids are
+// exact and names are not: matching a name forgives case and articles, and forgiving anything
+// about an id would only mean matching the wrong character.
+func findByID(npcs []store.Character, id string) (store.Character, bool) {
+	if id == "" {
+		return store.Character{}, false
+	}
+	for _, npc := range npcs {
+		if npc.ID == id {
+			return npc, true
+		}
+	}
+	return store.Character{}, false
+}
+
 func findByName(npcs []store.Character, name string) (store.Character, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" {

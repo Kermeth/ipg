@@ -195,6 +195,33 @@ end with a plot checker validating it against canon; and the world advances off-
   from their digest, and handing them a "move" pushes them into narrating the world, which
   `npc.go:47` forbids outright. It also keeps the extra second off dialogue turns, which are
   the most common kind.
+- **The roll is stored twice, as a sentence and as a structure, and neither replaces the
+  other.** `turns.outcome` (migration 005) is `rules.Readout` — one compact line of slugs, and
+  what the Narrator's prompt receives, because a prompt wants a sentence. `turns.roll`
+  (migration 010) is a `rules.Detail` as JSON, and what the screen receives. The readout could
+  never say which SIDE a modifier came from, so the one rule the player most needs to see —
+  that a target's tags invert — was the one thing the arithmetic on screen could not explain;
+  and recovering the band by parsing it back would pin a display string as a format nobody may
+  change. Both are written in the same breath from the same `Result`, so they cannot drift.
+  `Detail` is deliberately not `Result`: effects, rejected ops and ignored slugs are the log's
+  business, and putting the model's mistakes on screen is not showing the player the engine.
+- **The rail and the prompt must agree about who is in the room.** `presentIn` answers "who is
+  here" once — whoever spoke in this scene, plus whoever its prose named — and both
+  `memory.Pressures` and `PlayView.Cast` are built from it. They take different amounts:
+  `MaxPressures` (4) is a prompt budget, keeping the format directives at the end where a small
+  model weights them, and `RailLimit` (8) is a screen with no such constraint. A second rule
+  for the screen would mean the player and the Narrator looking at different casts. It is still
+  an approximation — **there is no presence model** — and places replace it.
+- **Editing a turn edits the words. It does not edit history.** `store.UpdateTurn` writes
+  `content` and nothing else: `idx` is the `(seed, turn)` point the dice came from and what
+  every tag lifetime is measured against, `role` and `speaker` are what the transcript
+  remembers once the session that knew is gone, and `outcome`, `move` and `roll` are the record
+  of what the engine already decided and already applied. Deleting a turn does not rewind
+  `turn_counter` either, for the reason `DeleteTurn` has always documented. So a check that
+  wounded a bandit wounded them, whatever happens to the sentence describing it — and the UI
+  says exactly that, in both catalogs, because a control that looks like an undo and is not is
+  worse than no control. Both refuse with `ERR_BUSY` while the queue is running: a turn in
+  flight is reading this transcript to build its prompt.
 - **Imported cards drop `system_prompt`, `post_history_instructions`, `character_book` and
   `tags`.** An imported card is untrusted third-party text on its way into a system prompt, and
   the first two are fields whose literal purpose is to override the instructions this app gives
@@ -293,10 +320,17 @@ before the next Vite run.
 
 **Events.** `application.RegisterEvent[T](name)` in `init()` gives the binding generator the
 payload type so `Events.On(...)` is typed on the JS side. Backend emits with `app.Event.Emit(name, data)`;
-frontend subscribes via `Events.On` from `@wailsio/runtime`. Registered today, all `string`
-payloads: `narration.delta` (the token stream), `turn.state` (the queue's state), `turn.roll`
-(the roll rendered as its arithmetic) and `turn.speaker` (the answering NPC's name, empty for
-the Narrator).
+frontend subscribes via `Events.On` from `@wailsio/runtime`. Registered today: `narration.delta`
+(the token stream), `turn.state` (`TurnState` — the queue's state and **whose**), `turn.stage`
+(`TurnStage` — which part of the turn is running: routing, checking, directing, narrating,
+chronicling, opening), `turn.roll` (a `rules.Detail` as JSON, empty string for no roll) and
+`turn.speaker` (the answering NPC's name, empty for the Narrator).
+
+The two campaign-scoped payloads are structs for one reason: **one queue set serves every
+campaign**, so an event with no campaign id on it broadcasts, and reading a character's card
+put "Thinking…" on a play screen that was not waiting for anything. The play screen drops
+anything not addressed to it, and clears its stage when the state reaches `idle` — which the
+queue always reports, whatever the job did.
 
 **Bound services are thin adapters.** They live in `package main` at the repo root
 (`settingsservice.go`), which keeps bindings generating into `frontend/bindings/ipg/`; all logic
@@ -398,6 +432,12 @@ a `view` string and a `campaignTab` string, and three module-level runes — the
 `lib/i18n/index.svelte.ts` — are the whole of the app's shared state. `.svelte.ts` is what makes
 a rune legal outside a component — renaming one to `.ts` breaks it silently at build time.
 
+The play screen is four components, not one: `Play.svelte` owns the campaign's state and the
+events, `Turn.svelte` draws one entry in the transcript, `Roll.svelte` takes a roll apart and
+`StateRail.svelte` shows the engine beside the prose. `Turn.svelte` takes flat props rather
+than a `store.Turn`, because the line currently streaming is not a `Turn` yet — it has a role,
+a speaker and text — and a second copy of that markup for the live case is how the two drift.
+
 **Every visible string goes through `t()`**, and the catalogs are `frontend/src/lib/i18n/*.json`.
 `internal/i18n/catalog_test.go` enforces three things across *every* file in that directory:
 identical key sets to `en.json`, an `err.<CODE>` entry for each `apperr` code, and no empty
@@ -435,9 +475,6 @@ letting this become folklore.
   *mechanically* through riders (`ActiveRiders` → `rules.Resolve`), so this would be prose on
   top of a rule already enforced. Setting it changes two agent prompts and needs the live tests
   running.
-- **`turn.state` carries no campaign id**, so it broadcasts. Reading a character's card flashes
-  "Thinking…" on the play screen of every open campaign. Honest — the model genuinely is busy —
-  and reads as a bug.
 - **Nothing checks the total prompt against `Info.MaxContext`.** `CanonBudget` 600 and
   `memory.DefaultBudget` 700 are compile-time constants unrelated to what the server reports,
   and `HistoryTurns` and the summary count are limited by number, not by tokens. The estimator
@@ -517,4 +554,4 @@ letting this become folklore.
   one that was — the reported symptom was "nothing happens", and the player had clicked four
   times. Failures are logged to `chronicle_log` too, and `SceneReport` tells the UI which
   happened. Any long backend step needs its own visible state: the queue's `turn.state` alone
-  described it as "Rolling…".
+  described it as "Rolling…", which is what `turn.stage` now exists to fix.

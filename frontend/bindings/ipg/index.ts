@@ -43,5 +43,7 @@ export type {
     TenetInput,
     TickReport,
     TraitInput,
-    TraitProposal
+    TraitProposal,
+    TurnStage,
+    TurnState
 } from "./models.js";

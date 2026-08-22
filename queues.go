@@ -20,7 +20,7 @@ import (
 type modelQueues struct {
 	mu   sync.Mutex
 	m    map[string]*session.Queue
-	emit func(name, data string)
+	emit func(name string, data any)
 }
 
 func newModelQueues() *modelQueues {
@@ -32,7 +32,7 @@ func newModelQueues() *modelQueues {
 // Separate from construction because the handle is only available in ServiceStartup, and the
 // queues have to be shared with services built before that. Queues read the emitter at the
 // moment they report, not when they are created, so a queue made before startup still emits.
-func (q *modelQueues) setEmitter(emit func(name, data string)) {
+func (q *modelQueues) setEmitter(emit func(name string, data any)) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.emit = emit
@@ -45,15 +45,18 @@ func (q *modelQueues) For(campaignID string) *session.Queue {
 	if existing, ok := q.m[campaignID]; ok {
 		return existing
 	}
+	// The campaign travels with the state. Without it the event broadcast, so reading a
+	// character's card in one campaign put "Thinking…" on the play screen of another — an
+	// honest report of a busy model, and indistinguishable from a bug.
 	queue := session.NewQueue(func(st session.State) {
-		q.report(EventTurnState, string(st))
+		q.report(EventTurnState, TurnState{CampaignID: campaignID, State: string(st)})
 	})
 	q.m[campaignID] = queue
 	return queue
 }
 
 // report forwards an event, if there is anywhere to forward it to yet.
-func (q *modelQueues) report(name, data string) {
+func (q *modelQueues) report(name string, data any) {
 	q.mu.Lock()
 	emit := q.emit
 	q.mu.Unlock()

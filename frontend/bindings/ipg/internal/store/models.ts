@@ -220,6 +220,17 @@ export interface Turn {
      * consequences a second time.
      */
     "outcome": string;
+
+    /**
+     * Roll is the same throw as a structure, nil when no dice were thrown or when the turn
+     * predates migration 010.
+     * 
+     * A pointer rather than a zero value, because a Detail full of zeroes is a legible roll —
+     * snake eyes, no modifiers, a MISS — and the screen must be able to tell "there was no
+     * check here" from "the check went badly". Outcome stays beside it: that line is what the
+     * Narrator's prompt receives, and a prompt wants a sentence, not a tree.
+     */
+    "roll"?: rules$0.Detail | null;
 }
 
 /**

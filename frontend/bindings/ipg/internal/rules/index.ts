@@ -6,6 +6,8 @@ export {
 } from "./models.js";
 
 export type {
+    Detail,
+    Modifier,
     Predicate,
     Rider,
     Tag,

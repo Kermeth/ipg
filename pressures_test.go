@@ -59,7 +59,7 @@ func TestOnlyThePeopleThisSceneKnowsAboutExertPressure(t *testing.T) {
 		{Role: store.RoleNPC, Speaker: "Torvin", Content: `"You are late."`},
 	}
 
-	got := s.pressures(ctx, "Kess", s.presentIn(ctx, c.ID, turns))
+	got := s.pressures(ctx, "Kess", s.presentIn(ctx, c.ID, turns, MaxPressures))
 
 	if !strings.Contains(got, "Torvin — wants get the forge back") {
 		t.Errorf("the character who spoke is absent:\n%s", got)
@@ -96,7 +96,7 @@ func TestPressureIsCappedByTheNumberOfPeopleInAScene(t *testing.T) {
 
 	got := s.pressures(ctx, "Kess", s.presentIn(ctx, c.ID, []store.Turn{
 		{Role: store.RoleNarrator, Content: strings.Join(mentioned, ", ") + " are all here."},
-	}))
+	}, MaxPressures))
 
 	if lines := strings.Count(strings.TrimSpace(got), "\n") + 1; lines != MaxPressures {
 		t.Errorf("got %d lines, want %d:\n%s", lines, MaxPressures, got)
@@ -128,7 +128,7 @@ func TestAFinishedGoalFallsBackToTheLongTermOne(t *testing.T) {
 
 	got := s.pressures(ctx, "Kess", s.presentIn(ctx, c.ID, []store.Turn{
 		{Role: store.RoleNPC, Speaker: "Torvin", Content: `"It is done."`},
-	}))
+	}, MaxPressures))
 
 	if !strings.Contains(got, "wants rebuild the Hollow Forge") {
 		t.Errorf("no fallback to the long-term goal:\n%s", got)
