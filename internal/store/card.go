@@ -96,13 +96,58 @@ func (s *Store) SetCard(ctx context.Context, characterID string, c Card) error {
 }
 
 // TrimField trims whitespace and cuts to MaxCardField runes.
-//
-// Runes, not bytes: cutting a UTF-8 sequence in half produces a replacement character in the
-// middle of a Spanish word, which then reaches a prompt and a screen.
-func TrimField(s string) string {
+func TrimField(s string) string { return trimRunes(s, MaxCardField) }
+
+// TrimNotes trims whitespace and cuts to MaxNotes runes.
+func TrimNotes(s string) string { return trimRunes(s, MaxNotes) }
+
+// trimRunes cuts to n runes, not bytes: cutting a UTF-8 sequence in half produces a
+// replacement character in the middle of a Spanish word, which then reaches a prompt and a
+// screen.
+func trimRunes(s string, n int) string {
 	s = strings.TrimSpace(s)
-	if r := []rune(s); len(r) > MaxCardField {
-		return strings.TrimSpace(string(r[:MaxCardField]))
+	if r := []rune(s); len(r) > n {
+		return strings.TrimSpace(string(r[:n]))
 	}
 	return s
+}
+
+// MaxNotes caps the freeform notes a character was written from, in runes.
+//
+// Four thousand is roughly 1000-1300 tokens by memory.Estimate, which is the composer's entire
+// input and comfortably more than anyone writes about one person. Bounded for the reason the
+// card fields are: text the model will never see is worse than no text, because the author
+// believes it is working.
+const MaxNotes = 4000
+
+// Notes returns the freeform description a character was composed from.
+//
+// Deliberately NOT part of Card. Card.Empty() is what stops a blank card being sent to the
+// reader, and notes on the Card would make an unwritten card look written; (*Card).Fields() is
+// walked by the prompt renderer, so notes on the Card would reach a prompt during play. They
+// are read by the composer, on one button press, and by nothing else. See 017.
+func (s *Store) Notes(ctx context.Context, characterID string) (string, error) {
+	var notes string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT notes FROM characters WHERE id = ?`, characterID).Scan(&notes)
+	if isNoRows(err) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("loading notes: %w", err)
+	}
+	return notes, nil
+}
+
+// SetNotes saves them, trimmed to MaxNotes.
+func (s *Store) SetNotes(ctx context.Context, characterID, notes string) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE characters SET notes = ? WHERE id = ?`, TrimNotes(notes), characterID)
+	if err != nil {
+		return fmt.Errorf("saving notes: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

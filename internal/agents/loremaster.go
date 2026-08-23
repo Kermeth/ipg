@@ -1,0 +1,588 @@
+package agents
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"ipg/internal/apperr"
+	"ipg/internal/kobold"
+	"ipg/internal/rules"
+)
+
+// The loremaster reads a world's notes and proposes the canon in them.
+//
+// TWO passes, not one. World rules with their mechanical riders and factions with their
+// tenets are both list-shaped and both long, and one grammar emitting them together is the
+// chronicler's truncation failure with twice as much to lose — whichever array came second
+// would be the one that vanished. They share a prompt preamble and a queue slot instead.
+//
+// This is the only agent allowed to propose a RIDER, and that is the dangerous part of it.
+// Everywhere else in this codebase a model is refused mechanical authority on purpose: a
+// proposed item arrives with no grant, because a model that decides an item is worth +1 has
+// decided the difficulty of every future roll. A world rider is broader still — it applies to
+// every matching roll for the rest of the campaign. Three things make it survivable:
+//
+//  1. Every closed vocabulary is ENUMERATED INTO THE GRAMMAR — action kinds, rule kinds,
+//     owners, ops, polarity. A typo in an action kind used to save, show as active and never
+//     fire once; here it is unemittable rather than merely discouraged.
+//  2. An inert rider is DROPPED, and the prose rule kept. `store.validateRider` refuses one
+//     outright, which for a batch of eight proposals would mean one bad rider losing the other
+//     seven; and an author who sees a rule appear has no way to tell it does nothing.
+//  3. Nothing is written without a tick, and every proposed modifier is shown as a signed
+//     number beside the rule it belongs to. A rider nobody read is a rider nobody should accept.
+//
+// Labels and scopes are absent from both grammars, as everywhere: the catalog supplies them,
+// in the campaign's language, so the model never picks display text and never decides how long
+// something lasts.
+
+// LoreInput is a world's notes, on their way to becoming canon.
+type LoreInput struct {
+	NarrativeLang string
+	// Name and Brief are the campaign, so the notes are read as being about this world rather
+	// than as a generic setting document.
+	Name  string
+	Brief string
+	// Notes is the freeform description, already capped by the caller.
+	Notes string
+	// Existing is the canon already authored, offered so a pass adds rather than restates.
+	Existing []string
+	// Vocabulary is the condition and trait slugs a rider may name. Riders match against the
+	// tags actually in play, which are both.
+	Vocabulary []string
+	// RuleKinds and ActionKinds are enumerated into the grammar. They come from the store and
+	// the engine rather than being copied here, because a second list is a list that drifts —
+	// and the failure mode of drift is a rider that silently never fires.
+	RuleKinds   []string
+	ActionKinds []string
+}
+
+// MaxRules and MaxFactions cap one pass.
+//
+// A review panel nobody reads defeats the point of proposing rather than applying, and that
+// matters more here than for a character's traits: these rows carry arithmetic. Eight rules is
+// already a denser world than most campaigns run with.
+const (
+	MaxRules       = 8
+	MaxFactions    = 6
+	MaxTenets      = 4
+	MaxRiderEffect = 3
+)
+
+// loreMaxTokens bounds each pass.
+//
+// Measured on a 26B Q4: see loremaster_live_test.go. Rules are the longer of the two passes,
+// since a rule with a full rider is four nested lists.
+const loreMaxTokens = 1100
+
+// ProposedRule is one world rule the notes imply, with its mechanical arm if it has one.
+type ProposedRule struct {
+	Kind   string       `json:"kind"`
+	Text   string       `json:"text"`
+	Weight int          `json:"weight"`
+	Rider  *rules.Rider `json:"rider,omitempty"`
+	// RiderDropped says the model proposed mechanics that could not fire and they were
+	// discarded, leaving the prose. Surfaced rather than swallowed: an author who asked for a
+	// rule about magic and got flavour needs to know which half went missing.
+	RiderDropped bool `json:"-"`
+}
+
+// ProposedFaction is one organisation the notes describe.
+type ProposedFaction struct {
+	Name          string   `json:"name"`
+	Summary       string   `json:"summary"`
+	Ideology      string   `json:"ideology"`
+	LongTermGoal  string   `json:"long_term_goal"`
+	ShortTermGoal string   `json:"short_term_goal"`
+	Tenets        []string `json:"tenets"`
+}
+
+// Lore is what a pass made of the notes, after validation.
+type Lore struct {
+	Rules    []ProposedRule    `json:"rules"`
+	Factions []ProposedFaction `json:"factions"`
+	// Raw is the model's unmodified reply and Rejected records what was thrown away, for the
+	// reason Chronicle carries both: a pass that produced nothing is the one worth diagnosing.
+	Raw      string   `json:"-"`
+	Rejected []string `json:"-"`
+}
+
+// Loremaster turns a written world into canon to propose.
+type Loremaster struct {
+	client *kobold.Client
+}
+
+// NewLoremaster builds the agent.
+func NewLoremaster(client *kobold.Client) *Loremaster { return &Loremaster{client: client} }
+
+// BuildRulesGrammar enumerates every closed vocabulary a rule can name.
+//
+// Built rather than written out, following buildSkillCheckGrammar: the rule kinds belong to
+// the store and the action kinds to the engine, and a copy here would be a second list to keep
+// in step. `rider` can be null, which matters — a premise or a tone is pure flavour, and a
+// grammar that forced a rider onto one would get an invented modifier every time.
+func BuildRulesGrammar(ruleKinds, actionKinds []string) string {
+	return `root  ::= "{\"rules\":[" (rule ("," rule)*)? "]}"
+rule  ::= "{\"kind\":" kind ",\"text\":" prose ",\"weight\":" weight ",\"rider\":" rider "}"
+kind  ::= ` + quotedAlt(ruleKinds) + `
+weight::= "1" | "2" | "3" | "4" | "5"
+rider ::= "null" | "{\"when\":" when ",\"apply\":" mods ",\"on_miss\":" ops ",\"on_partial\":" ops ",\"on_full\":" ops "}"
+when  ::= "{\"always\":" bool ",\"any_tag\":" slugs ",\"action_kind\":[" (akind ("," akind)*)? "]}"
+akind ::= ` + quotedAlt(actionKinds) + `
+mods  ::= "[" (mod ("," mod)*)? "]"
+mod   ::= "{\"slug\":" slug ",\"polarity\":" pol "}"
+ops   ::= "[" (op ("," op)*)? "]"
+op    ::= "{\"op\":" opkind ",\"owner\":" owner ",\"slug\":" slug ",\"polarity\":" pol "}"
+opkind::= "\"add\"" | "\"remove\""
+owner ::= "\"actor\"" | "\"target\"" | "\"scene\""
+slugs ::= "[" (slug ("," slug)*)? "]"
+bool  ::= "true" | "false"
+pol   ::= "-1" | "1"
+slug  ::= "\"" [a-z0-9-]+ "\""
+prose ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""`
+}
+
+// FactionsGrammar constrains the second pass. No standing and no goal status: standing is
+// AUTHORED and reaches the dice verbatim rather than banded like a disposition, so its size is
+// a statement the player makes, not one a model guesses at.
+const FactionsGrammar = `root ::= "{\"factions\":[" (f ("," f)*)? "]}"
+f    ::= "{\"name\":" prose ",\"summary\":" prose ",\"ideology\":" g ",\"long_term_goal\":" g ",\"short_term_goal\":" g ",\"tenets\":[" (prose ("," prose)*)? "]}"
+g    ::= "\"\"" | prose
+prose ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""`
+
+// quotedAlt renders a vocabulary as a GBNF alternation of quoted literals.
+func quotedAlt(vals []string) string {
+	if len(vals) == 0 {
+		// An empty alternation is a grammar KoboldCpp cannot parse, and an unparseable grammar
+		// is discarded SILENTLY — the whole reply would come back unconstrained. A literal that
+		// nothing matches fails loudly in parsing instead.
+		return `"\"\""`
+	}
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		out = append(out, `"\"`+v+`\""`)
+	}
+	return strings.Join(out, " | ")
+}
+
+const loreSystem = `You are reading an author's notes about the world of a tabletop roleplaying game, and turning them into the game's canon.
+
+Canon is a short list of standing truths, not a retelling. Each entry is one sentence the game
+will be reminded of on every single turn, so it has to earn its place.
+
+Rules for the entries:
+- Write what the notes SAY. Do not invent laws, factions or history the author did not write.
+- One sentence each, stated as fact about the world. Not advice, not "the GM should".
+- Do not restate canon that already exists.
+- Four or five good entries beat a dozen thin ones. An empty list is a fine answer.
+
+Reply with JSON only.`
+
+const loreRulesTask = `Produce "rules": the standing truths of this world.
+
+- "kind" says what sort of truth it is.
+- "text" is the sentence itself.
+- "weight" is 1 to 5, how much it matters. Reserve 5 for what the world cannot be described
+  without.
+- "rider" is the mechanical arm, and is null for most rules. Give one ONLY when the notes say
+  something that plainly changes how an action turns out — "magic is chaotic and every spell
+  risks backfiring" does; "the crown has been absent for nine years" does not.
+
+Inside a rider:
+- "when" says when it fires, and every part of it must be true AT ONCE. "action_kind" lists
+  the kinds of action it applies to. "any_tag" narrows it further to people already under one
+  of those conditions — leave it EMPTY unless the rule is specifically about such a person,
+  because a rule about all spellcasting stops applying to most of it the moment you add one.
+- "always" means every roll in the campaign, of every kind, forever. Almost nothing is that.
+  Use "action_kind" instead.
+- A rider that names no condition at all can never fire, and will be discarded.
+- "apply" is what it does to the roll: a named factor at +1 if it helps the person acting, -1
+  if it hinders them. Name the factor after the thing in the fiction that causes it.
+- "on_miss", "on_partial" and "on_full" are what it leaves behind at each outcome, on the
+  "actor", on their "target", or on the "scene". They should differ — that is what makes them
+  consequences of the roll rather than of the action.
+- Keep it small. One factor and one consequence is a rule; six is a subsystem.
+- The action kinds are a fixed list and they mean what they say. A rule about money, debts or
+  reputation is not a rule about attacking.`
+
+const loreFactionsTask = `Produce "factions": the organisations the notes describe.
+
+- "name" is what people call them.
+- "summary" is one line on who they are.
+- "ideology" is what they believe, in their own terms.
+- "long_term_goal" is what they are ultimately after, and "short_term_goal" what they are
+  doing about it now. Use "" for either if the notes do not say.
+- "tenets" are the few short articles of their code — the lines a member would quote.
+
+Only organisations. A place is not a faction, and neither is one person.`
+
+// ReadRules proposes the world's standing truths, with mechanics where the notes imply them.
+func (l *Loremaster) ReadRules(ctx context.Context, in LoreInput) (Lore, error) {
+	grammar := BuildRulesGrammar(in.RuleKinds, in.ActionKinds)
+	return l.pass(ctx, in, loreRulesTask, grammar, func(out string) (Lore, error) {
+		return ParseLoreRules(out, in.RuleKinds, in.ActionKinds, in.NarrativeLang)
+	})
+}
+
+// ReadFactions proposes the organisations in the notes.
+func (l *Loremaster) ReadFactions(ctx context.Context, in LoreInput) (Lore, error) {
+	return l.pass(ctx, in, loreFactionsTask, FactionsGrammar, ParseLoreFactions)
+}
+
+// pass runs one generation, with the reader's retry: show the model its own bad output once,
+// then fail visibly rather than guess a third time.
+func (l *Loremaster) pass(
+	ctx context.Context, in LoreInput, task, grammar string,
+	parse func(string) (Lore, error),
+) (Lore, error) {
+	msgs := []kobold.Message{
+		{Role: kobold.RoleSystem, Content: l.systemPrompt(in, task)},
+		{Role: kobold.RoleUser, Content: in.userMessage()},
+	}
+
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		out, err := l.client.Chat(ctx, kobold.ChatRequest{
+			Messages:  msgs,
+			MaxTokens: loreMaxTokens,
+			// Low, like the reader and the composer. Deciding what a document already says is
+			// classification; two runs over the same notes should not disagree about the world.
+			Temperature: 0.25,
+			Grammar:     grammar,
+		})
+		if err != nil {
+			return Lore{}, err
+		}
+		lore, err := parse(out)
+		if err == nil {
+			return lore, nil
+		}
+		lastErr = err
+		msgs = append(msgs,
+			kobold.Message{Role: kobold.RoleAssistant, Content: out},
+			kobold.Message{Role: kobold.RoleUser, Content: "That was not valid. Reply with JSON only, in the required shape."},
+		)
+	}
+	return Lore{}, apperr.New(apperr.CodeKoboldBadResponse, "world reading unusable after a retry: %v", lastErr)
+}
+
+func (l *Loremaster) systemPrompt(in LoreInput, task string) string {
+	return join(
+		loreSystem,
+		section("The campaign", strings.TrimSpace(in.Name+"\n"+in.Brief)),
+		section("Canon already written", strings.Join(in.Existing, "\n")),
+		section("Conditions the rules already know", strings.Join(in.Vocabulary, ", ")),
+		task,
+		// The same split the reader makes: slugs are the mechanics key and stay English, and
+		// everything a person reads must not.
+		"Write every \"text\", name and description in "+LanguageName(in.NarrativeLang)+
+			". Keep every \"slug\", \"kind\", \"owner\" and \"op\" in lowercase English.",
+	)
+}
+
+func (in LoreInput) userMessage() string {
+	notes := strings.TrimSpace(in.Notes)
+	if notes == "" {
+		return "(nothing has been written about this world)"
+	}
+	return notes
+}
+
+// ParseLoreRules decodes and validates the rules pass.
+//
+// Exported so the unit tests exercise the live path's own validation. Everything is checked as
+// though no grammar had been applied, because a grammar KoboldCpp cannot parse is discarded
+// with no error and generation continues completely unconstrained.
+func ParseLoreRules(out string, ruleKinds, actionKinds []string, lang string) (Lore, error) {
+	var raw Lore
+	text := extractJSON(out)
+	if err := json.Unmarshal([]byte(text), &raw); err != nil {
+		repaired := closeJSON(text)
+		if repaired == text {
+			return Lore{}, fmt.Errorf("decoding: %w", err)
+		}
+		if err := json.Unmarshal([]byte(repaired), &raw); err != nil {
+			return Lore{}, fmt.Errorf("decoding: %w", err)
+		}
+	}
+
+	lore := Lore{Raw: out}
+	kinds := lowerSet(ruleKinds)
+	actions := lowerSet(actionKinds)
+	known := lowerSet(nil)
+
+	for _, r := range raw.Rules {
+		kind := strings.ToLower(strings.TrimSpace(r.Kind))
+		text := collapseLines(r.Text)
+		switch {
+		case text == "":
+			continue
+		case !kinds[kind]:
+			lore.Rejected = append(lore.Rejected, "unknown rule kind "+r.Kind)
+			continue
+		case known[strings.ToLower(text)]:
+			continue
+		}
+		known[strings.ToLower(text)] = true
+
+		out := ProposedRule{Kind: kind, Text: text, Weight: clamp(r.Weight, 1, 5)}
+		if r.Rider != nil {
+			rider, why := normalizeRider(*r.Rider, actions, lang)
+			if rider == nil {
+				// The prose survives. A rule whose mechanics were nonsense is still a true
+				// thing about the world, and refusing the whole entry would lose the sentence
+				// the author actually wrote.
+				out.RiderDropped = true
+				lore.Rejected = append(lore.Rejected, why+" — kept the rule, dropped the mechanics")
+			}
+			out.Rider = rider
+		}
+		lore.Rules = append(lore.Rules, out)
+		if len(lore.Rules) == MaxRules {
+			break
+		}
+	}
+	return lore, nil
+}
+
+// normalizeRider validates a proposed rider, returning nil and a reason when it cannot stand.
+//
+// The catalog overrules the model on every tag it knows, exactly as it does for a skill
+// check's consequences: the model picks a slug, and polarity, scope and label come from
+// internal/rules. What it decides here is WHICH tag, never what that tag means.
+func normalizeRider(in rules.Rider, actions map[string]bool, lang string) (*rules.Rider, string) {
+	out := rules.Rider{When: rules.Predicate{Always: in.When.Always}}
+
+	for _, k := range in.When.ActionKind {
+		k = strings.ToLower(strings.TrimSpace(k))
+		// Unemittable under the grammar; reachable when the grammar was discarded. A kind the
+		// engine does not match is the invisible no-op this whole vocabulary exists to prevent.
+		if actions[k] && !containsString(out.When.ActionKind, k) {
+			out.When.ActionKind = append(out.When.ActionKind, k)
+		}
+	}
+	for _, s := range in.When.AnyTag {
+		if slug := rules.NormalizeSlug(s); slug != "" && !isPlaceholderSlug(slug) &&
+			!containsString(out.When.AnyTag, slug) {
+			out.When.AnyTag = append(out.When.AnyTag, slug)
+		}
+	}
+
+	for _, t := range in.Apply {
+		slug := rules.NormalizeSlug(t.Slug)
+		if slug == "" || isPlaceholderSlug(slug) || t.Polarity != 1 && t.Polarity != -1 {
+			continue
+		}
+		mod := rules.Tag{Slug: slug, Polarity: t.Polarity, Scope: rules.ScopeExchange}
+		// A known slug takes the catalog's polarity and its label in the campaign's language.
+		// An invented one keeps the proposed polarity and is labelled by its own slug, which is
+		// the same bargain rules.Normalize strikes everywhere else.
+		if c, ok := rules.Canonical(slug); ok {
+			mod.Polarity = c.Polarity
+			mod.Label = rules.CanonicalLabel(slug, lang)
+		} else {
+			mod.Label = slug
+		}
+		out.Apply = append(out.Apply, mod)
+		if len(out.Apply) == MaxRiderEffect {
+			break
+		}
+	}
+
+	bands := []struct {
+		in  []rules.TagOp
+		out *[]rules.TagOp
+	}{
+		{in.OnMiss, &out.OnMiss}, {in.OnPartial, &out.OnPartial}, {in.OnFull, &out.OnFull},
+	}
+	for _, b := range bands {
+		for _, op := range b.in {
+			slug := rules.NormalizeSlug(op.Slug)
+			if slug == "" || isPlaceholderSlug(slug) {
+				continue
+			}
+			switch op.Owner {
+			case rules.OwnerActor, rules.OwnerTarget, rules.OwnerScene:
+			default:
+				continue
+			}
+			if op.Op != rules.OpAdd && op.Op != rules.OpRemove {
+				continue
+			}
+			op.Slug = slug
+			if op.Polarity != 1 && op.Polarity != -1 {
+				op.Polarity = -1
+			}
+			// The catalog decides what the tag means and how long it lasts. Scope especially:
+			// a model choosing lifetimes is how a missed roll ends up writing something
+			// permanent.
+			norm := rules.NormalizeOp(op, lang)
+			if !norm.Valid() {
+				continue
+			}
+			*b.out = append(*b.out, norm)
+			if len(*b.out) == MaxRiderEffect {
+				break
+			}
+		}
+	}
+
+	// ALWAYS SHORT-CIRCUITS EVERYTHING, and that is the single most dangerous thing in this
+	// file. Predicate.Matches returns true on the first line when Always is set, so it never
+	// looks at ActionKind or AnyTag at all: `{always:true, action_kind:["cast"]}` reads as a
+	// rule about spellcasting and behaves as a flat modifier on every roll in the campaign.
+	//
+	// Measured — it is the model's commonest mistake by a distance, appearing in five of six
+	// riders across three runs, and no validation catches it because the shape is legal. A
+	// rider that names real conditions has told us what it meant; `always` beside them is
+	// noise, so the conditions win and the flag is cleared.
+	if out.When.Always && (len(out.When.ActionKind) > 0 || len(out.When.AnyTag) > 0) {
+		out.When.Always = false
+	}
+
+	// The two failures store.validateRider refuses at the door. Caught here instead so one bad
+	// rider in a batch of eight cannot take the other seven down with it — and because an
+	// author who watches a rule appear has no way of telling that it does nothing.
+	if !out.When.Always && len(out.When.AnyTag) == 0 && len(out.When.ActionKind) == 0 {
+		return nil, "a rider with no conditions would never fire"
+	}
+	if len(out.Apply) == 0 && len(out.OnMiss) == 0 && len(out.OnPartial) == 0 && len(out.OnFull) == 0 {
+		return nil, "a rider with no effects would do nothing"
+	}
+	return &out, ""
+}
+
+// GlobalModifier reports a rider that puts a flat modifier on EVERY roll in the campaign.
+//
+// Measured, first run against a real model: "the dead cannot be brought back to life" came
+// back as always-true with apply -1, which is not a rule about necromancy — it is a permanent
+// -1 on every roll anyone ever makes, and it is structurally valid, so nothing else here
+// catches it. The shape is legitimate when a person chooses it deliberately (a dying world
+// really can be harder at everything), so it is flagged rather than refused; the review says
+// so in words, and the author decides.
+//
+// By the time this is asked, normalizeRider has already cleared Always on any rider that also
+// named a condition — so a rider still carrying it is one that genuinely says "everything".
+func GlobalModifier(r *rules.Rider) bool {
+	return r != nil && r.When.Always && len(r.Apply) > 0
+}
+
+// RiderSummary describes in plain words what a rider will do, for the review panel.
+//
+// A proposal nobody can check is a proposal nobody should accept — the reader's rule, and it
+// bites harder here, because "when: {always:true}, apply:[{chaos,-1}]" is not something an
+// author reads the consequences of at a glance.
+func RiderSummary(r *rules.Rider) string {
+	if r == nil {
+		return ""
+	}
+	var when string
+	switch {
+	case len(r.When.ActionKind) > 0 && len(r.When.AnyTag) > 0:
+		when = "on " + strings.Join(r.When.ActionKind, "/") +
+			" rolls, and only against " + strings.Join(r.When.AnyTag, "/")
+	case len(r.When.ActionKind) > 0:
+		when = "on " + strings.Join(r.When.ActionKind, "/") + " rolls"
+	case len(r.When.AnyTag) > 0:
+		when = "when " + strings.Join(r.When.AnyTag, "/") + " is in play"
+	default:
+		when = "on EVERY roll in the campaign"
+	}
+
+	parts := []string{}
+	for _, m := range r.Apply {
+		parts = append(parts, signed(m.Polarity)+" "+m.Slug)
+	}
+	for _, b := range []struct {
+		name string
+		ops  []rules.TagOp
+	}{{"on a miss", r.OnMiss}, {"on a partial", r.OnPartial}, {"on a success", r.OnFull}} {
+		for _, op := range b.ops {
+			verb := "gives"
+			if op.Op == rules.OpRemove {
+				verb = "clears"
+			}
+			parts = append(parts, b.name+", "+verb+" "+op.Owner+" "+op.Slug)
+		}
+	}
+	if len(parts) == 0 {
+		return when + ": nothing"
+	}
+	return when + ": " + strings.Join(parts, "; ")
+}
+
+func signed(n int) string {
+	if n > 0 {
+		return "+1"
+	}
+	return "-1"
+}
+
+// ParseLoreFactions decodes and validates the factions pass.
+func ParseLoreFactions(out string) (Lore, error) {
+	var raw Lore
+	text := extractJSON(out)
+	if err := json.Unmarshal([]byte(text), &raw); err != nil {
+		repaired := closeJSON(text)
+		if repaired == text {
+			return Lore{}, fmt.Errorf("decoding: %w", err)
+		}
+		if err := json.Unmarshal([]byte(repaired), &raw); err != nil {
+			return Lore{}, fmt.Errorf("decoding: %w", err)
+		}
+	}
+
+	lore := Lore{Raw: out}
+	seen := map[string]bool{}
+	for _, f := range raw.Factions {
+		name := ProposedFactionName(f.Name)
+		if name == "" {
+			lore.Rejected = append(lore.Rejected, "not a faction name: "+f.Name)
+			continue
+		}
+		if seen[strings.ToLower(name)] {
+			continue
+		}
+		seen[strings.ToLower(name)] = true
+
+		out := ProposedFaction{
+			Name:          name,
+			Summary:       collapseLines(f.Summary),
+			Ideology:      collapseLines(f.Ideology),
+			LongTermGoal:  cleanGoal(collapseLines(f.LongTermGoal)),
+			ShortTermGoal: cleanGoal(collapseLines(f.ShortTermGoal)),
+			Tenets:        []string{},
+		}
+		for _, t := range f.Tenets {
+			if t = collapseLines(t); t != "" {
+				out.Tenets = append(out.Tenets, t)
+			}
+			if len(out.Tenets) == MaxTenets {
+				break
+			}
+		}
+		lore.Factions = append(lore.Factions, out)
+		if len(lore.Factions) == MaxFactions {
+			break
+		}
+	}
+	return lore, nil
+}
+
+func lowerSet(vals []string) map[string]bool {
+	out := make(map[string]bool, len(vals))
+	for _, v := range vals {
+		out[strings.ToLower(strings.TrimSpace(v))] = true
+	}
+	return out
+}
+
+func containsString(haystack []string, needle string) bool {
+	for _, h := range haystack {
+		if h == needle {
+			return true
+		}
+	}
+	return false
+}

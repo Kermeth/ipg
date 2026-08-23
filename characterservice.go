@@ -8,6 +8,7 @@ import (
 	"ipg/internal/agents"
 	"ipg/internal/apperr"
 	"ipg/internal/cards"
+	"ipg/internal/kobold"
 	"ipg/internal/memory"
 	"ipg/internal/portrait"
 	"ipg/internal/rules"
@@ -110,51 +111,99 @@ func (s *CharacterService) Infer(ctx context.Context, in InferInput) (Proposals,
 	if card.Empty() {
 		return Proposals{}, apperr.New(apperr.CodeInvalidInput, "nothing has been written yet")
 	}
-	client := s.settings.koboldClient()
-	if client == nil {
-		return Proposals{ErrorCode: apperr.CodeNoModel}, nil
-	}
+	// Ownership before the model check, so an id from another campaign is refused whether or
+	// not one happens to be loaded. The store's character writes are keyed on id alone.
 	c, err := s.st.Campaign(ctx, in.CampaignID)
 	if err != nil {
 		return Proposals{}, codedStorageErr(err)
 	}
-
-	// An existing character contributes what they already have, so a reading adds rather than
-	// restates. A new one contributes nothing, which is correct: they have nothing yet.
-	var existing []rules.Tag
-	out := Proposals{}
 	if in.CharacterID != "" {
 		if _, err := s.owned(ctx, in.CampaignID, in.CharacterID); err != nil {
 			return Proposals{}, err
 		}
-		existing, _ = s.st.ActiveTags(ctx, in.CampaignID, in.CharacterID)
-		if state, err := s.st.NPCState(ctx, in.CharacterID); err == nil {
+	}
+	client := s.settings.koboldClient()
+	if client == nil {
+		return Proposals{ErrorCode: apperr.CodeNoModel}, nil
+	}
+
+	out, err := s.read(ctx, readRequest{
+		client:      client,
+		lang:        c.NarrativeLang,
+		campaignID:  in.CampaignID,
+		characterID: in.CharacterID,
+		name:        in.Name,
+		kind:        in.Kind,
+		card:        card,
+		queue:       true,
+	})
+	if err != nil {
+		return Proposals{}, err
+	}
+	return out, nil
+}
+
+// readRequest is one reading, as both callers of the reader describe it.
+type readRequest struct {
+	client      *kobold.Client
+	lang        string
+	campaignID  string
+	characterID string
+	name        string
+	kind        string
+	card        memory.Card
+	// queue is false when the caller is ALREADY inside the campaign's queue slot. Compose runs
+	// two model calls that must not be separated by a turn, so it holds one slot around both;
+	// re-entering here would deadlock against a queue that refuses rather than waits.
+	queue bool
+}
+
+// read is the reader pass, shared by Infer and Compose so the two cannot drift about budgets,
+// what counts as an existing trait, or which goals are offered as replaced.
+//
+// Model and queue failures come back inside Proposals.ErrorCode rather than as an error, which
+// is what lets a caller keep the rest of its work when only the reading failed.
+func (s *CharacterService) read(ctx context.Context, req readRequest) (Proposals, error) {
+	// An existing character contributes what they already have, so a reading adds rather than
+	// restates. A new one contributes nothing, which is correct: they have nothing yet.
+	var existing []rules.Tag
+	out := Proposals{}
+	if req.characterID != "" {
+		existing, _ = s.st.ActiveTags(ctx, req.campaignID, req.characterID)
+		if state, err := s.st.NPCState(ctx, req.characterID); err == nil {
 			out.CurrentLongTermGoal, out.CurrentShortTermGoal = state.LongTermGoal, state.ShortTermGoal
 		}
 	}
 
 	// Rendered through the same budgeted renderer the digest uses, so a monstrous imported
 	// card is trimmed by machinery that is already tested rather than by an ad-hoc rule.
-	block, err := memory.CardBlock(card, memory.ReaderBudget, nil)
+	block, err := memory.CardBlock(req.card, memory.ReaderBudget, nil)
 	if err != nil {
 		return Proposals{}, apperr.Wrap(apperr.CodeInternal, err)
 	}
 
 	var reading agents.Reading
-	if err := s.queues.For(in.CampaignID).Run(ctx, func(runCtx context.Context) error {
+	call := func(runCtx context.Context) error {
 		var err error
-		reading, err = agents.NewReader(client).Read(runCtx, agents.ReaderInput{
-			NarrativeLang: c.NarrativeLang,
-			Name:          in.Name,
+		reading, err = agents.NewReader(req.client).Read(runCtx, agents.ReaderInput{
+			NarrativeLang: req.lang,
+			Name:          req.name,
 			Card:          block.Text,
 			Existing:      existing,
 			Vocabulary:    rules.TraitSlugs(),
 			// The player has a long-term drive and nothing else: a short-term objective is
 			// the current scene's business, and the player's is theirs to decide.
-			WantShortTerm: in.Kind != store.KindPC,
+			WantShortTerm: req.kind != store.KindPC,
 		})
 		return err
-	}); err != nil {
+	}
+	run := call
+	if req.queue {
+		run = func(runCtx context.Context) error {
+			return s.queues.For(req.campaignID).Run(runCtx, call)
+		}
+	}
+	if err := run(ctx); err != nil {
 		return Proposals{ErrorCode: apperr.CodeOf(err)}, nil
 	}
 
@@ -171,6 +220,217 @@ func (s *CharacterService) Infer(ctx context.Context, in InferInput) (Proposals,
 	}
 	out.LongTermGoal, out.ShortTermGoal = reading.LongTermGoal, reading.ShortTermGoal
 	return out, nil
+}
+
+// ComposeInput is freeform notes on their way to becoming a character.
+//
+// The notes travel BY VALUE, like InferInput's card and for the same reason: composing a
+// brand-new NPC is the commonest use of this, and their row does not exist yet.
+type ComposeInput struct {
+	CampaignID  string `json:"campaignId"`
+	CharacterID string `json:"characterId"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Notes       string `json:"notes"`
+	// Card is what the editor currently holds, so every proposal can be shown against the
+	// value it would replace. It is NOT sent to the model — see Compose.
+	Card store.Card `json:"card"`
+}
+
+// FieldProposal is one field the composer filled, beside what the editor has now.
+type FieldProposal struct {
+	// Key is the draft key the review panel writes back into: "name", "persona", "voice", or
+	// one of the eight card fields.
+	Key      string `json:"key"`
+	Current  string `json:"current"`
+	Proposed string `json:"proposed"`
+}
+
+// Composition is a reading of somebody's notes, ready to review field by field.
+type Composition struct {
+	Fields []FieldProposal `json:"fields"`
+	// Disposition is how the composer read their feeling toward the player, as a number the
+	// UI renders in words. HasDisposition distinguishes "neutral" from "the notes did not say".
+	Disposition       int    `json:"disposition"`
+	DispositionReason string `json:"dispositionReason"`
+	HasDisposition    bool   `json:"hasDisposition"`
+	// Proposals is the reader pass over the composed card, in the shape the existing trait and
+	// goal panel already renders. Its own ErrorCode is set when only that half failed.
+	Proposals Proposals `json:"proposals"`
+	// Shortened names the fields the length cap trimmed, as Import does.
+	Shortened []string `json:"shortened"`
+	ErrorCode string   `json:"errorCode"`
+}
+
+// composeFieldKeys labels the eight card fields for FieldProposal, in Card.Fields order.
+var composeFieldKeys = []string{
+	"appearance", "manner", "background", "beliefs",
+	"fears", "relationships", "secrets", "speech",
+}
+
+// Compose files freeform notes into a character's fields, then reads the result for traits.
+//
+// Two model calls inside ONE queue slot. Two slots would let a player's turn land between the
+// composition and the reading of it, so the traits would be read from a card while the world
+// had moved on — and the author would watch the spinner stop and start again for one button.
+//
+// The composer is deliberately NOT shown the current card. Handed it, a model refines and
+// echoes what is already there; handed only the notes, it files the notes. Reconciling the two
+// is the review panel's job, which is why every proposal carries the value it would replace.
+//
+// A failed reading does not lose the composition. The reader runs second, and its failure sets
+// Proposals.ErrorCode while Fields still returns: a minute of generation must not be thrown
+// away because the cheap call after it timed out.
+func (s *CharacterService) Compose(ctx context.Context, in ComposeInput) (Composition, error) {
+	notes := store.TrimNotes(in.Notes)
+	if notes == "" {
+		return Composition{}, apperr.New(apperr.CodeInvalidInput, "nothing has been written yet")
+	}
+	// Ownership before the model check, as in Infer: an id from another campaign is refused
+	// whether or not a model happens to be loaded.
+	c, err := s.st.Campaign(ctx, in.CampaignID)
+	if err != nil {
+		return Composition{}, codedStorageErr(err)
+	}
+	if in.CharacterID != "" {
+		if _, err := s.owned(ctx, in.CampaignID, in.CharacterID); err != nil {
+			return Composition{}, err
+		}
+	}
+	client := s.settings.koboldClient()
+	if client == nil {
+		return Composition{ErrorCode: apperr.CodeNoModel}, nil
+	}
+
+	var (
+		composed  agents.Composition
+		proposals Proposals
+	)
+	if err := s.queues.For(in.CampaignID).Run(ctx, func(runCtx context.Context) error {
+		composed, err = agents.NewComposer(client).Compose(runCtx, agents.ComposerInput{
+			NarrativeLang: c.NarrativeLang,
+			Name:          in.Name,
+			Notes:         notes,
+			// The player character has no feelings toward themselves, and a disposition row on
+			// the PC is state the pressure block and the world tick would both then read.
+			WantDisposition: in.Kind != store.KindPC,
+			WantShortTerm:   in.Kind != store.KindPC,
+		})
+		if err != nil {
+			return err
+		}
+
+		// Read the card that was just composed, not the one on screen: the notes are what this
+		// button is about, and the traits should follow from them.
+		card := composedCard(composed)
+		if card.Empty() {
+			return nil
+		}
+		proposals, err = s.read(runCtx, readRequest{
+			client:      client,
+			lang:        c.NarrativeLang,
+			campaignID:  in.CampaignID,
+			characterID: in.CharacterID,
+			name:        firstNonEmpty(composed.Name, in.Name),
+			kind:        in.Kind,
+			card:        memoryCard(card),
+		})
+		return err
+	}); err != nil {
+		// The composer half failed, so there is nothing to review. ERR_BUSY and an unreachable
+		// model are states the editor renders inline, not exceptions it throws.
+		return Composition{ErrorCode: apperr.CodeOf(err)}, nil
+	}
+
+	// Where both agents answered, the composer wins. The reader only ever sees the eight card
+	// fields and none of them is a want, so a goal the notes stated plainly ("wants the forge
+	// back") reaches it through no route at all — measured, and the reading came back with no
+	// goal for a sketch that ends by naming one. The composer read what the author wrote.
+	if composed.LongTermGoal != "" {
+		proposals.LongTermGoal = composed.LongTermGoal
+	}
+	if composed.ShortTermGoal != "" {
+		proposals.ShortTermGoal = composed.ShortTermGoal
+	}
+
+	out := Composition{
+		Disposition:       composed.Disposition,
+		DispositionReason: composed.DispositionReason,
+		HasDisposition:    composed.Disposition != 0,
+		Proposals:         proposals,
+		Fields:            []FieldProposal{},
+		Shortened:         []string{},
+	}
+
+	// Trimmed with the rule the store applies, so what the panel offers is what would be
+	// saved — and reported field by field rather than quietly cut, as Import does.
+	add := func(key, current, proposed string) {
+		short := store.TrimField(proposed)
+		if short == "" {
+			return
+		}
+		if short != strings.TrimSpace(proposed) {
+			out.Shortened = append(out.Shortened, key)
+		}
+		out.Fields = append(out.Fields, FieldProposal{
+			Key: key, Current: strings.TrimSpace(current), Proposed: short,
+		})
+	}
+	add("name", in.Name, composed.Name)
+	add("persona", "", composed.Persona)
+	add("voice", "", composed.Voice)
+	current := (&in.Card).Fields()
+	for i, f := range (&composed).CardFields() {
+		add(composeFieldKeys[i], *current[i], *f)
+	}
+	return out, nil
+}
+
+// composedCard is the eight card fields out of a composition, trimmed as the store would.
+func composedCard(c agents.Composition) store.Card {
+	var card store.Card
+	dest := (&card).Fields()
+	for i, f := range (&c).CardFields() {
+		*dest[i] = store.TrimField(*f)
+	}
+	return card
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// Notes returns the freeform description a character was composed from.
+//
+// Kept apart from the card everywhere, because it must never reach a prompt during play: the
+// card is what the agents read, and the notes are only the source it was filed from. See
+// migration 017.
+func (s *CharacterService) Notes(ctx context.Context, campaignID, characterID string) (string, error) {
+	if _, err := s.owned(ctx, campaignID, characterID); err != nil {
+		return "", err
+	}
+	notes, err := s.st.Notes(ctx, characterID)
+	if err != nil {
+		return "", codedStorageErr(err)
+	}
+	return notes, nil
+}
+
+// SaveNotes writes them, trimmed by the store rather than refused — an author who pasted too
+// much should lose the tail, not the edit.
+func (s *CharacterService) SaveNotes(ctx context.Context, campaignID, characterID, notes string) error {
+	if _, err := s.owned(ctx, campaignID, characterID); err != nil {
+		return err
+	}
+	if err := s.st.SetNotes(ctx, characterID, notes); err != nil {
+		return codedStorageErr(err)
+	}
+	return nil
 }
 
 // Accept applies what the author ticked.
@@ -231,6 +491,13 @@ type ImportedCard struct {
 	Name    string     `json:"name"`
 	Persona string     `json:"persona"`
 	Card    store.Card `json:"card"`
+	// Notes is the card's own prose, ready for the composer.
+	//
+	// SillyTavern has three descriptive fields where this app has eight, so a direct mapping
+	// necessarily leaves five empty and puts the whole description in Background. Returning
+	// the source as notes means one click can do the filing properly — and because the direct
+	// mapping still happens, an import with no model reachable is unchanged.
+	Notes string `json:"notes"`
 	// PortraitDataURL is the image the card travelled in, already normalised. Returned rather
 	// than written, so the whole import stays a draft — committing the picture while the text
 	// is still provisional is an inconsistency people notice.
@@ -272,7 +539,11 @@ func (s *CharacterService) Import(ctx context.Context, dataURL string) (Imported
 	out := ImportedCard{
 		Name:      store.TrimField(imported.Name),
 		Persona:   store.TrimField(imported.Persona),
+		Notes:     store.TrimNotes(imported.Notes),
 		Shortened: []string{},
+	}
+	if out.Notes != strings.TrimSpace(imported.Notes) {
+		out.Shortened = append(out.Shortened, "notes")
 	}
 
 	// Trimmed with the same rule the store applies, so what the editor shows is what would be

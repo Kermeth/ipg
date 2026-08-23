@@ -26,6 +26,7 @@ const (
 	maxPlaceRunes     = 48
 	maxItemRunes      = 48
 	maxObjectiveRunes = 72
+	maxFactionRunes   = 48
 )
 
 // placeholder rejects answers that are grammatically fine and semantically empty.
@@ -51,6 +52,24 @@ var placeholder = map[string]bool{
 // slug comparison at the call site rather than by mangling the name here.
 func ProposedPlaceName(raw string) string {
 	words, ok := nameWords(raw, maxPlaceRunes, 6)
+	if !ok {
+		return ""
+	}
+	return titleCase(strings.Join(words, " "))
+}
+
+// ProposedFactionName turns an answer into a name a faction can be created under, or "".
+//
+// Shaped like a place's rather than a person's, and for the same reason: an organisation keeps
+// its article and its title case. "The Ashen Circle" read as "Ashen Circle" is a different
+// organisation on every screen it appears on.
+//
+// A separate function rather than a call to ProposedPlaceName even though the rules currently
+// coincide, following the note at the top of this file: these validators share what they
+// REFUSE and nothing else, and collapsing two of them means the next time one needs to change
+// the other changes with it silently.
+func ProposedFactionName(raw string) string {
+	words, ok := nameWords(raw, maxFactionRunes, 6)
 	if !ok {
 		return ""
 	}

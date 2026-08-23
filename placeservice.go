@@ -73,14 +73,18 @@ type PlaceConditionInput struct {
 type PlaceService struct {
 	st     *store.Store
 	queues *modelQueues
+	// settings supplies the KoboldCpp client for composing places from notes. Travel and every
+	// other method here call no model at all.
+	settings *SettingsService
 }
 
 // NewPlaceService builds the service.
 //
-// It borrows the shared queue set for one reason: travel writes a turn into the transcript,
-// and a turn in flight is reading that transcript to build its prompt.
-func NewPlaceService(st *store.Store, queues *modelQueues) *PlaceService {
-	return &PlaceService{st: st, queues: queues}
+// It borrows the shared queue set for two reasons now: travel writes a turn into the
+// transcript, and a turn in flight is reading that transcript to build its prompt; and
+// composing places from notes is a model call, which must not overlap a turn either.
+func NewPlaceService(st *store.Store, queues *modelQueues, settings *SettingsService) *PlaceService {
+	return &PlaceService{st: st, queues: queues, settings: settings}
 }
 
 // View loads the places screen.

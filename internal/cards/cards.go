@@ -65,6 +65,13 @@ type Imported struct {
 	Name    string
 	Persona string
 	Card    Card
+	// Notes is the card's own prose, assembled and labelled, for the composer to file.
+	//
+	// SillyTavern has three descriptive fields and this app has eight, so a direct mapping
+	// leaves five of them empty and puts a wall of text in Background. The same text as notes
+	// gives the composer something to sort, which is the one job it has. It is the SOURCE, not
+	// a ninth field: nothing reads it during play.
+	Notes string
 	// Image is the PNG the card travelled in, for the portrait. Nil for a bare .json.
 	Image []byte
 }
@@ -282,19 +289,49 @@ func fromJSON(data []byte) (Imported, error) {
 		speech = clean(raw.FirstMes, name)
 	}
 
+	manner := clean(raw.Personality, name)
+
 	return Imported{
 		Name:    name,
 		Persona: persona,
+		Notes:   sourceNotes(description, manner, speech),
 		Card: Card{
 			// SillyTavern's "personality" is literally a manner list — "brusque, secretive,
 			// loyal" — so it lands on Manner, not on the summary.
-			Manner: clean(raw.Personality, name),
-			// "description" is the long body, and there is nothing finer-grained to split it
-			// into that would not be guesswork. The reader and the author sort it out.
+			Manner: manner,
+			// "description" is the long body. Splitting it finer would be guesswork HERE, in a
+			// pure parser with no model — so it lands whole, and the same text also goes to
+			// Notes, where the composer can do the splitting properly if the author asks.
 			Background: description,
 			Speech:     speech,
 		},
 	}, nil
+}
+
+// sourceNotes assembles the card's prose for the composer.
+//
+// Labelled, because the labels are most of the signal: handed "brusque, secretive, loyal" in a
+// paragraph a model files it as background, and handed "Personality: brusque, secretive,
+// loyal" it files it as manner. These are the same three fields the direct mapping uses and
+// no others — everything the package drops stays dropped, notes included, since a system
+// prompt smuggled in as an author's note is the same system prompt.
+func sourceNotes(description, personality, speech string) string {
+	var b strings.Builder
+	add := func(label, body string) {
+		if strings.TrimSpace(body) == "" {
+			return
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(label)
+		b.WriteString(":\n")
+		b.WriteString(body)
+	}
+	add("Description", description)
+	add("Personality", personality)
+	add("Example dialogue", speech)
+	return b.String()
 }
 
 var (

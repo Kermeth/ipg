@@ -15,6 +15,15 @@ import * as store$0 from "./internal/store/models.js";
 import * as theme$0 from "./internal/theme/models.js";
 
 /**
+ * AcceptCanonInput is what the author ticked.
+ */
+export interface AcceptCanonInput {
+    "campaignId": string;
+    "rules": RuleProposal[] | null;
+    "factions": FactionProposal[] | null;
+}
+
+/**
  * AcceptInput is what the author ticked.
  */
 export interface AcceptInput {
@@ -30,6 +39,14 @@ export interface AcceptInput {
     "longTermGoal": string;
     "setShortTerm": boolean;
     "shortTermGoal": string;
+}
+
+/**
+ * AcceptPlacesInput is what the author ticked.
+ */
+export interface AcceptPlacesInput {
+    "campaignId": string;
+    "places": PlaceProposal[] | null;
 }
 
 /**
@@ -180,6 +197,69 @@ export interface CastView {
 }
 
 /**
+ * ComposeInput is freeform notes on their way to becoming a character.
+ * 
+ * The notes travel BY VALUE, like InferInput's card and for the same reason: composing a
+ * brand-new NPC is the commonest use of this, and their row does not exist yet.
+ */
+export interface ComposeInput {
+    "campaignId": string;
+    "characterId": string;
+    "name": string;
+    "kind": string;
+    "notes": string;
+
+    /**
+     * Card is what the editor currently holds, so every proposal can be shown against the
+     * value it would replace. It is NOT sent to the model — see Compose.
+     */
+    "card": store$0.Card;
+}
+
+/**
+ * ComposePlacesInput is a gazetteer on its way to becoming places.
+ */
+export interface ComposePlacesInput {
+    "campaignId": string;
+    "notes": string;
+}
+
+/**
+ * ComposeWorldInput is a world's notes on their way to becoming canon.
+ */
+export interface ComposeWorldInput {
+    "campaignId": string;
+    "notes": string;
+}
+
+/**
+ * Composition is a reading of somebody's notes, ready to review field by field.
+ */
+export interface Composition {
+    "fields": FieldProposal[] | null;
+
+    /**
+     * Disposition is how the composer read their feeling toward the player, as a number the
+     * UI renders in words. HasDisposition distinguishes "neutral" from "the notes did not say".
+     */
+    "disposition": number;
+    "dispositionReason": string;
+    "hasDisposition": boolean;
+
+    /**
+     * Proposals is the reader pass over the composed card, in the shape the existing trait and
+     * goal panel already renders. Its own ErrorCode is set when only that half failed.
+     */
+    "proposals": Proposals;
+
+    /**
+     * Shortened names the fields the length cap trimmed, as Import does.
+     */
+    "shortened": string[] | null;
+    "errorCode": string;
+}
+
+/**
  * ConnectionState is a trimmed connection report for the play screen, so it can explain
  * itself when no model is reachable instead of failing on submit.
  */
@@ -204,6 +284,32 @@ export interface ConnectionStatus {
     "version": string;
     "embeddings": boolean;
     "errorCode": string;
+}
+
+/**
+ * FactionProposal is one organisation, as the review panel renders it.
+ */
+export interface FactionProposal {
+    "name": string;
+    "summary": string;
+    "ideology": string;
+    "longTermGoal": string;
+    "shortTermGoal": string;
+    "tenets": string[] | null;
+    "existing": boolean;
+}
+
+/**
+ * FieldProposal is one field the composer filled, beside what the editor has now.
+ */
+export interface FieldProposal {
+    /**
+     * Key is the draft key the review panel writes back into: "name", "persona", "voice", or
+     * one of the eight card fields.
+     */
+    "key": string;
+    "current": string;
+    "proposed": string;
 }
 
 /**
@@ -262,6 +368,16 @@ export interface ImportedCard {
     "name": string;
     "persona": string;
     "card": store$0.Card;
+
+    /**
+     * Notes is the card's own prose, ready for the composer.
+     * 
+     * SillyTavern has three descriptive fields where this app has eight, so a direct mapping
+     * necessarily leaves five empty and puts the whole description in Background. Returning
+     * the source as notes means one click can do the filing properly — and because the direct
+     * mapping still happens, an import with no model reachable is unchanged.
+     */
+    "notes": string;
 
     /**
      * PortraitDataURL is the image the card travelled in, already normalised. Returned rather
@@ -450,6 +566,19 @@ export interface PaletteSet {
 }
 
 /**
+ * PlaceComposition is a reading of the notes, ready to review.
+ */
+export interface PlaceComposition {
+    "places": PlaceProposal[] | null;
+
+    /**
+     * Dropped is what validation threw away, in the author's face rather than in a log.
+     */
+    "dropped": string[] | null;
+    "errorCode": string;
+}
+
+/**
  * PlaceConditionInput puts a condition on a place, or takes one off.
  */
 export interface PlaceConditionInput {
@@ -461,6 +590,16 @@ export interface PlaceConditionInput {
      * Polarity is used only for a slug the catalog does not know. For a known one the catalog
      * overrules it, exactly as it overrules a model.
      */
+    "polarity": number;
+}
+
+/**
+ * PlaceConditionRow is one condition with its label and polarity resolved from the catalog, so
+ * the panel can show what it will do to rolls made here rather than only its slug.
+ */
+export interface PlaceConditionRow {
+    "slug": string;
+    "label": string;
     "polarity": number;
 }
 
@@ -522,6 +661,36 @@ export interface PlaceLinkInput {
     "fromId": string;
     "toId": string;
     "travel": string;
+}
+
+/**
+ * PlaceLinkRow is one way out, in prose.
+ */
+export interface PlaceLinkRow {
+    "to": string;
+    "travel": string;
+}
+
+/**
+ * PlaceProposal is one place, as the review panel renders it.
+ */
+export interface PlaceProposal {
+    "name": string;
+    "description": string;
+
+    /**
+     * Parent is the place this one sits inside, by name. Resolved against the proposal and the
+     * existing map together; a reference matching nothing resolves to none, never to a ghost.
+     */
+    "parent": string;
+    "conditions": PlaceConditionRow[] | null;
+    "links": PlaceLinkRow[] | null;
+
+    /**
+     * Existing marks a place already on the map, greyed rather than hidden so a second pass
+     * does not look like it changed its mind.
+     */
+    "existing": boolean;
 }
 
 /**
@@ -649,6 +818,44 @@ export interface Proposals {
      * unreachable model are states this screen renders inline, not exceptions it throws.
      */
     "errorCode": string;
+}
+
+/**
+ * RuleProposal is one world rule, as the review panel renders it.
+ */
+export interface RuleProposal {
+    "kind": string;
+    "text": string;
+    "weight": number;
+    "rider"?: rules$0.Rider | null;
+
+    /**
+     * Summary is what the rider does, in plain words. Computed in Go rather than in the panel
+     * because it is the thing review depends on: nobody reads the consequences out of a
+     * predicate and three bands of tag operations at a glance, and a rider nobody read is a
+     * rider nobody should accept.
+     */
+    "summary": string;
+
+    /**
+     * Global marks a rider that puts a flat modifier on EVERY roll in the campaign. Legitimate
+     * when a person chooses it — a dying world really can be harder at everything — and
+     * almost never what a model meant, so it is badged rather than refused.
+     */
+    "global": boolean;
+
+    /**
+     * RiderDropped says mechanics were proposed and discarded because they could not fire.
+     * Shown rather than swallowed: an author who wrote a rule about magic and got flavour back
+     * needs to know which half went missing.
+     */
+    "riderDropped": boolean;
+
+    /**
+     * Existing marks a rule whose text is already canon, greyed rather than hidden so a second
+     * pass does not look like it changed its mind.
+     */
+    "existing": boolean;
 }
 
 /**
@@ -843,4 +1050,26 @@ export interface TurnStage {
 export interface TurnState {
     "campaignId": string;
     "state": string;
+}
+
+/**
+ * WorldComposition is a reading of the notes, ready to review.
+ */
+export interface WorldComposition {
+    "rules": RuleProposal[] | null;
+    "factions": FactionProposal[] | null;
+
+    /**
+     * Dropped is what validation threw away, in the author's face rather than in a log. A pass
+     * that produced less than expected is the one worth being able to diagnose.
+     */
+    "dropped": string[] | null;
+
+    /**
+     * FactionsErrorCode is set when the rules pass succeeded and only the second one failed.
+     * The rules are still returned: two model calls is a long wait, and losing the half that
+     * worked because the half after it did not is the wrong trade.
+     */
+    "factionsErrorCode": string;
+    "errorCode": string;
 }

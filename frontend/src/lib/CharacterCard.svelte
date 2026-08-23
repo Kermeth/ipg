@@ -7,18 +7,37 @@
   import { untrack } from 'svelte';
   import { CharacterService } from '../../bindings/ipg';
   import type { Card } from '../../bindings/ipg/internal/store/models';
-  import type { Proposals, TraitProposal, Accepted } from '../../bindings/ipg/models';
+  import type {
+    AcceptInput,
+    Composition,
+    Proposals,
+    TraitProposal,
+    Accepted,
+  } from '../../bindings/ipg/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
+
+  /** What the composer may set that lives on the parent's form, not on the card. */
+  export type MetaPatch = {
+    name?: string;
+    persona?: string;
+    voice?: string;
+    disposition?: number;
+    dispositionReason?: string;
+  };
 
   let {
     campaignId,
     characterId,
     name,
     card,
+    notes = '',
     kind = 'npc',
     disabled = false,
     onchange,
+    onnotes,
+    onmeta,
+    onpending,
     onaccepted,
   }: {
     campaignId: string;
@@ -26,20 +45,33 @@
     characterId: string;
     name: string;
     card: Card;
+    /** The freeform description the card was composed from. Never reaches a prompt in play. */
+    notes?: string;
     /** A player character is never given their own secrets in the Narrator's prompt. */
     kind?: string;
     disabled?: boolean;
     onchange: (card: Card) => void;
+    onnotes?: (notes: string) => void;
+    /** Name, summary, voice and disposition belong to the parent's form, not to the card. */
+    onmeta?: (patch: MetaPatch) => void;
+    /**
+     * Traits and goals accepted for a character who has no row yet. The parent commits them
+     * once Save has created one — the same deferral the imported card and portrait already use.
+     */
+    onpending?: (accept: AcceptInput) => void;
     onaccepted?: (result: Accepted) => void;
   } = $props();
 
   // Matches store.MaxCardField. Duplicated rather than fetched: it is a number in a label,
   // and the store trims to it whatever the form allows through.
   const MAX = 600;
+  // Matches store.MaxNotes.
+  const MAX_NOTES = 4000;
 
   // A local copy seeded once, following RuleEditor: the parent owns the saved card, and
   // typing here must not mutate it until the caller asks for the change.
   let draft = $state<Card>(untrack(() => ({ ...card })));
+  let notesDraft = $state(untrack(() => notes));
 
   // Authoring order, deliberately not the order the prompt ranks them in. This is the list
   // the user thinks in; the model's priorities are internal/memory's business.
@@ -62,6 +94,70 @@
     onchange({ ...draft });
   }
 
+  // --- composing from notes ------------------------------------------------------------
+  //
+  // Write the character however you think of them, and have the model file it. The result is
+  // a proposal like any other: it lands in a review, not in the fields.
+
+  // Open when there is something to see or nothing else to do — a character with a written
+  // card is being edited, not invented, and the notes should not be in the way.
+  let notesOpen = $state(
+    untrack(() => !!notes.trim() || Object.values(card).every((v) => !String(v ?? '').trim())),
+  );
+  let composing = $state(false);
+  let composition = $state<Composition | null>(null);
+  /** Ticked field rows, by key. Everything starts ticked; untick what you disagree with. */
+  let takeField = $state<Record<string, boolean>>({});
+  let takeDisposition = $state(false);
+
+  // Labels for the rows the composer can fill that are not card fields. The three the parent
+  // owns come first, in the order the forms put them.
+  const metaLabels = $derived<Record<string, string>>({
+    name: t('cast.name'),
+    persona: t('cast.persona'),
+    voice: t('cast.voice'),
+  });
+  const fieldLabel = (key: string) => metaLabels[key] ?? t(`card.${key}`);
+
+  const composedFields = $derived(composition?.fields ?? []);
+  const pickedFields = $derived(composedFields.filter((f) => takeField[f.key]));
+
+  function notesEdited() {
+    onnotes?.(notesDraft);
+  }
+
+  async function compose() {
+    composing = true;
+    inferError = '';
+    composition = null;
+    proposals = null;
+    try {
+      const got = await CharacterService.Compose({
+        campaignId,
+        characterId,
+        name,
+        kind,
+        notes: notesDraft,
+        card: draft,
+      } as any);
+      composition = got;
+      takeField = Object.fromEntries((got.fields ?? []).map((f) => [f.key, true]));
+      takeDisposition = got.hasDisposition;
+      // The trait and goal half renders through the panel that already exists, so a reading
+      // looks the same however it was asked for.
+      proposals = got.errorCode ? null : got.proposals;
+      if (proposals) {
+        chosen = Object.fromEntries((proposals.traits ?? []).map((p) => [p.slug, !p.existing]));
+        takeLong = !!proposals.longTermGoal;
+        takeShort = !!proposals.shortTermGoal;
+      }
+    } catch (e) {
+      inferError = codeOf(e);
+    } finally {
+      composing = false;
+    }
+  }
+
   // --- reading the description -------------------------------------------------------
   //
   // Propose, then accept. Nothing here writes: a wrong trait is not a visible error, it is a
@@ -75,6 +171,7 @@
   let takeLong = $state(false);
   let takeShort = $state(false);
 
+  const busy = $derived(reading || composing);
   const empty = $derived(Object.values(draft).every((v) => !String(v ?? '').trim()));
   const picked = $derived((proposals?.traits ?? []).filter((p) => chosen[p.slug]));
   const nothingProposed = $derived(
@@ -84,11 +181,21 @@
       !proposals.longTermGoal &&
       !proposals.shortTermGoal,
   );
+  /** A composition that filed nothing at all — worth saying so rather than showing a blank panel. */
+  const nothingComposed = $derived(
+    composition !== null && !composition.errorCode && composedFields.length === 0,
+  );
+  const selected = $derived(
+    pickedFields.length + picked.length + (takeDisposition ? 1 : 0) +
+      (takeLong ? 1 : 0) + (takeShort ? 1 : 0),
+  );
+  const reviewing = $derived(proposals !== null || composition !== null);
 
   async function infer() {
     reading = true;
     inferError = '';
     proposals = null;
+    composition = null;
     try {
       const got = await CharacterService.Infer({
         campaignId,
@@ -111,21 +218,53 @@
     }
   }
 
+  function discard() {
+    proposals = null;
+    composition = null;
+  }
+
   async function accept() {
-    if (!proposals) return;
     reading = true;
     try {
-      const result = await CharacterService.Accept({
-        campaignId,
-        characterId,
-        traits: picked as TraitProposal[],
-        setLongTerm: takeLong,
-        longTermGoal: proposals.longTermGoal,
-        setShortTerm: takeShort,
-        shortTermGoal: proposals.shortTermGoal,
-      } as any);
-      proposals = null;
-      onaccepted?.(result);
+      // Fields first, and locally: they land in the unsaved draft, so a failure on the trait
+      // half cannot cost the author the composition they were looking at.
+      if (pickedFields.length > 0 || takeDisposition) {
+        const meta: MetaPatch = {};
+        for (const f of pickedFields) {
+          if (f.key in draft) {
+            (draft as any)[f.key] = f.proposed;
+          } else {
+            (meta as any)[f.key] = f.proposed;
+          }
+        }
+        if (takeDisposition && composition) {
+          meta.disposition = composition.disposition;
+          meta.dispositionReason = composition.dispositionReason;
+        }
+        edited();
+        if (Object.keys(meta).length > 0) onmeta?.(meta);
+      }
+
+      if (proposals && (picked.length > 0 || takeLong || takeShort)) {
+        const ticked: AcceptInput = {
+          campaignId,
+          characterId,
+          traits: picked as TraitProposal[],
+          setLongTerm: takeLong,
+          longTermGoal: proposals.longTermGoal,
+          setShortTerm: takeShort,
+          shortTermGoal: proposals.shortTermGoal,
+        } as AcceptInput;
+
+        if (characterId) {
+          onaccepted?.(await CharacterService.Accept(ticked as any));
+        } else {
+          // No row to attach a trait to yet. The parent commits these the moment Save
+          // creates one, exactly as it does for an imported card and portrait.
+          onpending?.(ticked);
+        }
+      }
+      discard();
     } catch (e) {
       inferError = codeOf(e);
     } finally {
@@ -139,6 +278,45 @@
     <span class="label">{t('card.title')}</span>
   </div>
   <span class="hint">{t('card.hint')}</span>
+
+  <div class="notes">
+    <button
+      type="button"
+      class="disclose"
+      aria-expanded={notesOpen}
+      onclick={() => (notesOpen = !notesOpen)}
+    >
+      <span class="caret" class:open={notesOpen}>▸</span>
+      {t('compose.title')}
+    </button>
+
+    {#if notesOpen}
+      <span class="hint">{t('compose.hint')}</span>
+      <textarea
+        bind:value={notesDraft}
+        oninput={notesEdited}
+        placeholder={t('compose.placeholder')}
+        maxlength={MAX_NOTES}
+        rows="6"
+        {disabled}
+      ></textarea>
+      <div class="read">
+        <button
+          type="button"
+          onclick={compose}
+          disabled={disabled || busy || !notesDraft.trim()}
+        >
+          {composing ? t('compose.working') : t('compose.button')}
+        </button>
+        <span class="count" class:full={notesDraft.length >= MAX_NOTES}>
+          {t('card.count', { n: notesDraft.length, max: MAX_NOTES })}
+        </span>
+        <!-- The one thing an author needs to know about this box: it is a source, not a
+             description. The card below is what the agents read. -->
+        <span class="hint">{t('compose.private')}</span>
+      </div>
+    {/if}
+  </div>
 
   <div class="grid">
     {#each fields as field (field.key)}
@@ -165,8 +343,8 @@
   </div>
 
   <div class="read">
-    <button type="button" class="ghost" onclick={infer} disabled={disabled || reading || empty || !characterId}>
-      {reading ? t('infer.working') : t('infer.button')}
+    <button type="button" class="ghost" onclick={infer} disabled={disabled || busy || empty || !characterId}>
+      {reading && !composition ? t('infer.working') : t('infer.button')}
     </button>
     <span class="hint">{characterId ? t('infer.hint') : t('infer.saveFirst')}</span>
   </div>
@@ -175,22 +353,71 @@
     <p class="error">{tError(inferError)}</p>
   {/if}
 
-  {#if proposals}
-    {#if proposals.errorCode}
-      <!-- A turn in progress or an unreachable model. States, not exceptions: the backend
-           returns them as data so this screen can say so and carry on. -->
+  {#if composition?.errorCode}
+    <!-- A turn in progress or an unreachable model. States, not exceptions. -->
+    <p class="error">{tError(composition.errorCode)}</p>
+  {:else if reviewing}
+    {#if proposals?.errorCode && !composition}
       <p class="error">{tError(proposals.errorCode)}</p>
-    {:else if nothingProposed}
+    {:else if nothingComposed && !proposals}
+      <p class="hint">{t('compose.none')}</p>
+    {:else if nothingProposed && !composition}
       <p class="hint">{t('infer.none')}</p>
     {:else}
       <div class="proposals">
-        {#if (proposals.traits ?? []).length > 0}
+        {#if composedFields.length > 0}
+          <span class="label">{t('compose.fields')}</span>
+          <ul class="rows">
+            {#each composedFields as f (f.key)}
+              <li>
+                <label>
+                  <input type="checkbox" bind:checked={takeField[f.key]} disabled={busy} />
+                  <span class="slug">{fieldLabel(f.key)}</span>
+                  <span class="why">{f.proposed}</span>
+                  {#if f.current}
+                    <!-- What would be replaced, spelled out: overwriting something the author
+                         wrote by hand without saying so is the one thing this panel prevents. -->
+                    <span class="badge dim">{t('infer.replaces', { current: f.current })}</span>
+                  {/if}
+                </label>
+              </li>
+            {/each}
+            {#if composition?.hasDisposition}
+              <li>
+                <label>
+                  <input type="checkbox" bind:checked={takeDisposition} disabled={busy} />
+                  <span class="slug">{t('compose.disposition')}</span>
+                  <!-- A feeling in words, never a number: "distrusts you" drives behaviour
+                       and "-2" does not. -->
+                  <span class="why">
+                    {t(`disposition.${composition.disposition}`)}
+                    {#if composition.dispositionReason}— {composition.dispositionReason}{/if}
+                  </span>
+                </label>
+              </li>
+            {/if}
+          </ul>
+        {/if}
+
+        {#if composition && (composition.shortened ?? []).length > 0}
+          <span class="hint warn">
+            {t('compose.shortened', { fields: (composition.shortened ?? []).join(', ') })}
+          </span>
+        {/if}
+
+        {#if composition && proposals?.errorCode}
+          <!-- The composition survived and only the reading failed. Saying which half went
+               wrong is the difference between "try again" and "the fields are fine". -->
+          <span class="hint warn">{tError(proposals.errorCode)}</span>
+        {/if}
+
+        {#if (proposals?.traits ?? []).length > 0}
           <span class="label">{t('infer.traits')}</span>
           <ul class="rows">
-            {#each proposals.traits ?? [] as p (p.slug)}
+            {#each proposals?.traits ?? [] as p (p.slug)}
               <li class:muted={p.existing}>
                 <label>
-                  <input type="checkbox" bind:checked={chosen[p.slug]} disabled={reading} />
+                  <input type="checkbox" bind:checked={chosen[p.slug]} disabled={busy} />
                   <span class="sign" class:positive={p.polarity > 0} class:negative={p.polarity < 0}>
                     {p.polarity > 0 ? '+1' : '−1'}
                   </span>
@@ -206,13 +433,13 @@
           </ul>
         {/if}
 
-        {#if proposals.longTermGoal || proposals.shortTermGoal}
+        {#if proposals?.longTermGoal || proposals?.shortTermGoal}
           <span class="label">{t('infer.goals')}</span>
           <ul class="rows">
-            {#if proposals.longTermGoal}
+            {#if proposals?.longTermGoal}
               <li>
                 <label>
-                  <input type="checkbox" bind:checked={takeLong} disabled={reading} />
+                  <input type="checkbox" bind:checked={takeLong} disabled={busy} />
                   <span class="slug">{t('infer.longTermGoal')}</span>
                   <span class="why">{proposals.longTermGoal}</span>
                   {#if proposals.currentLongTermGoal}
@@ -223,10 +450,10 @@
                 </label>
               </li>
             {/if}
-            {#if proposals.shortTermGoal}
+            {#if proposals?.shortTermGoal}
               <li>
                 <label>
-                  <input type="checkbox" bind:checked={takeShort} disabled={reading} />
+                  <input type="checkbox" bind:checked={takeShort} disabled={busy} />
                   <span class="slug">{t('infer.shortTermGoal')}</span>
                   <span class="why">{proposals.shortTermGoal}</span>
                   {#if proposals.currentShortTermGoal}
@@ -240,15 +467,15 @@
           </ul>
         {/if}
 
+        {#if !characterId && ((proposals?.traits ?? []).length > 0 || proposals?.longTermGoal)}
+          <span class="hint">{t('compose.traitsAfterSave')}</span>
+        {/if}
+
         <div class="row">
-          <button
-            type="button"
-            onclick={accept}
-            disabled={reading || (picked.length === 0 && !takeLong && !takeShort)}
-          >
-            {picked.length > 0 ? t('infer.accept', { n: picked.length }) : t('infer.acceptNothing')}
+          <button type="button" onclick={accept} disabled={busy || selected === 0}>
+            {selected > 0 ? t('infer.accept', { n: selected }) : t('infer.acceptNothing')}
           </button>
-          <button type="button" class="ghost" onclick={() => (proposals = null)} disabled={reading}>
+          <button type="button" class="ghost" onclick={discard} disabled={busy}>
             {t('infer.discard')}
           </button>
         </div>
@@ -282,6 +509,40 @@
     color: var(--fg-faint);
     line-height: 1.45;
   }
+
+  .hint.warn { color: var(--bad); }
+
+  .notes {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+  }
+
+  .disclose {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    align-self: flex-start;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .caret {
+    display: inline-block;
+    font-size: 0.7rem;
+    transition: transform 120ms ease;
+  }
+
+  .caret.open { transform: rotate(90deg); }
 
   /* Two columns so eight fields read as four rows rather than a wall. Collapses to one on a
      narrow window, where a two-column textarea is unusable. */

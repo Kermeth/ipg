@@ -22,10 +22,31 @@ import * as store$0 from "./internal/store/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AcceptPlaces creates what the author ticked.
+ * 
+ * Places are created FIRST and their links second, in two sweeps, because a link may point at
+ * somewhere later in the same batch — and because a link to a place the author did not tick
+ * has nowhere to land and is simply skipped.
+ * 
+ * Everything is re-validated here rather than trusted from the panel: the frontend is ours,
+ * but a place condition is an always-true rider on every roll made in that place.
+ */
+export function AcceptPlaces($in: $models.AcceptPlacesInput): $CancellablePromise<$models.PlaceView> {
+    return $Call.ByID(607975790, $in);
+}
+
+/**
  * ClearCondition takes a condition off a place.
  */
 export function ClearCondition($in: $models.PlaceConditionInput): $CancellablePromise<void> {
     return $Call.ByID(492245888, $in);
+}
+
+/**
+ * ComposePlaces files a gazetteer into places. It writes nothing.
+ */
+export function ComposePlaces($in: $models.ComposePlacesInput): $CancellablePromise<$models.PlaceComposition> {
+    return $Call.ByID(4244626430, $in);
 }
 
 /**
@@ -44,6 +65,13 @@ export function Link($in: $models.PlaceLinkInput): $CancellablePromise<void> {
 }
 
 /**
+ * PlaceNotes returns the freeform description the map was composed from.
+ */
+export function PlaceNotes(campaignID: string): $CancellablePromise<string> {
+    return $Call.ByID(1451324486, campaignID);
+}
+
+/**
  * Save creates a place or edits an existing one.
  * 
  * The name goes through agents.ProposedPlaceName even though a person typed it. A player
@@ -52,6 +80,13 @@ export function Link($in: $models.PlaceLinkInput): $CancellablePromise<void> {
  */
 export function Save($in: $models.PlaceInput): $CancellablePromise<store$0.Place> {
     return $Call.ByID(1658087859, $in);
+}
+
+/**
+ * SavePlaceNotes writes them, trimmed by the store rather than refused.
+ */
+export function SavePlaceNotes(campaignID: string, notes: string): $CancellablePromise<void> {
+    return $Call.ByID(1471557567, campaignID, notes);
 }
 
 /**

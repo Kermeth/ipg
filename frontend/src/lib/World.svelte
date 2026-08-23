@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { CanonService } from '../../bindings/ipg';
-  import type { CanonView } from '../../bindings/ipg/models';
+  import type { CanonView, WorldComposition } from '../../bindings/ipg/models';
   import type { WorldRule, Faction } from '../../bindings/ipg/internal/store/models';
   import RuleEditor from './RuleEditor.svelte';
   import { t, tError } from './i18n/index.svelte';
@@ -28,6 +29,94 @@
       }
     })();
   });
+
+  // --- composing canon from notes ------------------------------------------------------
+  //
+  // Propose, then accept. Nothing here writes, and the mechanical half of a rule is ticked
+  // separately from the sentence: a rider is a standing modifier on every matching roll for
+  // the rest of the campaign, so it takes its own deliberate tick.
+
+  const MAX_NOTES = 8000;
+
+  let notes = $state('');
+  let notesDirty = $state(false);
+  let notesOpen = $state(false);
+  let composing = $state(false);
+  let composition = $state<WorldComposition | null>(null);
+  /** Ticked rows, by index. Rule text starts ticked; its rider does NOT — see takeRider. */
+  let takeRule = $state<Record<number, boolean>>({});
+  let takeRider = $state<Record<number, boolean>>({});
+  let takeFaction = $state<Record<number, boolean>>({});
+
+  const composedRules = $derived(composition?.rules ?? []);
+  const composedFactions = $derived(composition?.factions ?? []);
+  const pickedRules = $derived(composedRules.filter((_, i) => takeRule[i]));
+  const pickedFactions = $derived(composedFactions.filter((_, i) => takeFaction[i]));
+  const selected = $derived(pickedRules.length + pickedFactions.length);
+  const nothingComposed = $derived(
+    composition !== null && !composition.errorCode &&
+      composedRules.length === 0 && composedFactions.length === 0,
+  );
+
+  $effect(() => {
+    const id = campaignId;
+    void (async () => {
+      try {
+        const loaded = await CanonService.WorldNotes(id);
+        untrack(() => {
+          notes = loaded;
+          notesDirty = false;
+          notesOpen = !!loaded.trim();
+        });
+      } catch {
+        // The notes are an authoring convenience; the canon below loads on its own.
+      }
+    })();
+  });
+
+  async function saveNotes() {
+    busy = true;
+    try {
+      await CanonService.SaveWorldNotes(campaignId, notes);
+      notesDirty = false;
+      errorCode = '';
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function compose() {
+    composing = true;
+    errorCode = '';
+    composition = null;
+    try {
+      const got = await CanonService.ComposeWorld({ campaignId, notes } as any);
+      composition = got;
+      // The sentences are ticked; the arithmetic is not. A rule's text is a description of
+      // the world and is either right or easy to see is wrong, but a rider is a modifier on
+      // every matching roll from now on — so it is opted into one at a time, having read it.
+      takeRule = Object.fromEntries((got.rules ?? []).map((r, i) => [i, !r.existing]));
+      takeRider = {};
+      takeFaction = Object.fromEntries((got.factions ?? []).map((f, i) => [i, !f.existing]));
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      composing = false;
+    }
+  }
+
+  async function acceptComposition() {
+    if (!composition) return;
+    const rules = composedRules
+      .map((r, i) => ({ ...r, rider: takeRider[i] ? r.rider : undefined }))
+      .filter((_, i) => takeRule[i]);
+    const ok = await run(() =>
+      CanonService.AcceptCanon({ campaignId, rules, factions: pickedFactions } as any),
+    );
+    if (ok) composition = null;
+  }
 
   async function run(fn: () => Promise<CanonView>) {
     busy = true;
@@ -103,6 +192,134 @@
         <p class="warn">{t('world.overBudget', { n: view.preview.omitted })}</p>
       {/if}
     </div>
+
+    <section class="group notes">
+      <button
+        type="button"
+        class="disclose"
+        aria-expanded={notesOpen}
+        onclick={() => (notesOpen = !notesOpen)}
+      >
+        <span class="caret" class:open={notesOpen}>&#9656;</span>
+        {t('lore.title')}
+      </button>
+
+      {#if notesOpen}
+        <p class="hint">{t('lore.hint')}</p>
+        <textarea
+          bind:value={notes}
+          oninput={() => (notesDirty = true)}
+          placeholder={t('lore.placeholder')}
+          maxlength={MAX_NOTES}
+          rows="10"
+          disabled={busy || composing}
+        ></textarea>
+        <div class="row">
+          <button type="button" onclick={compose} disabled={busy || composing || !notes.trim()}>
+            {composing ? t('lore.working') : t('lore.button')}
+          </button>
+          <button type="button" class="ghost" onclick={saveNotes} disabled={busy || composing || !notesDirty}>
+            {t('lore.save')}
+          </button>
+          <span class="usage">{t('card.count', { n: notes.length, max: MAX_NOTES })}</span>
+          <span class="hint">{t('lore.private')}</span>
+        </div>
+      {/if}
+
+      {#if composition}
+        {#if composition.errorCode}
+          <!-- A turn in progress or an unreachable model. States, not exceptions. -->
+          <p class="error">{tError(composition.errorCode)}</p>
+        {:else if nothingComposed}
+          <p class="hint">{t('lore.none')}</p>
+        {:else}
+          <div class="proposals">
+            {#if composedRules.length > 0}
+              <span class="label">{t('lore.rules')}</span>
+              <ul class="rows">
+                {#each composedRules as r, i (i)}
+                  <li class:muted={r.existing}>
+                    <label class="line">
+                      <input type="checkbox" bind:checked={takeRule[i]} disabled={busy} />
+                      <span class="badge">{t(`rule.kind.${r.kind}`)}</span>
+                      <span class="text">{r.text}</span>
+                      <span class="badge dim">{t('lore.weight', { n: r.weight })}</span>
+                      {#if r.existing}<span class="badge dim">{t('infer.existing')}</span>{/if}
+                    </label>
+
+                    {#if r.rider}
+                      <!-- Ticked separately and unticked by default. This is arithmetic that
+                           applies to every matching roll for the rest of the campaign, and it
+                           is spelled out in words because nobody reads consequences out of a
+                           predicate at a glance. -->
+                      <label class="line rider" class:global={r.global}>
+                        <input type="checkbox" bind:checked={takeRider[i]} disabled={busy || !takeRule[i]} />
+                        <span class="badge warn">{t('lore.mechanics')}</span>
+                        <span class="text">{r.summary}</span>
+                        {#if r.global}<span class="badge warn">{t('lore.everyRoll')}</span>{/if}
+                      </label>
+                    {:else if r.riderDropped}
+                      <span class="hint sub">{t('lore.mechanicsDropped')}</span>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+
+            {#if composition.factionsErrorCode}
+              <!-- The rules pass succeeded and only the second one failed. Saying which half
+                   went wrong is the difference between "try again" and "the rules are fine". -->
+              <span class="hint warn">{tError(composition.factionsErrorCode)}</span>
+            {/if}
+
+            {#if composedFactions.length > 0}
+              <span class="label">{t('lore.factions')}</span>
+              <ul class="rows">
+                {#each composedFactions as f, i (i)}
+                  <li class:muted={f.existing}>
+                    <label class="line">
+                      <input type="checkbox" bind:checked={takeFaction[i]} disabled={busy} />
+                      <span class="text"><strong>{f.name}</strong> — {f.summary}</span>
+                      {#if f.existing}<span class="badge dim">{t('infer.existing')}</span>{/if}
+                    </label>
+                    <div class="detail">
+                      {#if f.ideology}<span class="hint sub">{f.ideology}</span>{/if}
+                      {#if f.longTermGoal || f.shortTermGoal}
+                        <span class="hint sub">
+                          {[f.longTermGoal, f.shortTermGoal].filter(Boolean).join(' · ')}
+                        </span>
+                      {/if}
+                      {#each f.tenets ?? [] as tenet (tenet)}
+                        <span class="hint sub">&middot; {tenet}</span>
+                      {/each}
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+
+            {#if (composition.dropped ?? []).length > 0}
+              <details class="dropped">
+                <summary class="hint">{t('lore.dropped', { n: (composition.dropped ?? []).length })}</summary>
+                {#each composition.dropped ?? [] as why (why)}
+                  <span class="hint sub">{why}</span>
+                {/each}
+              </details>
+            {/if}
+
+            <div class="row">
+              <button type="button" onclick={acceptComposition} disabled={busy || selected === 0}>
+                {selected > 0 ? t('lore.accept', { n: selected }) : t('infer.acceptNothing')}
+              </button>
+              <button type="button" class="ghost" onclick={() => (composition = null)} disabled={busy}>
+                {t('infer.discard')}
+              </button>
+            </div>
+            <span class="hint">{t('lore.editAfter')}</span>
+          </div>
+        {/if}
+      {/if}
+    </section>
 
     <section class="group">
       <header class="head">
@@ -410,6 +627,85 @@
     border-radius: 50%; background: transparent; color: var(--fg-faint); font-size: 1rem;
   }
   .x:hover:not(:disabled) { color: var(--bad); }
+
+  /* --- composing canon from notes --- */
+
+  .notes {
+    padding: 0.75rem 0.9rem;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+  }
+
+  .disclose {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    align-self: flex-start;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .caret { display: inline-block; font-size: 0.7rem; transition: transform 120ms ease; }
+  .caret.open { transform: rotate(90deg); }
+
+  .notes textarea {
+    inline-size: 100%;
+    padding-block: 0.5rem;
+    padding-inline: 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-input);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.92rem;
+    resize: vertical;
+  }
+
+  .notes textarea:disabled { opacity: 0.6; }
+
+  .proposals {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-block-start: 0.6rem;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    border-radius: 10px;
+    background: var(--bg-raised);
+  }
+
+  .rows { display: flex; flex-direction: column; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+  .rows li { display: flex; flex-direction: column; gap: 0.15rem; }
+  .rows li.muted { opacity: 0.55; }
+
+  .line {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    cursor: pointer;
+  }
+
+  /* The mechanical half sits indented under the sentence it belongs to, and unticked: it is a
+     modifier on every matching roll from here on, so it is opted into deliberately. */
+  .line.rider {
+    margin-inline-start: 1.4rem;
+    padding-block: 0.15rem;
+  }
+
+  .line.rider.global { color: var(--bad); }
+
+  .detail { display: flex; flex-direction: column; gap: 0.1rem; margin-inline-start: 1.4rem; }
+  .hint.sub { margin: 0; font-size: 0.78rem; }
+  .badge.dim { background: color-mix(in srgb, var(--fg-faint) 20%, transparent); color: var(--fg-faint); }
+  .badge.warn { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+  .dropped summary { cursor: pointer; }
 
   .preview {
     margin: 0;

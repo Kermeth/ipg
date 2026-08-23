@@ -134,3 +134,92 @@ func TestWalkOnScanReportsEphemeral(t *testing.T) {
 		t.Errorf("walk-on scanned wrong: %+v", doomed[0])
 	}
 }
+
+// Notes are stored beside the card and are not part of it. The separation is load-bearing:
+// Card.Empty() gates whether a reading is even attempted, and (*Card).Fields() is what the
+// prompt renderer walks — notes inside either one would reach a prompt during play.
+func TestNotesRoundTrip(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, _ := newCampaign(t, s)
+
+	npc, err := s.CreateNPC(ctx, c.ID, "Torvin", "A smith.", "Blunt.")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := s.Notes(ctx, npc.ID); err != nil || got != "" {
+		t.Fatalf("fresh notes = %q, %v; want empty", got, err)
+	}
+
+	const written = "  Blacksmith. Lost the forge to a debt.  "
+	if err := s.SetNotes(ctx, npc.ID, written); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Notes(ctx, npc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Blacksmith. Lost the forge to a debt."; got != want {
+		t.Errorf("notes = %q, want %q", got, want)
+	}
+
+	// Writing notes must not disturb the card, and an empty card must still read as empty.
+	card, err := s.Card(ctx, npc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !card.Empty() {
+		t.Errorf("notes leaked into the card: %+v", card)
+	}
+}
+
+// Cut to runes, not bytes: halving a UTF-8 sequence produces a replacement character in the
+// middle of a Spanish word, which then reaches a prompt and a screen.
+func TestNotesTrimmedAtARuneBoundary(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, _ := newCampaign(t, s)
+
+	npc, err := s.CreateNPC(ctx, c.ID, "Torvin", "A smith.", "Blunt.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("ñ", MaxNotes+50)
+	if err := s.SetNotes(ctx, npc.ID, long); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Notes(ctx, npc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len([]rune(got)); n != MaxNotes {
+		t.Errorf("notes kept %d runes, want %d", n, MaxNotes)
+	}
+	if strings.ContainsRune(got, '�') {
+		t.Error("notes were cut mid-rune")
+	}
+}
+
+func TestNotesDieWithTheCharacter(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, _ := newCampaign(t, s)
+
+	npc, err := s.CreateNPC(ctx, c.ID, "Torvin", "A smith.", "Blunt.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetNotes(ctx, npc.ID, "A smith with a debt."); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteCharacter(ctx, c.ID, npc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Notes(ctx, npc.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("notes outlived the character: %v", err)
+	}
+	if err := s.SetNotes(ctx, npc.ID, "still here?"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("writing notes for a deleted character = %v, want ErrNotFound", err)
+	}
+}

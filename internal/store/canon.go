@@ -246,3 +246,45 @@ func boolToInt(b bool) int {
 	}
 	return 0
 }
+
+// MaxWorldNotes caps the freeform notes a world was written from, in runes.
+//
+// Larger than MaxNotes because a world is bigger than a person and this is the whole input to
+// the loremaster: several paragraphs of laws, tone and organisations rather than one
+// character's sketch. Bounded for the reason every other authored field is — text the model
+// will never see is worse than no text, because the author believes it is working.
+const MaxWorldNotes = 8000
+
+// WorldNotes returns the freeform description a campaign's canon was composed from.
+//
+// Read and written on its own, never as part of Campaign. That row is loaded on every turn
+// for the language and the turn counter; this is loaded on one screen. See 018.
+func (s *Store) WorldNotes(ctx context.Context, campaignID string) (string, error) {
+	var notes string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT world_notes FROM campaigns WHERE id = ?`, campaignID).Scan(&notes)
+	if isNoRows(err) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("loading world notes: %w", err)
+	}
+	return notes, nil
+}
+
+// SetWorldNotes saves them, trimmed to MaxWorldNotes.
+func (s *Store) SetWorldNotes(ctx context.Context, campaignID, notes string) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE campaigns SET world_notes = ? WHERE id = ?`,
+		TrimWorldNotes(notes), campaignID)
+	if err != nil {
+		return fmt.Errorf("saving world notes: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// TrimWorldNotes trims whitespace and cuts to MaxWorldNotes runes.
+func TrimWorldNotes(s string) string { return trimRunes(s, MaxWorldNotes) }

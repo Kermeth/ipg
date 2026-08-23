@@ -45,20 +45,20 @@ func main() {
 
 	settings := NewSettingsService(st)
 	campaigns := NewCampaignService(st)
+	// One queue set, shared: a character reading, a world reading and a player's turn are all
+	// model calls, and the server does one thing at a time.
+	queues := newModelQueues()
 	// CanonService borrows settings for the KoboldCpp client, so canon token counts use the
 	// loaded model's own tokeniser. Settings must therefore start first.
-	canon := NewCanonService(st, settings)
+	canon := NewCanonService(st, settings, queues)
 	cast := NewCastService(st)
 
 	portraits := NewPortraitService(st)
 	themes := NewThemeService(st)
-	// One queue set, shared: a character reading and a player's turn are both model calls,
-	// and the server does one thing at a time.
-	queues := newModelQueues()
 	characters := NewCharacterService(st, settings, queues)
 	// Places borrow the queue set only to refuse travel mid-turn: travel writes a line into
 	// the transcript a turn in flight is already reading. No model call of its own.
-	places := NewPlaceService(st, queues)
+	places := NewPlaceService(st, queues, settings)
 	// Items never call a model: an item's mechanical arm is derived from the row at read
 	// time, so nothing here needs the queue.
 	items := NewItemService(st)

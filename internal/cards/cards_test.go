@@ -111,10 +111,13 @@ func TestDangerousAndIrrelevantFieldsNeverSurvive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Notes is in this list deliberately. It is the one field assembled rather than mapped, so
+	// it is the one place a dropped field could creep back in — and a system prompt smuggled
+	// in as an author's note is the same system prompt.
 	everything := strings.Join([]string{
-		got.Name, got.Persona, got.Card.Appearance, got.Card.Manner, got.Card.Background,
-		got.Card.Beliefs, got.Card.Fears, got.Card.Relationships, got.Card.Secrets,
-		got.Card.Speech,
+		got.Name, got.Persona, got.Notes, got.Card.Appearance, got.Card.Manner,
+		got.Card.Background, got.Card.Beliefs, got.Card.Fears, got.Card.Relationships,
+		got.Card.Secrets, got.Card.Speech,
 	}, "\n")
 
 	for _, forbidden := range []string{
@@ -271,5 +274,57 @@ func TestFirstSentenceStandsInForASummary(t *testing.T) {
 	long := strings.Repeat("a very long opening clause ", 20)
 	if got := firstSentence(long); len([]rune(got)) > maxPersonaRunes+1 {
 		t.Errorf("a long sentence was not trimmed: %d runes", len([]rune(got)))
+	}
+}
+
+// An import fills three of eight fields and leaves Background holding the whole description.
+// Notes carry the same prose to the composer, which is the thing that can actually sort it.
+func TestNotesCarryTheCardsProseForTheComposer(t *testing.T) {
+	got, err := Parse([]byte(v2JSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Notes == "" {
+		t.Fatal("an import produced no notes to compose from")
+	}
+	// The labels are most of the signal: unlabelled, a manner list reads as background.
+	for _, want := range []string{"Description:", "Personality:", "lost his forge", "brusque"} {
+		if !strings.Contains(got.Notes, want) {
+			t.Errorf("notes missing %q:\n%s", want, got.Notes)
+		}
+	}
+	// Notes are the SOURCE, not a ninth field. The direct mapping still stands on its own, so
+	// an import with no model reachable is exactly as useful as it was before.
+	if !strings.Contains(got.Card.Background, "lost his forge") {
+		t.Error("Background stopped being filled by the direct mapping")
+	}
+	if !strings.Contains(got.Card.Manner, "brusque") {
+		t.Error("Manner stopped being filled by the direct mapping")
+	}
+}
+
+// Macros and <START> markers are resolved before the text becomes notes, for the reason they
+// are resolved before it becomes a card: {{char}} in a prompt is a token the model completes.
+func TestNotesAreCleanedLikeEveryOtherField(t *testing.T) {
+	got, err := Parse([]byte(v1JSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"{{char}}", "{{user}}", "<START>", "<BOT>"} {
+		if strings.Contains(got.Notes, forbidden) {
+			t.Errorf("notes kept %q:\n%s", forbidden, got.Notes)
+		}
+	}
+}
+
+// A card with nothing but a name is legal, and must not produce a notes block of bare labels
+// with nothing under them — an empty heading is an invitation for a model to invent.
+func TestNotesAreEmptyWhenThereIsNoProse(t *testing.T) {
+	got, err := Parse([]byte(`{"name":"Torvin"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Notes != "" {
+		t.Errorf("notes = %q, want empty for a card with no prose", got.Notes)
 	}
 }

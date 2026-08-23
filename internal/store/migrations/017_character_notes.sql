@@ -1,0 +1,17 @@
+-- The notes a character was written from, before anyone decided which field each clause
+-- belonged in.
+--
+-- The card is eight named fields because that is what the prompts can rank and budget. Nobody
+-- invents a character that way: you write a paragraph, and only then discover that half of it
+-- is Background and one clause is a Fear. This column holds that paragraph so the composer can
+-- file it into the card, and so it can be edited and the structuring run again.
+--
+-- Deliberately NOT part of store.Card, for two concrete reasons. Card.Empty() is what stops
+-- Infer sending a blank card to the reader, and notes on the Card would make an unwritten card
+-- look written. And (*Card).Fields() is walked by the prompt renderer and by Import's trimming
+-- loop, so notes on the Card would reach a prompt during play — which is exactly what they must
+-- never do. They are read by one agent, on one button press, and by nothing else.
+--
+-- Existing rows keep an empty string: every character written before this column existed was
+-- authored field by field, which is still a supported way to do it.
+ALTER TABLE characters ADD COLUMN notes TEXT NOT NULL DEFAULT '';

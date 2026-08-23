@@ -29,6 +29,11 @@
   let cardDirty = $state(false);
   let cardSavedAt = $state(0);
 
+  // The notes the card was composed from. Stored beside it and never inside it: the card is
+  // what the agents read every turn, and these are only the source it was filed from.
+  let notes = $state('');
+  let notesDirty = $state(false);
+
   // The player's long-term drive. Stored beside an NPC's goals — one home for "what this
   // character is ultimately after" — but authored only here: play never writes it.
   let longTermGoal = $state('');
@@ -39,10 +44,16 @@
     const id = campaignId;
     void (async () => {
       try {
-        sheet = await CampaignService.Sheet(id);
-        card = await CharacterService.Card(id, sheet.character.id);
-        longTermGoal = (await CharacterService.Goal(id, sheet.character.id)).longTermGoal;
+        const loaded = await CampaignService.Sheet(id);
+        // Fetched before anything is assigned. CharacterCard seeds its local draft once, so a
+        // card rendered before its notes arrived would show an empty notes box for good.
+        const loadedCard = await CharacterService.Card(id, loaded.character.id);
+        notes = await CharacterService.Notes(id, loaded.character.id);
+        longTermGoal = (await CharacterService.Goal(id, loaded.character.id)).longTermGoal;
+        sheet = loaded;
+        card = loadedCard;
         cardDirty = false;
+        notesDirty = false;
         errorCode = '';
       } catch (e) {
         errorCode = codeOf(e);
@@ -148,7 +159,11 @@
     busy = true;
     try {
       await CharacterService.SaveCard(campaignId, sheet.character.id, card);
+      // Saved together: the notes and the card they were filed into are one edit, and a
+      // button that saved half of it would be the surprise.
+      if (notesDirty) await CharacterService.SaveNotes(campaignId, sheet.character.id, notes);
       cardDirty = false;
+      notesDirty = false;
       cardSavedAt = Date.now();
       errorCode = '';
     } catch (e) {
@@ -254,17 +269,35 @@
     </div>
 
     {#if card}
+      <!-- Keyed on the character, so switching campaigns without unmounting reseeds the
+           editor: CharacterCard seeds its local draft once, with untrack. -->
+      {#key sheet.character.id}
       <div class="card">
         <CharacterCard
           {campaignId}
           characterId={sheet.character.id}
           name={sheet.character.name}
           {card}
+          {notes}
           kind="pc"
           disabled={busy}
           onchange={(next) => {
             card = next;
             cardDirty = true;
+          }}
+          onnotes={(next) => {
+            notes = next;
+            notesDirty = true;
+          }}
+          onmeta={(patch) => {
+            // The sheet owns the name and the summary; a player character has no disposition
+            // toward themselves, so that half of the patch is simply not theirs to apply.
+            if (!sheet) return;
+            const character = { ...sheet.character };
+            if (patch.name) character.name = patch.name;
+            if (patch.persona) character.persona = patch.persona;
+            if (patch.voice) character.voice = patch.voice;
+            sheet = { ...sheet, character };
           }}
           onaccepted={(result) => {
             sheet = { ...sheet!, tags: result.tags ?? [] };
@@ -272,10 +305,13 @@
           }}
         />
         <div class="actions">
-          <button onclick={saveCard} disabled={busy || !cardDirty}>{t('card.save')}</button>
-          {#if cardSavedAt && !cardDirty}<span class="saved">{t('card.saved')}</span>{/if}
+          <button onclick={saveCard} disabled={busy || (!cardDirty && !notesDirty)}>
+            {t('card.save')}
+          </button>
+          {#if cardSavedAt && !cardDirty && !notesDirty}<span class="saved">{t('card.saved')}</span>{/if}
         </div>
       </div>
+      {/key}
     {/if}
 
     <div class="card">

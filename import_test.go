@@ -125,3 +125,64 @@ func TestImportRefusesWhatIsNotACard(t *testing.T) {
 		}
 	}
 }
+
+// An import fills three of eight card fields. The notes carry the same prose to the composer,
+// which is the thing that can actually sort it into the other five — one click rather than an
+// author retyping a stranger's description into eight boxes.
+func TestImportCarriesTheSourceAsNotes(t *testing.T) {
+	s, _, ctx := newCharacterService(t)
+
+	const raw = `{"name":"Torvin","description":"A greying smith with burn-scarred forearms. ` +
+		`He lost his forge to the guild over a debt he never signed for.",` +
+		`"personality":"brusque, secretive, loyal"}`
+	got, err := s.Import(ctx, "data:application/json;base64,"+
+		base64.StdEncoding.EncodeToString([]byte(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ErrorCode != "" {
+		t.Fatalf("errorCode = %q", got.ErrorCode)
+	}
+	if got.Notes == "" {
+		t.Fatal("an imported card came back with nothing to compose from")
+	}
+	for _, want := range []string{"Description:", "Personality:", "burn-scarred", "brusque"} {
+		if !strings.Contains(got.Notes, want) {
+			t.Errorf("notes missing %q:\n%s", want, got.Notes)
+		}
+	}
+	// The direct mapping still stands on its own: an import with no model reachable must be
+	// exactly as useful as it was before the composer existed.
+	if !strings.Contains(got.Card.Background, "burn-scarred") {
+		t.Errorf("background = %q", got.Card.Background)
+	}
+	if !strings.Contains(got.Card.Manner, "brusque") {
+		t.Errorf("manner = %q", got.Card.Manner)
+	}
+}
+
+// Notes are bounded like every other imported field, and the trim is reported rather than
+// silent — a stranger's card can carry a novel.
+func TestImportReportsShortenedNotes(t *testing.T) {
+	s, _, ctx := newCharacterService(t)
+
+	long := strings.Repeat("a greying smith. ", 600) // well past MaxNotes
+	raw := `{"name":"Torvin","description":"` + long + `"}`
+	got, err := s.Import(ctx, "data:application/json;base64,"+
+		base64.StdEncoding.EncodeToString([]byte(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len([]rune(got.Notes)); n != store.MaxNotes {
+		t.Errorf("notes kept %d runes, want %d", n, store.MaxNotes)
+	}
+	var told bool
+	for _, f := range got.Shortened {
+		if f == "notes" {
+			told = true
+		}
+	}
+	if !told {
+		t.Errorf("the trim was silent: shortened = %v", got.Shortened)
+	}
+}

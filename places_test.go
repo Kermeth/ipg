@@ -14,7 +14,7 @@ import (
 func newPlaceService(t *testing.T) (*PlaceService, *SessionService, *store.Store, context.Context) {
 	t.Helper()
 	play, st, ctx := newSessionService(t)
-	return NewPlaceService(st, play.queues), play, st, ctx
+	return NewPlaceService(st, play.queues, NewSettingsService(st)), play, st, ctx
 }
 
 // The Narrator was told what everyone wants and never where anybody is. This is the whole

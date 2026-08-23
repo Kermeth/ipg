@@ -19,10 +19,34 @@ import * as store$0 from "./internal/store/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AcceptCanon creates what the author ticked.
+ * 
+ * Re-validated here rather than trusted from the review panel, as CharacterService.Accept is
+ * and for a sharper version of the same reason: the frontend is ours, but these rows carry
+ * arithmetic that will be applied to every roll from now on. A rider that reached a checkbox
+ * is not thereby a rider that may be written.
+ */
+export function AcceptCanon($in: $models.AcceptCanonInput): $CancellablePromise<$models.CanonView> {
+    return $Call.ByID(3634007641, $in);
+}
+
+/**
  * AddTenet appends an article to a faction's code.
  */
 export function AddTenet(campaignID: string, $in: $models.TenetInput): $CancellablePromise<$models.CanonView> {
     return $Call.ByID(2492265025, campaignID, $in);
+}
+
+/**
+ * ComposeWorld files a world's notes into canon. It writes nothing.
+ * 
+ * Two passes inside ONE queue slot: rules with their riders, then factions with their tenets.
+ * Two slots would let a player's turn land between them, and one grammar emitting both arrays
+ * is the chronicler's truncation failure with twice as much to lose — whichever array came
+ * second would be the one that vanished.
+ */
+export function ComposeWorld($in: $models.ComposeWorldInput): $CancellablePromise<$models.WorldComposition> {
+    return $Call.ByID(2726394462, $in);
 }
 
 /**
@@ -71,6 +95,13 @@ export function SaveRule(r: store$0.WorldRule): $CancellablePromise<$models.Cano
 }
 
 /**
+ * SaveWorldNotes writes them, trimmed by the store rather than refused.
+ */
+export function SaveWorldNotes(campaignID: string, notes: string): $CancellablePromise<void> {
+    return $Call.ByID(2924431706, campaignID, notes);
+}
+
+/**
  * SetStanding records the player's reputation with a faction. The value is clamped by the
  * store rather than rejected.
  */
@@ -83,4 +114,11 @@ export function SetStanding($in: $models.StandingInput): $CancellablePromise<$mo
  */
 export function View(campaignID: string): $CancellablePromise<$models.CanonView> {
     return $Call.ByID(985243187, campaignID);
+}
+
+/**
+ * WorldNotes returns the freeform description the canon was composed from.
+ */
+export function WorldNotes(campaignID: string): $CancellablePromise<string> {
+    return $Call.ByID(3315555267, campaignID);
 }

@@ -60,6 +60,25 @@ export function Card(campaignID: string, characterID: string): $CancellablePromi
 }
 
 /**
+ * Compose files freeform notes into a character's fields, then reads the result for traits.
+ * 
+ * Two model calls inside ONE queue slot. Two slots would let a player's turn land between the
+ * composition and the reading of it, so the traits would be read from a card while the world
+ * had moved on — and the author would watch the spinner stop and start again for one button.
+ * 
+ * The composer is deliberately NOT shown the current card. Handed it, a model refines and
+ * echoes what is already there; handed only the notes, it files the notes. Reconciling the two
+ * is the review panel's job, which is why every proposal carries the value it would replace.
+ * 
+ * A failed reading does not lose the composition. The reader runs second, and its failure sets
+ * Proposals.ErrorCode while Fields still returns: a minute of generation must not be thrown
+ * away because the cheap call after it timed out.
+ */
+export function Compose($in: $models.ComposeInput): $CancellablePromise<$models.Composition> {
+    return $Call.ByID(1042637854, $in);
+}
+
+/**
  * Goal returns the character's stored goals, so the sheet can show and edit the player's
  * long-term drive without loading the whole cast roster.
  */
@@ -89,6 +108,17 @@ export function Infer($in: $models.InferInput): $CancellablePromise<$models.Prop
 }
 
 /**
+ * Notes returns the freeform description a character was composed from.
+ * 
+ * Kept apart from the card everywhere, because it must never reach a prompt during play: the
+ * card is what the agents read, and the notes are only the source it was filed from. See
+ * migration 017.
+ */
+export function Notes(campaignID: string, characterID: string): $CancellablePromise<string> {
+    return $Call.ByID(3999798923, campaignID, characterID);
+}
+
+/**
  * RemoveTrait retires a tag from a character — a trait or a condition alike.
  * 
  * Dated with the live turn counter rather than turn 0. During character creation the counter
@@ -105,6 +135,14 @@ export function RemoveTrait(campaignID: string, characterID: string, slug: strin
  */
 export function SaveCard(campaignID: string, characterID: string, card: store$0.Card): $CancellablePromise<void> {
     return $Call.ByID(2233977453, campaignID, characterID, card);
+}
+
+/**
+ * SaveNotes writes them, trimmed by the store rather than refused — an author who pasted too
+ * much should lose the tail, not the edit.
+ */
+export function SaveNotes(campaignID: string, characterID: string, notes: string): $CancellablePromise<void> {
+    return $Call.ByID(192303576, campaignID, characterID, notes);
 }
 
 /**

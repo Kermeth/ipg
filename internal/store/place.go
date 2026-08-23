@@ -308,3 +308,42 @@ func (s *Store) queryPlaces(ctx context.Context, query string, args ...any) ([]P
 	}
 	return out, rows.Err()
 }
+
+// MaxPlaceNotes caps the freeform notes a campaign's places were composed from, in runes.
+//
+// The same size as the world's: a gazetteer is the same kind of document as a world bible, and
+// two different ceilings for two boxes that look identical would be a surprise.
+const MaxPlaceNotes = MaxWorldNotes
+
+// PlaceNotes returns the freeform description a campaign's places were composed from.
+//
+// Read on its own and never from Campaign(), which runs on every turn. See 019.
+func (s *Store) PlaceNotes(ctx context.Context, campaignID string) (string, error) {
+	var notes string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT place_notes FROM campaigns WHERE id = ?`, campaignID).Scan(&notes)
+	if isNoRows(err) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("loading place notes: %w", err)
+	}
+	return notes, nil
+}
+
+// SetPlaceNotes saves them, trimmed to MaxPlaceNotes.
+func (s *Store) SetPlaceNotes(ctx context.Context, campaignID, notes string) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE campaigns SET place_notes = ? WHERE id = ?`,
+		TrimPlaceNotes(notes), campaignID)
+	if err != nil {
+		return fmt.Errorf("saving place notes: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// TrimPlaceNotes trims whitespace and cuts to MaxPlaceNotes runes.
+func TrimPlaceNotes(s string) string { return trimRunes(s, MaxPlaceNotes) }

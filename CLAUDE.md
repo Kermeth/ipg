@@ -470,6 +470,19 @@ end with a plot checker validating it against canon; and the world advances off-
   says exactly that, in both catalogs, because a control that looks like an undo and is not is
   worse than no control. Both refuse with `ERR_BUSY` while the queue is running: a turn in
   flight is reading this transcript to build its prompt.
+- **An import maps three fields and composes the other five.** SillyTavern has `description`,
+  `personality` and `mes_example` where this app has eight, so the direct mapping necessarily
+  leaves Appearance, Beliefs, Fears, Relationships and Secrets empty and puts the whole
+  description in Background. `cards.Imported.Notes` carries the same prose back, labelled
+  (`sourceNotes`) — the labels are most of the signal, since an unlabelled manner list reads as
+  background — and one click on **Structure from notes** files it properly: measured, 3 of 8
+  fields became 8 of 8 with the appearance and the estranged daughter pulled out of the
+  paragraph. The direct mapping still happens, so an import with **no model reachable is
+  exactly as useful as it was before**. Notes are assembled from the same three fields the
+  mapping uses and no others, and `TestDangerousAndIrrelevantFieldsNeverSurvive` asserts over
+  `Notes` too: it is the one field built rather than copied, so it is the one place a dropped
+  field could creep back, and a system prompt smuggled in as an author's note is the same
+  system prompt.
 - **Imported cards drop `system_prompt`, `post_history_instructions`, `character_book` and
   `tags`.** An imported card is untrusted third-party text on its way into a system prompt, and
   the first two are fields whose literal purpose is to override the instructions this app gives
@@ -477,6 +490,107 @@ end with a plot checker validating it against canon; and the world advances off-
   not imported. `tags` is gallery metadata, and mapping it would bypass propose-then-accept.
   `internal/cards` walks PNG chunks by hand rather than decoding the image, and bounds every
   length before the allocation it guards.
+- **The cartographer is the safest of the three composers, and the catalog is why.**
+  `internal/agents/cartographer.go` files a gazetteer into places, their conditions, their
+  parents and the roads between them, in ONE pass — places, conditions and links are one nested
+  shape, and splitting them would mean resolving link targets across two generations that had
+  not seen each other. A place's entire mechanical surface is `rules.PlaceConditionSlugs()`:
+  nine entries, campaign-scoped by catalog rule, polarity fixed in the JSON. Enumerated into
+  the grammar by `BuildPlacesGrammar`, those are the only things a room can be, so the failure
+  the loremaster needed guarding against — a model inventing arithmetic — is structurally
+  unavailable. Measured over three runs: the cellar no lamp stays lit in came back `pitch-dark`
+  every time, the forge floor of broken slate `treacherous-footing` every time, and a counting
+  house described as "a door and a clerk" came back bare every time. That discrimination is
+  what the live test asserts; a ratio cannot measure it, because a document where every
+  location says something mechanical *should* tag every location.
+- **A place is identified article-insensitively, and slug comparison alone was not enough.**
+  `ProposedPlaceName` keeps the article — "The Drowned Crow" is the tavern's name — so
+  `NormalizeSlug` makes it a different place from "Drowned Crow", and a second pass created the
+  inn twice. `agents.PlaceKey` is `SameName`'s comparison in a form that can key a map, and both
+  the proposing and the accepting path use it. Accepting is TWO sweeps: places first, then
+  parents and links, because a link may point forward at somewhere later in the same batch —
+  and a link to a place the author did not tick is skipped, so accepting a subset of a map
+  produces a map rather than a set of dangling roads. Accepted places are created **ephemeral**,
+  exactly as a proposal-table place is: the campaign commits to one by editing it, which is the
+  same rule that promotes a walk-on.
+- **A model given a gazetteer over-decomposes, and the fix is a checkbox not code.** Notes
+  saying a forge floor is all broken slate reliably produce a place called "The Floor Of The
+  Forge". The prompt says outright that a part of a room is not a place, with the measurement in
+  it; that removed "The Levy Road" and not the floor. It is one row the author unticks, and
+  hunting it with a name filter would be whack-a-mole against a model that is only slightly
+  wrong.
+- **The loremaster is the ONE agent allowed to propose mechanics, and `always` is the reason it
+  nearly was not.** `internal/agents/loremaster.go` files a world's notes into canon in TWO
+  passes inside one queue slot — world rules with their riders, then factions with their tenets
+  — because one grammar emitting both arrays is the chronicler's truncation failure with twice
+  as much to lose. Everywhere else a model is refused mechanical authority on purpose (a
+  proposed item arrives with no grant), and a rider is broader than a grant: it modifies every
+  matching roll for the rest of the campaign. What makes it survivable is that every closed
+  vocabulary — rule kinds, action kinds, owners, ops, polarity — is **enumerated into the
+  grammar** by `BuildRulesGrammar`, so the invisible no-op a typo used to cause is unemittable;
+  `rider` can be `null`, so a premise is not forced to grow one; and the catalog overrules the
+  model on what every tag means, exactly as it does for a skill check.
+  **The measured danger was none of those.** `Predicate.Matches` returns true on its first line
+  when `Always` is set and never looks at `ActionKind` at all, so `{always:true,
+  action_kind:["cast"]}` reads as a rule about spellcasting and behaves as a flat modifier on
+  every roll in the game. It was the model's commonest output by a distance — five of six riders
+  across three runs — and nothing caught it, because the shape is perfectly legal.
+  `normalizeRider` now **clears `Always` whenever real conditions were named**: a rider that
+  named them has said what it meant. What survives with `Always` still set is genuinely global,
+  and `GlobalModifier` badges it rather than refusing it, because a dying world really can be
+  harder at everything and that is the author's call.
+- **An inert rider is dropped and the prose kept.** `store.validateRider` refuses a rider with
+  no conditions or no effects at the door, which for a batch of eight proposals would mean one
+  bad rider losing the other seven — and an author watching a rule appear has no way to tell it
+  does nothing. `normalizeRider` drops it instead, sets `RiderDropped`, and says so in the
+  review; `AcceptCanon` retries a refused row without its rider for the same reason. A rule
+  whose mechanics were nonsense is still a true sentence about the world.
+- **The sentence is ticked by default and the arithmetic is not.** Measured against a real
+  model, the prose canon is reliably good and the riders are roughly two-thirds right — wrong
+  polarity, a debt rule filed under `attack`, three identical consequence bands. So the review
+  panel ticks every rule's TEXT and leaves its rider unticked beside it, rendered as English by
+  `agents.RiderSummary` (`on cast rolls: -1 chaotic; on a miss, gives actor exhausted`) because
+  nobody reads consequences out of a predicate and three bands of tag ops at a glance. One click
+  per rider, having read it. Changing that default is one line in `World.svelte`; the reason not
+  to is that a wrong ±1 nobody looked at is the difficulty of the rest of the campaign.
+- **World notes are not the brief, and not on `Campaign`.** Migration 018 adds `world_notes` with
+  `store.WorldNotes`/`SetWorldNotes` beside it, never reachable from `Campaign()` — that row is
+  read on **every turn** for the language and the turn counter, and eight thousand runes of world
+  bible would ride along on all of it to be thrown away. The `brief` stays what it is: one or two
+  lines injected into every prompt. The notes reach a model on one button press and never during
+  play.
+- **Notes are composed into a card, and the notes themselves are not part of it.** A character
+  is eight named fields because that is what the prompts rank and budget; nobody invents one
+  that way. `internal/agents/composer.go` files a freeform sketch into all of them plus name,
+  summary, voice, goals and disposition, and `CharacterService.Compose` then runs the **existing
+  reader** over the result for traits — two calls inside **one** queue slot, because two slots
+  would let a turn land between the composition and the reading of it. The notes live in their
+  own column (017) and deliberately **not** on `store.Card`: `Card.Empty()` is what stops a
+  blank card being sent to the reader, and `(*Card).Fields()` is walked by the prompt renderer,
+  so notes inside either one would reach a prompt during play. They are read by one agent on one
+  button press and by nothing else. Every key in the grammar can be `""` — the reader's `goal`
+  rule applied to all of them — because a model asked to describe somebody will describe them
+  whether or not the notes did, and an invented field reads as authored. Key order **is**
+  truncation order (`secrets` and `speech` last), and unlike the chronicler a truncated
+  composition degrades field by field: `closeJSON` closes at the last complete value and the
+  missing keys unmarshal to empty strings. Measured on a 26B Q4: 6.7-8.8s composing, ~13-15s
+  for the whole click — the plan guessed 40-60s and was wrong because it assumed fifteen keys
+  meant fifteen filled fields.
+- **The composer is asked for goals too, and its answer beats the reader's.** The reader only
+  ever sees the eight card fields and **none of them is a want**, so notes ending "wants the
+  forge back" produced a card with no trace of it and a reading with no goal — measured, in a
+  button whose whole promise is that nothing written goes missing. Both agents now answer and
+  the composer wins, because it read what the author actually wrote. The composer is
+  correspondingly **not** shown the current card: handed it a model refines and echoes, handed
+  only the notes it files the notes, and reconciling the two is the review panel's job.
+- **Composing proposes into a draft; only the trait half touches the database.** Field rows land
+  in `CharacterCard.svelte`'s local draft and the parent's form (`onmeta`), so nothing is written
+  until Save — and every row shows `current → proposed` so replacing something the author typed
+  is never silent. A character with no row yet is the commonest case, so accepted traits and
+  goals are handed up through `onpending` and committed by `Cast.svelte` the moment `Save`
+  creates one, in the same block that already commits an imported card and portrait. A failed
+  reader pass sets `Proposals.ErrorCode` and **keeps the fields**: a minute of generation must
+  not be lost because the cheap call after it timed out.
 - **There are no stats.** A character IS its tags: permanent ones are traits, everything else
   is a condition picked up in play. The sheet splits on `Scope`, and the engine needed no
   change to support it.
@@ -594,12 +708,12 @@ Thirteen are registered, in this order — and the order is load-bearing twice o
 |---|---|---|
 | SettingsService | `settingsservice.go` | the KoboldCpp endpoint, the shared `kobold.Client`, connection status |
 | CampaignService | `campaignservice.go` | creating, listing and opening campaigns |
-| CanonService | `canonservice.go` | world rules, factions, tenets, and the budgeted canon block |
+| CanonService | `canonservice.go`, `canoncompose.go` | world rules, factions, tenets, the budgeted canon block, and composing all three from a world's notes |
 | CastService | `castservice.go` | NPCs, their state, factions and the digest inspector |
 | CharacterService | `characterservice.go` | the player and NPC sheets, cards, traits, and the reader's propose-then-accept |
 | PortraitService | `portraitservice.go` | portrait upload and normalisation |
 | ThemeService | `themeservice.go` | transcript palettes, validated again on the way out of storage |
-| PlaceService | `placeservice.go` | places, their conditions and links, and travel |
+| PlaceService | `placeservice.go`, `placecompose.go` | places, their conditions and links, travel, and composing a map from notes |
 | ItemService | `itemservice.go` | what characters carry, and what it grants them |
 | ObjectiveService | `objectiveservice.go` | what the player is working on, and the log of what moved it |
 | FightService | `fightservice.go` | opening, correcting and closing a fight; rounds resolve inside a turn |
@@ -607,9 +721,9 @@ Thirteen are registered, in this order — and the order is load-bearing twice o
 | SessionService | `sessionservice.go` | the turn loop, retry, scene end, the journal |
 
 `CanonService` borrows `SettingsService` so token counts use the loaded model's own tokeniser,
-which is why settings must start first; and `CharacterService` and `SessionService` are handed
-the *same* `modelQueues` (`queues.go`), because a card reading and a player's turn are both
-model calls and KoboldCpp does one thing at a time.
+which is why settings must start first; and `CanonService`, `CharacterService`,
+`PlaceService` and `SessionService` are handed the *same* `modelQueues` (`queues.go`), because a card reading, a
+world reading and a player's turn are all model calls and KoboldCpp does one thing at a time.
 
 **Schema changes go in a new migration file.** `internal/store/migrations/NNN_name.sql`,
 applied in numeric order and recorded in `schema_migrations`. Never edit `001_init.sql`:
@@ -652,7 +766,7 @@ internal/portrait  image normalisation: decode, centre-crop, 256px, JPEG. Pure, 
 `main` opens the store and passes it to services; it owns closing it. Failure to open the
 database is fatal at startup by design — nothing in the app works without it.
 
-**Who is told what.** Eleven agents share one model, and most defects in this app are an agent
+**Who is told what.** Fourteen agents share one model, and most defects in this app are an agent
 being told something it should not have been, or not told something it needed. Changing what an
 agent receives means changing this table.
 
@@ -665,6 +779,9 @@ agent receives means changing this table.
 | Chronicler | the scene's transcript, the cast's names **as a whitelist**, the places already known by name, and the open objectives as handles (`o1`) with their progress in words | anything else; every entity it names is checked against that list, and every handle against that list |
 | Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
 | Reader | one card rendered at `ReaderBudget`, the traits already held, the **trait** vocabulary | the condition vocabulary, which would invite a permanent `wounded` |
+| Cartographer | the map's freeform notes (capped at `store.MaxPlaceNotes`), the campaign name and brief, the places already on the map by name, and the PLACE condition catalog | the condition and trait catalogs — this is the third catalog precisely so a room cannot be `wounded`, carrying an until-healed tag no healing path reaches; and anything from play |
+| Loremaster | the world's freeform notes (capped at `store.MaxWorldNotes`), the campaign name and brief, the canon already written, and the condition + trait slugs a rider may name | the transcript, the cast, and anything from play — it reads an authored document, not a game in progress. Its closed vocabularies are in the GRAMMAR rather than only the prompt |
+| Composer | the author's freeform notes (capped at `store.MaxNotes`, and an import's own prose arrives as exactly that) and the name the editor already has | the current card — handed it, a model refines and echoes rather than files; the trait vocabulary, which is the reader's pass and not this one; and anything from play |
 | Tick | one entity's goals and description, plus what was already tried | the player: `tickTargets` filters `kind='npc'`, pinned by a test |
 | Router | the player's line and the names present | everything else; it answers one word |
 | Skirmish | where the fight is, the player's name, everyone present as handles with their tags, and the last few lines of transcript | anything else — it lays out a fight once and never resolves one; every round after it is decided in Go |

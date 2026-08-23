@@ -59,12 +59,16 @@ type StandingInput struct {
 type CanonService struct {
 	st       *store.Store
 	settings *SettingsService
+	// queues is the per-campaign work queue, shared with play. Composing canon is two model
+	// calls, so it must not overlap a turn — and is refused rather than queued if one is
+	// running, which is why that refusal comes back as data.
+	queues *modelQueues
 }
 
 // NewCanonService builds the service. It borrows SettingsService for the KoboldCpp client so
 // token counts use the loaded model's own tokeniser when one is reachable.
-func NewCanonService(st *store.Store, settings *SettingsService) *CanonService {
-	return &CanonService{st: st, settings: settings}
+func NewCanonService(st *store.Store, settings *SettingsService, queues *modelQueues) *CanonService {
+	return &CanonService{st: st, settings: settings, queues: queues}
 }
 
 // View returns the campaign's canon with a live preview of the prompt block.

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { CastService, CharacterService, PortraitService } from '../../bindings/ipg';
-  import type { CastView, CastMember, NPCInput } from '../../bindings/ipg/models';
+  import type { AcceptInput, CastView, CastMember, NPCInput } from '../../bindings/ipg/models';
   import type { Card } from '../../bindings/ipg/internal/store/models';
   import { Scope } from '../../bindings/ipg/internal/rules/models';
   import { t, tError } from './i18n/index.svelte';
@@ -23,6 +23,15 @@
   // button rather than with the rest, because it is loaded and written by character id.
   let card = $state<Card | null>(null);
   let cardDirty = $state(false);
+
+  // The notes the card was composed from, saved with it. Never part of the card itself: the
+  // card is what the agents read every turn, the notes are only the source it was filed from.
+  let notes = $state('');
+  let notesDirty = $state(false);
+
+  // Traits and goals accepted for an NPC who has no row yet. Held until Save creates one,
+  // exactly as an imported card and portrait are.
+  let pendingAccept = $state<AcceptInput | null>(null);
 
   // A brand-new NPC has no id, so there is nothing to attach a card or a trait to until they
   // are saved — the same reason the portrait picker waits.
@@ -129,6 +138,11 @@
       draft = { ...blank(), name: got.name, persona: got.persona };
       card = got.card;
       cardDirty = false;
+      // The card's own prose, ready to be structured. An import fills three of eight fields;
+      // one click on Structure fills the rest, and until then the direct mapping stands.
+      notes = got.notes;
+      notesDirty = !!got.notes;
+      pendingAccept = null;
       importShortened = got.shortened ?? [];
       pendingPortrait = got.portraitDataUrl;
       editing = 'new';
@@ -139,14 +153,53 @@
     }
   }
 
+  // Opening an editor. The notes are fetched rather than carried on CastView: they are read
+  // by one button on one screen, and putting them on the roster would drag every character's
+  // draft text through a view the play screen also refreshes.
+  function newMember() {
+    draft = blank();
+    card = blankCard();
+    notes = '';
+    cardDirty = false;
+    notesDirty = false;
+    pendingAccept = null;
+    importShortened = [];
+    editing = 'new';
+  }
+
+  async function openMember(m: CastMember) {
+    // Fetched BEFORE the editor opens. CharacterCard seeds its local draft once, so notes
+    // arriving a moment after it mounts would never appear in the box.
+    let loaded = '';
+    try {
+      loaded = await CharacterService.Notes(campaignId, m.character.id);
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+    draft = fromMember(m);
+    card = { ...m.card };
+    notes = loaded;
+    cardDirty = false;
+    notesDirty = false;
+    pendingAccept = null;
+    importShortened = [];
+    editing = m.character.id;
+  }
+
   async function saveCard() {
     if (!draft.id || !card) return;
     const saving = card;
+    const savingNotes = notesDirty ? notes : null;
     const ok = await run(async () => {
       await CharacterService.SaveCard(campaignId, draft.id, saving);
+      // One edit: the notes and the card they were filed into are saved together.
+      if (savingNotes !== null) await CharacterService.SaveNotes(campaignId, draft.id, savingNotes);
       return CastService.View(campaignId);
     });
-    if (ok) cardDirty = false;
+    if (ok) {
+      cardDirty = false;
+      notesDirty = false;
+    }
   }
 
   $effect(() => {
@@ -184,23 +237,34 @@
   async function save(event: Event) {
     event.preventDefault();
     const drafted = card;
+    const draftedNotes = notes;
+    const accepting = pendingAccept;
     const portrait = pendingPortrait;
     if (!(await run(() => CastService.Save(draft)))) return;
 
-    // An imported character exists only now, so their card and picture are committed here —
-    // together, so the text and the face never disagree about whether the import happened.
+    // An imported or composed character exists only now, so everything that needs a character
+    // id is committed here — together, so the text, the face and the traits never disagree
+    // about whether the character was written.
     if (!draft.id && drafted) {
       const created = (view?.members ?? []).find((m) => m.character.name === draft.name);
       if (created) {
         await run(async () => {
           await CharacterService.SaveCard(campaignId, created.character.id, drafted);
+          if (draftedNotes.trim()) {
+            await CharacterService.SaveNotes(campaignId, created.character.id, draftedNotes);
+          }
+          if (accepting) {
+            await CharacterService.Accept({ ...accepting, characterId: created.character.id } as any);
+          }
           if (portrait) await PortraitService.Set(created.character.id, portrait);
           return CastService.View(campaignId);
         });
       }
     }
+    pendingAccept = null;
     pendingPortrait = '';
     importShortened = [];
+    notesDirty = false;
     editing = '';
   }
 </script>
@@ -217,7 +281,7 @@
           {t('cast.import')}
           <input type="file" accept=".json,.png,application/json,image/png" onchange={importCard} />
         </label>
-        <button onclick={() => { draft = blank(); card = blankCard(); cardDirty = false; editing = 'new'; }}>
+        <button onclick={newMember}>
           {t('cast.new')}
         </button>
       </div>
@@ -277,24 +341,45 @@
       {/if}
 
       {#if card && (draft.id || editing === 'new')}
-        <!-- Only once they exist: a card and a trait both need a character id to attach to,
-             the same reason the portrait picker waits for a save. -->
+        <!-- Keyed on who is being edited. The member list stays on screen under the open
+             editor, so switching to another one leaves this {#if} true and Svelte reuses the
+             component — and CharacterCard seeds its local draft once, with untrack, so
+             without a key it would go on showing the previous character's description. -->
+        {#key editing}
         <div class="subcard">
           <CharacterCard
             {campaignId}
             characterId={draft.id}
             name={draft.name}
             {card}
+            {notes}
             disabled={busy}
             onchange={(next) => { card = next; cardDirty = true; }}
+            onnotes={(next) => { notes = next; notesDirty = true; }}
+            onmeta={(patch) => {
+              // Name, summary, voice and disposition live on this form, not on the card.
+              if (patch.name) draft.name = patch.name;
+              if (patch.persona) draft.persona = patch.persona;
+              if (patch.voice) draft.voice = patch.voice;
+              if (patch.disposition !== undefined) draft.disposition = patch.disposition;
+              if (patch.dispositionReason !== undefined) {
+                draft.dispositionReason = patch.dispositionReason;
+              }
+            }}
+            onpending={(accept) => { pendingAccept = accept; }}
             onaccepted={() => { void run(() => CastService.View(campaignId)); }}
           />
           <div class="row">
-            <button type="button" onclick={saveCard} disabled={busy || !cardDirty}>
+            <button
+              type="button"
+              onclick={saveCard}
+              disabled={busy || !draft.id || (!cardDirty && !notesDirty)}
+            >
               {t('card.save')}
             </button>
           </div>
         </div>
+        {/key}
 
         <div class="subcard">
           <span class="label">{t('sheet.traits')}</span>
@@ -426,7 +511,7 @@
       {/if}
 
       <div class="row">
-        <button class="ghost small" onclick={() => { draft = fromMember(m); card = { ...m.card }; cardDirty = false; editing = m.character.id; }}>
+        <button class="ghost small" onclick={() => void openMember(m)}>
           {t('cast.edit')}
         </button>
         <button class="ghost small"

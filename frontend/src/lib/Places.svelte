@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { PlaceService } from '../../bindings/ipg';
-  import type { PlaceView, PlaceEntry } from '../../bindings/ipg/models';
+  import type { PlaceView, PlaceEntry, PlaceComposition } from '../../bindings/ipg/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -39,6 +40,86 @@
       errorCode = '';
     } catch (e) {
       errorCode = codeOf(e);
+    }
+  }
+
+  // --- composing places from notes -------------------------------------------------------
+  //
+  // Propose, then accept. A place condition is an always-true rider on every roll made there,
+  // so it is shown with its sign beside the place it belongs to — but unlike a world rule's
+  // rider it can only ever be one of nine catalog entries, so it rides with the place rather
+  // than needing a tick of its own.
+
+  const MAX_NOTES = 8000;
+
+  let notes = $state('');
+  let notesDirty = $state(false);
+  let notesOpen = $state(false);
+  let composing = $state(false);
+  let composition = $state<PlaceComposition | null>(null);
+  /** Ticked rows, by index. Everything starts ticked except what is already on the map. */
+  let takePlace = $state<Record<number, boolean>>({});
+
+  const composed = $derived(composition?.places ?? []);
+  const pickedPlaces = $derived(composed.filter((_, i) => takePlace[i]));
+  const nothingComposed = $derived(
+    composition !== null && !composition.errorCode && composed.length === 0,
+  );
+
+  $effect(() => {
+    const id = campaignId;
+    void (async () => {
+      try {
+        const loaded = await PlaceService.PlaceNotes(id);
+        untrack(() => {
+          notes = loaded;
+          notesDirty = false;
+          notesOpen = !!loaded.trim();
+        });
+      } catch {
+        // The notes are an authoring convenience; the map below loads on its own.
+      }
+    })();
+  });
+
+  async function saveNotes() {
+    try {
+      await PlaceService.SavePlaceNotes(campaignId, notes);
+      notesDirty = false;
+      errorCode = '';
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
+
+  async function compose() {
+    composing = true;
+    errorCode = '';
+    composition = null;
+    try {
+      const got = await PlaceService.ComposePlaces({ campaignId, notes } as any);
+      composition = got;
+      takePlace = Object.fromEntries((got.places ?? []).map((pl, i) => [i, !pl.existing]));
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      composing = false;
+    }
+  }
+
+  async function acceptComposition() {
+    if (!composition) return;
+    composing = true;
+    try {
+      // Links pointing at a place nobody ticked are skipped on the way in, so accepting a
+      // subset of a map is a map, not a set of dangling roads.
+      view = await PlaceService.AcceptPlaces({ campaignId, places: pickedPlaces } as any);
+      composition = null;
+      errorCode = '';
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      composing = false;
     }
   }
 
@@ -153,6 +234,94 @@
   {#if errorCode}
     <p class="error">{tError(errorCode)}</p>
   {/if}
+
+  <div class="notes">
+    <button
+      type="button"
+      class="disclose"
+      aria-expanded={notesOpen}
+      onclick={() => (notesOpen = !notesOpen)}
+    >
+      <span class="caret" class:open={notesOpen}>&#9656;</span>
+      {t('gazetteer.title')}
+    </button>
+
+    {#if notesOpen}
+      <p class="hint">{t('gazetteer.hint')}</p>
+      <textarea
+        bind:value={notes}
+        oninput={() => (notesDirty = true)}
+        placeholder={t('gazetteer.placeholder')}
+        maxlength={MAX_NOTES}
+        rows="8"
+        disabled={composing}
+      ></textarea>
+      <div class="row">
+        <button type="button" onclick={compose} disabled={composing || !notes.trim()}>
+          {composing ? t('gazetteer.working') : t('gazetteer.button')}
+        </button>
+        <button type="button" class="link" onclick={saveNotes} disabled={composing || !notesDirty}>
+          {t('gazetteer.save')}
+        </button>
+        <span class="count">{t('card.count', { n: notes.length, max: MAX_NOTES })}</span>
+        <span class="hint">{t('gazetteer.private')}</span>
+      </div>
+    {/if}
+
+    {#if composition}
+      {#if composition.errorCode}
+        <!-- A turn in progress or an unreachable model. States, not exceptions. -->
+        <p class="error">{tError(composition.errorCode)}</p>
+      {:else if nothingComposed}
+        <p class="hint">{t('gazetteer.none')}</p>
+      {:else}
+        <div class="proposals">
+          <ul class="rows">
+            {#each composed as pl, i (i)}
+              <li class:muted={pl.existing}>
+                <label class="line">
+                  <input type="checkbox" bind:checked={takePlace[i]} disabled={composing} />
+                  <strong>{pl.name}</strong>
+                  {#if pl.parent}<span class="badge dim">{t('gazetteer.inside', { place: pl.parent })}</span>{/if}
+                  {#each pl.conditions ?? [] as c (c.slug)}
+                    <!-- A place condition is an always-true rider on every roll made here, so
+                         the sign is shown rather than only the name. -->
+                    <span class="badge" class:pos={c.polarity > 0} class:neg={c.polarity < 0}>
+                      {c.polarity > 0 ? '+1' : '−1'} {c.label}
+                    </span>
+                  {/each}
+                  {#if pl.existing}<span class="badge dim">{t('infer.existing')}</span>{/if}
+                </label>
+                <span class="hint sub">{pl.description}</span>
+                {#each pl.links ?? [] as l (l.to + l.travel)}
+                  <span class="hint sub">&rarr; {l.to}: {l.travel}</span>
+                {/each}
+              </li>
+            {/each}
+          </ul>
+
+          {#if (composition.dropped ?? []).length > 0}
+            <details class="dropped">
+              <summary class="hint">{t('gazetteer.dropped', { n: (composition.dropped ?? []).length })}</summary>
+              {#each composition.dropped ?? [] as why (why)}
+                <span class="hint sub">{why}</span>
+              {/each}
+            </details>
+          {/if}
+
+          <div class="row">
+            <button type="button" onclick={acceptComposition} disabled={composing || pickedPlaces.length === 0}>
+              {pickedPlaces.length > 0 ? t('gazetteer.accept', { n: pickedPlaces.length }) : t('infer.acceptNothing')}
+            </button>
+            <button type="button" class="link" onclick={() => (composition = null)} disabled={composing}>
+              {t('infer.discard')}
+            </button>
+          </div>
+          <span class="hint">{t('gazetteer.editAfter')}</span>
+        </div>
+      {/if}
+    {/if}
+  </div>
 
   {#if editing === 'new'}
     <form class="editor" onsubmit={(e) => { e.preventDefault(); save(); }}>
@@ -352,7 +521,75 @@
 
   label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; color: var(--fg-muted); }
 
-  .row { display: flex; align-items: center; gap: 0.6rem; }
+  .row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+
+  /* --- composing places from notes --- */
+
+  .notes {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+  }
+
+  .disclose {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    align-self: flex-start;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .caret { display: inline-block; font-size: 0.7rem; transition: transform 120ms ease; }
+  .caret.open { transform: rotate(90deg); }
+
+  .count { font-size: 0.72rem; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+
+  .proposals {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-block-start: 0.6rem;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    border-radius: 10px;
+    background: var(--bg-raised);
+  }
+
+  .rows { display: flex; flex-direction: column; gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+  .rows li { display: flex; flex-direction: column; gap: 0.1rem; }
+  .rows li.muted { opacity: 0.55; }
+
+  .line { display: flex; align-items: baseline; gap: 0.45rem; flex-wrap: wrap; cursor: pointer; }
+  .hint.sub { margin: 0 0 0 1.4rem; font-size: 0.78rem; }
+  .badge.dim { background: none; color: var(--fg-faint); }
+  .badge.pos { color: var(--ok); }
+  .badge.neg { color: var(--bad); }
+  .dropped summary { cursor: pointer; }
+
+  .notes textarea {
+    inline-size: 100%;
+    padding-block: 0.5rem;
+    padding-inline: 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-input);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.92rem;
+    resize: vertical;
+  }
+
+  .notes textarea:disabled { opacity: 0.6; }
 
   input, textarea, select {
     inline-size: 100%;
