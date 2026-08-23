@@ -63,11 +63,12 @@ func buildSkillCheckGrammar() string {
 	for _, k := range kinds {
 		quoted = append(quoted, `"\"`+k+`\""`)
 	}
-	return `root  ::= "{\"kind\":" kind ",\"target\":" name ",\"actor_tags\":" slugs ",\"target_tags\":" slugs ",\"on_miss\":" ops ",\"on_partial\":" ops ",\"on_full\":" ops "}"
+	return `root  ::= "{\"kind\":" kind ",\"actor\":" name ",\"target\":" name ",\"actor_tags\":" slugs ",\"target_tags\":" slugs ",\"on_miss\":" ops ",\"on_partial\":" ops ",\"on_full\":" ops "}"
 kind  ::= ` + strings.Join(quoted, " | ") + `
 slugs ::= "[" (slug ("," slug)*)? "]"
 ops   ::= "[" (op ("," op)*)? "]"
-op    ::= "{\"owner\":" owner ",\"slug\":" slug ",\"polarity\":" pol "}"
+op    ::= "{\"op\":" opkind ",\"owner\":" owner ",\"slug\":" slug ",\"polarity\":" pol "}"
+opkind ::= "\"add\"" | "\"remove\""
 owner ::= "\"actor\"" | "\"target\""
 pol   ::= "-1" | "1"
 slug  ::= "\"" [a-z0-9-]+ "\""

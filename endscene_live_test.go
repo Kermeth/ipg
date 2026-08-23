@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -78,9 +79,24 @@ func TestLiveEndSceneRecordsAndReports(t *testing.T) {
 		}
 	}
 
+	// Timed, because the pass grew: the chronicler now proposes places, items and quest
+	// movement in the same call, and that was appended to a grammar already running without
+	// anybody putting a clock on the result. TestLiveChroniclerArrayCost isolates what the
+	// arrays cost the chronicler alone; this is the whole scene close the player waits on —
+	// chronicle, plot check, then the Narrator's opening beat for the next scene. The design
+	// note has it at about fifteen seconds for an eight-turn scene, which is this fixture.
+	start := time.Now()
 	report, err := session.EndScene(ctx, c.ID)
+	took := time.Since(start)
 	if err != nil {
 		t.Fatalf("EndScene returned an error: %v", err)
+	}
+	t.Logf("SCENE CLOSE took %v for an eight-turn scene", took.Round(time.Millisecond))
+	// Not a target, a ceiling. Every stage here is best-effort and a scene must always be
+	// closable, so the failure this guards against is the pass quietly doubling and the button
+	// looking broken again — which is how this test came to exist in the first place.
+	if took > 45*time.Second {
+		t.Errorf("closing a scene took %v, which is long enough to read as nothing happening", took)
 	}
 
 	t.Logf("errorCode=%q recorded=%d", report.ErrorCode, len(report.Recorded))

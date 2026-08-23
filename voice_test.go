@@ -18,12 +18,12 @@ func TestNobodyAnswersTwiceRunning(t *testing.T) {
 		{Role: store.RoleNarrator, Content: "The lamps are out."},
 		{Role: store.RolePlayer, Content: "I keep going."},
 	}
-	if !mayVoice(narrated, false) {
+	if !mayVoice(narrated) {
 		t.Error("nobody may answer a scene where nobody has spoken")
 	}
 
 	answered := append(narrated, store.Turn{Role: store.RoleNPC, Speaker: "Torvin", Content: "Don't."})
-	if mayVoice(append(answered, store.Turn{Role: store.RolePlayer, Content: "Why not?"}), false) {
+	if mayVoice(append(answered, store.Turn{Role: store.RolePlayer, Content: "Why not?"})) {
 		t.Error("somebody answered twice in a row")
 	}
 	// One beat later the world has had its say again, so somebody may have theirs.
@@ -32,7 +32,7 @@ func TestNobodyAnswersTwiceRunning(t *testing.T) {
 		store.Turn{Role: store.RoleNarrator, Content: "The stair creaks."},
 		store.Turn{Role: store.RolePlayer, Content: "I climb it."},
 	)
-	if !mayVoice(recovered, false) {
+	if !mayVoice(recovered) {
 		t.Error("the rule never lets go: a narrated beat did not clear it")
 	}
 }
@@ -44,25 +44,11 @@ func TestAPlayerLineIsNotAnAnswer(t *testing.T) {
 		{Role: store.RolePlayer, Content: "I wait."},
 		{Role: store.RolePlayer, Content: "I wait longer."},
 	}
-	if !mayVoice(only, false) {
+	if !mayVoice(only) {
 		t.Error("a transcript of nothing but the player blocked an answer")
 	}
-	if !mayVoice(nil, false) {
+	if !mayVoice(nil) {
 		t.Error("an empty scene blocked an answer")
-	}
-}
-
-// A fight turn is already the longest in the app — the check, the enemies' round, then the
-// narration — and the enemies have just acted through rules.Resolve rather than through
-// anybody's voice. Somebody shouting mid-melee is worth having, but not at the price of a turn
-// running past twenty seconds.
-func TestNobodySpeaksUpDuringAFight(t *testing.T) {
-	quiet := []store.Turn{{Role: store.RoleNarrator, Content: "The lamps are out."}}
-	if mayVoice(quiet, true) {
-		t.Error("a spontaneous line was allowed in the middle of a fight")
-	}
-	if !mayVoice(quiet, false) {
-		t.Error("the same beat outside a fight was refused")
 	}
 }
 

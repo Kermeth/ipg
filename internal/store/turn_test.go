@@ -202,7 +202,7 @@ func TestTheStructuredRollSurvivesReload(t *testing.T) {
 	ctx := context.Background()
 	c, _ := newCampaign(t, s)
 
-	detail := rules.Describe(rules.KindAttack, "the bandit", rules.Result{
+	detail := rules.Describe(rules.KindAttack, "", "the bandit", rules.Result{
 		Outcome: rules.Outcome{Dice: [2]int{4, 3}, Net: 1, Total: 8, Band: rules.Partial},
 		Modifiers: []rules.Modifier{
 			{Source: rules.SourceTargetTag, Slug: "wounded", Label: "wounded", Value: 1},

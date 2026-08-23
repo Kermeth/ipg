@@ -163,7 +163,11 @@ export interface CastMember {
     "rank": string;
 
     /**
-     * Digest is exactly what this NPC will be handed when they next speak.
+     * Digest is what this NPC will be handed when they next speak, assembled by the same
+     * memory.Build over the same reads as npcInput — effective tags, episodes, witnessed
+     * facts. It is not identical, and cannot be: on a turn the facts are narrowed by FTS
+     * against the player's line, and there is no line here, so this shows the unfiltered
+     * pool that narrowing draws from.
      * 
      * Surfaced deliberately: it is the fastest way to tell whether memory is actually
      * working, rather than inferring it from dialogue that might just be a good guess.
@@ -287,6 +291,30 @@ export interface ConnectionStatus {
 }
 
 /**
+ * Draft is what the model proposes for the form's fields.
+ * 
+ * ErrorCode rather than an error return, following ConnectionStatus and the reader's
+ * Proposals: an unreachable model and a turn already running are both states this screen
+ * renders, and neither is something the author cannot act on — every field here can be typed.
+ */
+export interface Draft {
+    "name": string;
+    "characterName": string;
+    "brief": string;
+    "persona": string;
+    "errorCode": string;
+}
+
+/**
+ * DraftInput is the notes on the new-campaign form.
+ */
+export interface DraftInput {
+    "narrativeLang": string;
+    "worldNotes": string;
+    "characterNotes": string;
+}
+
+/**
  * FactionProposal is one organisation, as the review panel renders it.
  */
 export interface FactionProposal {
@@ -310,46 +338,6 @@ export interface FieldProposal {
     "key": string;
     "current": string;
     "proposed": string;
-}
-
-/**
- * FightView is the board, as the play screen renders it.
- */
-export interface FightView {
-    /**
-     * Open is false when nothing is running, which is most of the time. The zero value of
-     * everything else is then meaningless and the screen shows no board.
-     */
-    "open": boolean;
-    "zones": string[] | null;
-
-    /**
-     * Standing lists everyone in the fight, friends first then by zone.
-     */
-    "standing": FighterView[] | null;
-
-    /**
-     * Stances is the vocabulary, from Go so the UI keeps no copy.
-     */
-    "stances": string[] | null;
-}
-
-/**
- * FighterView is one combatant, with the display state the board needs.
- */
-export interface FighterView {
-    "id": string;
-    "name": string;
-    "side": string;
-    "zone": number;
-
-    /**
-     * Stance is what they mean to do, and Hurt is how far up the wound ladder they are —
-     * read from their tags, not from a column, so it is the same wound their sheet shows.
-     */
-    "stance": string;
-    "hurt": string;
-    "down": boolean;
 }
 
 /**
@@ -745,13 +733,6 @@ export interface PlayView {
      * how", so filtering by link would turn a note about the journey into a wall.
      */
     "knownPlaces": store$0.Place[] | null;
-
-    /**
-     * Fighting is true while a fight is running, so the play screen can show the board and
-     * stop offering to start another one. The board itself comes from FightService, which
-     * the panel reloads on its own: it changes every round and this travels every turn.
-     */
-    "fighting": boolean;
 }
 
 /**

@@ -295,3 +295,42 @@ func TestDispositionCannotOutgrowATag(t *testing.T) {
 		}
 	}
 }
+
+// A mend is done FOR the target, so their conditions do not invert.
+//
+// The inversion rule reads a target's tags from the actor's point of view and assumes the two
+// are opposed: a wounded bandit is easier to hit. A wounded patient is not easier to heal — the
+// wound is the difficulty, not the opening. Measured on the first live NPC heal before this
+// existed: `2d6=6 +wounded +badly-wounded = 8`, a healer given +2 for how badly hurt the person
+// in front of her was. And because a mend is only ever attempted on somebody with something
+// wrong with them, that was not an edge case; it was every heal.
+func TestAMendDoesNotInvertTheTargetsTags(t *testing.T) {
+	patient := Participant{ID: "chr_pc", Tags: []Tag{
+		{Slug: "wounded", Label: "wounded", Polarity: -1},
+	}}
+	healer := Participant{ID: "chr_sera", Tags: []Tag{
+		{Slug: "healer", Label: "healer", Polarity: 1},
+	}}
+
+	mend := Resolve(Request{
+		Kind: KindMend, Seed: 1, Turn: 1,
+		Actor: healer, Target: &patient,
+		ActorSlugs: []string{"healer"}, TargetSlugs: []string{"wounded"},
+	})
+	// +1 healer, -1 wounded: the wound counts against the attempt to close it.
+	if mend.Outcome.Net != 0 {
+		t.Errorf("mend net = %+d, want 0 — the patient's wound should hinder, not help", mend.Outcome.Net)
+	}
+
+	// Everything else is unchanged, and this is the half worth guarding: the inversion rule is
+	// the least obvious thing in the engine and it must not have quietly become conditional on
+	// more than one kind.
+	attack := Resolve(Request{
+		Kind: KindAttack, Seed: 1, Turn: 1,
+		Actor: healer, Target: &patient,
+		ActorSlugs: []string{"healer"}, TargetSlugs: []string{"wounded"},
+	})
+	if attack.Outcome.Net != 2 {
+		t.Errorf("attack net = %+d, want +2 — a wounded target is still easier to hit", attack.Outcome.Net)
+	}
+}

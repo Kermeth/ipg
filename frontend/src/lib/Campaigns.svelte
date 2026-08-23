@@ -12,6 +12,18 @@
   let busy = $state(false);
   let errorCode = $state('');
 
+  // The two note boxes. Deliberately part of the draft rather than separate state: they are
+  // saved with the campaign, so the World tab's "compose canon from notes" and the character
+  // sheet's "structure from notes" both open already loaded with what was written here.
+  let drafting = $state(false);
+  let draftErrorCode = $state('');
+  let notesOpen = $state(true);
+
+  // Matching store.MaxWorldNotes and store.MaxNotes. The backend trims to the same numbers, so
+  // this is a courtesy counter rather than the enforcement.
+  const MAX_WORLD_NOTES = 8000;
+  const MAX_CHARACTER_NOTES = 4000;
+
   let draft = $state<NewCampaign>(blank());
 
   function blank(): NewCampaign {
@@ -21,7 +33,43 @@
       narrativeLang: 'en',
       characterName: '',
       persona: '',
+      worldNotes: '',
+      characterNotes: '',
     } as NewCampaign;
+  }
+
+  const nothingWritten = $derived(
+    !draft.worldNotes?.trim() && !draft.characterNotes?.trim(),
+  );
+
+  // Fill the fields below from the notes above. Nothing is saved: every value lands in an input
+  // the author is already looking at, which is the review step — the same propose-then-accept
+  // the card reader and the loremaster get from their panels.
+  async function draftFromNotes() {
+    drafting = true;
+    draftErrorCode = '';
+    try {
+      const got = await CampaignService.Draft({
+        narrativeLang: draft.narrativeLang,
+        worldNotes: draft.worldNotes ?? '',
+        characterNotes: draft.characterNotes ?? '',
+      } as any);
+      if (got.errorCode) {
+        draftErrorCode = got.errorCode;
+        return;
+      }
+      // Only what came back. A blank field means the notes did not support one — the model is
+      // told to leave it rather than invent it — and overwriting something the author typed
+      // with an empty string would throw their own work away.
+      if (got.name) draft.name = got.name;
+      if (got.characterName) draft.characterName = got.characterName;
+      if (got.brief) draft.brief = got.brief;
+      if (got.persona) draft.persona = got.persona;
+    } catch (e) {
+      draftErrorCode = codeOf(e);
+    } finally {
+      drafting = false;
+    }
   }
 
   $effect(() => {
@@ -48,6 +96,7 @@
       const sheet = await CampaignService.Create(draft);
       draft = blank();
       creating = false;
+      draftErrorCode = '';
       await refresh();
       onOpen(sheet.campaign.id);
     } catch (e) {
@@ -85,6 +134,59 @@
 
   {#if creating}
     <form class="form" onsubmit={create}>
+      <section class="group notes">
+        <button
+          type="button"
+          class="disclose"
+          aria-expanded={notesOpen}
+          onclick={() => (notesOpen = !notesOpen)}
+        >
+          <span class="caret" class:open={notesOpen}>&#9656;</span>
+          {t('campaigns.notesTitle')}
+        </button>
+
+        {#if notesOpen}
+          <p class="hint">{t('campaigns.notesHint')}</p>
+
+          <label class="field">
+            <span class="label">{t('campaigns.worldNotes')}</span>
+            <textarea
+              bind:value={draft.worldNotes}
+              rows="6"
+              maxlength={MAX_WORLD_NOTES}
+              placeholder={t('campaigns.worldNotesPlaceholder')}
+              disabled={busy || drafting}
+            ></textarea>
+          </label>
+
+          <label class="field">
+            <span class="label">{t('campaigns.characterNotes')}</span>
+            <textarea
+              bind:value={draft.characterNotes}
+              rows="5"
+              maxlength={MAX_CHARACTER_NOTES}
+              placeholder={t('campaigns.characterNotesPlaceholder')}
+              disabled={busy || drafting}
+            ></textarea>
+          </label>
+
+          <div class="row">
+            <button type="button" onclick={draftFromNotes} disabled={busy || drafting || nothingWritten}>
+              {drafting ? t('campaigns.drafting') : t('campaigns.draftFromNotes')}
+            </button>
+            <span class="hint">{t('campaigns.draftHint')}</span>
+          </div>
+
+          {#if draftErrorCode}
+            <!-- An unreachable model or a reading already running. States, not exceptions:
+                 every field this button fills can be typed. -->
+            <p class="error">{tError(draftErrorCode)}</p>
+          {/if}
+        {/if}
+      </section>
+
+      <hr />
+
       <label class="field">
         <span class="label">{t('campaigns.name')}</span>
         <input bind:value={draft.name} placeholder={t('campaigns.namePlaceholder')} required />
@@ -200,6 +302,32 @@
   }
 
   .actions, .row { display: flex; gap: 0.5rem; }
+
+  /* The notes disclosure, matching the World tab's "compose canon from notes" panel. The two
+     are the same gesture at two moments — write prose, let the model file it — so they should
+     not look like two different features. */
+  .group { display: flex; flex-direction: column; gap: 0.7rem; }
+
+  .disclose {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    align-self: flex-start;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .caret { display: inline-block; font-size: 0.7rem; transition: transform 120ms ease; }
+  .caret.open { transform: rotate(90deg); }
+
+  .row { align-items: center; flex-wrap: wrap; }
+  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
 
   button {
     padding-block: 0.5rem;

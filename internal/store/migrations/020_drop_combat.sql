@@ -1,0 +1,33 @@
+-- Migration 020 — the fight goes back to being prose.
+--
+-- Migration 015 gave violence a shape the engine could hold: zones as an ordered list, who was
+-- standing where, and an enemy round decided in Go so four foes cost no model calls. It worked
+-- and it is going away anyway, because the thing it bought was not worth what it cost the
+-- fiction. A fight became a mode: a button to enter it, a board to read, an engine choosing
+-- every enemy's action from an ordered policy. What the model is good at — deciding that the
+-- guard hesitates, that the other one runs, that somebody swings early because they are
+-- frightened — was exactly the part Go had taken over.
+--
+-- So the tables go. Nothing else does, and that is the argument that the feature was separable:
+--
+--   * wounds were never here. A rung is a tag on the character, so `grazed` and `badly-wounded`
+--     survive on the people carrying them, show on their sheets, and heal by the ordinary path.
+--     What is gone is `rules.Advance`, the machinery that made a rung REPLACE the one below it
+--     rather than stack — fights were its only caller, and it went with them.
+--   * enemies were never here either. A combatant was an ordinary character row, walk-on or
+--     otherwise, and they are all still in `characters` with everything the chronicler wrote
+--     about them.
+--   * the dice never knew about fights. `rules.Resolve` resolved an attack exactly as it
+--     resolves picking a lock, and it still does.
+--
+-- `proposals` keeps its CHECK on kind, which still permits 'fight'. A migration cannot be
+-- edited after the fact, the constraint is a superset of what Go will now write, and a value
+-- nothing emits is inert. Rewriting a table to narrow a CHECK would be a lot of risk for a
+-- string that can no longer occur.
+--
+-- DROP is unconditional and the data is not recoverable. What is lost is a board: zones, who
+-- stood in them, and which way they were facing. Every consequence that board ever produced was
+-- written to `tags` and `turns` as it happened, so a campaign reopened after this migration has
+-- the whole fight in its transcript and every wound still on the people who took them.
+DROP TABLE IF EXISTS combatants;
+DROP TABLE IF EXISTS fights;

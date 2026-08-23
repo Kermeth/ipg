@@ -26,6 +26,16 @@ export interface Detail {
      * scene end has already forgotten.
      */
     "target": string;
+
+    /**
+     * Actor is the name of whoever ATTEMPTED it, empty when that was the player.
+     * 
+     * Empty for the player rather than their name, so every roll recorded before an NPC could
+     * act reads correctly as theirs. Without this the roll box shows dice and modifiers with
+     * no way to tell whose they were — and when a healer rolls to close the player's wound,
+     * whose roll it was is the first thing the player wants to know.
+     */
+    "actor": string;
     "dice": number[];
     "modifiers": Modifier[] | null;
     "net": number;

@@ -19,7 +19,7 @@ func TestDescribeCarriesTheWholeArithmetic(t *testing.T) {
 		},
 	}
 
-	d := Describe(KindAttack, "Sera Vane", res)
+	d := Describe(KindAttack, "", "Sera Vane", res)
 	if d.Kind != KindAttack || d.Target != "Sera Vane" {
 		t.Errorf("kind/target lost: %q / %q", d.Kind, d.Target)
 	}
@@ -57,7 +57,7 @@ func TestDescribeCarriesTheWholeArithmetic(t *testing.T) {
 // not survive a round trip is a field that does not exist as far as either reader is
 // concerned.
 func TestDetailSurvivesJSON(t *testing.T) {
-	want := Describe(KindPersuade, "Old Marrin", Result{
+	want := Describe(KindPersuade, "Seraphina", "Old Marrin", Result{
 		Outcome:   Outcome{Dice: [2]int{6, 5}, Net: -1, Total: 10, Band: Full},
 		Modifiers: []Modifier{{Source: SourceStanding, Slug: "standing", Label: "standing", Value: -1}},
 	})
@@ -82,7 +82,7 @@ func TestDetailSurvivesJSON(t *testing.T) {
 // to remember `?? []`. A roll with no modifiers is the ordinary case for an unmarked
 // character, not an edge one.
 func TestARollWithNoModifiersCrossesAsAnEmptyList(t *testing.T) {
-	encoded, err := json.Marshal(Describe(KindOther, "", Result{Outcome: Outcome{Total: 7, Band: Partial}}))
+	encoded, err := json.Marshal(Describe(KindOther, "", "", Result{Outcome: Outcome{Total: 7, Band: Partial}}))
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}

@@ -33,13 +33,21 @@ Answer "skill_check" only when the player is DOING something right now whose out
 doubt: striking, dodging, sneaking past, climbing, picking a lock, casting a difficult spell,
 persuading someone reluctant. Set "target" to who or what they act upon.
 
+A REQUEST counts too. When the player asks somebody present to do something whose outcome is
+in doubt — tend a wound, mend a broken blade, force a door, carry them across — answer
+"skill_check" even though the player spoke, because a real attempt is about to be made and it
+can fail. Set "target" to the person being asked. Asking ABOUT a thing is not asking FOR it:
+"can you close this wound?" is a skill check, "how did you learn to heal?" is npc_talk.
+
 Getting ready is NOT a skill check. Drawing a weapon, bracing, holding a stance, squaring up,
 staring someone down, refusing to back down, threatening, or saying what they are about to do:
 nothing has been attempted yet, so there is nothing to find out. If they speak while doing it,
 answer "npc_talk". If they say nothing, answer "narrate".
 
-Answer "npc_talk" when the player says something to a character who is present. Speech still
-counts when they describe a gesture or a stance while they speak. Set "target" to that
+Answer "npc_talk" when the player says something to a character who is present, UNLESS what
+they are saying is a request for something to be done — that is the skill check above, even
+though they spoke. Speech still counts when they describe a gesture or a stance while they
+speak. Set "target" to that
 character's exact name from the list. If they speak to someone who is plainly there but not
 listed — someone the story has just introduced — name them anyway.
 

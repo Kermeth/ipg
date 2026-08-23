@@ -46,7 +46,14 @@ prose    ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()á
 // ChronicleInput is one scene handed to the chronicler.
 type ChronicleInput struct {
 	NarrativeLang string
-	Canon         string
+	// There is deliberately no Canon here, and unlike the skill check's the missing field is
+	// not merely redundant — it would be harmful. The chronicler records what HAPPENED; the
+	// plot checker then weighs those facts against the world's rules and reports what
+	// contradicts them. A chronicler shown canon while it writes will quietly conform the
+	// scene to it, and the contradiction the checker exists to find is laundered before the
+	// checker ever sees it. Canon reaches this pass afterwards, through checkCanon, or not
+	// at all.
+	//
 	// PlayerName and Present are the entity names the extraction may refer to. Anything
 	// outside this list is rejected on the way in, so the chronicler cannot invent people.
 	PlayerName string
@@ -436,7 +443,6 @@ func (c *Chronicler) systemPrompt(in ChronicleInput) string {
 
 	return join(
 		chroniclerSystem,
-		section("World", in.Canon),
 		section("Characters", strings.Join(names, ", ")),
 		section("Places already known", strings.Join(in.KnownPlaces, ", ")),
 		section("What the player is working on", strings.Join(objectives, "\n")),

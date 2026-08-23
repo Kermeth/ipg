@@ -163,18 +163,24 @@ func TestParseChronicleSurvivesFencedOutput(t *testing.T) {
 func TestChroniclerPromptListsOnlyKnownCharacters(t *testing.T) {
 	sys := (&Chronicler{}).systemPrompt(ChronicleInput{
 		NarrativeLang: "es",
-		Canon:         "- [law] Magic is chaotic",
 		PlayerName:    "Aria",
 		Present:       []string{"Torvin", "Barkeep"},
 	})
 
-	for _, want := range []string{"Aria (the player)", "Torvin", "Barkeep", "Magic is chaotic", "in Spanish"} {
+	for _, want := range []string{"Aria (the player)", "Torvin", "Barkeep", "in Spanish"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("prompt missing %q:\n%s", want, sys)
 		}
 	}
 	if !strings.Contains(sys, "exact name from the list") {
 		t.Error("the prompt must constrain the model to known names")
+	}
+
+	// And it is not shown the world's rules, which is the sharper half of the same decision.
+	// A chronicler that can see canon while it writes will conform the scene to it, and the
+	// contradiction the plot checker exists to find is laundered before the checker ever runs.
+	if strings.Contains(sys, "## World") {
+		t.Errorf("the chronicler was handed canon:\n%s", sys)
 	}
 }
 

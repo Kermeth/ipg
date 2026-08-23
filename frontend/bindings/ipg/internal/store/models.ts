@@ -169,6 +169,15 @@ export interface NewCampaign {
     "narrativeLang": string;
     "characterName": string;
     "persona": string;
+
+    /**
+     * The freeform notes the form was written from, if any. CreateCampaign does NOT store
+     * these — they are saved by CampaignService.Create once the rows exist, because they go to
+     * two different tables and neither is worth rolling a campaign back over. They live on this
+     * struct so the whole form crosses the boundary as one thing.
+     */
+    "worldNotes": string;
+    "characterNotes": string;
 }
 
 /**

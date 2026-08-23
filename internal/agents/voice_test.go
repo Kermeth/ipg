@@ -32,15 +32,40 @@ func TestTheNarratorMayNotPlayTheCast(t *testing.T) {
 	}
 }
 
-// State is not action, and a scene where nobody may even be mentioned is a scene with nobody
-// in it. The line is drawn at choice: where somebody is standing is the room's business, what
-// they decide to do about it is theirs.
-func TestTheCastRuleAllowsDescribingPeople(t *testing.T) {
+// A scene where nobody may even be mentioned is a scene with nobody in it, and a scene where
+// nobody may answer is one where an attacked guard just stands there. The line is drawn at
+// CHOICE: where somebody stands and how they answer what just happened belong to the beat;
+// what they want, feel or set out to do is theirs, and is made out of a card and a digest the
+// Narrator has never been shown.
+//
+// The reaction half of this is what replaced the fight round. While a fight was a board the
+// engine resolved, enemy actions arrived pre-decided and carried their own stated exemption
+// from this rule. With the board gone, "never decide what a named character does" left
+// violence with no way to come back at the player at all: the Narrator was forbidden, and the
+// character's own turn is dialogue, which their prompt holds them to.
+func TestTheCastRuleAllowsDescribingPeopleAndAnsweringThem(t *testing.T) {
 	rule := castRule()
-	for _, want := range []string{"where someone is", "may not move them"} {
+	for _, want := range []string{
+		"where somebody is", // state was always allowed
+		"strikes back",      // and now so is answering
+		"in deeds only",     // but only in deeds
+	} {
 		if !strings.Contains(rule, want) {
 			t.Errorf("the allowance is missing %q:\n%s", want, rule)
 		}
+	}
+	// The half that did not move. Two people's invented dialogue inside one narrated block is
+	// what produced this rule, and widening it so an enemy can swing back must never buy them
+	// a voice: the agent writing this has never seen their card, their secrets or their digest.
+	for _, kept := range []string{"Never write anyone's dialogue", "or a line"} {
+		if !strings.Contains(rule, kept) {
+			t.Errorf("the prohibition on dialogue lost %q:\n%s", kept, rule)
+		}
+	}
+	// Initiative stays theirs. "does" became "sets out to do" precisely so that reacting is
+	// permitted and deciding is not; if this reads "does" again the distinction has gone.
+	if !strings.Contains(rule, "wants, feels, or sets out to do") {
+		t.Errorf("the choice/reaction distinction was lost:\n%s", rule)
 	}
 }
 
@@ -61,26 +86,6 @@ func TestTheOpeningMayStillLetPeopleSpeak(t *testing.T) {
 	}
 	if !strings.Contains(sys, silenceRule("Aria")) {
 		t.Errorf("the opening lost the player's silence rule:\n%s", sys)
-	}
-}
-
-// A fight is the one place the Narrator must describe what other people did, because Go
-// already decided it — every enemy action came out of rules.Resolve and is on the board the
-// player is looking at. Without an explicit exemption the rule above and the round block are
-// in flat contradiction, and the model resolves that by describing neither properly.
-func TestTheFightRoundIsExemptFromTheCastRule(t *testing.T) {
-	block := RoundBlock([]string{"the bandit swings at Aria and misses"})
-
-	if !strings.Contains(block, "exception") {
-		t.Errorf("the round block does not claim its exemption:\n%s", block)
-	}
-	// The exemption is for deeds only. An enemy who starts talking is back to being a
-	// character the Narrator has never been shown.
-	if !strings.Contains(block, "may still not speak") {
-		t.Errorf("the exemption does not stop at dialogue:\n%s", block)
-	}
-	if !strings.Contains(block, "do not soften or worsen any of it") {
-		t.Errorf("the re-adjudication guard was lost:\n%s", block)
 	}
 }
 
@@ -184,10 +189,11 @@ func TestNoDiceMeansNoAftermathSection(t *testing.T) {
 	}
 }
 
-// The framing is the whole of it. RoundBlock learned this first: handed a mechanical result
-// with no instruction, a model re-adjudicates it — there, a hit softened into a near miss;
-// here, a wound written as a scare. Either way the prose disagrees with state the engine has
-// already committed to the database.
+// The framing is the whole of it. Handed a mechanical result with no instruction, a model
+// re-adjudicates it: a wound gets written as a scare, and the prose then disagrees with state
+// the engine has already committed to the database. The enemies' round block learned this
+// first — there it showed up as a hit softened into a near miss — and this framing outlived
+// it, which is the argument that it was never really about fights.
 func TestTheAftermathIsStatedAsAlreadyTrue(t *testing.T) {
 	block := AftermathBlock([]Consequence{{Who: "Aria", Label: "wounded"}})
 

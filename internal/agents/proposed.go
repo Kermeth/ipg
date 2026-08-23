@@ -27,6 +27,7 @@ const (
 	maxItemRunes      = 48
 	maxObjectiveRunes = 72
 	maxFactionRunes   = 48
+	maxCampaignRunes  = 64
 )
 
 // placeholder rejects answers that are grammatically fine and semantically empty.
@@ -40,6 +41,8 @@ var placeholder = map[string]bool{
 	"item": true, "items": true, "object": true, "thing": true, "stuff": true,
 	"place": true, "location": true, "area": true, "room": true, "here": true, "somewhere": true,
 	"objective": true, "goal": true, "quest": true, "task": true, "todo": true,
+	"campaign": true, "untitled": true, "adventure": true, "story": true, "game": true,
+	"campana": true, "aventura": true, "historia": true, "juego": true,
 	"nada": true, "ninguno": true, "ninguna": true, "desconocido": true,
 	"objeto": true, "cosa": true, "lugar": true, "sitio": true, "aqui": true,
 	"objetivo": true, "meta": true, "tarea": true,
@@ -56,6 +59,28 @@ func ProposedPlaceName(raw string) string {
 		return ""
 	}
 	return titleCase(strings.Join(words, " "))
+}
+
+// ProposedCampaignName turns an answer into a title a campaign can be created under, or "".
+//
+// Casing is LEFT ALONE beyond the first letter, which is the one thing it does not share with a
+// place. A place is title-cased because English place names are, and a campaign's title is not
+// reliably English: "Las cenizas del camino" run through titleCase comes out "Las Cenizas Del
+// Camino", which is a headline in a language that does not write headlines that way. The model
+// already writes "The Hollow Crown" with the capitals it wants, so the safe move is to keep
+// what it wrote.
+//
+// Longer than a place, because a title is allowed to be a phrase — "Ashes of the Levy Road" is
+// four words and forty characters before it has said anything unusual.
+func ProposedCampaignName(raw string) string {
+	words, ok := nameWords(raw, maxCampaignRunes, 6)
+	if !ok {
+		return ""
+	}
+	title := strings.Join(words, " ")
+	runes := []rune(title)
+	runes[0] = unicode.ToUpper(runes[0])
+	return string(runes)
 }
 
 // ProposedFactionName turns an answer into a name a faction can be created under, or "".

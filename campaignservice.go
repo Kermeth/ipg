@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"ipg/internal/agents"
 	"ipg/internal/apperr"
 	"ipg/internal/rules"
 	"ipg/internal/store"
@@ -26,14 +27,94 @@ type Sheet struct {
 	Tags      []rules.Tag     `json:"tags"`
 }
 
-// CampaignService is campaign and character CRUD.
+// CampaignService is campaign and character CRUD, plus the one model call that happens before
+// a campaign exists.
 type CampaignService struct {
 	st *store.Store
+	// settings and queues are borrowed for Draft alone. Everything else here is storage.
+	settings *SettingsService
+	queues   *modelQueues
 }
 
 // NewCampaignService builds the service over an open store.
-func NewCampaignService(st *store.Store) *CampaignService {
-	return &CampaignService{st: st}
+func NewCampaignService(st *store.Store, settings *SettingsService, queues *modelQueues) *CampaignService {
+	return &CampaignService{st: st, settings: settings, queues: queues}
+}
+
+// DraftInput is the notes on the new-campaign form.
+type DraftInput struct {
+	NarrativeLang  string `json:"narrativeLang"`
+	WorldNotes     string `json:"worldNotes"`
+	CharacterNotes string `json:"characterNotes"`
+}
+
+// Draft is what the model proposes for the form's fields.
+//
+// ErrorCode rather than an error return, following ConnectionStatus and the reader's
+// Proposals: an unreachable model and a turn already running are both states this screen
+// renders, and neither is something the author cannot act on — every field here can be typed.
+type Draft struct {
+	Name          string `json:"name"`
+	CharacterName string `json:"characterName"`
+	Brief         string `json:"brief"`
+	Persona       string `json:"persona"`
+	ErrorCode     string `json:"errorCode"`
+}
+
+// Draft turns the form's notes into the fields beside them, without creating anything.
+//
+// The queue key is the empty string, and that is deliberate rather than a fallback. There is no
+// campaign yet, so there is no campaign queue to join; "" is a real queue that serialises
+// pre-creation drafting against itself and against nothing else. Its TurnState events carry an
+// empty campaign id, which every play screen already drops — the payload is a struct precisely
+// so that one campaign's work cannot put "Thinking…" on another's screen.
+func (s *CampaignService) Draft(ctx context.Context, in DraftInput) (Draft, error) {
+	world := store.TrimWorldNotes(in.WorldNotes)
+	character := store.TrimNotes(in.CharacterNotes)
+	if world == "" && character == "" {
+		return Draft{}, apperr.New(apperr.CodeInvalidInput, "nothing has been written yet")
+	}
+	lang := in.NarrativeLang
+	if lang == "" {
+		lang = "en"
+	}
+	if !validNarrativeLang(lang) {
+		return Draft{}, apperr.New(apperr.CodeInvalidInput, "unsupported language %q", lang)
+	}
+
+	client := s.settings.koboldClient()
+	if client == nil {
+		return Draft{ErrorCode: apperr.CodeNoModel}, nil
+	}
+
+	var premise agents.Premise
+	if err := s.queues.For("").Run(ctx, func(runCtx context.Context) error {
+		var err error
+		premise, err = agents.NewPremiser(client).Draft(runCtx, agents.PremiseInput{
+			NarrativeLang:  lang,
+			WorldNotes:     world,
+			CharacterNotes: character,
+		})
+		return err
+	}); err != nil {
+		if code := apperr.CodeOf(err); code != "" {
+			return Draft{ErrorCode: code}, nil
+		}
+		return Draft{}, err
+	}
+
+	// A backstop, not a budget. ProposedCampaignName already bounds the title at six words and
+	// the grammar bounds the rest by shape — but a grammar KoboldCpp cannot parse is DISCARDED
+	// SILENTLY and generation then runs unconstrained, so every agent output in this app is
+	// treated as untrusted text whatever grammar was sent. 600 runes is far above anything this
+	// call produces and far below an essay. internal/agents does not import internal/store, so
+	// the trimming is the caller's job here exactly as it is for Import and Compose.
+	return Draft{
+		Name:          store.TrimField(premise.Name),
+		CharacterName: store.TrimField(premise.CharacterName),
+		Brief:         store.TrimField(premise.Brief),
+		Persona:       store.TrimField(premise.Persona),
+	}, nil
 }
 
 // Languages returns the narrative languages a campaign may be created in, so the UI does
@@ -50,6 +131,12 @@ func (s *CampaignService) List(ctx context.Context) ([]store.Campaign, error) {
 }
 
 // Create makes a campaign and its player character.
+//
+// The notes the form was drafted from are carried in and saved beside it, which is what stops
+// this being a one-shot. `world_notes` is what the loremaster and the cartographer read, and the
+// player character's `notes` is what the composer reads — so a campaign created from notes opens
+// with "Compose canon from notes" and "Structure from notes" already loaded, rather than asking
+// the author to type the same paragraphs a second time.
 func (s *CampaignService) Create(ctx context.Context, in store.NewCampaign) (Sheet, error) {
 	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.CharacterName) == "" {
 		return Sheet{}, apperr.New(apperr.CodeInvalidInput, "campaign and character both need a name")
@@ -61,6 +148,16 @@ func (s *CampaignService) Create(ctx context.Context, in store.NewCampaign) (She
 	c, pc, err := s.st.CreateCampaign(ctx, in)
 	if err != nil {
 		return Sheet{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	// Best-effort, and after the campaign exists rather than inside its transaction. The notes
+	// are a convenience for two buttons on other screens; a storage hiccup writing them must
+	// not undo a campaign the author has just created and is about to be dropped into.
+	if notes := store.TrimWorldNotes(in.WorldNotes); notes != "" {
+		_ = s.st.SetWorldNotes(ctx, c.ID, notes)
+	}
+	if notes := store.TrimNotes(in.CharacterNotes); notes != "" {
+		_ = s.st.SetNotes(ctx, pc.ID, notes)
 	}
 	return Sheet{Campaign: c, Character: pc, Tags: []rules.Tag{}}, nil
 }
