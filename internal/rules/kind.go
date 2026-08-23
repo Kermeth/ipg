@@ -23,6 +23,10 @@ const (
 	KindCraft    = "craft"
 	KindPerceive = "perceive"
 	KindEndure   = "endure"
+	// KindMend is tending, healing, repairing, calming — anything whose whole point is to
+	// take a condition OFF somebody. It exists because a rider had no way to gate on healing
+	// and because "other" is where a heal used to land, which is the box that fires nothing.
+	KindMend = "mend"
 	// KindOther is the honest answer, and the fallback for anything unrecognised. A model
 	// forced to choose one of eight boxes for an action that fits none of them will pick a
 	// wrong one, and a wrong kind fires the wrong rider.
@@ -34,7 +38,7 @@ const (
 func ActionKinds() []string {
 	return []string{
 		KindAttack, KindPersuade, KindSneak, KindCast,
-		KindMove, KindCraft, KindPerceive, KindEndure, KindOther,
+		KindMove, KindCraft, KindPerceive, KindEndure, KindMend, KindOther,
 	}
 }
 

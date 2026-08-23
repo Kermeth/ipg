@@ -19,6 +19,10 @@ end with a plot checker validating it against canon; and the world advances off-
 
 ### Load-bearing constraints
 
+- **GBNF `{m,n}` repetition works on 1.119, and only `premise.go` uses it.** Verified with a
+  rule admitting exactly one string, because the failure mode is silent: an unsupported bound
+  would be a grammar KoboldCpp discards, leaving generation completely unconstrained. Worth
+  knowing before hand-rolling another length guard in Go.
 - **Grammars are compact — no whitespace rule — except the plot checker.** A permissive
   `ws ::= [ 	
 ]*` lets the model pretty-print, and every space is a generated token: removing
@@ -64,52 +68,22 @@ end with a plot checker validating it against canon; and the world advances off-
   and an unreachable model must not quietly empty the cast. `agents.ProposedName` is the only
   thing between free text and a permanent row — it strips articles so "the bandit" and
   "Bandit" are one character, and refuses descriptions, placeholders and non-names.
-- **The wound ladder REPLACES rather than stacks, and the reason is the dice.** `grazed →
-  wounded → badly-wounded → down`, all until-healed, with `rules.Advance` returning the remove
-  and the add together so an add without the remove cannot become a stack. Target tags invert,
-  so a stacking ladder would hand the attacker +1, +2, +3 as the enemy weakens — and on a 2d6
-  curve a +3 is not a modifier but an answer, so the first solid hit would decide the fight.
-  The cost, stated plainly: a `badly-wounded` bandit is exactly as easy to hit as a `grazed`
-  one, and the track is narrative depth plus a countdown rather than escalating advantage.
-  Nothing in the engine forbids stacking, so this is a dice-curve judgement, not a constraint;
-  `bleeding` is the separate consequence for anyone who wants escalation. `Rung` reads the
-  WORST rung present, because a hand edit or a chronicler pass could leave two and reading the
-  lighter one would let a `down` enemy keep fighting.
-- **Enemies never get a model call.** Four enemies at five seconds each is twenty seconds of
-  spinner between the player's turns, so `internal/rules/tactics.go` decides every enemy action
-  — pure, deterministic, seeded from `(seed, turn, index)` so a fight replays identically — and
-  ONE Narrator call describes the round. The policy is ordered and that order is the whole of
-  it: down → skip; badly wounded and not pressing → withdraw; someone in reach → attack;
-  otherwise close one zone, which **costs the action**, because without that zones are
-  decoration. `rng` breaks ties only, never whether something happens. Each attack is an
-  ordinary `rules.Resolve` with the NPC as actor, so a fight uses the same dice and the same
-  inversion rule as everything else. The round reaches the Narrator through
-  `agents.RoundBlock`, which says twice that it has already happened: a model handed a list of
-  outcomes re-adjudicates them, and softening a hit into a near miss is the commonest way a
-  narrated fight stops matching the board the player is looking at.
-- **A fight has no round column and no hit points.** One player input is one round is one
-  campaign turn is one exchange, and `turn_counter` already counts it — a second clock would
-  drift from the one tag lifetimes are measured against. Wound tracks are ladder tags on the
-  character, so they survive the fight, show on the sheet, heal by the ordinary path and cost
-  no storage; a fight-shaped second idea of how hurt somebody is would disagree with the first
-  the moment anyone was hurt outside one. Zones are an ordered list and range is index
-  distance — no grid, since this frontend has no libraries by design — and initiative is
-  before-or-after the player, because with a batched enemy round nothing finer can be honoured.
-- **`ExpireExchange` has a second caller now, and it had to.** It was called only from
-  `resolveCheck`, so a fight round that routed to `npc_talk` or `narrate` expired nothing and a
-  `braced` earned three rounds ago was still on the roll — precisely the bug this file records
-  as fixed, coming back through a door the fix did not cover. While a fight is open, `Submit`
-  ends the exchange every turn whatever the router said.
-- **A fight is opened by the player, never by the router.** `internal/agents/skirmish.go` runs
-  ONCE per fight and never per round, laying out zones and who stands where. It is triggered
-  emergently but **confirmed**: the prose describes violence, the screen offers the affordance,
-  the player accepts, and only then does the call run — a fight is a mode change and a router
-  misfire must never drop somebody into one. Unknown handles are DROPPED rather than becoming
-  walk-ons (everywhere else an unknown name is a character the story introduced; here it would
-  be an enemy nobody described, appearing as the fight opens), zones and stances default, and
-  a layout with no enemies is refused outright because it would open, never resolve, and hold
-  the campaign's one fight slot. The board panel is an editable review, which is what makes
-  that call optional rather than required.
+- **A fight is prose and a skill check, and the machinery that made it a mode is gone.** For
+  several milestones violence had a board behind it: `internal/store/fight.go` held zones and
+  who stood in them, `internal/rules/tactics.go` chose every enemy's action from an ordered
+  policy so four foes cost no model calls, `internal/agents/skirmish.go` laid the thing out
+  once, and `agents.RoundBlock` handed the Narrator the results with a stated exemption from
+  `castRule`. It worked. It was removed anyway, because what the model is good at — that this
+  guard hesitates, that one runs, that somebody swings early out of fear — was precisely the
+  part Go had taken over, and entering a fight was a mode change with a button on it. Migration
+  020 drops both tables; `rules.Advance`, `Rung` and `IsDown` went with them, fights having been
+  their only caller. **Nothing else moved, which is the argument that it was separable**: a
+  wound is a tag on a character, so `grazed` and `badly-wounded` are still conditions the
+  referee can apply, still show on the sheet and still heal the ordinary way; an enemy was
+  always an ordinary character row; and `rules.Resolve` resolved an attack exactly as it
+  resolves picking a lock. What IS lost is the no-stack rule — nothing now stops a referee
+  putting `grazed` and `wounded` on the same person, and because target tags invert, an enemy
+  hit three times gets steadily easier to hit. That was a deliberate trade, not an oversight.
 - **Objectives reach the prose agents and never the referee.** `## What <Name> is working on`
   goes to the Narrator and the Opening as WANTS rather than instructions, with the closing line
   saying to put the world in the way of them — handed a bare list a model reports it back, the
@@ -217,9 +191,16 @@ end with a plot checker validating it against canon; and the world advances off-
   not at the end of the input — `{"a":1,"b":[` opens a bracket the usable text has no room
   for. It repairs truncation and nothing else: garbage comes back unchanged so the unmarshal
   after it fails exactly as it would have, because a repair that invented valid JSON out of
-  nonsense would be far worse than a clean failure. **Still unmeasured**: the plan requires
-  `endscene_live_test.go` timed before and after, and `items` is the array to drop if it
-  regresses, being the one system with a good manual path.
+  nonsense would be far worse than a clean failure. **Measured, and they stay.** On a 26B Q4,
+  `TestLiveChroniclerArrayCost` freezes the pre-arrays prompt, grammar and 700-token cap beside
+  the current ones and runs both three times: **10.1s → 12.4s, +2.2s, +22%**, with the title
+  and the summary surviving every run. The whole scene close is **17.9s** for the eight-turn
+  fixture in `endscene_live_test.go`, against the ~15s this file recorded before. `items` was
+  the array to drop if it regressed, and +22% for three systems that cost no extra call does
+  not buy dropping it. Freezing BOTH halves of the "before" is what makes the number mean
+  anything: driven by the current prompt, which asks for keys it cannot emit, the old grammar
+  pads the keys it does have until it hits the cap — 35s and 2360 characters against 12s and
+  830 — which measures the cost of a prompt/grammar mismatch and not the cost of the arrays.
 - **A nudge is applied and a close is proposed, and the asymmetry is the point.** An objective
   `move` of ±1 lands immediately through `UpdateObjective` with `MovedByChronicler`, because it
   is one clamped rung, it is logged in `objective_log` beside what was proposed, and it is
@@ -233,6 +214,18 @@ end with a plot checker validating it against canon; and the world advances off-
   promoted by editing it, exactly as a walk-on is. `ProposalService.Accept` writes the real row
   FIRST and resolves the proposal second, so a refused write leaves the suggestion in the
   review rather than consuming it.
+- **Neither the referee nor the chronicler is shown canon, and the two reasons are different
+  sizes.** Both had a `Canon` field that was declared, rendered by the prompt, and never set by
+  `sessionservice.go` for thirteen milestones; both are now deleted, with a negative assertion
+  in each agent's prompt test so they cannot come back by accident. For the **skill check** it
+  is redundancy: an authored world rule carries a rider, `ActiveRiders` feeds `rules.Resolve`,
+  and the modifier applies whether or not any agent has read the sentence behind it — so the
+  block would be 600 tokens restating an enforced rule on the shortest prompt in the app. For
+  the **chronicler** it would be actively harmful. It records what HAPPENED and the plot
+  checker then weighs those facts against canon; a chronicler that can see canon while it
+  writes will conform the scene to it, and the contradiction the checker exists to find is
+  laundered before the checker ever runs. Canon reaches that pass afterwards, through
+  `checkCanon`, or not at all.
 - **The skill check is offered the CAST, not the tag owners.** `resolveCheck` once built its
   list of possible targets by grouping `AllActiveTags` by owner, so an NPC with no tags yet
   never appeared — and `resolveOps` drops any op owned by `target` when there is no target.
@@ -288,6 +281,42 @@ end with a plot checker validating it against canon; and the world advances off-
   disposition MOVES IN PLAY — the chronicler proposes a delta at every scene end — and a few
   warm scenes becoming a permanent +3 on every roll would be an answer rather than a modifier.
   `rules.Band3` is the fold, and it is deliberately dead between -1 and 1.
+- **An NPC can be the one attempting something, and nothing could heal anybody until it was.**
+  The reported symptom was a healer who never rolled: the player asked her to tend a wound, she
+  answered in prose that she would, and `wounded` stayed on him for twenty-eight turns and two
+  scenes while the fiction described him mending. THREE independent things had to be true for
+  that, and each was invisible behind the other two.
+  (1) The **referee could only ever ADD**. The `op` rule had no op kind in it and `normalizeOps`
+  hardcoded `OpAdd` with a comment saying so, while `store.ApplyEffects`, `resolveOps` and the
+  loremaster's rider grammar had all supported removal the whole time. `wounded` is
+  until-healed, which `ExpiresAt` never clears, so the only path that could lift one was the
+  character sheet's manual button. Healing, curing, calming and sobering were structurally
+  impossible in play — not rare, impossible.
+  (2) The **actor was hardcoded to the player**. `rules.Resolve` has always taken participants
+  either way round (the removed tactics code resolved every enemy attack with the NPC as actor)
+  and nothing in the turn loop ever built one, so the best roll constructible for "she tends my
+  wound" was the player tending it himself.
+  (3) The **router sent it to dialogue**, because the player had spoken.
+  All three are fixed: `CheckPlan.Actor` names who is attempting it (a handle, defaulting to the
+  player, resolved by the same function that resolves the target — the player answers to
+  `actor`, which is the handle `owner` already uses); `op` is in the grammar with `opkind ::=
+  "add" | "remove"`; and the router routes a REQUEST for something to be done to the referee.
+  `rules.KindMend` is the kind, so a rider can gate on healing at all. Measured 3/3 on a real
+  model: `kind=mend`, the healer named as actor, `remove wounded` on the success bands — and
+  end to end she now fails sometimes, which is the point.
+- **A miss may take an advantage away and never a penalty, and that is enforced in Go.** Asked
+  to fill in all three bands for a heal, a real model put `remove wounded` on the MISS band in
+  two runs out of three — a roll that cannot be failed, which makes the dice decoration.
+  `dropRelief` drops a removal on the miss band when the CATALOG says the slug is negative;
+  removing a positive one survives, because a snapped lockpick is a real cost of missing. The
+  prompt says it as well, and the prompt is a request.
+- **A mend does NOT invert the target's tags, and it is the one exception.** Inversion reads the
+  target from the actor's point of view and assumes the two are opposed. A patient is not an
+  obstacle: measured on the first live NPC heal, `2d6=6 +wounded +badly-wounded = 8` — a healer
+  given +2 for how badly hurt the person in front of her was, and since a mend is only ever
+  attempted on somebody with something wrong with them, that was every heal rather than an edge
+  case. `rules.Resolve` keys the sign on `req.Kind`, because the kind is exactly the question of
+  whether this is being done TO somebody or FOR them, and the referee already answers it.
 - **A target's tags invert.** They are read from the actor's point of view, so `wounded(-1)`
   on a bandit gives the attacker **+1** and `armoured(+1)` gives **-1**. This is the single
   least obvious rule in the engine; see `TestTargetTagsInvert`.
@@ -297,6 +326,15 @@ end with a plot checker validating it against canon; and the world advances off-
   bonus earned three turns earlier was still being added to the roll. `resolveCheck` now calls
   `ExpireExchange` after applying effects, filtered to `created_turn < turn` so a tag is not
   retired by the very check that created it.
+- **A request is a check, even though the player spoke.** Asking somebody present to DO
+  something whose outcome is in doubt — tend a wound, mend a blade, force a door — routes to
+  `skill_check` rather than `npc_talk`, and the caveat is repeated INSIDE the `npc_talk`
+  paragraph because that is the rule it competes with. Asking ABOUT a thing is still dialogue:
+  "can you close this wound?" checks, "how did you learn to heal?" talks. Measured 18/18 on the
+  reported line and with no regression across the existing cases over two full passes. A check
+  turn is narrated by the Narrator, so the NPC's no-roll rule is untouched — the Director's
+  existing `mayVoice` path is what gives them a line afterwards, and the alternation that
+  produces is easy to misread as a routing failure.
 - **Routing is measured, not reasoned about.** `router_live_test.go` holds real player lines,
   including the ones that misrouted, and runs each three times. Distinguishing an action from
   the ANNOUNCEMENT of one is the hard part: "I hold my sword tight" plus "I'm ready to fight"
@@ -360,6 +398,30 @@ end with a plot checker validating it against canon; and the world advances off-
   (`turns.move`) because the pacing rule reads it back and because `Retry` reuses it verbatim,
   exactly as it reuses the roll. Failure of any kind falls back to a move derived from
   `(seed, turn)` — an unreachable model must not make a campaign unreplayable.
+- **The BAND reaches the Narrator as a sentence, because as a token nothing read it.** For
+  every milestone up to this one the whole of what the Narrator knew about a roll was
+  `rules.Readout` — `2d6=7  -disposition  = 6 -> MISS` — under the header "Resolved outcome to
+  describe". The band is the only part of that line which decides what happens in the beat, and
+  it sat as one word at the end of a sum, in the position a model skims. Measured with an attack
+  as the input and a grammar-constrained judge reading each paragraph back
+  (`internal/agents/outcome_live_test.go`): a MISS was narrated as a blow that wounded the
+  target in **16 of 20** beats. Not weighed against the fiction and lost — **not read**. The
+  reported symptom was a player swinging at a guard, the engine recording a failed attack that
+  cost the *attacker* a wound, and the prose describing a clean hit on the *defender*: both
+  halves inverted in one sentence. `agents.OutcomeBlock` renders the verdict in words above the
+  arithmetic, and `NarratorInput.Band` and `.Target` carry it — from `res.Detail` on a check and
+  from the stored `turns.roll` on a retry, never parsed back out of the readout. **3 of 20**
+  afterwards. This is the same defect this file already records three times: dispositions are
+  words because "-2" does not drive behaviour, faction standing is words, objective progress is
+  "nearly there" rather than 2. The roll was the last mechanical value still crossing to a prose
+  agent as a token. Three details are load-bearing and each was measured: the verdict LEADS and
+  the sum follows; a miss NAMES who was spared (`Bran is not hurt, moved or swayed by it` — every
+  residual failure was a paragraph where blood appeared and the sentence never settled whose it
+  was, and naming the target took it from 3/12 to 1/12); and the block moved to the END of the
+  prompt beside the aftermath, where a small model weights hardest. Attempts to sharpen PARTIAL
+  and FULL the same way made PARTIAL **worse** — pressing on "the price is the half that goes
+  missing" turned half successes into failures, 5/8 to 8/8 on the cost half — and were reverted.
+  The wording that is there is the wording that measured.
 - **The roll is told twice more: what it WAS and what it DID.** `turns.outcome` is
   `rules.Readout` — dice, modifiers, total, band — and for every milestone up to this one it was
   the only thing the Narrator got about a check. The consequences the referee pre-committed and
@@ -374,11 +436,11 @@ end with a plot checker validating it against canon; and the world advances off-
   resolved at the time, the `turns.speaker` argument, since the walk-on it names may be pruned
   before anyone reads it back; and it is rendered **last of the situation blocks**, because
   measured beside the readout one consequence of two was shown and the other dropped — a beat
-  has a move, a round and a roll competing for two to four sentences, and this is the block
-  describing something already committed to the database. The framing is `RoundBlock`'s ("already
-  written down", "without softening it") plus the scene opening's ban on naming game terms.
-  Fight rounds never had this gap: `applyMove` already says "hits Trancos and marks them:
-  wounded".
+  has a move and a roll competing for two to four sentences, and this is the block describing
+  something already committed to the database. The framing says twice that it has already
+  happened ("already written down", "without softening it") plus the scene opening's ban on
+  naming game terms. The same framing used to appear on the enemies' round block, for the
+  identical reason, and went out with it.
 - **`ApplyEffects` returns what LANDED, not what was proposed.** Adding an already-active tag is
   a no-op, so a referee answering `wounded` on three consecutive misses proposes three wounds and
   applies one — and a Narrator handed all three writes a fresh injury each time for somebody
@@ -396,9 +458,14 @@ end with a plot checker validating it against canon; and the world advances off-
   digest. State is still allowed and has to be — a scene where nobody may be described is a
   scene with nobody in it — so the line is drawn at **choice**: "the guard is still on the
   landing" is where somebody is, "the guard steps down to block the stair" is theirs to do.
-  Two exemptions, both load-bearing: the **fight round** (`RoundBlock` says so in the block
-  itself, because otherwise the round block and the rule are a flat contradiction and the model
-  resolves it by doing neither properly — deeds only, they still may not speak), and the
+  The rule stops at CHOICE rather than at action, and that boundary moved when fights were
+  removed. While a fight was a board, enemy actions arrived pre-decided and `RoundBlock` carried
+  its own exemption from this rule; with the board gone and the old wording ("never decide what
+  a named character **does**") left standing, nobody could make an attacked guard swing back —
+  the Narrator was forbidden and the guard's own turn is dialogue. So it now reads **wants,
+  feels, or sets out to do**, and explicitly permits answering what just happened, in the same
+  moment and **in deeds only**. Dialogue stays forbidden outright: two people's invented
+  dialogue in one narrated block is what produced the rule. The remaining exemption is the
   **scene opening**, which keeps `othersMaySpeak` because it has no responder behind it: one
   establishing beat over an empty transcript, raised before any turn loop exists to hand
   anybody a line. **The pressure block had to be re-aimed, not just de-voiced.** Rewritten to
@@ -415,8 +482,9 @@ end with a plot checker validating it against canon; and the world advances off-
   judgement about a sentence — the same split as `AllowedMoves`. `mayVoice` allows one only
   when the last reply in the scene was **not** an NPC turn (a cast that answers everything
   doubles every turn in the game, and speaking up stops meaning anything when it is not a
-  choice) and **never during a fight** (already the longest turn in the app, and the enemies
-  just acted through `rules.Resolve` rather than through anybody's voice). If the player wants
+  choice). There was a second rule suppressing answers during a fight, back when a fight was a
+  board the engine resolved a round of every turn; a fight turn is an ordinary turn now and
+  there is nothing left to except. If the player wants
   a conversation they address someone: `npc_talk` costs nothing extra. The *who* rides on the
   Director's existing call as a `speaker` field — it already has the pressures and the cast in
   front of it — and the field is **absent from the grammar** when nobody may answer, because a
@@ -453,6 +521,17 @@ end with a plot checker validating it against canon; and the world advances off-
   change. Both are written in the same breath from the same `Result`, so they cannot drift.
   `Detail` is deliberately not `Result`: effects, rejected ops and ignored slugs are the log's
   business, and putting the model's mistakes on screen is not showing the player the engine.
+- **The digest inspector is built from the same reads as the turn, and the one thing it cannot
+  reproduce is the query.** `CastService.member` used to build its digest from `ActiveTags`
+  with no episodes and no facts, while `npcInput` built the real one from `EffectiveTags` with
+  both — so the one screen whose whole promise is that it does not lie about what an NPC knows
+  showed a digest missing the memory half and every tag the character's gear granted them, and
+  an author looking for a memory that was there concluded memory was broken. It now makes the
+  same reads. It still cannot match exactly: on a turn, `FactsKnownBy` narrows the witnessed
+  set by FTS against the line the player just typed, and a roster has no such line, so the
+  inspector passes an empty query and shows the unfiltered pool that narrowing draws from.
+  `cast.digestHint` says that rather than claiming the text is exact. `CastMember.Tags` stays
+  the WRITTEN set, because it feeds the sheet and a granted tag has no row to clear.
 - **The rail and the prompt must agree about who is in the room.** `presentIn` answers "who is
   here" once — whoever spoke in this scene, plus whoever its prose named — and both
   `memory.Pressures` and `PlayView.Cast` are built from it. They take different amounts:
@@ -559,6 +638,37 @@ end with a plot checker validating it against canon; and the world advances off-
   bible would ride along on all of it to be thrown away. The `brief` stays what it is: one or two
   lines injected into every prompt. The notes reach a model on one button press and never during
   play.
+- **A campaign can be started from notes, and its grammar is where three separate empty-field
+  biases were found.** `internal/agents/premise.go` turns the two note boxes on the new-campaign
+  form into the four fields beside them — title, brief, character name, persona — in ONE call of
+  about 4.7s, proposed into the form itself, which is the review: nothing is written until the
+  author presses Create. `CampaignService` borrows settings and the queue for it and queues under
+  the **empty campaign id**, because there is no campaign yet; that queue serialises pre-creation
+  drafting against itself and its `TurnState` carries an empty id, which every play screen
+  already drops. On Create the notes are saved to `world_notes` and the player character's
+  `notes`, so the World tab's canon composer and the character sheet's "structure from notes"
+  open already loaded — without that the author retypes paragraphs that are visible on screen.
+  **Three things about the grammar, each measured, and none of them guessable:**
+  (1) `name` is generated **LAST**. Asked for first it came back `""` twelve times out of twelve
+  across two phrasings, two prompt orderings and both grammars — a title is a COMPRESSION of the
+  premise, and generated before the premise exists it has nothing to compress. Moved after
+  `brief`: three out of three. Key order in a grammar is generation order.
+  (2) The `""` alternative is the **cheapest continuation straight after a key**, which is the
+  empty-list bias this file already records for arrays, arriving one level down at a string. In a
+  two-key shape it ate whichever field came first, three out of three, both times the order
+  changed. `title` and `brief` therefore have no empty alternative at all — nobody writes a title
+  in their notes, and a campaign with any notes has a premise — while `character_name` and
+  `persona` keep theirs, because a form with no character notes must not acquire a character.
+  (3) Telling the model to leave a field empty makes it empty **everything**: six runs across two
+  phrasings and both orderings returned all four keys blank on a form with half its notes
+  present. No rewording survived, including putting the positive clause last. The fix was to
+  remove the keys — `premiseWorldOnlyGrammar` has no character keys in it — so the prompt never
+  has to mention emptiness, which is what actually mattered. Same discipline as `AllowedMoves`.
+  **This is the only grammar in the app using `{m,n}` repetition**, for length bounds, and it was
+  PROBED before being relied on: unbounded, the model wrote the same clause until the token cap
+  and produced a 1400-character "title". A grammar KoboldCpp cannot parse is discarded silently,
+  so an unsupported bound would have removed every constraint here at once rather than failing —
+  verified honoured against 1.119.
 - **Notes are composed into a card, and the notes themselves are not part of it.** A character
   is eight named fields because that is what the prompts rank and budget; nobody invents one
   that way. `internal/agents/composer.go` files a freeform sketch into all of them plus name,
@@ -702,12 +812,12 @@ implement Wails' optional `ServiceStartup(ctx, ServiceOptions) error` / `Service
 (see `pkg/application/services.go:98,118`): startup runs in registration order with a context
 live for the app's lifetime, shutdown in reverse.
 
-Thirteen are registered, in this order — and the order is load-bearing twice over:
+Twelve are registered, in this order — and the order is load-bearing twice over:
 
 | Service | File | Owns |
 |---|---|---|
 | SettingsService | `settingsservice.go` | the KoboldCpp endpoint, the shared `kobold.Client`, connection status |
-| CampaignService | `campaignservice.go` | creating, listing and opening campaigns |
+| CampaignService | `campaignservice.go` | creating, listing and opening campaigns, and drafting a new one from its notes |
 | CanonService | `canonservice.go`, `canoncompose.go` | world rules, factions, tenets, the budgeted canon block, and composing all three from a world's notes |
 | CastService | `castservice.go` | NPCs, their state, factions and the digest inspector |
 | CharacterService | `characterservice.go` | the player and NPC sheets, cards, traits, and the reader's propose-then-accept |
@@ -716,7 +826,6 @@ Thirteen are registered, in this order — and the order is load-bearing twice o
 | PlaceService | `placeservice.go`, `placecompose.go` | places, their conditions and links, travel, and composing a map from notes |
 | ItemService | `itemservice.go` | what characters carry, and what it grants them |
 | ObjectiveService | `objectiveservice.go` | what the player is working on, and the log of what moved it |
-| FightService | `fightservice.go` | opening, correcting and closing a fight; rounds resolve inside a turn |
 | ProposalService | `proposalservice.go` | the shared review: what an agent suggested, and what a player accepted |
 | SessionService | `sessionservice.go` | the turn loop, retry, scene end, the journal |
 
@@ -772,19 +881,19 @@ agent receives means changing this table.
 
 | Agent | Receives | Must NOT receive |
 |---|---|---|
-| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), **what the player is working on** (open objectives, progress as words, `agents.ObjectiveBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`), the resolved roll AND **what that roll changed** (`agents.AftermathBlock`, last of the situation blocks) | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit. It also may not WRITE any of them: no dialogue for anyone and no deciding what a named character does — see `castRule`, and the fight round's stated exemption |
+| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), **what the player is working on** (open objectives, progress as words, `agents.ObjectiveBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`), the roll's **verdict in words** and who it was aimed at (`agents.OutcomeBlock`) AND **what that roll changed** (`agents.AftermathBlock`) — those two last, in that order | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit. It also may not WRITE any of them: no dialogue for anyone ever, and no deciding what a named character **wants, feels or sets out to do** — see `castRule`. It MAY write how somebody answers what just happened, in deeds; that half opened up when fights stopped supplying enemy actions |
 | Opening | the same, plus the closed scene's summary and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room | the same three — but it KEEPS the licence to write other people's dialogue (`othersMaySpeak`), being the one prose beat with no responder behind it |
 | NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns, plus **the beat they are answering into** when the Narrator just wrote one (`Happening`, in the system prompt: the transcript is a strict alternation ending in the player's line, so a second assistant message would leave the request ending on an assistant turn) and **the Director's move as a gloss** when it was a voiced one (`Beat`) | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did |
-| Skill check | the actor's name and tags **as slugs**, the others present as short handles (`t1`) with their tags, the condition vocabulary, and the room's conditions **as slugs**, labelled as already counted | store ids, personas, digests, any **trait** slug — see the catalog split — a place's NAME or description (a referee offered a building will target it), and **the player's objectives**: a referee that knows the roll matters will decide it succeeds |
-| Chronicler | the scene's transcript, the cast's names **as a whitelist**, the places already known by name, and the open objectives as handles (`o1`) with their progress in words | anything else; every entity it names is checked against that list, and every handle against that list |
+| Skill check | the PLAYER's name and tags **as slugs** under the handle `actor` — they are the default actor and now also a possible target — the others present as short handles (`t1`) with their tags, the condition vocabulary, and the room's conditions **as slugs**, labelled as already counted | store ids, personas, digests, any **trait** slug — see the catalog split — a place's NAME or description (a referee offered a building will target it), **the player's objectives** (a referee that knows the roll matters will decide it succeeds), and **canon** |
+| Chronicler | the scene's transcript, the cast's names **as a whitelist**, the places already known by name, and the open objectives as handles (`o1`) with their progress in words | anything else, **canon most of all**; every entity it names is checked against that list, and every handle against that list |
 | Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
 | Reader | one card rendered at `ReaderBudget`, the traits already held, the **trait** vocabulary | the condition vocabulary, which would invite a permanent `wounded` |
 | Cartographer | the map's freeform notes (capped at `store.MaxPlaceNotes`), the campaign name and brief, the places already on the map by name, and the PLACE condition catalog | the condition and trait catalogs — this is the third catalog precisely so a room cannot be `wounded`, carrying an until-healed tag no healing path reaches; and anything from play |
 | Loremaster | the world's freeform notes (capped at `store.MaxWorldNotes`), the campaign name and brief, the canon already written, and the condition + trait slugs a rider may name | the transcript, the cast, and anything from play — it reads an authored document, not a game in progress. Its closed vocabularies are in the GRAMMAR rather than only the prompt |
+| Premiser | the new-campaign form's two note boxes, labelled separately, and the narrative language | anything else — there is no campaign yet. It runs BEFORE any row exists, which is also why it queues under the empty campaign id rather than a real one |
 | Composer | the author's freeform notes (capped at `store.MaxNotes`, and an import's own prose arrives as exactly that) and the name the editor already has | the current card — handed it, a model refines and echoes rather than files; the trait vocabulary, which is the reader's pass and not this one; and anything from play |
 | Tick | one entity's goals and description, plus what was already tried | the player: `tickTargets` filters `kind='npc'`, pinned by a test |
 | Router | the player's line and the names present | everything else; it answers one word |
-| Skirmish | where the fight is, the player's name, everyone present as handles with their tags, and the last few lines of transcript | anything else — it lays out a fight once and never resolves one; every round after it is decided in Go |
 | Director | the allowed moves with their glosses, who is present, what they want, the roll's band and readout, the last few beats, and — only when `mayVoice` allowed it — the question of **who answers out loud** | the moves Go did not allow — they are absent from both the prompt and the grammar, as is the speaker field itself when nobody may answer; and the transcript beyond a few turns: it chooses a beat, it does not write one |
 
 Three of those rows are load-bearing rather than tidy: the Narrator's withholdings, the skill
@@ -843,19 +952,18 @@ Vite handles that side; only `*.go`, `*.js`, `*.ts` outside `frontend/` trigger 
 Real, currently true, and deliberately left. Delete an entry when it is fixed rather than
 letting this become folklore.
 
-- **`SkillCheckInput.Canon` and `ChronicleInput.Canon` are declared and never set.** The referee
-  decides consequences with no knowledge of the world's laws, and the chronicler validates
-  against an empty block. Arguably correct rather than broken: canon already reaches the roll
-  *mechanically* through riders (`ActiveRiders` → `rules.Resolve`), so this would be prose on
-  top of a rule already enforced. Setting it changes two agent prompts and needs the live tests
-  running.
+- **A miss still reads as a hit about one beat in seven.** `OutcomeBlock` took it from 16 of 20
+  to 3 of 20 and the wording is at the end of what prompt changes buy: sharpening it further made
+  PARTIAL worse, and one of three misses in an end-to-end run still had a blade going into the
+  target's forearm on a turn where the engine recorded no harm at all. The measurement is noisy
+  at n=8 (1/12 and 2/8 on identical prompts), so treat ~15% as the figure and re-measure with
+  `IPG_BAND_RUNS` before believing any single run. What is left is structural rather than verbal:
+  a validation pass that re-narrated a beat contradicting the roll would cost a second generation
+  on the most common turn in the game, which is the trade nobody has taken yet.
 - **Nothing checks the total prompt against `Info.MaxContext`.** `CanonBudget` 600 and
   `memory.DefaultBudget` 700 are compile-time constants unrelated to what the server reports,
   and `HistoryTurns` and the summary count are limited by number, not by tokens. The estimator
   errs high, so the drift is in the safe direction, but nothing measures the sum.
-- **`cast.digestHint` overstates itself.** It says "Exactly the text this character receives",
-  but `CastService.member` passes no episodes or facts where `npcInput` does, so the inspector
-  shows the static half.
 - The app icon (`build/appicon.png`) is still the Wails logo.
 
 ## Gotchas
@@ -901,16 +1009,19 @@ letting this become folklore.
   ~6s planning the check, ~5s narration) and plain narration ~5s. The plan's 3–8s estimate was
   optimistic. Generation is the whole cost — prompts run under 100 tokens — so output size is
   the only lever. The Director adds one more call to every NARRATED turn (not to dialogue
-  turns): expected to cost about what routing does, since it is the same shape — 48 tokens,
-  one grammar-constrained line — but that is an estimate until `director_live_test.go` has
-  been run against a real server, and it asserts a 6s ceiling rather than a measured figure.
-  A narrated beat somebody **answers** costs a second prose generation on top — ~5s, the same
-  shape as an `npc_talk` — so such a turn runs ~10s and a check that is answered ~17s. That is
-  what `mayVoice` exists to ration: never twice running, never during a fight. **Unmeasured**:
-  no live test times the two-generation turn, and how often the Director names somebody once it
-  is allowed to is exactly the number that decides whether the ceiling is 10s or 7s on average.
-- A scene-end pass is ~15s end to end for an eight-turn scene: chronicle, plot check, then the
-  Narrator's opening beat for the next scene. It runs on the same queue as turns, so it cannot
+  turns), and it costs about what routing does exactly as predicted: **~1.2s warm**, ~2.0s on
+  the first call of a run (`director_live_test.go`, which asserts a 6s ceiling rather than the
+  measured figure). The two-generation turn is now measured too, by
+  `TestLiveNarratedTurnCost`: **somebody answered 2 of 6 narrated turns**, an answered turn ran
+  **~12.1s** and a narration-only turn **~8.5s**, for an overall mean of **~9.7s**. So the
+  ceiling question this file used to leave open lands nearer 10s than 7s. Two of the three
+  guesses behind it were close and one was not: the NPC's second generation is ~3.6s rather
+  than the ~5s guessed, and plain narration is no longer the ~5s recorded above — the beat now
+  carries place, objectives, pressures and aftermath blocks. `mayVoice` is what rations it:
+  never twice running.
+- A scene-end pass is **~18s** end to end for an eight-turn scene: chronicle, plot check, then
+  the Narrator's opening beat for the next scene. (~15s before the chronicler grew its three
+  proposal arrays; `endscene_live_test.go` now times it and fails past 45s.) It runs on the same queue as turns, so it cannot
   overlap play, and every stage is best-effort: a scene must always be closable even with no
   model reachable.
 - Turns store the speaker's name, not just a role. A transcript outlives its session, so

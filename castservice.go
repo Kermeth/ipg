@@ -18,7 +18,11 @@ type CastMember struct {
 	Tags      []rules.Tag     `json:"tags"`
 	FactionID string          `json:"factionId"`
 	Rank      string          `json:"rank"`
-	// Digest is exactly what this NPC will be handed when they next speak.
+	// Digest is what this NPC will be handed when they next speak, assembled by the same
+	// memory.Build over the same reads as npcInput — effective tags, episodes, witnessed
+	// facts. It is not identical, and cannot be: on a turn the facts are narrowed by FTS
+	// against the player's line, and there is no line here, so this shows the unfiltered
+	// pool that narrowing draws from.
 	//
 	// Surfaced deliberately: it is the fastest way to tell whether memory is actually
 	// working, rather than inferring it from dialogue that might just be a good guess.
@@ -103,7 +107,15 @@ func (s *CastService) member(ctx context.Context, campaignID, playerName string,
 	if err != nil {
 		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
+	// Two lists, deliberately. `tags` is what is WRITTEN on this NPC and is what the sheet
+	// renders, because a granted tag has no row to clear and a "clear this condition" button
+	// beside one offers an action that cannot work. The digest gets the EFFECTIVE set, gear
+	// included, because that is what npcInput hands them when they speak.
 	tags, err := s.st.ActiveTags(ctx, campaignID, npc.ID)
+	if err != nil {
+		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	effective, err := s.st.EffectiveTags(ctx, campaignID, npc.ID)
 	if err != nil {
 		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
@@ -137,6 +149,28 @@ func (s *CastService) member(ctx context.Context, campaignID, playerName string,
 		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
+	// What this NPC personally remembers, and what they witnessed — the same two reads
+	// npcInput makes, with the same witness scoping, so the inspector shows the memory half
+	// of the digest rather than only the static half. The one thing it cannot reproduce is
+	// the retrieval QUERY: during play, facts are narrowed by FTS against the line the player
+	// just typed, and there is no such line here. Passing "" drops the MATCH clause, so what
+	// is shown is the same witnessed set ranked the same way, unfiltered — the pool the turn
+	// draws from. cast.digestHint says so; it used to claim this was exact.
+	//
+	// Best-effort, exactly as on the turn path: a storage hiccup costs the inspector its
+	// memory section, not the roster.
+	episodes, _ := s.st.EpisodesFor(ctx, campaignID, npc.ID, 5)
+	facts, _ := s.st.FactsKnownBy(ctx, campaignID, npc.ID, "", 5)
+
+	me := make([]memory.Episode, 0, len(episodes))
+	for _, e := range episodes {
+		me = append(me, memory.Episode{Text: e.Text, Salience: e.Salience, Turn: e.CreatedTurn})
+	}
+	mfacts := make([]memory.Fact, 0, len(facts))
+	for _, f := range facts {
+		mfacts = append(mfacts, memory.Fact{Text: f.Text, Salience: f.Salience, Turn: f.CreatedTurn})
+	}
+
 	digest, err := memory.Build(memory.DigestInput{
 		Name: npc.Name, Persona: npc.Persona, Voice: npc.Voice,
 		Card:         memoryCard(card),
@@ -144,7 +178,8 @@ func (s *CastService) member(ctx context.Context, campaignID, playerName string,
 		LongTermGoal: state.LongTermGoal, ShortTermGoal: state.ShortTermGoal,
 		GoalStatus: state.GoalStatus, NextStep: state.NextStep,
 		Disposition: state.Disposition, DispositionReason: state.DispositionReason,
-		Tags: tags, Factions: mf, CurrentTurn: c.TurnCounter,
+		Tags: effective, Factions: mf, Episodes: me, Facts: mfacts,
+		CurrentTurn: c.TurnCounter,
 	}, memory.DefaultBudget, nil)
 	if err != nil {
 		return CastMember{}, apperr.Wrap(apperr.CodeInternal, err)

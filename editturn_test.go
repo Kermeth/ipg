@@ -20,7 +20,7 @@ func aTurnToFix(t *testing.T) (*SessionService, *store.Store, context.Context, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	detail := rules.Describe(rules.KindAttack, "the bandit", rules.Result{
+	detail := rules.Describe(rules.KindAttack, "", "the bandit", rules.Result{
 		Outcome: rules.Outcome{Dice: [2]int{4, 3}, Total: 8, Band: rules.Partial},
 	})
 	turn, err := st.AppendTurn(ctx, store.TurnDraft{

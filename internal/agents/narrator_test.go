@@ -117,17 +117,59 @@ func TestEmptySectionsAreOmitted(t *testing.T) {
 }
 
 // From M5 the Narrator is handed an already-resolved roll and must describe it rather than
-// invent one.
+// invent one. The arithmetic still travels; what changed is that the VERDICT now travels
+// beside it in words, because measured against a real model the arithmetic alone was not read
+// — a MISS came back narrated as a landed hit three times in four.
 func TestResolvedOutcomeIsIncludedWhenPresent(t *testing.T) {
 	in := sampleInput()
-	in.Outcome = "2d6=8 +sword-training = 9 -> PARTIAL. The bandit gains wounded."
+	in.Outcome = "2d6=8 +sword-training = 9 -> PARTIAL"
+	in.Band = "PARTIAL"
 
 	sys := NewNarrator(nil).systemPrompt(in)
-	if !strings.Contains(sys, "PARTIAL") || !strings.Contains(sys, "## Resolved outcome to describe") {
-		t.Errorf("outcome not carried into the prompt:\n%s", sys)
+	if !strings.Contains(sys, "2d6=8 +sword-training = 9") {
+		t.Errorf("the arithmetic was not carried into the prompt:\n%s", sys)
 	}
-	if !strings.Contains(sys, "Never invent dice results") {
-		t.Error("the prompt must forbid inventing dice")
+	if !strings.Contains(sys, "## What the dice already decided") {
+		t.Errorf("the outcome section is missing:\n%s", sys)
+	}
+	// The band as a sentence, not as a token at the end of a sum.
+	if !strings.Contains(sys, "HALF worked") {
+		t.Errorf("the band did not reach the prompt in words:\n%s", sys)
+	}
+	if !strings.Contains(sys, "already been decided for you") {
+		t.Error("the prompt must forbid deciding the outcome")
+	}
+}
+
+// A roll with no band — every turn recorded before OutcomeBlock existed, read back by Retry
+// out of a pre-migration-010 row with no stored Detail — degrades to the arithmetic alone
+// rather than to an empty section or a sentence about nothing.
+func TestAnUnknownBandFallsBackToTheArithmetic(t *testing.T) {
+	got := OutcomeBlock("", "2d6=8 = 8 -> PARTIAL", "Aria", "the bandit")
+	if got != "2d6=8 = 8 -> PARTIAL" {
+		t.Errorf("OutcomeBlock with no band = %q", got)
+	}
+	if OutcomeBlock("", "", "Aria", "") != "" {
+		t.Error("an empty roll produced a section")
+	}
+}
+
+// A miss names who did NOT take anything, when there is somebody to name. Every failure left
+// at twelve runs was a paragraph where blood appeared and the sentence never settled whose it
+// was, so the target's name is what closes it.
+func TestAMissNamesWhoWasSpared(t *testing.T) {
+	withTarget := OutcomeBlock("MISS", "2d6=5 = 5 -> MISS", "Aria", "the bandit")
+	if !strings.Contains(withTarget, "the bandit is not hurt, moved or swayed") {
+		t.Errorf("the miss did not spare the target by name:\n%s", withTarget)
+	}
+	// An action on nobody in particular — forcing a door — has no one to spare, and must not
+	// acquire a dangling sentence about it.
+	alone := OutcomeBlock("MISS", "2d6=5 = 5 -> MISS", "Aria", "")
+	if strings.Contains(alone, "is not hurt") {
+		t.Errorf("an action on nobody named somebody:\n%s", alone)
+	}
+	if !strings.Contains(alone, "did NOT work") {
+		t.Errorf("the verdict was lost with the target:\n%s", alone)
 	}
 }
 

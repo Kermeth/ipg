@@ -109,7 +109,6 @@ func TestConsequencesMapsToTheEngine(t *testing.T) {
 
 func TestSkillCheckPromptCarriesSceneAndVocabulary(t *testing.T) {
 	sys := (&SkillCheck{}).systemPrompt(SkillCheckInput{
-		Canon:     "- [law] Magic is chaotic",
 		ActorName: "Aria",
 		ActorTags: []rules.Tag{{Slug: "sword-training", Polarity: 1}},
 		Scene: []SceneEntity{
@@ -119,7 +118,7 @@ func TestSkillCheckPromptCarriesSceneAndVocabulary(t *testing.T) {
 	})
 
 	for _, want := range []string{
-		"Magic is chaotic", "Aria", "sword-training(+1)", "guarded(+1)",
+		"Aria", "sword-training(+1)", "guarded(+1)",
 		"wounded, exposed", "do NOT", // the pre-commitment instruction
 		// The model is shown a name and a short handle, never a store id: it has no reason to
 		// reproduce hex accurately, and the grammar once could not even emit the underscore.
@@ -128,6 +127,15 @@ func TestSkillCheckPromptCarriesSceneAndVocabulary(t *testing.T) {
 		if !strings.Contains(sys, want) {
 			t.Errorf("prompt missing %q:\n%s", want, sys)
 		}
+	}
+
+	// And not the world. Canon reaches the roll mechanically — a world rule carries a rider,
+	// ActiveRiders feeds rules.Resolve — so the block here would be 600 tokens restating a
+	// modifier the engine has already applied, on the shortest prompt in the app. A declared
+	// and never-set Canon field argued otherwise for thirteen milestones; this is what stops
+	// it coming back.
+	if strings.Contains(sys, "## World") {
+		t.Errorf("the referee was handed canon:\n%s", sys)
 	}
 }
 
@@ -154,7 +162,7 @@ func TestResolveTargetAcceptsHandleNameOrID(t *testing.T) {
 		"the innkeeper": "",
 		"t3":            "",
 	} {
-		if got := resolveTarget(answer, scene); got != want {
+		if got := resolveTarget(answer, scene, "chr_pc", "Aria"); got != want {
 			t.Errorf("resolveTarget(%q) = %q, want %q", answer, got, want)
 		}
 	}
@@ -252,5 +260,155 @@ func TestTheRefereeIsNeverToldWhatIsAtStake(t *testing.T) {
 	// And there is no field to put one in, which is the half that survives a refactor.
 	if strings.Contains(prompt, "What Kess is working on") {
 		t.Error("objectives reached the skill check")
+	}
+}
+
+// A consequence can now TAKE A CONDITION AWAY, and until it could, nothing in the game could.
+//
+// The grammar had no op field at all and normalizeOps forced every op to "add", with a comment
+// saying so. `wounded` is until-healed, which ExpiresAt never clears, so the only way to lift
+// one was the character sheet's manual button: a real campaign carried it for twenty-eight
+// turns and two scenes of healing prose while the referee had no way to say what everyone
+// could see.
+func TestAReferecanRemoveACondition(t *testing.T) {
+	raw := `{"kind":"mend","actor":"t1","target":"actor","actor_tags":[],"target_tags":["wounded"],
+	 "on_miss":[{"op":"add","owner":"target","slug":"bleeding","polarity":-1}],
+	 "on_partial":[{"op":"remove","owner":"target","slug":"wounded","polarity":-1}],
+	 "on_full":[{"op":"remove","owner":"target","slug":"wounded","polarity":-1}]}`
+
+	plan, err := parsePlan(raw, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Kind != rules.KindMend {
+		t.Errorf("kind = %q, want mend", plan.Kind)
+	}
+	if len(plan.OnFull) != 1 || plan.OnFull[0].Op != rules.OpRemove || plan.OnFull[0].Slug != "wounded" {
+		t.Fatalf("the removal did not survive parsing: %+v", plan.OnFull)
+	}
+	// A removal needs only a slug and an owner — polarity and scope belong to the tag being
+	// created, and there is none.
+	if !plan.OnFull[0].Valid() {
+		t.Error("a well-formed removal was rejected as invalid")
+	}
+	// And the other bands still add, because a failed mend should cost something.
+	if len(plan.OnMiss) != 1 || plan.OnMiss[0].Op != rules.OpAdd {
+		t.Errorf("the miss band lost its addition: %+v", plan.OnMiss)
+	}
+}
+
+// Anything that is not one of the two known ops becomes an add.
+//
+// Not because the grammar allows it — it offers exactly two — but because a grammar KoboldCpp
+// cannot parse is discarded silently and generation then runs unconstrained. Of the two
+// possible defaults, only one cannot erase somebody's condition by accident.
+func TestAnUnknownOpDefaultsToAdding(t *testing.T) {
+	raw := `{"kind":"other","actor":"","target":"","actor_tags":[],"target_tags":[],
+	 "on_miss":[{"op":"","owner":"actor","slug":"exposed","polarity":-1},
+	            {"op":"destroy","owner":"actor","slug":"winded","polarity":-1}],
+	 "on_partial":[],"on_full":[]}`
+
+	plan, err := parsePlan(raw, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.OnMiss) != 2 {
+		t.Fatalf("ops were dropped: %+v", plan.OnMiss)
+	}
+	for _, op := range plan.OnMiss {
+		if op.Op != rules.OpAdd {
+			t.Errorf("%q did not fall back to add", op.Slug)
+		}
+	}
+}
+
+// The player is a possible TARGET now, which they never were while they were the only possible
+// actor. They answer to the same handle "owner" uses, and to their own name.
+func TestThePlayerResolvesAsAnEntity(t *testing.T) {
+	scene := []SceneEntity{{ID: "chr_aaa", Name: "Seraphina"}}
+	for answer, want := range map[string]string{
+		"actor":     "chr_pc",
+		"Actor":     "chr_pc",
+		"Trancos":   "chr_pc",
+		"chr_pc":    "chr_pc",
+		"t1":        "chr_aaa",
+		"Seraphina": "chr_aaa",
+		"":          "",
+	} {
+		if got := resolveTarget(answer, scene, "chr_pc", "Trancos"); got != want {
+			t.Errorf("resolveTarget(%q) = %q, want %q", answer, got, want)
+		}
+	}
+}
+
+// The referee's grammar has to be able to say all of it: who acted, and that something was
+// taken away. A silently discarded grammar is the failure this codebase documents most, so the
+// shape is pinned rather than trusted.
+func TestTheGrammarCanNameAnActorAndRemoveATag(t *testing.T) {
+	g := SkillCheckGrammar
+	for _, want := range []string{
+		`\"actor\":`, // who is attempting it
+		`\"op\":`,    // add or remove
+		`opkind ::= "\"add\"" | "\"remove\""`,
+		`"\"mend\""`, // the kind a heal classifies as
+	} {
+		if !strings.Contains(g, want) {
+			t.Errorf("the grammar cannot express %q:\n%s", want, g)
+		}
+	}
+}
+
+// The prompt has to explain removal, because a referee that never removes anything is exactly
+// what the last thirteen milestones had — and it was invisible, since adding a condition on a
+// failed heal looks like a working referee.
+func TestThePromptExplainsRemovalAndTheActor(t *testing.T) {
+	sys := (&SkillCheck{}).systemPrompt(SkillCheckInput{ActorName: "Trancos"})
+	for _, want := range []string{
+		"remove",
+		"healed",  // what a removal is FOR, in plain words
+		`"actor"`, // who is attempting it
+		"mend",    // the kind
+	} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("the prompt never mentions %q:\n%s", want, sys)
+		}
+	}
+}
+
+// A miss must not heal anybody, and the prompt alone does not hold that line.
+//
+// Measured: asked to fill in all three bands for a heal, a real model put `remove wounded` on
+// the MISS band in two runs out of three — which makes the roll unlosable and the dice
+// decoration. A miss may still take an ADVANTAGE away, because that is a cost rather than a
+// relief, so this is a rule about polarity and not about removal.
+func TestAMissCannotLiftAPenalty(t *testing.T) {
+	raw := `{"kind":"mend","actor":"t1","target":"actor","actor_tags":[],"target_tags":[],
+	 "on_miss":[{"op":"remove","owner":"target","slug":"wounded","polarity":-1},
+	            {"op":"remove","owner":"actor","slug":"armed","polarity":1},
+	            {"op":"add","owner":"target","slug":"bleeding","polarity":-1}],
+	 "on_partial":[],"on_full":[{"op":"remove","owner":"target","slug":"wounded","polarity":-1}]}`
+
+	plan, err := parsePlan(raw, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range plan.OnMiss {
+		if op.Op == rules.OpRemove && op.Slug == "wounded" {
+			t.Error("the miss band healed the wound, so the roll could not be failed")
+		}
+	}
+	// The advantage being lost survives: a snapped lockpick is a real cost of missing.
+	var lostArmed bool
+	for _, op := range plan.OnMiss {
+		if op.Op == rules.OpRemove && op.Slug == "armed" {
+			lostArmed = true
+		}
+	}
+	if !lostArmed {
+		t.Errorf("a miss may take an advantage away, and this one did not: %+v", plan.OnMiss)
+	}
+	// And the success band is untouched — this rule is about the miss alone.
+	if len(plan.OnFull) != 1 || plan.OnFull[0].Op != rules.OpRemove {
+		t.Errorf("the full band lost its removal: %+v", plan.OnFull)
 	}
 }

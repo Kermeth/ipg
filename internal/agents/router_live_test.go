@@ -76,6 +76,32 @@ func TestLiveRoutingTellsActionFromDeclaration(t *testing.T) {
 			input: "I slip past the guards while their backs are turned.",
 			want:  KindSkillCheck,
 		},
+		{
+			// The reported case, verbatim from a real campaign. It routed to npc_talk, the
+			// healer answered in prose, and nothing rolled — so the player carried `wounded`
+			// for another twenty-eight turns while two scenes described him mending.
+			name:  "asking someone to heal you",
+			input: `"I might need some healing..." *I let her check my wounded arm*`,
+			want:  KindSkillCheck,
+		},
+		{
+			name:  "asking someone to mend a thing",
+			input: `"Can you do anything with this blade? The edge is gone." *I hold it out to Torvin*`,
+			want:  KindSkillCheck,
+		},
+		{
+			// The other half of the same rule, and the one that keeps conversation cheap.
+			// Asking ABOUT a thing is not asking FOR it, and this line is from the same scene
+			// as the healing one — it must stay talk.
+			name:  "asking what to do next",
+			input: `"What should i do then?" *I ask as i wait for her suggestion*`,
+			want:  KindNPCTalk,
+		},
+		{
+			name:  "asking about a skill rather than for it",
+			input: `"Where did you learn to treat wounds like that?"`,
+			want:  KindNPCTalk,
+		},
 	}
 
 	// Routing is near-deterministic (temperature 0.1) but not perfectly so; three runs of

@@ -18,6 +18,13 @@ type Detail struct {
 	// not an id: this is read by a person, and by then the id may belong to a walk-on the
 	// scene end has already forgotten.
 	Target string `json:"target"`
+	// Actor is the name of whoever ATTEMPTED it, empty when that was the player.
+	//
+	// Empty for the player rather than their name, so every roll recorded before an NPC could
+	// act reads correctly as theirs. Without this the roll box shows dice and modifiers with
+	// no way to tell whose they were — and when a healer rolls to close the player's wound,
+	// whose roll it was is the first thing the player wants to know.
+	Actor string `json:"actor"`
 
 	Dice      [2]int     `json:"dice"`
 	Modifiers []Modifier `json:"modifiers"`
@@ -37,7 +44,7 @@ type Detail struct {
 }
 
 // Describe packages a resolved check for the screen.
-func Describe(kind, target string, r Result) Detail {
+func Describe(kind, actor, target string, r Result) Detail {
 	mods := r.Modifiers
 	if mods == nil {
 		// A roll with no modifiers is ordinary — an unmarked character attempting something
@@ -46,7 +53,7 @@ func Describe(kind, target string, r Result) Detail {
 		mods = []Modifier{}
 	}
 	return Detail{
-		Kind: kind, Target: target,
+		Kind: kind, Actor: actor, Target: target,
 		Dice: r.Outcome.Dice, Modifiers: mods,
 		Net: r.Outcome.Net, Total: r.Outcome.Total, Band: r.Outcome.Band.String(),
 		PartialFrom: partialFrom, FullFrom: fullFrom,

@@ -12,14 +12,16 @@ const (
 	ProposalPlace     = "place"
 	ProposalItem      = "item"
 	ProposalObjective = "objective"
-	ProposalFight     = "fight"
+	// Migration 011's CHECK also permits "fight", from when a fight was a board the engine
+	// laid out and resolved. Nothing proposes one now and nothing can accept one, so it is
+	// absent here — the CHECK is a superset of what Go will write, which is the safe
+	// direction, and a migration cannot be edited after the fact anyway.
 )
 
 // Where a proposal came from. Free text rather than a CHECK — new agents will propose things,
 // and the value is for the audit trail and the review panel's "who said this", not for logic.
 const (
 	SourceChronicler = "chronicler"
-	SourceSkirmish   = "skirmish"
 	// SourcePlayer is the manual path: the review panel doubles as the way to add a place or
 	// an item by hand, which is what makes the whole system usable with no model reachable.
 	SourcePlayer = "player"
@@ -64,7 +66,7 @@ type NewProposal struct {
 
 // ValidProposalKinds lists the kinds, in the order a review should group them.
 func ValidProposalKinds() []string {
-	return []string{ProposalPlace, ProposalItem, ProposalObjective, ProposalFight}
+	return []string{ProposalPlace, ProposalItem, ProposalObjective}
 }
 
 func validProposalKind(kind string) bool {

@@ -4,7 +4,6 @@
   import { Scope, type Tag } from '../../bindings/ipg/internal/rules/models';
   import { t } from './i18n/index.svelte';
   import Avatar from './Avatar.svelte';
-  import FightBoard from './FightBoard.svelte';
 
   // Every tag, disposition and scene title the engine runs on used to be reachable only by
   // leaving the Play tab, so the mechanical half of the game was invisible in the one place
@@ -15,15 +14,9 @@
     turnCounter,
     place = undefined,
     knownPlaces = [],
-    campaignId,
-    round = 0,
     onAim = undefined,
     onTravel = undefined,
-    onFightChange = undefined,
   }: {
-    campaignId: string;
-    // Bumped after every turn, so the board reloads when a round resolves.
-    round?: number;
     cast: CastEntry[];
     scene: Scene | undefined;
     turnCounter: number;
@@ -33,7 +26,6 @@
     knownPlaces?: Place[];
     onAim?: ((name: string) => void) | undefined;
     onTravel?: ((placeId: string) => void) | undefined;
-    onFightChange?: (() => void) | undefined;
   } = $props();
 
   // Everywhere except here. Not filtered by link: a missing link means "tell me how", not
@@ -89,10 +81,6 @@
         <button class="go" onclick={() => (going = true)}>{t('rail.goTo')}</button>
       {/if}
     {/if}
-  </section>
-
-  <section class="block">
-    <FightBoard {campaignId} {cast} {round} onChange={onFightChange} />
   </section>
 
   <section class="block">

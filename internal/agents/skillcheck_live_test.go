@@ -61,7 +61,6 @@ func TestLiveSkillCheckPreCommitsConsequences(t *testing.T) {
 	start := time.Now()
 	plan, err := NewSkillCheck(c).Plan(ctx, SkillCheckInput{
 		NarrativeLang: "es",
-		Canon:         "- [tone] Grim and folkloric",
 		ActorName:     "Aria",
 		ActorTags: []rules.Tag{
 			{Slug: "sword-training", Polarity: 1},
@@ -149,5 +148,71 @@ func TestLiveCheckResolvesThroughTheEngine(t *testing.T) {
 	}
 	if len(res.RejectedOps) > 0 {
 		t.Errorf("ops survived normalisation but the engine rejected them: %+v", res.RejectedOps)
+	}
+}
+
+// A healer asked to close a wound: does the referee hand the roll to HER, and does it take the
+// condition off?
+//
+//	IPG_KOBOLD_URL=http://localhost:5001 go test ./internal/agents/ -run LiveMend -v
+//
+// Both halves were impossible until now and each was invisible on its own. The actor was
+// hardcoded to the player, so the only roll constructible for "she tends my wound" was the
+// player tending it themselves. And the grammar had no removal, so even a perfect roll could
+// not lift `wounded` — which is until-healed, and therefore permanent. A real campaign carried
+// one for twenty-eight turns across two scenes of healing prose.
+func TestLiveMendRemovesTheConditionAndTheHealerRollsForIt(t *testing.T) {
+	c := liveClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+
+	in := SkillCheckInput{
+		NarrativeLang: "en",
+		ActorName:     "Trancos",
+		ActorID:       "chr_pc",
+		ActorTags:     []rules.Tag{{Slug: "wounded", Label: "wounded", Polarity: -1}},
+		Scene: []SceneEntity{
+			{ID: "chr_sera", Name: "Seraphina", Tags: []rules.Tag{{Slug: "healer", Label: "healer", Polarity: 1}}},
+		},
+		Vocabulary:  []string{"wounded", "bleeding", "exhausted", "exposed"},
+		PlayerInput: `"I might need some healing..." *I let Seraphina tend the gash on my arm*`,
+	}
+
+	var namedHer, removedIt int
+	const runs = 3
+	for run := range runs {
+		plan, err := NewSkillCheck(c).Plan(ctx, in)
+		if err != nil {
+			t.Fatalf("run %d: %v", run, err)
+		}
+		t.Logf("run %d  kind=%-9s actor=%-9q target=%q", run, plan.Kind, plan.Actor, plan.Target)
+		for band, ops := range map[string][]rules.TagOp{
+			"miss": plan.OnMiss, "partial": plan.OnPartial, "full": plan.OnFull,
+		} {
+			for _, op := range ops {
+				t.Logf("      %-7s %s %s on %s", band, op.Op, op.Slug, op.Owner)
+			}
+		}
+
+		if plan.Actor == "chr_sera" {
+			namedHer++
+		}
+		// The success bands are the ones that matter: a heal that cannot remove on a full
+		// success is a heal that does nothing, however it is narrated.
+		for _, op := range append(append([]rules.TagOp{}, plan.OnFull...), plan.OnPartial...) {
+			if op.Op == rules.OpRemove {
+				removedIt++
+				break
+			}
+		}
+	}
+
+	t.Logf("the healer was named the actor in %d of %d, a removal was proposed in %d of %d",
+		namedHer, runs, removedIt, runs)
+	if namedHer == 0 {
+		t.Error("the healer never got the roll: the player is still the only one who can act")
+	}
+	if removedIt == 0 {
+		t.Error("no band ever removed anything, so a successful heal still leaves the wound on")
 	}
 }

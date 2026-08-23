@@ -57,14 +57,37 @@ type NarratorInput struct {
 	// has never named anywhere, which is every campaign before M12 and any that never uses
 	// places at all.
 	Place string
-	// Round is the mechanical digest of the enemies' actions this round, already rendered by
-	// RoundBlock. Empty when no fight is running, which is most turns.
-	Round string
 	// PlayerInput is what the player just typed.
 	PlayerInput string
 	// Outcome, when non-empty, is the already-resolved roll the Narrator must describe.
 	// Empty during M4, where the Narrator simply responds to input.
 	Outcome string
+	// Band is that roll's tier as its NAME — MISS, PARTIAL or FULL — carried separately
+	// because the readout is arithmetic and this is the only part of it that decides what
+	// happens in the sentence.
+	//
+	// It was inside Outcome all along, as one token at the end of `2d6=7  -disposition  = 6
+	// -> MISS`, and measurably nothing read it: over five runs each, a MISS was narrated as a
+	// solid landed hit four times and a PARTIAL as a clean uncosted success four times, while
+	// FULL scored five out of five because success is what the Narrator writes regardless.
+	// The band was not being weighed and lost; it was not being read. This is the same defect
+	// this codebase has already fixed three times over — dispositions are words because "-2"
+	// does not drive behaviour, faction standing is words, objective progress is words — and
+	// the roll was the last place still handing a prose agent a bare mechanical token.
+	// OutcomeBlock turns it into a sentence about what happened.
+	Band string
+	// Actor is the name of whoever ATTEMPTED the roll, empty when that was the player.
+	//
+	// The verdict sentence names them, and naming the wrong one is worse than naming nobody:
+	// when a healer rolls to close the player's wound and misses, "Trancos does not get what
+	// Trancos was going for" describes the wrong person failing at the wrong thing.
+	Actor string
+	// Target is the name of whoever the roll was aimed at, empty for an action on nobody in
+	// particular. It exists so a miss can say who did NOT take anything: at 12 runs a MISS
+	// still wounded the target in 3 of them with the verdict stated abstractly, and every one
+	// of those failures was a sentence where blood appeared and the paragraph never settled
+	// whose it was. A name closes that.
+	Target string
 	// Aftermath is what the roll CHANGED, already rendered by AftermathBlock.
 	//
 	// Outcome and this are not recoverable from each other, which is the whole reason both
@@ -110,7 +133,12 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		"Two to four sentences.",
 		castRule(),
 		silenceRule(in.CharacterName),
-		"Never invent dice results, and never contradict the world rules below.",
+		// "Never invent dice results" on its own was too abstract to bind: a model that has
+		// not registered the band is not aware it is inventing anything. Naming the job —
+		// show the verdict, do not choose it — is the version that has something to check
+		// itself against.
+		"Whether the attempt worked has already been decided for you. Show what was decided; " +
+			"never decide it, and never contradict the world rules below.",
 	}, " ")
 
 	return join(
@@ -123,12 +151,19 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		section("What "+in.CharacterName+" is working on", in.Objectives),
 		section("Currently affecting them", renderLabels(in.Tags)),
 		section("What the people here want", pressureBlock(in.CharacterName, in.Pressures)),
-		section("Resolved outcome to describe", in.Outcome),
-		section("What everyone else did this round", in.Round),
 		section("Your move this beat", moveBlock(in.Move, in.MoveTarget, in.CharacterName)),
+		// The verdict and the consequences sit together at the end, in that order, and the
+		// order is the sentence: what the dice decided, then what it changed. This block used
+		// to sit further up, above the move, back when it was arithmetic and its position
+		// hardly mattered because nothing was reading it. Now that it carries the one fact
+		// that decides what happens in the beat, it gets the same treatment the aftermath was
+		// given for the same reason — the end of the prompt is where a small model weights
+		// hardest.
+		section("What the dice already decided",
+			OutcomeBlock(in.Band, in.Outcome, outcomeActor(in), in.Target)),
 		// Last of the situation blocks, immediately before the format and language directives.
 		// Measured: sitting beside the readout, one consequence of two was reliably shown and
-		// the other dropped — the beat has a move, a round and a roll competing for two to four
+		// the other dropped — the beat has a move and a roll competing for two to four
 		// sentences, and this is the block that must survive that competition, because it is
 		// the only one describing something already written to the database. The end of the
 		// prompt is where a small model weights hardest, which is why the directives live there.
@@ -173,13 +208,32 @@ func silenceRule(name string) string {
 //
 // State is still allowed, and has to be: a scene in which nobody may be described at all is a
 // scene with nobody in it. "The guard is still on the landing, one hand on the rail" is where
-// somebody is; "the guard steps down to block the stair" is what somebody DOES, and that is
-// theirs to do. The line is drawn at choice, not at mention.
+// somebody is, and that has always been permitted.
+//
+// REACTION is allowed too, and that is newer. The rule used to forbid deciding what a named
+// character does at all, full stop, and it could afford to: a fight was a board the engine
+// resolved, every enemy action came out of rules.Resolve, and the round block handed the
+// Narrator the results with a stated exemption from this very rule. With the board gone,
+// violence is prose and a skill check again — and under the old wording nobody could make an
+// enemy swing back. The Narrator was forbidden, and the character's own turn is dialogue,
+// which their prompt keeps them to. A guard could be attacked and had no way to answer.
+//
+// So the line moved from "what somebody DOES" to what somebody CHOOSES. Answering the player
+// in the same moment, in deeds, is the world responding and belongs to the Narrator: struck,
+// somebody strikes back, gives ground, or goes down. Wanting something, changing their mind,
+// picking a side, starting a subject — those are still theirs, still made out of a card and a
+// digest the Narrator has never seen, and still forbidden. Dialogue is forbidden outright and
+// unconditionally, exactly as before: it was two people's invented dialogue in one narrated
+// block that produced this rule, and nothing here softens that half.
 func castRule() string {
 	return "The other people here are not yours to play. Never write anyone's dialogue, " +
-		"and never decide what a named character does, chooses or feels — they answer for " +
-		"themselves, in their own turn, and one of them may be about to. " +
-		"You may say where someone is and what state they are already in; you may not move them."
+		"and never decide what a named character wants, feels, or sets out to do — they " +
+		"answer for themselves, in their own turn, and one of them may be about to. " +
+		"What you may write is how they ANSWER what just happened, in the same moment and " +
+		"in deeds only: someone who has been struck strikes back, gives ground or goes down, " +
+		"and someone whose bluff was called acts on it. You may say where somebody is and " +
+		"what state they are already in. You may not give them a plan, a change of heart, " +
+		"or a line."
 }
 
 // othersMaySpeak is the allowance castRule removes, kept for the scene opening alone.
@@ -241,28 +295,79 @@ func moveBlock(gloss, target, name string) string {
 		name + " can answer — a change in the room, never a line of dialogue."
 }
 
-// RoundBlock renders what the enemies did, for the Narrator to turn into prose.
+// outcomeActor is whose attempt the verdict is about: the player unless somebody else rolled.
+func outcomeActor(in NarratorInput) string {
+	if actor := strings.TrimSpace(in.Actor); actor != "" {
+		return actor
+	}
+	return in.CharacterName
+}
+
+// OutcomeBlock says in words what the dice decided, with the arithmetic underneath it.
 //
-// Already decided, and the framing says so twice: these are facts to describe, not options to
-// weigh. A model handed a list of outcomes will otherwise re-adjudicate them — softening a hit
-// into a near miss is the single most common way a narrated fight stops matching its own
-// arithmetic, and the player is looking at the board while they read it.
-func RoundBlock(lines []string) string {
-	kept := make([]string, 0, len(lines)+1)
-	for _, l := range lines {
-		if l = strings.TrimSpace(l); l != "" {
-			kept = append(kept, "- "+l)
-		}
+// The arithmetic used to be the whole block. `2d6=7  -disposition  = 6 -> MISS` went under the
+// header "Resolved outcome to describe", and the band was one token at the end of a sum — the
+// only part that decides what happens in the sentence, in the position a model skims. Measured
+// over five runs a band, with an attack as the input: MISS narrated as a solid landed hit 4/5,
+// PARTIAL as a clean uncosted success 4/5, FULL correct 5/5 because a landed hit is what this
+// agent writes either way. The band was not being weighed against the fiction and losing. It
+// was not being read at all.
+//
+// So it is rendered the way every other mechanical value that has to drive prose in this app is
+// rendered: as a sentence. Dispositions became words because "-2" does not change behaviour and
+// "you distrust them" does; faction standing followed; objective progress is "nearly there"
+// rather than 2, and the note beside it says a percentage invites arithmetic on a story. The
+// roll was the last thing still crossing as a token.
+//
+// Three things the wording is doing deliberately:
+//
+// It leads with the VERDICT and keeps the sum beneath it, because the sum is context for the
+// modifiers and nothing more. It NAMES the player twice rather than saying "they" — the same
+// rule as everywhere else in this package, and doubly so here, where a "you" would collide with
+// the "you" addressing the Narrator. And on a miss it closes the door on a partial: a model told
+// only that something failed will write a blow that nearly landed, which reads as a graze to
+// everyone including the player looking at an unmarked enemy.
+//
+// A band this does not recognise renders as the readout alone, which is exactly what every turn
+// recorded before this existed already looks like.
+func OutcomeBlock(band, readout, name, target string) string {
+	readout = strings.TrimSpace(readout)
+	target = strings.TrimSpace(target)
+	if name == "" {
+		name = "the player character"
 	}
-	if len(kept) == 0 {
-		return ""
+
+	// Named if there is one. "It does not land" leaves who is unhurt to inference, and a
+	// paragraph about two people swinging swords at each other is exactly where inference
+	// goes wrong: blood is described, and nothing in the sentence says whose it is.
+	spared := ""
+	if target != "" {
+		spared = " " + target + " is not hurt, moved or swayed by it."
 	}
-	kept = append(kept,
-		"These are the one exception to the rule about other people: they have already happened, "+
-			"the dice decided them, and describing them is your job. Describe it as one continuous "+
-			"moment — do not list it back, do not change who hit whom, and do not soften or worsen "+
-			"any of it. They may still not speak.")
-	return strings.Join(kept, "\n")
+
+	var verdict string
+	switch strings.ToUpper(strings.TrimSpace(band)) {
+	case "MISS":
+		verdict = "The dice say this did NOT work. " + name + " does not get what " + name +
+			" was going for: the attempt fails outright, or is stopped, or goes wrong. " +
+			"It does not land, and it does not nearly land." + spared +
+			" What happens instead is the cost written below."
+	case "PARTIAL":
+		verdict = "The dice say this HALF worked. " + name + " gets some of what " + name +
+			" was going for and pays for the rest — it falls short, or costs something, or " +
+			"opens up a new problem. Both halves have to be in the beat: a clean success is " +
+			"the wrong beat, and so is a flat failure."
+	case "FULL":
+		verdict = "The dice say this WORKED. " + name + " gets what " + name + " was going for."
+	}
+
+	switch {
+	case verdict == "":
+		return readout
+	case readout == "":
+		return verdict
+	}
+	return verdict + "\n" + readout
 }
 
 // Consequence is one thing a resolved roll changed, worded for an agent writing prose.
@@ -284,10 +389,11 @@ type Consequence struct {
 
 // AftermathBlock renders what the dice changed, as facts the beat has to contain.
 //
-// The framing is lifted from RoundBlock, and for the identical reason: a model handed a
-// mechanical result with no instruction re-adjudicates it. There, that showed up as a hit
-// softened into a near miss; here it would be a wound written as a scare. Both leave the prose
-// disagreeing with state the engine has already committed to the database.
+// The framing says twice that this has already happened, because a model handed a mechanical
+// result with no instruction re-adjudicates it: a wound gets written as a scare, and the prose
+// then disagrees with state the engine has already committed to the database. The same framing
+// used to appear on the enemies' round block, for the identical reason, and that block went out
+// with the fight the engine used to resolve a round of.
 //
 // The prohibition on naming conditions is lifted from the scene opening, which has always had
 // it — "a bleeding man favours the arm, a tired one is slow to rise". Without it a model reads
@@ -317,9 +423,15 @@ func AftermathBlock(cs []Consequence) string {
 		return ""
 	}
 	lines = append(lines,
+		// "without softening it into a near miss" until the band was measured. The phrase was
+		// aimed at the consequence and read as a note about the ATTEMPT: on a miss, where the
+		// consequence is usually a cost the actor just paid, "not a near miss" sitting under a
+		// swing of a sword argues for a blow that landed hard. It is the attempt's own verdict
+		// that settles that now, in OutcomeBlock, and this line is back to being about the
+		// consequence alone.
 		"The dice decided these and they have already been written down. Show each one in the "+
 			"prose — in how someone looks, moves, holds themselves or fails to — without naming "+
-			"it as a condition and without softening it into a near miss.",
+			"it as a condition and without softening it.",
 		"Whatever else happens in this beat, all of the above is true by the end of it.")
 	return strings.Join(lines, "\n")
 }

@@ -139,7 +139,7 @@ func TestProposalsCanBeReadOneKindAtATime(t *testing.T) {
 	ctx := context.Background()
 	c, _ := newCampaign(t, s)
 
-	for _, kind := range []string{ProposalPlace, ProposalItem, ProposalItem, ProposalObjective} {
+	for _, kind := range []string{ProposalPlace, ProposalItem, ProposalItem} {
 		if _, err := s.AddProposal(ctx, c.ID, aProposal(kind)); err != nil {
 			t.Fatal(err)
 		}
@@ -152,12 +152,13 @@ func TestProposalsCanBeReadOneKindAtATime(t *testing.T) {
 	if len(items) != 2 {
 		t.Errorf("items = %d, want 2", len(items))
 	}
-	fights, err := s.ProposalsByKind(ctx, c.ID, ProposalFight)
+	// A valid kind nobody has proposed anything of comes back empty rather than erroring.
+	objectives, err := s.ProposalsByKind(ctx, c.ID, ProposalObjective)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fights) != 0 {
-		t.Errorf("fights = %d, want 0", len(fights))
+	if len(objectives) != 0 {
+		t.Errorf("objectives = %d, want 0", len(objectives))
 	}
 	if _, err := s.ProposalsByKind(ctx, c.ID, "tavern"); err == nil {
 		t.Error("an unknown kind was queried rather than refused")

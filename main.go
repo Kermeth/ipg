@@ -44,10 +44,12 @@ func main() {
 	defer st.Close()
 
 	settings := NewSettingsService(st)
-	campaigns := NewCampaignService(st)
 	// One queue set, shared: a character reading, a world reading and a player's turn are all
 	// model calls, and the server does one thing at a time.
 	queues := newModelQueues()
+	// Campaigns borrow both for one call that happens BEFORE a campaign exists: drafting the
+	// new-campaign form from its notes. That call queues under the empty campaign id.
+	campaigns := NewCampaignService(st, settings, queues)
 	// CanonService borrows settings for the KoboldCpp client, so canon token counts use the
 	// loaded model's own tokeniser. Settings must therefore start first.
 	canon := NewCanonService(st, settings, queues)
@@ -63,9 +65,6 @@ func main() {
 	// time, so nothing here needs the queue.
 	items := NewItemService(st)
 	objectives := NewObjectiveService(st)
-	// Fights borrow settings and the queue for one call: laying a fight out, once, when it
-	// starts. Every round after that is decided in Go.
-	fights := NewFightService(st, settings, queues)
 	// The review: what the chronicler suggested, and what the player did about it. No model
 	// call of its own — it only ever turns an existing proposal into a row.
 	proposals := NewProposalService(st)
@@ -85,7 +84,6 @@ func main() {
 			application.NewService(places),
 			application.NewService(items),
 			application.NewService(objectives),
-			application.NewService(fights),
 			application.NewService(proposals),
 			application.NewService(play),
 		},

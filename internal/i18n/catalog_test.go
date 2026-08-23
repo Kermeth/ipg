@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"ipg/internal/apperr"
+	"ipg/internal/rules"
 )
 
 const catalogDir = "../../frontend/src/lib/i18n"
@@ -88,6 +89,24 @@ func TestCatalogsCoverEveryErrorCode(t *testing.T) {
 		for _, code := range apperr.AllCodes() {
 			if _, ok := cat["err."+code]; !ok {
 				t.Errorf("%s has no translation for err.%s", name, code)
+			}
+		}
+	}
+}
+
+// Every action kind needs a label too, for the same reason every error code does: the roll box
+// renders `t("actionKind." + detail.kind)` and the rule editor offers the vocabulary as a
+// picker, so a kind added in Go without a translation shows the raw key on screen.
+//
+// The vocabulary is closed and lives in internal/rules, which is why this can be checked at all
+// — and `mend` was added to it long after these catalogs were written, which is what this
+// guards against happening again silently.
+func TestCatalogsCoverEveryActionKind(t *testing.T) {
+	for _, name := range catalogNames(t) {
+		cat := load(t, name)
+		for _, kind := range rules.ActionKinds() {
+			if _, ok := cat["actionKind."+kind]; !ok {
+				t.Errorf("%s has no translation for actionKind.%s", name, kind)
 			}
 		}
 	}

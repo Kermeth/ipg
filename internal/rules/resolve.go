@@ -109,6 +109,22 @@ func Resolve(req Request) Result {
 	// The target's tags INVERT, because they are read from the actor's point of view: a
 	// bandit carrying wounded(-1) is easier to hit, so it contributes +1 to the attacker,
 	// while armoured(+1) on the bandit works against them at -1.
+	//
+	// UNLESS the actor is working ON THEIR BEHALF. Inversion assumes the two are opposed, and
+	// for a mend they are not: the target is a patient, not an obstacle. Left inverted, a
+	// healer got +1 for every condition the patient was carrying — measured on the first live
+	// run of an NPC heal, `2d6=6 +wounded +badly-wounded = 8`, which says a dying man is
+	// easier to save than a scratched one and that the second wound helped. Since a mend can
+	// only ever be attempted on somebody who has something wrong with them, that bonus was not
+	// an edge case, it was every heal in the game.
+	//
+	// Keyed on the action kind rather than on a new field, because the kind is exactly the
+	// question being asked — is this being done TO them or FOR them — and the referee already
+	// answers it on every check.
+	sign := -1
+	if req.Kind == KindMend {
+		sign = 1
+	}
 	for _, raw := range req.TargetSlugs {
 		slug := NormalizeSlug(raw)
 		tag, ok := targetTags[slug]
@@ -118,7 +134,7 @@ func Resolve(req Request) Result {
 		}
 		inPlay[slug] = true
 		res.Modifiers = append(res.Modifiers, Modifier{
-			Source: SourceTargetTag, Slug: tag.Slug, Label: tag.Label, Value: -tag.Polarity,
+			Source: SourceTargetTag, Slug: tag.Slug, Label: tag.Label, Value: sign * tag.Polarity,
 		})
 	}
 

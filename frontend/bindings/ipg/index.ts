@@ -5,7 +5,6 @@ import * as CampaignService from "./campaignservice.js";
 import * as CanonService from "./canonservice.js";
 import * as CastService from "./castservice.js";
 import * as CharacterService from "./characterservice.js";
-import * as FightService from "./fightservice.js";
 import * as ItemService from "./itemservice.js";
 import * as ObjectiveService from "./objectiveservice.js";
 import * as PlaceService from "./placeservice.js";
@@ -19,7 +18,6 @@ export {
     CanonService,
     CastService,
     CharacterService,
-    FightService,
     ItemService,
     ObjectiveService,
     PlaceService,
@@ -46,10 +44,10 @@ export type {
     Composition,
     ConnectionState,
     ConnectionStatus,
+    Draft,
+    DraftInput,
     FactionProposal,
     FieldProposal,
-    FightView,
-    FighterView,
     GrantOption,
     ImportedCard,
     InferInput,

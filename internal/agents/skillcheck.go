@@ -14,10 +14,25 @@ import (
 // SkillCheckInput is everything the agent needs to classify an action.
 type SkillCheckInput struct {
 	NarrativeLang string
-	Canon         string
-	// ActorName and ActorTags describe who is acting.
+	// There is deliberately no Canon here, and there was a declared-and-never-set field
+	// saying otherwise for thirteen milestones. Canon already reaches the roll MECHANICALLY:
+	// an authored world rule carries a rider, ActiveRiders feeds rules.Resolve, and the
+	// modifier applies whether or not any agent has read the sentence behind it. Handing the
+	// referee the block as prose would put 600 tokens of world on the shortest prompt in the
+	// app to restate a rule the engine is already enforcing.
+	//
+	// ActorName and ActorTags describe the player character: the default actor, and the one
+	// the prompt shows under the handle `actor`.
 	ActorName string
 	ActorTags []rules.Tag
+	// ActorID is the player's store id, carried so an answer of `actor` can be resolved back
+	// to a real entity now that the player is a possible TARGET.
+	//
+	// Never rendered into the prompt — the "who is told what" rule that the referee sees no
+	// store ids is unchanged. It rides here for exactly the reason SceneEntity.ID does: the
+	// caller needs its answers mapped back, and the mapping table has to travel with the
+	// question.
+	ActorID string
 	// Scene lists other entities present and the tags on them, so the agent can pick a
 	// target that already exists rather than inventing a new one every turn.
 	Scene []SceneEntity
@@ -77,7 +92,16 @@ type CheckPlan struct {
 	// It exists so that a rider gated on an action kind can fire at all. For the whole of
 	// M0–M8 resolveCheck passed the literal "check", so every such rider was inert while the
 	// rule editor went on inviting authors to write them.
-	Kind   string `json:"kind"`
+	Kind string `json:"kind"`
+	// Actor is who is ATTEMPTING this, as the handle it was offered under, or "" for the
+	// player character.
+	//
+	// It exists because an NPC could not act. resolveCheck hardcoded the player, so when a
+	// player asked a healer to tend their wound the only roll the engine could construct was
+	// the player healing themselves — and mostly no roll happened at all. An NPC acting on the
+	// player is an ordinary rules.Resolve with the participants the other way round; the
+	// engine has always supported it and nothing ever built one.
+	Actor  string `json:"actor"`
 	Target string `json:"target"`
 	// NewTarget is a character the referee named who is not in the scene yet.
 	//
@@ -108,22 +132,41 @@ func NewSkillCheck(client *kobold.Client) *SkillCheck { return &SkillCheck{clien
 
 const skillCheckSystem = `You are the referee of a tabletop roleplaying game.
 
-The player attempts an action. Decide two things.
+Something is being attempted. Decide four things.
 
 1. What kind of attempt it is. Pick the closest from the list; "other" is a real answer and
-   a wrong box is worse than none, because the world's rules are attached to these.
+   a wrong box is worse than none, because the world's rules are attached to these. Use "mend"
+   for tending, healing, repairing or calming — anything meant to take a condition off someone.
 
-2. Which existing tags apply to this attempt. Only list tags that are already present, using
-   their exact slug. A tag applies if it plausibly helps or hinders THIS action.
+2. WHO is attempting it, in "actor". Usually the acting character, and "actor" is the answer
+   then. But when the player asks somebody else to do the thing — a healer to close a wound, a
+   smith to mend a blade, a guard to unlock a door — that other person is the one attempting
+   it, and their handle goes here. The roll is then theirs and can fail.
 
-3. What each possible outcome leaves behind. You must fill in all three bands, and you do NOT
+3. Which existing tags apply to this attempt. Only list tags that are already present, using
+   their exact slug. A tag applies if it plausibly helps or hinders THIS action. "actor_tags"
+   are the tags of whoever you named in "actor".
+
+4. What each possible outcome leaves behind. You must fill in all three bands, and you do NOT
    know which one will happen — the dice have not been rolled. Be honest: a miss should cost
    something, a full success usually costs nothing.
 
 Consequence rules:
-- "owner" is "actor" for the acting character, "target" for what they act upon.
+- "owner" is "actor" for whoever is attempting it, "target" for what they act upon.
+- "op" is "add" to give someone a condition, or "remove" to take one away. A remove is how
+  anything is ever healed, cured, calmed, freed or repaired: without one the condition stays
+  on that character for the rest of the campaign. If the attempt is meant to fix something,
+  the success bands remove it by its exact slug.
+- Only remove a condition somebody actually has. Removing one they do not have does nothing.
+- On a "mend", the one being helped is the TARGET and the one attempting it is the "actor". A
+  failed mend leaves the target no better, or worse; it does not injure the person doing the
+  mending. Do not give the actor the condition they were trying to remove.
+- A miss NEVER lifts a bad condition. Missing is the attempt not working, so if the miss band
+  takes the wound away, the roll cannot fail and there was no reason to make it. A miss may
+  take away an advantage — a snapped lockpick, a lost grip — and that is a cost, not a relief.
 - Prefer a slug from the known vocabulary over inventing one.
-- Use "polarity" -1 for something bad for that owner, 1 for something good for them.
+- Use "polarity" -1 for something bad for that owner, 1 for something good for them. It is
+  ignored on a remove, but still has to be there.
 - A band that costs nothing gets an empty list. Never invent a tag meaning "nothing".
 
 Reply with JSON only.`
@@ -154,9 +197,26 @@ func (s *SkillCheck) Plan(ctx context.Context, in SkillCheckInput) (CheckPlan, e
 
 		plan, err := parsePlan(out, in.NarrativeLang)
 		if err == nil {
+			// The actor resolves first and falls back to the player, who is the actor on the
+			// overwhelming majority of turns. An unresolvable answer is NOT a walk-on: an
+			// unknown target is somebody the story introduced in prose, but an unknown actor
+			// would be a stranger the referee decided was doing the thing, and the safe
+			// reading of that is that the player is doing it.
+			plan.Actor = resolveTarget(plan.Actor, in.Scene, in.ActorID, in.ActorName)
+			if plan.Actor == "" {
+				plan.Actor = in.ActorID
+			}
+
 			answer := plan.Target
-			plan.Target = resolveTarget(answer, in.Scene)
-			if plan.Target == "" {
+			plan.Target = resolveTarget(answer, in.Scene, in.ActorID, in.ActorName)
+			if plan.Target == plan.Actor {
+				// Nobody is their own target. The consequences owned by "actor" already cover
+				// somebody acting on themselves, and a participant appearing on both sides
+				// would have their tags counted once forward and once inverted.
+				plan.Target = ""
+				answer = ""
+			}
+			if plan.Target == "" && answer != "" {
 				// Nobody present matches, so this is either someone the story introduced in
 				// prose or it is nonsense. ProposedName decides which; the caller decides
 				// whether to bring them into being.
@@ -204,13 +264,14 @@ func parsePlan(out, lang string) (CheckPlan, error) {
 	// Target is deliberately NOT run through NormalizeSlug: it is an identifier, not a slug,
 	// and normalising it rewrote every id into something that matched no entity at all.
 	plan.Kind = rules.NormalizeKind(plan.Kind)
+	plan.Actor = strings.TrimSpace(plan.Actor)
 	plan.Target = strings.TrimSpace(plan.Target)
 	plan.ActorTags = normalizeSlugs(plan.ActorTags)
 	plan.TargetTags = normalizeSlugs(plan.TargetTags)
 
 	// The catalog overrules the model on what a known condition means, and supplies the
 	// label in the campaign's language so the model never picks display text.
-	plan.OnMiss = normalizeOps(plan.OnMiss, lang)
+	plan.OnMiss = dropRelief(normalizeOps(plan.OnMiss, lang))
 	plan.OnPartial = normalizeOps(plan.OnPartial, lang)
 	plan.OnFull = normalizeOps(plan.OnFull, lang)
 	return plan, nil
@@ -235,12 +296,45 @@ func normalizeSlugs(in []string) []string {
 func normalizeOps(ops []rules.TagOp, lang string) []rules.TagOp {
 	out := make([]rules.TagOp, 0, len(ops))
 	for _, op := range ops {
-		if op.Op == "" {
-			op.Op = rules.OpAdd // the grammar only produces additions
+		switch op.Op {
+		case rules.OpAdd, rules.OpRemove:
+		default:
+			// Empty or nonsense. The grammar offers exactly two values, but a grammar
+			// KoboldCpp cannot parse is discarded silently and generation then runs
+			// unconstrained — so the safe default is the one that cannot erase anything.
+			op.Op = rules.OpAdd
 		}
 		op = rules.NormalizeOp(op, lang)
 		if !op.Valid() || isPlaceholderSlug(op.Slug) {
 			continue
+		}
+		out = append(out, op)
+	}
+	return out
+}
+
+// dropRelief removes any op on the MISS band that would lift a penalty.
+//
+// A miss is the attempt not working. A miss band that takes the wound off is a roll that cannot
+// fail, and a referee asked to fill in three bands for a heal reaches for it readily — measured
+// on a real model, two runs out of three removed `wounded` on the miss as well as on the two
+// success bands, which makes the dice decoration.
+//
+// Not a blanket ban on removal, because a miss legitimately takes ADVANTAGES away: a snapped
+// lockpick, a dropped torch, a lost grip. The line is the polarity of what is being lifted, and
+// the catalog is the authority on that — the same catalog that overrules the model on what a
+// condition means in the first place. An unknown slug is left alone: it has no agreed meaning
+// to appeal to, and dropping it would be guessing in the other direction.
+//
+// In Go rather than in the prompt alone, for the reason every closed vocabulary here is: the
+// prompt says it too, and a prompt is a request.
+func dropRelief(ops []rules.TagOp) []rules.TagOp {
+	out := make([]rules.TagOp, 0, len(ops))
+	for _, op := range ops {
+		if op.Op == rules.OpRemove {
+			if c, known := rules.Canonical(op.Slug); known && c.Polarity < 0 {
+				continue
+			}
 		}
 		out = append(out, op)
 	}
@@ -266,8 +360,12 @@ func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
 	}
 	return join(
 		skillCheckSystem,
-		section("World", in.Canon),
-		section("Acting character", fmt.Sprintf("%s (id: actor) — %s", in.ActorName, renderTags(in.ActorTags))),
+		// The player is shown under the same handle "owner" uses, so `"actor": "actor"` reads
+		// as one idea rather than two. They are the default actor and now also a possible
+		// TARGET, which is new: until somebody else could act, the player could only ever be
+		// the one acting.
+		section("The player character", fmt.Sprintf("%s (id: %s) — %s",
+			in.ActorName, PlayerHandle, renderTags(in.ActorTags))),
 		section("Others present", strings.Join(scene, "\n")),
 		section("Where this is happening", placeConditionBlock(in.PlaceConditions)),
 		section("Known tag slugs", strings.Join(in.Vocabulary, ", ")),
@@ -275,15 +373,28 @@ func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
 	)
 }
 
+// PlayerHandle is what the player character is offered as in the referee's prompt.
+//
+// A word rather than a number, and the same word "owner" uses, because the referee is already
+// reading `"owner": "actor"` three times in the same object. Two vocabularies for the one
+// character would be a second thing to get right.
+const PlayerHandle = "actor"
+
 // resolveTarget turns whatever the model answered into a real entity id, or "" for none.
 //
 // Accepts the handle it was offered, and falls back to the name or the real id, because a
 // model that ignores the handle reaches for the name — and refusing that would drop a
-// target the referee had correctly identified.
-func resolveTarget(answer string, scene []SceneEntity) string {
+// target the referee had correctly identified. `actor`, and the player's own name, resolve to
+// the player: they are a possible target now that somebody else can be doing the acting.
+func resolveTarget(answer string, scene []SceneEntity, playerID, playerName string) string {
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
 		return ""
+	}
+	if strings.EqualFold(answer, PlayerHandle) ||
+		(playerName != "" && strings.EqualFold(answer, playerName)) ||
+		(playerID != "" && strings.EqualFold(answer, playerID)) {
+		return playerID
 	}
 	for i, e := range scene {
 		if strings.EqualFold(answer, handleFor(i)) ||

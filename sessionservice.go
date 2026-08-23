@@ -94,10 +94,6 @@ type PlayView struct {
 	// Everywhere, not just what links out from here: a missing link means "reachable, tell me
 	// how", so filtering by link would turn a note about the journey into a wall.
 	KnownPlaces []store.Place `json:"knownPlaces"`
-	// Fighting is true while a fight is running, so the play screen can show the board and
-	// stop offering to start another one. The board itself comes from FightService, which
-	// the panel reloads on its own: it changes every round and this travels every turn.
-	Fighting bool `json:"fighting"`
 }
 
 // CastEntry identifies one character to the play screen. Never their portrait: that is
@@ -270,14 +266,10 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 	if err != nil {
 		known = []store.Place{}
 	}
-	fight, _ := s.st.OpenFightOf(ctx, campaignID)
-	fighting := fight.Open()
-
 	return PlayView{
 		Campaign: c, Turns: turns, Scene: scene,
 		State: string(s.queueFor(campaignID).State()), Status: status,
 		Cast: s.castOf(ctx, campaignID, turns), Place: place, KnownPlaces: known,
-		Fighting: fighting,
 	}, nil
 }
 
@@ -411,6 +403,13 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 				s.emitRoll(nil)
 			} else {
 				in.Outcome, in.Aftermath = res.Readout, res.Aftermath
+				// The band travels beside the readout rather than inside it. As one token at
+				// the end of the arithmetic it was measurably not read: a MISS came back as a
+				// landed hit four times in five.
+				in.Band = res.Band.String()
+				if res.Detail != nil {
+					in.Actor, in.Target = res.Detail.Actor, res.Detail.Target
+				}
 				band, rolled, roll = res.Band, true, res.Detail
 				s.emitRoll(roll)
 			}
@@ -440,24 +439,6 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 			}
 		}
 
-		// The enemies act. No model call: Go decides every one of them and the Narrator
-		// describes the round, which is the whole budget argument for tactical combat.
-		//
-		// After the player's check, so their blow lands before the answering ones — one
-		// player input is one round, and within it they go first.
-		var round roundReport
-		fight, _ := s.st.OpenFightOf(runCtx, campaignID)
-		if fight.Open() {
-			round = s.resolveRound(runCtx, campaignID, c, fight)
-			in.Round = agents.RoundBlock(round.Lines)
-			if round.FoesLeft == 0 {
-				// Nobody left standing. The fight closes itself rather than waiting to be
-				// dismissed, because a board with no enemies on it cannot resolve another
-				// round and would sit there claiming the campaign's one fight slot.
-				_ = s.st.EndFight(runCtx, campaignID, "no one left standing", c.TurnCounter)
-			}
-		}
-
 		// The Director runs only when the NARRATOR answers. An NPC already knows what they
 		// want from their own digest, and handing them a move would push them into narrating
 		// the world, which their prompt forbids — it also keeps the extra second off dialogue
@@ -465,7 +446,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		var plan beatPlan
 		if npcIn == nil {
 			s.stage(campaignID, StageDirecting)
-			plan = s.direct(runCtx, client, &in, tc, band, rolled, mayVoice(tc.Turns, fight.Open()))
+			plan = s.direct(runCtx, client, &in, tc, band, rolled, mayVoice(tc.Turns))
 		}
 		// The move is stored on the turn that ENACTS it. A voiced move is made by the
 		// character, so putting its slug on the narration would tell the pacing rule the world
@@ -473,18 +454,6 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		move := plan.Move
 		if plan.NPCBeat != "" {
 			move = ""
-		}
-
-		// One player input is one round is one exchange, and until now ExpireExchange was
-		// called only from resolveCheck. A fight round that routed to npc_talk or narrate
-		// therefore expired nothing, so a `braced` earned three rounds ago was still on the
-		// roll — precisely the bug CLAUDE.md records as fixed, coming back through a door the
-		// fix did not cover. While a fight is open the exchange ends every turn, whatever the
-		// router said.
-		if fight.Open() && !rolled {
-			if _, err := s.st.ExpireExchange(runCtx, campaignID, c.TurnCounter); err != nil {
-				return apperr.Wrap(apperr.CodeStorage, err)
-			}
 		}
 
 		s.stage(campaignID, StageNarrating)
@@ -630,6 +599,13 @@ func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Tu
 			in.History = in.History[:n-rows]
 		}
 		in.Outcome = last.Outcome
+		// And the band with it, out of the stored Detail rather than parsed back out of the
+		// readout — Detail.Band is already the name, stored for exactly this kind of reader.
+		// A turn recorded before migration 010 has no Detail, and degrades to what every beat
+		// got before OutcomeBlock existed: the arithmetic on its own.
+		if last.Roll != nil {
+			in.Band, in.Actor, in.Target = last.Roll.Band, last.Roll.Actor, last.Roll.Target
+		}
 		// Reused verbatim beside the readout, and for the same reason the readout is: nothing
 		// is re-resolved, so the consequences are not re-derived either. Without this a retried
 		// beat would be handed the arithmetic and not the wound, and would omit it exactly as
@@ -1011,27 +987,21 @@ func moveOf(plan beatPlan) string {
 
 // mayVoice reports whether someone is allowed to answer the player unprompted this beat.
 //
-// Go's decision, like every other question of whether rather than how. Two rules, both of them
-// about cost as much as about pacing:
+// Go's decision, like every other question of whether rather than how, and it is about cost as
+// much as about pacing. A spontaneous answer is a second generation of about three and a half
+// seconds on a server that does one thing at a time, so a cast that replies to everything would
+// half again the length of every narrated turn in the game. It also stops being remarkable: the
+// whole value of somebody speaking up is that they chose to, and a character who speaks on every
+// beat has not chosen anything. If the player wants a conversation they can have one — addressing
+// someone routes to npc_talk, where the answer is the point of the turn and costs nothing extra.
 //
-// Not twice running. A spontaneous answer is a second generation of about five seconds on a
-// server that does one thing at a time, so a cast that replies to everything would double the
-// length of every turn in the game. It also stops being remarkable: the whole value of somebody
-// speaking up is that they chose to, and a character who speaks on every beat has not chosen
-// anything. If the player wants a conversation they can have one — addressing someone routes to
-// npc_talk, where the answer is the point of the turn and costs nothing extra.
-//
-// Not during a fight. A fight turn is already the longest in the app — the check, the enemies'
-// round, then the narration — and the enemies have just acted through rules.Resolve rather than
-// through anybody's voice. Somebody shouting mid-melee is worth having, but not at the price of
-// a turn that runs past twenty seconds, and it is one line in this function to change.
+// There was a second rule here, suppressing answers during a fight, when a fight was a board the
+// engine resolved a round of every turn. Violence is prose and skill checks again, so a fight
+// turn is an ordinary turn and there is nothing left to except.
 //
 // The transcript is the state: whoever answered last is in it, so nothing new is stored and
 // nothing can drift out of step with what the player is reading.
-func mayVoice(turns []store.Turn, fighting bool) bool {
-	if fighting {
-		return false
-	}
+func mayVoice(turns []store.Turn) bool {
 	for i := len(turns) - 1; i >= 0; i-- {
 		switch turns[i].Role {
 		case store.RoleNPC:
@@ -1903,6 +1873,7 @@ func (s *SessionService) resolveCheck(
 	plan, err := agents.NewSkillCheck(client).Plan(ctx, agents.SkillCheckInput{
 		NarrativeLang:   c.NarrativeLang,
 		ActorName:       pc.Name,
+		ActorID:         pc.ID,
 		ActorTags:       actorTags,
 		Scene:           scene,
 		Vocabulary:      s.vocabulary(ctx, campaignID),
@@ -1922,7 +1893,34 @@ func (s *SessionService) resolveCheck(
 		}
 	}
 
-	target := &rules.Participant{ID: plan.Target, Tags: byOwner[plan.Target]}
+	// Whoever is actually attempting this. The referee names them and mostly names the player;
+	// when it names somebody else — a healer asked to close a wound, a smith asked to mend a
+	// blade — the roll becomes theirs, with their tags, and it can fail like any other.
+	//
+	// rules.Resolve has always supported this: the removed tactics code resolved every enemy
+	// attack with the NPC as actor. Nothing in the turn loop ever built one, so an NPC could
+	// be asked to do something and the only roll constructible was the player doing it to
+	// themselves.
+	// The player's own tags, kept before `actorTags` can be reassigned: the player is a
+	// possible TARGET now, and byOwner has had them deleted from it.
+	playerTags := actorTags
+
+	actorID, actorName := pc.ID, pc.Name
+	if npc, ok := findByID(npcs, plan.Actor); ok && plan.Actor != pc.ID {
+		actorID, actorName = npc.ID, npc.Name
+		// Their tags, not the player's — otherwise the healer rolls with the patient's wounds
+		// counting against them, which is the wrong sign on the wrong person.
+		actorTags = byOwner[npc.ID]
+	}
+
+	tagsOf := func(id string) []rules.Tag {
+		if id == pc.ID {
+			return playerTags
+		}
+		return byOwner[id]
+	}
+
+	target := &rules.Participant{ID: plan.Target, Tags: tagsOf(plan.Target)}
 	if plan.Target == "" {
 		target = nil // an action on nobody in particular, like forcing a door
 	}
@@ -1937,11 +1935,18 @@ func (s *SessionService) resolveCheck(
 	// Appended after the authored riders so a place can never displace one.
 	riders = append(riders, rules.PlaceRiders(placeConditions)...)
 
-	standing, disposition := s.feelingsToward(ctx, campaignID, plan.Target)
+	// How the target feels about the person acting on them. Skipped when the target IS the
+	// player: the app models NPCs' feelings toward the player and not the reverse, so reading a
+	// disposition row here would find none — and reading the player's standing with their own
+	// faction would apply a modifier that means nothing.
+	standing, disposition := 0, 0
+	if plan.Target != pc.ID {
+		standing, disposition = s.feelingsToward(ctx, campaignID, plan.Target)
+	}
 
 	res := rules.Resolve(rules.Request{
 		Kind: plan.Kind, Seed: c.Seed, Turn: c.TurnCounter,
-		Actor:        rules.Participant{ID: pc.ID, Tags: actorTags},
+		Actor:        rules.Participant{ID: actorID, Tags: actorTags},
 		Target:       target,
 		ActorSlugs:   plan.ActorTags,
 		TargetSlugs:  plan.TargetTags,
@@ -1968,13 +1973,22 @@ func (s *SessionService) resolveCheck(
 	// a store id, and neither is a thing to show a player — least of all a walk-on's id, which
 	// may not name anybody by the time the scene ends.
 	targetName := ""
-	if plan.Target != "" {
+	switch {
+	case plan.Target == "":
+	case plan.Target == pc.ID:
+		targetName = pc.Name
+	default:
 		if named, ok := findByID(npcs, plan.Target); ok {
 			targetName = named.Name
 		}
 	}
 
-	detail := rules.Describe(plan.Kind, targetName, res)
+	// The actor's name only when it was not the player, matching Detail.Actor's contract.
+	rolledBy := ""
+	if actorID != pc.ID {
+		rolledBy = actorName
+	}
+	detail := rules.Describe(plan.Kind, rolledBy, targetName, res)
 	return checkResult{
 		Readout:   rules.Readout(res),
 		Aftermath: agents.AftermathBlock(consequencesOf(landed, pc, npcs, c.NarrativeLang)),
