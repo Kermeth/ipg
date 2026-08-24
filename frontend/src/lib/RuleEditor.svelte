@@ -253,9 +253,8 @@
   }
 
   .grid { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.9rem; }
-  .field { display: flex; flex-direction: column; gap: 0.35rem; min-inline-size: 8rem; }
-  .label { font-size: 0.8rem; font-weight: 600; color: var(--fg-muted); }
-  .hint { margin: 0; font-size: 0.78rem; color: var(--fg-faint); line-height: 1.4; }
+  /* These wrap in a row, so they need a floor the global does not set. */
+  .field { min-inline-size: 8rem; }
   .warn { margin: 0; font-size: 0.82rem; color: var(--bad); }
 
   .check { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.9rem; }

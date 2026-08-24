@@ -147,8 +147,7 @@
   .proposals { display: flex; flex-direction: column; gap: 0.6rem; }
 
   h3 { margin: 0; font-size: 1rem; }
-  .hint { margin: 0.15rem 0 0; font-size: 0.78rem; color: var(--fg-faint); }
-  .error { margin: 0; color: var(--bad); font-size: 0.88rem; }
+  .hint { margin-block-start: 0.15rem; }
 
   ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.55rem; }
 

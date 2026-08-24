@@ -1,9 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { CanonService } from '../../bindings/ipg';
+  import { CampaignService, CanonService } from '../../bindings/ipg';
   import type { CanonView, WorldComposition } from '../../bindings/ipg/models';
-  import type { WorldRule, Faction } from '../../bindings/ipg/internal/store/models';
+  import type { Campaign, WorldRule, Faction } from '../../bindings/ipg/internal/store/models';
   import RuleEditor from './RuleEditor.svelte';
+  import CampaignFields from './CampaignFields.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -29,6 +30,39 @@
       }
     })();
   });
+
+  // --- the campaign itself ---------------------------------------------------------------
+  //
+  // Name, pitch and narrative language. The pitch leads every prompt exactly as canon does,
+  // which is why it is edited here and not on the character sheet.
+
+  let campaign = $state<Campaign | null>(null);
+  let campaignSavedAt = $state(0);
+
+  $effect(() => {
+    const id = campaignId;
+    void (async () => {
+      try {
+        campaign = await CampaignService.Campaign(id);
+      } catch (e) {
+        errorCode = codeOf(e);
+      }
+    })();
+  });
+
+  async function saveCampaign() {
+    if (!campaign) return;
+    busy = true;
+    try {
+      await CampaignService.SaveCampaign(campaign);
+      campaignSavedAt = Date.now();
+      errorCode = '';
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   // --- composing canon from notes ------------------------------------------------------
   //
@@ -176,6 +210,19 @@
 
   {#if errorCode}
     <p class="error">{tError(errorCode)}</p>
+  {/if}
+
+  {#if campaign}
+    <div class="card campaign">
+      <h3>{t('world.campaign')}</h3>
+
+      <CampaignFields fields={campaign} existing disabled={busy} />
+
+      <div class="actions">
+        <button onclick={saveCampaign} disabled={busy}>{t('world.saveCampaign')}</button>
+        {#if campaignSavedAt}<span class="saved">{t('world.saved')}</span>{/if}
+      </div>
+    </div>
   {/if}
 
   {#if view}
@@ -529,9 +576,8 @@
 
   .group { display: flex; flex-direction: column; gap: 0.7rem; }
   .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
-  .hint { margin: 0.15rem 0 0; font-size: 0.8rem; color: var(--fg-faint); line-height: 1.45; max-inline-size: 34rem; }
-  .empty { margin: 0; color: var(--fg-muted); font-size: 0.9rem; }
-  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
+  /* A reading-width cap on top of the global hint. */
+  .hint { margin-block-start: 0.15rem; max-inline-size: 34rem; }
   .warn { margin: 0.3rem 0 0; color: var(--bad); font-size: 0.82rem; }
 
   .budget { display: flex; flex-direction: column; gap: 0.35rem; }
@@ -551,6 +597,8 @@
   }
 
   .card.dim { opacity: 0.55; }
+  .card.campaign { gap: 0.55rem; margin-block-start: 0.25rem; }
+  .saved { font-size: 0.85rem; color: var(--ok); }
   .card.flagged { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
   .rule-ref { color: var(--fg-muted); font-style: italic; }
 
@@ -587,8 +635,6 @@
     font-size: 0.88rem;
   }
 
-  .label { font-size: 0.8rem; font-weight: 600; color: var(--fg-muted); }
-  .field { display: flex; flex-direction: column; gap: 0.35rem; }
   .field.grow { flex: 1; min-inline-size: 10rem; }
   .grid { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: flex-end; }
 
@@ -608,7 +654,7 @@
   .row { display: flex; gap: 0.4rem; align-items: center; }
   .row input { flex: 1; }
   .standing-row select { inline-size: auto; }
-  .actions { display: flex; gap: 0.5rem; }
+  .actions { display: flex; gap: 0.5rem; align-items: center; }
 
   button {
     padding-block: 0.45rem; padding-inline: 0.85rem;

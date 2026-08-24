@@ -3,11 +3,11 @@
   import type { Campaign, NewCampaign } from '../../bindings/ipg/internal/store/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
+  import CampaignFields from './CampaignFields.svelte';
 
   let { onOpen }: { onOpen: (id: string) => void } = $props();
 
   let campaigns = $state<Campaign[]>([]);
-  let languages = $state<string[]>(['en']);
   let creating = $state(false);
   let busy = $state(false);
   let errorCode = $state('');
@@ -73,11 +73,7 @@
   }
 
   $effect(() => {
-    void (async () => {
-      // Go slices arrive as T[] | null: a nil slice crosses the boundary as null.
-      languages = (await CampaignService.Languages()) ?? ['en'];
-      await refresh();
-    })();
+    void refresh();
   });
 
   async function refresh() {
@@ -99,6 +95,42 @@
       draftErrorCode = '';
       await refresh();
       onOpen(sheet.campaign.id);
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  // --- editing an existing campaign ------------------------------------------------------
+  //
+  // The same three fields the World tab edits, through the same SaveCampaign call. The create
+  // form is deliberately NOT reused: it also asks for a character and the notes a campaign is
+  // drafted from, and neither is this call's to write — the notes are edited in the World and
+  // Character tabs once a campaign exists.
+
+  let editing = $state('');
+  let editDraft = $state<Campaign | null>(null);
+
+  function startEdit(c: Campaign) {
+    // A copy, so the row goes on showing what is stored until a save actually lands.
+    editDraft = { ...c };
+    editing = c.id;
+  }
+
+  function cancelEdit() {
+    editing = '';
+    editDraft = null;
+  }
+
+  async function saveEdit(event: Event) {
+    event.preventDefault();
+    if (!editDraft) return;
+    busy = true;
+    try {
+      await CampaignService.SaveCampaign(editDraft);
+      cancelEdit();
+      await refresh();
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
@@ -187,27 +219,7 @@
 
       <hr />
 
-      <label class="field">
-        <span class="label">{t('campaigns.name')}</span>
-        <input bind:value={draft.name} placeholder={t('campaigns.namePlaceholder')} required />
-      </label>
-
-      <label class="field">
-        <span class="label">{t('campaigns.brief')}</span>
-        <textarea bind:value={draft.brief} rows="3" placeholder={t('campaigns.briefPlaceholder')}
-        ></textarea>
-        <span class="hint">{t('campaigns.briefHint')}</span>
-      </label>
-
-      <label class="field">
-        <span class="label">{t('campaigns.narrativeLang')}</span>
-        <select bind:value={draft.narrativeLang}>
-          {#each languages as code (code)}
-            <option value={code}>{t(`lang.${code}`)}</option>
-          {/each}
-        </select>
-        <span class="hint">{t('campaigns.narrativeLangHint')}</span>
-      </label>
+      <CampaignFields fields={draft} disabled={busy || drafting} />
 
       <hr />
 
@@ -235,21 +247,37 @@
   {:else}
     <ul class="list">
       {#each campaigns as c (c.id)}
-        <li>
-          <div class="meta">
-            <strong>{c.name}</strong>
-            {#if c.brief}<p class="brief">{c.brief}</p>{/if}
-            <p class="sub">
-              <span class="badge">{t(`lang.${c.narrativeLang}`)}</span>
-              <span>{t('campaigns.turns', { n: c.turnCounter })}</span>
-            </p>
-          </div>
-          <div class="row">
-            <button onclick={() => onOpen(c.id)}>{t('campaigns.open')}</button>
-            <button class="ghost danger" onclick={() => remove(c.id)} disabled={busy}>
-              {t('campaigns.delete')}
-            </button>
-          </div>
+        <li class:editing={editing === c.id}>
+          {#if editing === c.id && editDraft}
+            <form class="edit" onsubmit={saveEdit}>
+              <CampaignFields fields={editDraft} existing disabled={busy} />
+
+              <div class="actions">
+                <button type="submit" disabled={busy}>{t('campaigns.save')}</button>
+                <button type="button" class="ghost" onclick={cancelEdit} disabled={busy}>
+                  {t('campaigns.cancel')}
+                </button>
+              </div>
+            </form>
+          {:else}
+            <div class="meta">
+              <strong>{c.name}</strong>
+              {#if c.brief}<p class="brief">{c.brief}</p>{/if}
+              <p class="sub">
+                <span class="badge">{t(`lang.${c.narrativeLang}`)}</span>
+                <span>{t('campaigns.turns', { n: c.turnCounter })}</span>
+              </p>
+            </div>
+            <div class="row">
+              <button onclick={() => onOpen(c.id)}>{t('campaigns.open')}</button>
+              <button class="ghost" onclick={() => startEdit(c)} disabled={busy}>
+                {t('campaigns.edit')}
+              </button>
+              <button class="ghost danger" onclick={() => remove(c.id)} disabled={busy}>
+                {t('campaigns.delete')}
+              </button>
+            </div>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -285,11 +313,7 @@
 
   hr { inline-size: 100%; border: 0; border-block-start: 1px solid var(--border); margin: 0; }
 
-  .field { display: flex; flex-direction: column; gap: 0.4rem; }
-  .label { font-size: 0.85rem; font-weight: 600; color: var(--fg-muted); }
-  .hint { font-size: 0.8rem; color: var(--fg-faint); line-height: 1.45; }
-
-  input, textarea, select {
+  input, textarea {
     inline-size: 100%;
     padding-block: 0.55rem;
     padding-inline: 0.7rem;
@@ -327,7 +351,6 @@
   .caret.open { transform: rotate(90deg); }
 
   .row { align-items: center; flex-wrap: wrap; }
-  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
 
   button {
     padding-block: 0.5rem;
@@ -367,6 +390,9 @@
     background: var(--bg-raised);
   }
 
+  .list li.editing { flex-direction: column; align-items: stretch; }
+  .edit { display: flex; flex-direction: column; gap: 0.7rem; }
+
   .meta { display: flex; flex-direction: column; gap: 0.3rem; min-inline-size: 0; }
   .brief { margin: 0; font-size: 0.88rem; color: var(--fg-muted); }
   .sub { margin: 0; display: flex; gap: 0.6rem; align-items: center; font-size: 0.8rem; color: var(--fg-faint); }
@@ -378,6 +404,4 @@
     border-radius: 5px;
   }
 
-  .empty { color: var(--fg-muted); margin: 0; }
-  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
 </style>

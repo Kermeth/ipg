@@ -498,18 +498,6 @@
     gap: 1rem;
   }
 
-  .label {
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--fg-muted);
-  }
-
-  .hint {
-    font-size: 0.8rem;
-    color: var(--fg-faint);
-    line-height: 1.45;
-  }
-
   .hint.warn { color: var(--bad); }
 
   .notes {
@@ -553,9 +541,8 @@
     margin-block-start: 0.25rem;
   }
 
+  /* Tighter than the global, and shrinkable inside the two-column grid. */
   .field {
-    display: flex;
-    flex-direction: column;
     gap: 0.3rem;
     min-inline-size: 0;
   }
@@ -606,12 +593,6 @@
     gap: 0.7rem;
     flex-wrap: wrap;
     margin-block-start: 0.35rem;
-  }
-
-  .error {
-    margin: 0;
-    color: var(--bad);
-    font-size: 0.88rem;
   }
 
   .proposals {

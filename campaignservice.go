@@ -121,6 +121,19 @@ func (s *CampaignService) Draft(ctx context.Context, in DraftInput) (Draft, erro
 // not keep its own copy of the list.
 func (s *CampaignService) Languages() []string { return NarrativeLanguages() }
 
+// Campaign loads one campaign's editable fields.
+//
+// Sheet exists for the character screen and reads the player character and their tags along
+// the way; the World tab edits the name, the pitch and the narrative language and has no use
+// for either, so it asks for the row it actually means.
+func (s *CampaignService) Campaign(ctx context.Context, campaignID string) (store.Campaign, error) {
+	c, err := s.st.Campaign(ctx, campaignID)
+	if err != nil {
+		return store.Campaign{}, codedStorageErr(err)
+	}
+	return c, nil
+}
+
 // List returns all campaigns, newest first.
 func (s *CampaignService) List(ctx context.Context) ([]store.Campaign, error) {
 	out, err := s.st.Campaigns(ctx)

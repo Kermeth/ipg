@@ -613,9 +613,8 @@
 
   .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
   h2 { margin: 0; font-size: 1.25rem; font-weight: 600; }
-  .hint { margin: 0.15rem 0 0; font-size: 0.8rem; color: var(--fg-faint); line-height: 1.45; max-inline-size: 34rem; }
-  .empty { margin: 0; color: var(--fg-muted); font-size: 0.9rem; }
-  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
+  /* A reading-width cap on top of the global hint. */
+  .hint { margin-block-start: 0.15rem; max-inline-size: 34rem; }
 
   .editor, .card {
     display: flex;
@@ -630,9 +629,7 @@
   .editor { border-color: var(--accent); }
 
   .grid { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: flex-end; }
-  .field { display: flex; flex-direction: column; gap: 0.35rem; }
   .field.grow { flex: 1; min-inline-size: 12rem; }
-  .label { font-size: 0.8rem; font-weight: 600; color: var(--fg-muted); }
 
   input, textarea, select {
     inline-size: 100%;

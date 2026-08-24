@@ -169,9 +169,6 @@
 
   .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 
-  .label { font-size: 0.85rem; font-weight: 600; color: var(--fg-muted); }
-  .hint { font-size: 0.8rem; color: var(--fg-faint); line-height: 1.45; }
-  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
 
   .list {
     display: flex;
@@ -243,7 +240,6 @@
     background: var(--bg-raised);
   }
 
-  .field { display: flex; flex-direction: column; gap: 0.4rem; }
 
   .swatches { display: flex; flex-wrap: wrap; gap: 1rem; }
 

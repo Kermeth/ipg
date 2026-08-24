@@ -10,7 +10,7 @@
   import CharacterCard from './CharacterCard.svelte';
   import Inventory from './Inventory.svelte';
 
-  let { campaignId, onBack }: { campaignId: string; onBack: () => void } = $props();
+  let { campaignId }: { campaignId: string } = $props();
 
   let sheet = $state<Sheet | null>(null);
   let errorCode = $state('');
@@ -19,9 +19,6 @@
 
   let newTrait = $state('');
   let newPolarity = $state(1);
-
-  let languages = $state<string[]>([]);
-  let campaignSavedAt = $state(0);
 
   // The card is loaded and saved on its own, by character id, exactly as the backend holds
   // it. Keeping it off the Sheet payload is what stops SaveCharacter blanking it.
@@ -65,30 +62,6 @@
   // what has happened to them.
   const traits = $derived((sheet?.tags ?? []).filter((tg) => tg.scope === Scope.ScopePermanent));
   const conditions = $derived((sheet?.tags ?? []).filter((tg) => tg.scope !== Scope.ScopePermanent));
-
-  $effect(() => {
-    void (async () => {
-      try {
-        languages = (await CampaignService.Languages()) ?? [];
-      } catch {
-        // The selector falls back to whatever the campaign already uses.
-      }
-    })();
-  });
-
-  async function saveCampaign() {
-    if (!sheet) return;
-    busy = true;
-    try {
-      await CampaignService.SaveCampaign(sheet.campaign);
-      campaignSavedAt = Date.now();
-      errorCode = '';
-    } catch (e) {
-      errorCode = codeOf(e);
-    } finally {
-      busy = false;
-    }
-  }
 
   async function save() {
     if (!sheet) return;
@@ -179,55 +152,14 @@
 </script>
 
 <section class="panel">
-  <header class="head">
-    <button class="ghost" onclick={onBack}>{t('nav.back')}</button>
-    {#if sheet}
-      <span class="badge">{t(`lang.${sheet.campaign.narrativeLang}`)}</span>
-    {/if}
-  </header>
+  <h2>{t('sheet.title')}</h2>
 
   {#if errorCode}
     <p class="error">{tError(errorCode)}</p>
   {/if}
 
   {#if sheet}
-    <h2>{sheet.campaign.name}</h2>
-
     <div class="card">
-      <h3>{t('sheet.campaign')}</h3>
-
-      <label class="field">
-        <span class="label">{t('sheet.campaignName')}</span>
-        <input bind:value={sheet.campaign.name} />
-      </label>
-
-      <label class="field">
-        <span class="label">{t('sheet.brief')}</span>
-        <textarea bind:value={sheet.campaign.brief} rows="3"></textarea>
-      </label>
-      <p class="hint">{t('sheet.briefHint')}</p>
-
-      <label class="field">
-        <span class="label">{t('sheet.narrativeLang')}</span>
-        <select bind:value={sheet.campaign.narrativeLang}>
-          {#each languages as code (code)}
-            <option value={code}>{t(`lang.${code}`)}</option>
-          {/each}
-        </select>
-      </label>
-      <!-- Said plainly rather than prevented: the memory store is written in this language
-           and is never rewritten, so switching leaves it bilingual. -->
-      <p class="hint warn">{t('sheet.narrativeLangWarning')}</p>
-
-      <div class="actions">
-        <button onclick={saveCampaign} disabled={busy}>{t('sheet.saveCampaign')}</button>
-        {#if campaignSavedAt}<span class="saved">{t('sheet.saved')}</span>{/if}
-      </div>
-    </div>
-
-    <div class="card">
-      <h3>{t('sheet.title')}</h3>
-
       <PortraitPicker
         characterId={sheet.character.id}
         name={sheet.character.name}
@@ -378,8 +310,6 @@
     max-inline-size: 48rem;
   }
 
-  .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-
   h2 { margin: 0; font-size: 1.4rem; font-weight: 700; }
   h3 { margin: 0; font-size: 1rem; font-weight: 600; }
 
@@ -393,12 +323,6 @@
     background: var(--bg-raised);
   }
 
-  .field { display: flex; flex-direction: column; gap: 0.4rem; }
-  .label { font-size: 0.85rem; font-weight: 600; color: var(--fg-muted); }
-  .hint { margin: 0; font-size: 0.82rem; color: var(--fg-faint); line-height: 1.45; }
-  /* A consequence the player cannot undo deserves more than the usual grey. */
-  .hint.warn { color: color-mix(in srgb, var(--bad) 55%, var(--fg-muted)); }
-  .empty { margin: 0; color: var(--fg-muted); font-size: 0.9rem; }
 
   input, textarea, select {
     inline-size: 100%;
@@ -473,14 +397,4 @@
   .add input { flex: 1; }
   .add select { inline-size: auto; }
 
-  .badge {
-    padding-block: 0.15rem;
-    padding-inline: 0.45rem;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    font-size: 0.78rem;
-    color: var(--fg-muted);
-  }
-
-  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
 </style>

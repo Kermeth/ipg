@@ -122,24 +122,6 @@
     font-weight: 600;
   }
 
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-  }
-
-  .label {
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--fg-muted);
-  }
-
-  .hint {
-    font-size: 0.8rem;
-    color: var(--fg-faint);
-    line-height: 1.45;
-  }
-
   .row {
     display: flex;
     gap: 0.5rem;

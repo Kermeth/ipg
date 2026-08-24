@@ -84,8 +84,6 @@
   }
 
   h3 { margin: 0; font-size: 1rem; font-weight: 600; }
-  .hint { margin: 0; font-size: 0.8rem; color: var(--fg-faint); line-height: 1.45; }
-  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
   .result { margin: 0; font-size: 0.92rem; }
   .faint { color: var(--fg-faint); font-size: 0.85rem; }
   .warn { margin: 0 0 0.4rem; font-size: 0.78rem; color: var(--bad); }

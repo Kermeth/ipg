@@ -582,9 +582,8 @@
   .topbar .banner { flex: 1; }
 
   .model { margin: 0; font-size: 0.78rem; color: var(--fg-faint); }
-  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
-  .hint { margin: 0; font-size: 0.78rem; color: var(--fg-faint); }
-  .empty { margin: auto; color: var(--fg-muted); font-size: 0.92rem; text-align: center; }
+  /* The empty transcript is centred in the panel rather than set flush. */
+  .empty { margin: auto; text-align: center; }
 
   .transcript {
     flex: 1;

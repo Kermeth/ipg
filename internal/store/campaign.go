@@ -27,8 +27,9 @@ type Campaign struct {
 	// Seed with the turn index determines every roll, so a campaign replays identically.
 	Seed        uint64 `json:"seed"`
 	TurnCounter int    `json:"turnCounter"`
-	// NarrativeLang is fixed at creation: facts, episodes and summaries are written in it,
-	// and switching later would leave the memory store permanently bilingual.
+	// NarrativeLang is what facts, episodes and summaries are written in. It can be changed
+	// after creation, but nothing already recorded is rewritten, so a campaign that switches
+	// ends up with a bilingual memory store. Every surface that offers the change says so.
 	NarrativeLang string `json:"narrativeLang"`
 	CreatedAt     int64  `json:"createdAt"`
 }
@@ -233,11 +234,9 @@ func (s *Store) PlayerCharacter(ctx context.Context, campaignID string) (Charact
 
 // UpdateCampaign saves a campaign's editable fields.
 //
-// NarrativeLang is editable here despite being described at the type as fixed at creation.
-// It genuinely should not move casually — facts, episodes and summaries are already written
-// in the old language and are never rewritten, so a campaign that switches ends up with a
-// bilingual memory store. That is the caller's decision to present; storage refuses only what
-// is malformed.
+// NarrativeLang moving is the caller's decision to present, not storage's to refuse: what is
+// already recorded stays in the language it was written in. Storage rejects only what is
+// malformed.
 func (s *Store) UpdateCampaign(ctx context.Context, id, name, brief, narrativeLang string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {

@@ -277,9 +277,6 @@
   .card { display: flex; flex-direction: column; gap: 0.5rem; }
 
   h3 { margin: 0; font-size: 1rem; }
-  .hint { margin: 0; font-size: 0.78rem; color: var(--fg-faint); }
-  .error { margin: 0; color: var(--bad); font-size: 0.88rem; }
-  .empty { margin: 0; color: var(--fg-muted); font-size: 0.9rem; }
 
   .items { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.5rem; }
   .items > li { display: flex; flex-direction: column; gap: 0.15rem; }

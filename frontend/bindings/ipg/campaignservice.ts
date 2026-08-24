@@ -20,6 +20,17 @@ import * as store$0 from "./internal/store/models.js";
 import * as $models from "./models.js";
 
 /**
+ * Campaign loads one campaign's editable fields.
+ * 
+ * Sheet exists for the character screen and reads the player character and their tags along
+ * the way; the World tab edits the name, the pitch and the narrative language and has no use
+ * for either, so it asks for the row it actually means.
+ */
+export function Campaign(campaignID: string): $CancellablePromise<store$0.Campaign> {
+    return $Call.ByID(1258132073, campaignID);
+}
+
+/**
  * Create makes a campaign and its player character.
  * 
  * The notes the form was drafted from are carried in and saved beside it, which is what stops

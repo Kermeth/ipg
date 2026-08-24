@@ -462,9 +462,7 @@
   h2 { margin: 0; font-size: 1.1rem; }
   h3 { margin: 0; font-size: 0.98rem; }
 
-  .hint { margin: 0.15rem 0 0; font-size: 0.8rem; color: var(--fg-faint); }
-  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
-  .empty { margin: 0; color: var(--fg-muted); font-size: 0.92rem; }
+  .hint { margin-block-start: 0.15rem; }
 
   .list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.6rem; }
 

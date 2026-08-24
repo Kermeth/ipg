@@ -73,7 +73,7 @@
       {:else if campaignTab === 'journal'}
         <Journal campaignId={openCampaign} />
       {:else if campaignTab === 'sheet'}
-        <CharacterSheet campaignId={openCampaign} onBack={() => (openCampaign = '')} />
+        <CharacterSheet campaignId={openCampaign} />
       {:else if campaignTab === 'cast'}
         <Cast campaignId={openCampaign} />
       {:else if campaignTab === 'places'}

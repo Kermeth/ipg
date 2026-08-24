@@ -52,6 +52,44 @@ body {
   block-size: 100%;
 }
 
+/* Component primitives.
+   These five were declared inside sixteen components and had drifted into a dozen variants
+   of themselves — the same grey hint text was three sizes depending which tab you were on.
+   They live here so there is one of each. Svelte only scopes rules declared INSIDE a
+   component, and a scoped rule carries the generated hash class, so a component that really
+   wants a variant still declares its own and still wins. */
+
+.hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--fg-faint);
+  line-height: 1.45;
+}
+
+.error {
+  margin: 0;
+  color: var(--bad);
+  font-size: 0.9rem;
+}
+
+.empty {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 0.9rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
 /* Keep keyboard focus obvious; the app is form-heavy. */
 :focus-visible {
   outline: 2px solid var(--accent);

@@ -24,8 +24,9 @@ export interface Campaign {
     "turnCounter": number;
 
     /**
-     * NarrativeLang is fixed at creation: facts, episodes and summaries are written in it,
-     * and switching later would leave the memory store permanently bilingual.
+     * NarrativeLang is what facts, episodes and summaries are written in. It can be changed
+     * after creation, but nothing already recorded is rewritten, so a campaign that switches
+     * ends up with a bilingual memory store. Every surface that offers the change says so.
      */
     "narrativeLang": string;
     "createdAt": number;

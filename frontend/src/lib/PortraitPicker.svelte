@@ -159,19 +159,10 @@
     border-color: var(--bad);
   }
 
-  .hint {
-    flex-basis: 100%;
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--fg-faint);
-  }
+  /* Both take a whole row of the picker's flex layout. */
+  .hint { flex-basis: 100%; }
 
-  .error {
-    flex-basis: 100%;
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--bad);
-  }
+  .error { flex-basis: 100%; font-size: 0.8rem; }
 
   input[type='file'] {
     display: none;

@@ -108,7 +108,6 @@
   header h2 { margin: 0; font-size: 1.1rem; }
   header p { margin: 0.2rem 0 0; font-size: 0.85rem; color: var(--fg-faint); }
 
-  .error { margin: 0; color: var(--bad); font-size: 0.9rem; }
   .muted { margin: 0; color: var(--fg-faint); font-size: 0.88rem; }
 
   .scenes {
