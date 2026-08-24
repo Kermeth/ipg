@@ -88,6 +88,7 @@
   "lang.en": "English",
   "lang.es": "Spanish",
   "nav.world": "World",
+  "nav.factions": "Factions",
   "world.title": "World",
   "world.rules": "World rules",
   "world.rulesHint": "Premises, laws and tone. These lead every prompt and never fade, unlike memories of play.",

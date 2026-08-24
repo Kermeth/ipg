@@ -3,6 +3,7 @@
   import Campaigns from './lib/Campaigns.svelte';
   import CharacterSheet from './lib/CharacterSheet.svelte';
   import World from './lib/World.svelte';
+  import Factions from './lib/Factions.svelte';
   import Play from './lib/Play.svelte';
   import Cast from './lib/Cast.svelte';
   import Places from './lib/Places.svelte';
@@ -12,7 +13,7 @@
 
   type View = 'campaigns' | 'settings';
   // Within an open campaign: its character sheet, or its authored world.
-  type CampaignTab = 'play' | 'journal' | 'sheet' | 'cast' | 'places' | 'world';
+  type CampaignTab = 'play' | 'journal' | 'sheet' | 'cast' | 'places' | 'world' | 'factions';
 
   let view = $state<View>('campaigns');
   // Non-empty means the campaign screen is showing that campaign's sheet rather than the
@@ -67,6 +68,9 @@
         <button class:active={campaignTab === 'world'} onclick={() => (campaignTab = 'world')}>
           {t('nav.world')}
         </button>
+        <button class:active={campaignTab === 'factions'} onclick={() => (campaignTab = 'factions')}>
+          {t('nav.factions')}
+        </button>
       </div>
       {#if campaignTab === 'play'}
         <Play campaignId={openCampaign} onOpenWorld={() => (campaignTab = 'world')} />
@@ -78,6 +82,8 @@
         <Cast campaignId={openCampaign} />
       {:else if campaignTab === 'places'}
         <Places campaignId={openCampaign} />
+      {:else if campaignTab === 'factions'}
+        <Factions campaignId={openCampaign} />
       {:else}
         <World campaignId={openCampaign} />
       {/if}
