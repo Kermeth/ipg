@@ -56,6 +56,12 @@
   "outnumbered": {
     "label": "en inferioridad"
   },
+  "ragged": {
+    "label": "harapiento"
+  },
+  "conspicuous": {
+    "label": "llamativo"
+  },
   "suspicious-of-you": {
     "label": "receloso de ti"
   },
@@ -83,11 +89,23 @@
   "armed": {
     "label": "armado"
   },
+  "armoured": {
+    "label": "con armadura"
+  },
   "in-cover": {
     "label": "a cubierto"
   },
   "well-rested": {
     "label": "descansado"
+  },
+  "well-dressed": {
+    "label": "bien vestido"
+  },
+  "warmly-dressed": {
+    "label": "bien abrigado"
+  },
+  "disguised": {
+    "label": "disfrazado"
   },
   "owed-a-favour": {
     "label": "te debe un favor"

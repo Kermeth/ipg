@@ -1,0 +1,26 @@
+{
+  "broken": {
+    "label": "roto"
+  },
+  "blunt": {
+    "label": "sin filo"
+  },
+  "rusted": {
+    "label": "oxidado"
+  },
+  "filthy": {
+    "label": "inmundo"
+  },
+  "dirty": {
+    "label": "sucio"
+  },
+  "bloodstained": {
+    "label": "ensangrentado"
+  },
+  "frayed": {
+    "label": "deshilachado"
+  },
+  "scorched": {
+    "label": "chamuscado"
+  }
+}

@@ -138,6 +138,12 @@ export interface Item {
     "emptySlug": string;
     "emptyPolarity": number;
     "needsEquipped": boolean;
+
+    /**
+     * Held is whether being disarmed takes this away. Two flags rather than one because a
+     * sword answers both questions the same way and an outfit does not — see migration 022.
+     */
+    "held": boolean;
     "notes": string;
     "createdTurn": number;
 }

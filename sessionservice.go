@@ -1162,6 +1162,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 			Tags:          tags,
 			Pressures:     s.pressures(ctx, pc.Name, present),
 			Place:         placeBlock,
+			Gear:          s.gearBlock(ctx, campaignID, pc),
 			Objectives:    s.objectives(ctx, campaignID, pc),
 			History:       exchanges,
 			PlayerInput:   input,
@@ -1911,6 +1912,7 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 		Tags:          tags,
 		Present:       present,
 		Place:         placeBlock,
+		Gear:          s.gearBlock(ctx, campaignID, pc),
 		Objectives:    s.objectives(ctx, campaignID, pc),
 	}, func(chunk string) error {
 		if sb.Len() == 0 {
@@ -2398,6 +2400,15 @@ func (s *SessionService) resolveCheck(
 		placeVocabulary = rules.PlaceConditionSlugs()
 	}
 
+	// What a roll may ruin. The player's things only, and the vocabulary comes with them — an
+	// empty list removes both the handles from the grammar and the paragraph offering them, so
+	// a character carrying nothing gets exactly the prompt this agent had before items existed.
+	carried, handles := s.itemHandles(ctx, campaignID, pc.ID)
+	itemVocabulary := []string{}
+	if len(handles) > 0 {
+		itemVocabulary = rules.ItemStateSlugs()
+	}
+
 	plan, err := agents.NewSkillCheck(client).Plan(ctx, agents.SkillCheckInput{
 		NarrativeLang:   c.NarrativeLang,
 		ActorName:       pc.Name,
@@ -2407,6 +2418,8 @@ func (s *SessionService) resolveCheck(
 		Vocabulary:      s.vocabulary(ctx, campaignID),
 		PlaceConditions: placeSlugs,
 		PlaceVocabulary: placeVocabulary,
+		Items:           handles,
+		ItemVocabulary:  itemVocabulary,
 		PlayerInput:     input,
 	})
 	if err != nil {
@@ -2546,10 +2559,86 @@ func (s *SessionService) resolveCheck(
 	detail := rules.Describe(plan.Kind, rolledBy, targetName, res)
 	return checkResult{
 		Readout:   rules.Readout(res),
-		Aftermath: agents.AftermathBlock(consequencesOf(landed, pc, npcs, place, c.NarrativeLang)),
+		Aftermath: agents.AftermathBlock(consequencesOf(landed, pc, npcs, place, carried, c.NarrativeLang)),
 		Band:      res.Outcome.Band,
 		Detail:    &detail,
 	}, nil
+}
+
+// itemHandles picks the things a roll may ruin, and returns them beside the rows they came
+// from so the aftermath can name what changed.
+//
+// Equipped first, then the rest, capped at agents.MaxItemHandles. What is in somebody's hands
+// is what an attempt is most likely to damage, and the cap is a prompt budget on the shortest
+// prompt in the app rather than a statement about how much anyone may carry.
+//
+// Money is excluded outright. A purse cannot be `blunt`, it grants nothing for a state to
+// suppress, and offering it is one of four slots spent on the one kind of thing that has no
+// mechanical surface at all.
+//
+// Best-effort: a failed read costs the referee the chance to break something this turn, which
+// is not worth failing a player's turn over.
+func (s *SessionService) itemHandles(
+	ctx context.Context, campaignID, ownerID string,
+) ([]store.Item, []agents.ItemHandle) {
+	items, states := s.carriedBy(ctx, campaignID, ownerID, agents.MaxItemHandles)
+	handles := make([]agents.ItemHandle, 0, len(items))
+	for _, it := range items {
+		handles = append(handles, agents.ItemHandle{ID: it.ID, Name: it.Name, States: states[it.ID]})
+	}
+	return items, handles
+}
+
+// gearBlock renders what the player has on them for a prose agent.
+//
+// A separate read from the referee's, on every narrated turn rather than only on a check —
+// which is the point: the aftermath covers the beat a thing broke in, and this covers every
+// beat after it, most of which have no roll in them at all. Two queries against ~5s of
+// generation.
+func (s *SessionService) gearBlock(ctx context.Context, campaignID string, pc store.Character) string {
+	items, states := s.carriedBy(ctx, campaignID, pc.ID, agents.MaxGearShown)
+	carried := make([]agents.CarriedItem, 0, len(items))
+	for _, it := range items {
+		carried = append(carried, agents.CarriedItem{Name: it.Name, States: states[it.ID]})
+	}
+	return agents.GearBlock(pc.Name, carried)
+}
+
+// carriedBy picks the things worth telling an agent about, with their states.
+//
+// Equipped first, then the rest, capped by the caller — what is in somebody's hands is both
+// what a roll is most likely to ruin and what a beat is most likely to reach for. Money is
+// excluded outright: a purse cannot be blunt, it grants nothing for a state to suppress, and
+// naming it spends one of very few slots on the one kind of thing with no surface at all.
+//
+// Best-effort. A failed read costs the referee the chance to break something and the Narrator
+// the chance to mention it, neither of which is worth failing a player's turn over.
+func (s *SessionService) carriedBy(
+	ctx context.Context, campaignID, ownerID string, limit int,
+) ([]store.Item, map[string][]rules.Tag) {
+	items, err := s.st.Items(ctx, campaignID, ownerID)
+	if err != nil {
+		return nil, nil
+	}
+	ordered := make([]store.Item, 0, len(items))
+	for _, it := range items {
+		if it.Kind != store.ItemMoney && it.Equipped {
+			ordered = append(ordered, it)
+		}
+	}
+	for _, it := range items {
+		if it.Kind != store.ItemMoney && !it.Equipped {
+			ordered = append(ordered, it)
+		}
+	}
+	if len(ordered) > limit {
+		ordered = ordered[:limit]
+	}
+	states, err := s.st.ItemStatesFor(ctx, campaignID, ordered)
+	if err != nil {
+		states = map[string][]rules.Tag{}
+	}
+	return ordered, states
 }
 
 // consequencesOf turns applied effects into something a prose agent can write from.
@@ -2566,7 +2655,7 @@ func (s *SessionService) resolveCheck(
 // is worth a sentence — so it survives.
 func consequencesOf(
 	effects []rules.Effect, pc store.Character, npcs []store.Character,
-	place store.Place, lang string,
+	place store.Place, items []store.Item, lang string,
 ) []agents.Consequence {
 	nameOf := func(id string) string {
 		if id == pc.ID {
@@ -2580,6 +2669,16 @@ func consequencesOf(
 		// on fire" with nobody it is true of would attach the fire to a person.
 		if place.ID != "" && id == place.ID {
 			return place.Name
+		}
+		// A thing. Its own name rather than its owner's possessive, because an item name is
+		// already a description — "a plain sword is now broken" reads, and "Kell's a plain
+		// sword" does not. Without this branch a state the engine has committed to the
+		// database reaches the prose by no route at all, which is the defect turns.effects
+		// exists to fix, one owner kind later.
+		for _, it := range items {
+			if it.ID == id {
+				return it.Name
+			}
 		}
 		// Somebody the cast no longer holds. Nothing is invented to cover for them: a beat
 		// told to describe a change to a person nobody can name would name one.
@@ -2595,6 +2694,15 @@ func consequencesOf(
 				return rules.PlaceConditionLabel(slug, lang), c.Polarity > 0
 			}
 			return rules.PlaceConditionLabel(slug, lang), false
+		}
+		for _, it := range items {
+			if it.ID == ownerID {
+				// Every entry in that catalog is negative, so `good` is false either way — but
+				// it is read from the catalog rather than hardcoded, because the day somebody
+				// adds a positive one is the day a hardcoded false starts lying.
+				c, ok := rules.CanonicalItemState(slug)
+				return rules.ItemStateLabel(slug, lang), ok && c.Polarity > 0
+			}
 		}
 		if c, ok := rules.Canonical(slug); ok {
 			return rules.CanonicalLabel(slug, lang), c.Polarity > 0

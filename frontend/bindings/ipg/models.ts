@@ -424,7 +424,7 @@ export interface InferInput {
  * InventoryView is what one character's gear panel renders.
  */
 export interface InventoryView {
-    "items": store$0.Item[] | null;
+    "items": ItemEntry[] | null;
 
     /**
      * Granted is what those items are currently giving their owner — derived, never stored,
@@ -439,6 +439,14 @@ export interface InventoryView {
     "kinds": string[] | null;
 
     /**
+     * States is the ITEM catalog: what may have happened to a thing. A fourth vocabulary,
+     * disjoint from the other three, and the only one whose entries can stop a grant — see
+     * internal/rules/item.go. Suppressing entries are flagged so the panel can say which of
+     * them silences the thing rather than merely marking it.
+     */
+    "states": StateOption[] | null;
+
+    /**
      * Grants is the CONDITION catalog, with each entry's polarity and its label in the
      * campaign's language.
      * 
@@ -449,6 +457,42 @@ export interface InventoryView {
      * called and two copies of that would eventually disagree.
      */
     "grants": GrantOption[] | null;
+}
+
+/**
+ * ItemEntry is one thing somebody is carrying, with what has happened to it.
+ * 
+ * Assembled here rather than shipped as two lists the screen has to join, exactly as
+ * PlaceEntry carries a room's conditions beside the room.
+ */
+export interface ItemEntry {
+    "id": string;
+    "campaignId": string;
+    "ownerId": string;
+    "name": string;
+    "slug": string;
+    "kind": string;
+    "qty": number;
+    "equipped": boolean;
+    "grantsSlug": string;
+    "grantsPolarity": number;
+    "emptySlug": string;
+    "emptyPolarity": number;
+    "needsEquipped": boolean;
+
+    /**
+     * Held is whether being disarmed takes this away. Two flags rather than one because a
+     * sword answers both questions the same way and an outfit does not — see migration 022.
+     */
+    "held": boolean;
+    "notes": string;
+    "createdTurn": number;
+
+    /**
+     * States are the tags on this item — broken, filthy, bloodstained — all campaign-scoped
+     * by catalog rule. A SUPPRESSING one is why an item with a grant may be granting nothing.
+     */
+    "states": rules$0.Tag[] | null;
 }
 
 /**
@@ -469,6 +513,12 @@ export interface ItemInput {
     "grantsSlug": string;
     "emptySlug": string;
     "needsEquipped": boolean;
+
+    /**
+     * Held is whether being disarmed suspends the grant. Separate from NeedsEquipped because
+     * an outfit answers the two questions differently — see migration 022.
+     */
+    "held": boolean;
     "notes": string;
 }
 
@@ -1006,6 +1056,19 @@ export interface StandingInput {
     "factionId": string;
     "value": number;
     "reason": string;
+}
+
+/**
+ * StateOption is one thing that may have happened to an item.
+ * 
+ * No polarity, because every entry in that catalog is negative — what an item DOES is its
+ * grant, and what has happened to it is a state. Suppresses is the whole mechanical surface:
+ * a state that carries it stops the item granting, and one that does not is prose.
+ */
+export interface StateOption {
+    "slug": string;
+    "label": string;
+    "suppresses": boolean;
 }
 
 /**

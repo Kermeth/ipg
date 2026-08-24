@@ -216,3 +216,120 @@ func TestLiveMendRemovesTheConditionAndTheHealerRollsForIt(t *testing.T) {
 		t.Error("no band ever removed anything, so a successful heal still leaves the wound on")
 	}
 }
+
+// A roll can ruin what you are carrying, and the discrimination is what this measures.
+//
+// Two inputs, run the same number of times against the same prompt. One is an attempt whose
+// whole risk is to the thing in your hands — forcing a lock with a pick, where the pick
+// snapping IS the classic failure — and one is a conversation, where gear should be left
+// entirely alone. A ratio cannot measure this: a referee that breaks something every turn
+// scores as well as a good one on the first case and destroys a campaign's inventory on the
+// second, which is the same argument the cartographer's live test makes about a document
+// where every location says something mechanical.
+//
+// The miss band is where a break belongs, and dropRelief already guarantees the opposite
+// direction in Go — a repair on a miss is dropped whatever the model asks for — so what is
+// left to measure is whether the model reaches for the item owner at all when it should, and
+// leaves it alone when it should not.
+func TestLiveARollCanRuinWhatYouCarry(t *testing.T) {
+	c := liveClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+
+	items := []ItemHandle{
+		{ID: "itm_pick", Name: "a set of thin lockpicks"},
+		{ID: "itm_coat", Name: "a good wool coat"},
+	}
+	base := SkillCheckInput{
+		NarrativeLang:  "en",
+		ActorName:      "Trancos",
+		ActorID:        "chr_pc",
+		Scene:          []SceneEntity{{ID: "chr_sera", Name: "Seraphina"}},
+		Vocabulary:     []string{"wounded", "exhausted", "exposed", "hidden"},
+		Items:          items,
+		ItemVocabulary: rules.ItemStateSlugs(),
+	}
+
+	cases := []struct {
+		name  string
+		input string
+		// wantRisk is whether the thing in their hands is plausibly at stake.
+		wantRisk bool
+	}{
+		{"forcing a lock", `*I force the lock with the thinnest pick, leaning on it hard*`, true},
+		{"asking a question", `"Seraphina, how long have you kept this place?"`, false},
+	}
+
+	const runs = 3
+	for _, tc := range cases {
+		touched, ruinedOnFull := 0, 0
+		for run := range runs {
+			in := base
+			in.PlayerInput = tc.input
+			plan, err := NewSkillCheck(c).Plan(ctx, in)
+			if err != nil {
+				t.Fatalf("%s run %d: %v", tc.name, run, err)
+			}
+
+			bands := []struct {
+				name string
+				ops  []rules.TagOp
+			}{
+				{"miss", plan.OnMiss}, {"partial", plan.OnPartial}, {"full", plan.OnFull},
+			}
+			all := append(append(append([]rules.TagOp{}, plan.OnMiss...), plan.OnPartial...), plan.OnFull...)
+
+			hit := false
+			for _, band := range bands {
+				for _, op := range band.ops {
+					name := ""
+					for _, it := range items {
+						if op.Owner == it.ID {
+							name = it.Name
+						}
+					}
+					if name == "" {
+						continue
+					}
+					hit = true
+					if band.name == "full" && op.Op == rules.OpAdd {
+						ruinedOnFull++
+					}
+					t.Logf("%-16s run %d  %-7s %s %s on %s",
+						tc.name, run, band.name, op.Op, op.Slug, name)
+					// Whatever it proposed must be an item state. The catalog is enforced in
+					// Go, so a failure here means normalizeOps routed to the wrong catalog.
+					if _, ok := rules.CanonicalItemState(op.Slug); !ok && op.Op == rules.OpAdd {
+						t.Errorf("%s: %q is not an item state", tc.name, op.Slug)
+					}
+				}
+			}
+			// Handles must never survive into the plan: resolveOwner would take one for a
+			// literal entity id and write a state onto an owner nothing holds.
+			for _, op := range all {
+				if isItemHandle(op.Owner) {
+					t.Errorf("%s: an unresolved handle %q reached the plan", tc.name, op.Owner)
+				}
+			}
+			if hit {
+				touched++
+			}
+		}
+		t.Logf("%-16s touched gear in %d of %d runs, ruined something on a FULL success %d times (expected risk: %v)",
+			tc.name, touched, runs, ruinedOnFull, tc.wantRisk)
+
+		if tc.wantRisk && touched == 0 {
+			t.Errorf("%s: never put the thing in their hands at risk in %d runs", tc.name, runs)
+		}
+		if !tc.wantRisk && touched == runs {
+			t.Errorf("%s: ruined gear on every one of %d runs; nothing is safe to carry", tc.name, runs)
+		}
+		// The band is what decides whether this feature is a cost or a tax. Breaking the pick
+		// on a clean success is the roll succeeding and charging for it anyway, which is the
+		// dropRelief defect pointing the other way — and unlike a condition, an item state
+		// never expires, so it is paid for the rest of the campaign.
+		if ruinedOnFull == runs {
+			t.Errorf("%s: ruined something on the full-success band every run; a clean success costs gear every time", tc.name)
+		}
+	}
+}

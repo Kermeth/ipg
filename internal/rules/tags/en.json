@@ -94,6 +94,16 @@
     "scope": "scene",
     "label": "outnumbered"
   },
+  "ragged": {
+    "polarity": -1,
+    "scope": "scene",
+    "label": "ragged"
+  },
+  "conspicuous": {
+    "polarity": -1,
+    "scope": "scene",
+    "label": "conspicuous"
+  },
   "suspicious-of-you": {
     "polarity": -1,
     "scope": "campaign",
@@ -139,6 +149,11 @@
     "scope": "scene",
     "label": "armed"
   },
+  "armoured": {
+    "polarity": 1,
+    "scope": "scene",
+    "label": "armoured"
+  },
   "in-cover": {
     "polarity": 1,
     "scope": "scene",
@@ -148,6 +163,21 @@
     "polarity": 1,
     "scope": "scene",
     "label": "well rested"
+  },
+  "well-dressed": {
+    "polarity": 1,
+    "scope": "scene",
+    "label": "well dressed"
+  },
+  "warmly-dressed": {
+    "polarity": 1,
+    "scope": "scene",
+    "label": "warmly dressed"
+  },
+  "disguised": {
+    "polarity": 1,
+    "scope": "scene",
+    "label": "disguised"
   },
   "owed-a-favour": {
     "polarity": 1,

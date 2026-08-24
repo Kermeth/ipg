@@ -23,7 +23,8 @@ import * as $models from "./models.js";
 
 /**
  * Drop removes an item. Whatever it granted stops being granted with nothing left to retire,
- * which is the whole reason the grant was never a row in `tags`.
+ * which is the whole reason the grant was never a row in `tags` — and whatever had happened to
+ * it is retired at the current turn, those being real rows owned by an id that is going away.
  */
 export function Drop(campaignID: string, itemID: string): $CancellablePromise<void> {
     return $Call.ByID(992866935, campaignID, itemID);
@@ -56,6 +57,22 @@ export function Inventory(campaignID: string, ownerID: string): $CancellableProm
  */
 export function Save($in: $models.ItemInput): $CancellablePromise<store$0.Item> {
     return $Call.ByID(2869448239, $in);
+}
+
+/**
+ * SetState records what has happened to an item, or takes it back off.
+ * 
+ * Its own method rather than a Save with a field changed, for the reason Equip is: it happens
+ * mid-play, and the round trip should not carry the item's whole description.
+ * 
+ * The slug goes through rules.NormalizeItemState, which is catalog-only with no invented-slug
+ * escape hatch — stricter than every other normalizer in the app, including the authored place
+ * path that lets somebody coin "flooded" for their own cellar. A coined state would have a
+ * coined `suppresses`, and there is nowhere to put one: the flag lives in the catalog, so an
+ * invented slug would sit in the inventory looking exactly like a state that does something.
+ */
+export function SetState(campaignID: string, itemID: string, slug: string, on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2085462967, campaignID, itemID, slug, on);
 }
 
 /**

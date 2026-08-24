@@ -117,9 +117,23 @@ end with a plot checker validating it against canon; and the world advances off-
   **character sheet deliberately does not** — a granted tag cannot be cleared on its own, so
   listing one beside a "clear this condition" button offers an action that cannot work; the
   sheet shows what an item grants against the item. `internal/rules` never learns the word
-  "item". `GrantedTags` also suppresses anything with `needs_equipped` while `disarmed` is on
-  the owner: keyed on that flag rather than on a notion of "weapon", because the schema has no
-  such notion and a signet ring goes on working when the sword is on the floor.
+  "item". `GrantedTags` also suppresses anything **`held`** while `disarmed` is on the owner:
+  keyed on that flag rather than on a notion of "weapon", because the schema has no such notion
+  and a signet ring goes on working when the sword is on the floor.
+- **"You have to be wearing it" and "you have to be holding it" are two flags, and for one
+  milestone they were one.** 013 gave items `needs_equipped` and `GrantedTags` used it for two
+  jobs: gating the grant on `equipped`, and deciding whether `disarmed` suppresses it. For a
+  sword those are the same question and the conflation never showed. An outfit is where it
+  shows, immediately and both ways round: mail has to be worn to count, so the flag must be on
+  — and having a blade knocked away would then strip the armour off with it; leave it off and
+  taking the mail off would not stop it granting. Migration 022 adds **`held`** and backfills
+  `held = needs_equipped`, which is the whole safety argument — every row written before it
+  behaves identically after, and the split is visible only on rows written since. A default of 0
+  with no backfill would have un-suppressed every sword in every campaign at once, which is a
+  wrong ±1 on every roll with nothing in the data to explain it. The two are deliberately **not
+  constrained to imply each other**: `held` without `needs_equipped` is coherent (a thing
+  strapped on that counts until your hands are taken), and a CHECK forbidding it would be that
+  table having an opinion about gear it has no way to hold.
 - **A grant comes from the condition catalog or it is not a grant.** `normalizeGrant` resolves
   the slug through `rules.Canonical` and takes the polarity from there; an invented slug is
   dropped, not kept. Unlike a condition a missed roll writes, which expires, a grant applies to
@@ -130,6 +144,74 @@ end with a plot checker validating it against canon; and the world advances off-
   and `empty_slug` applies at zero, so one `rations` row with `empty_slug: exhausted` is supply
   pressure with nothing new invented. Money is `kind='money'` with grants forced empty: it buys
   things, it does not modify rolls.
+- **What a thing DOES is its grant; what has HAPPENED to it is a state, and states are a FOURTH
+  catalog.** `internal/rules/items/*.json` holds them — broken, blunt, rusted, filthy, dirty,
+  bloodstained, frayed, scorched — and `internal/rules/item.go` is the whole public surface.
+  They are stored as ordinary rows in `tags` whose owner is the **item**, exactly as a place's
+  conditions are rows owned by the room, so there is **no new table**. And the index that forced
+  grants to be derived is the same one that makes states safe to write: `idx_tags_active_unique`
+  is per OWNER, and the owner is the item, so two daggers are two owners and each breaks on its
+  own. Migration 013's argument runs in reverse — the grant is derived because the index is
+  per-owner, and the state is written for the same reason. Had a state gone on the CARRIER
+  instead, one `broken` would have covered everything they were holding.
+- **Every item state is campaign-scoped and negative, and both rules are load-bearing.** Scope
+  first, for the place catalog's reason: `ExpireBoundary` retires every scene-scoped tag in the
+  campaign when *any* scene ends, so a sword that un-broke because a conversation two miles away
+  finished is the `crowded` tavern bug with a worse blast radius. Note this is **stricter than
+  places**, which give a referee-written condition `ScopeScene` so the scene that tipped the
+  brazier puts the fire out — that reasoning does not carry to a thing. A room recovers on its
+  own; the fire burns out, the crowd disperses, somebody who lives there relights the lamp. A
+  snapped strap does not. **Repair is an action, not a boundary.** And every entry is negative
+  because a positive one would be a second way to make a thing better, competing with the grant
+  and stacking with it.
+- **A state either SUPPRESSES the grant or it is prose, and the catalog carries that judgement.**
+  `suppresses` is the entire mechanical arm, one bit wide, and a suppressing state routes through
+  the branch `Item.grants` already took at `qty == 0` — so a broken thing with an `empty_slug`
+  gives that and one without gives nothing. One existing rule reused rather than a fifth path to
+  the dice: `Modifier.Source` has four values and item states are deliberately not a fifth, since
+  every source is somewhere a ±1 can hide. A non-suppressing state is inventory display and
+  prose, never arithmetic. The vocabulary is built in **pairs** so that judgement reads as
+  deliberate rather than arbitrary — `dirty`/`filthy` and `frayed`/`broken` are one axis at two
+  intensities, and a coat can be dirty and still be a coat. `suppresses` shares `catalogEntry`
+  with the other three catalogs because there is one loader, and `TestOnlyItemStatesSuppress`
+  pins that it is set nowhere else: the risk is somebody copying an entry between files and
+  giving the flag a second meaning nothing implements.
+- **`NormalizeItemState` refuses an invented slug outright, which is stricter than every other
+  normalizer here.** Even the authored place path lets somebody coin "flooded" for their own
+  cellar. Two reasons, and the second decides it: a coined state would have a coined
+  `suppresses` and there is nowhere to put one — the flag lives in the catalog, so an invented
+  slug would sit in the inventory looking exactly like a state that does something, and half a
+  vocabulary silently inert is worse than a smaller vocabulary. And unlike a place condition a
+  referee coins, which the scene ends, this **never expires**, so the whole cost of getting it
+  wrong is paid for the rest of the campaign. `DeleteItem` retires an item's states in the same
+  transaction — a grant needs no cleanup because it is derived, but a state is a real row owned
+  by an id that is about to stop existing. Retired rather than deleted: `removed_turn` is how
+  this schema says something stopped being true.
+- **The referee may ruin what you carry, and the whole vocabulary is in the grammar.**
+  `SkillCheckInput.Items` offers the player's things as handles (`i1`), exactly as entities are
+  offered as `t1`, and `buildSkillCheckGrammar` enumerates them into the `owner` rule **for that
+  one call** — the discipline `AllowedMoves` established, so breaking a sword nobody carries is
+  unemittable rather than discouraged. Carrying nothing yields the grammar this agent has always
+  had, so the common turn costs nothing. Handles become real ids inside `agents`
+  (`resolveItemOwners`), the `SceneEntity.ID` pattern, so `internal/rules` still never learns the
+  word "item" — it sees an entity id like any other. An **unresolvable handle is dropped**,
+  because `resolveOwner`'s default treats an unrecognised owner as a literal id and `i9` would
+  otherwise write a state onto an owner nothing holds; the grammar makes that unemittable and
+  the drop is what holds when KoboldCpp silently discards a grammar. `normalizeOps` gains a
+  fourth branch — the owner decides the catalog — and `dropRelief` gains the item catalog, which
+  covers every repair a miss could ask for since all those entries are negative. Handles are
+  the **player's only** and capped at `MaxItemHandles` (4) against `RailLimit`'s 8: this is the
+  shortest prompt in the app with no screen behind it that has to agree, walk-ons have no item
+  rows at all, and the cost of leaving a thing out is that it cannot break this turn against a
+  referee that breaks the wrong person's sword. Measured on a 26B Q4, three runs each: forcing a
+  lock put the picks at risk **3/3** with `broken` on the MISS band every time and `dirty` on the
+  partial twice, nothing on a full success, and a conversation touched gear **0/3**.
+- **`consequencesOf` had to learn about things, or the break reached the prose by no route at
+  all.** `nameOf` returns `""` for an owner it cannot name and the effect is then dropped — so
+  without an item branch a state the engine had committed to the database would never be
+  narrated. That is exactly the defect `turns.effects` exists to fix, one owner kind later. An
+  item is named by **its own name** rather than its owner's possessive, because an item name is
+  already a description: "a plain sword is now broken" reads and "Kell's a plain sword" does not.
 - **A place's conditions are a THIRD catalog, and the scope split is what lets a roll change a
   room.** Tag expiry is campaign-wide and scope-driven: `ExpireBoundary` retires every
   scene-scoped tag in the campaign when *any* scene ends, and `ExpireExchange` clears every
@@ -454,7 +536,9 @@ end with a plot checker validating it against canon; and the world advances off-
   because `NormalizeOp` reads the map directly. Keeping the maps disjoint leaves `Canonical`,
   `Normalize`, `NormalizeOp` and `CatalogSlugs` untouched. `NormalizeTrait` always forces
   `ScopePermanent` and refuses any slug the condition catalog knows: a wound is what happened
-  to someone an hour ago, and a permanent one could never be healed.
+  to someone an hour ago, and a permanent one could never be healed. The split went on to four:
+  `places/` and `items/` are the other two, each disjoint from these and from each other, and
+  `normalizeOps` picks between all four by the op's OWNER.
 - **The card is skipped per field, never truncated, under a sub-budget.** `memory.CardBudget`
   (220) sits inside `DefaultBudget` (700) so a rich card and a long memory cannot starve each
   other, and a field that does not fit is skipped while the scan continues — canon's rule and
@@ -545,6 +629,45 @@ end with a plot checker validating it against canon; and the world advances off-
   whose state never moved. The consequence block is built from the returned slice, so the prose
   describes the same world the tags do. `internal/rules` still decides what SHOULD change; the
   store is the only thing that knows what did.
+- **The Narrator is told what the player is carrying, and the STATES are why — but only once the
+  break has scrolled out of the window.** Tags already reach this prompt and a grant is one of
+  them, so the Narrator has always known the player was `armed`; the moment a suppressing state
+  lands, that tag simply *disappears* from the list, and a beat told nothing about why writes the
+  sword working. `agents.GearBlock` renders names plus states beside the tags — situation, like
+  where they are, rather than instruction, so it does not compete with the verdict and the
+  aftermath at the bottom where those were measured. `MaxGearShown` is 6 against the referee's 4,
+  this prompt being the long one, and `CarriedItem` has no id, no grant and no quantity: the
+  grant is already here as a tag, and a handle is for the agent that may RUIN one, which this
+  agent may not. **The framing is the load-bearing part** and it is the pressure block's finding
+  again — handed a bare list a model *reports* it, so the block says to reach for these and not
+  to take stock of them, and the state line is separate and blunt because a model told only
+  "reach for these" reaches for the broken picks. **Measured, ten runs per arm on a 26B Q4**: a
+  beat narrated the broken picks working **7/10** without the block and **0/10** with it, while
+  the control — a conversation, same broken picks in the block — took stock of the character's
+  possessions **0/10 in both arms**, which is the number that decides the framing is safe. The
+  scope of the win is a real limit and is recorded on the function: the FIRST fixture measured
+  1/5 against 1/5 and proved nothing, because its history contained the pick shearing off, so
+  the bare arm read the break out of the transcript. **While the break is still in the verbatim
+  window this block is redundant.** It earns itself afterwards, and an item state is
+  campaign-scoped precisely so it outlives the window. At n=5 the corrected fixture gave 0/5
+  against 2/5 — same direction, far too soft to decide on; raise `IPG_GEAR_RUNS` before
+  believing a number from that file, which is what `TestLiveBandFidelity` learned the hard way.
+- **The scene opening gets the same block, and it buys something different there.** Continuity is
+  thinnest at a scene change — the transcript has just been cleared, which is why `Present`
+  already carries everyone's tags — and a suppressed grant is *invisible* among what is left:
+  `armoured` does not appear as a negative, it simply is not there, which reads exactly like
+  never having owned any mail. **Measured, ten runs per arm on a 26B Q4, two fixtures**, and the
+  first one is the reason there are two: on an ORDINARY opening the mail went unmentioned
+  **10/10 in both arms**, because this agent describes place and mood and does not take stock of
+  anybody's kit — a single-fixture test would have reported that as a pass and justified
+  nothing. Where the PLACE puts the gear in frame ("her kit is spread on the boards") the bare
+  arm still mentioned the mail **0/10** while the gear arm mentioned it **10/10 and called it
+  sound 0 times**. So the effect here is not the Narrator's: there the beat was already going to
+  reach for the picks and the block kept it honest, whereas here the beat does not mention the
+  thing at all without it. The damage arrives as scenery — *"a single broken link in her mail
+  shirt glints dully"* — and the inventory control was **0/10 in every arm**. A 10/10 mention
+  rate is what the inventorying failure would look like from behind a counter, so read the
+  paragraphs: the live test logs each one whole for exactly that reason.
 - **The Narrator does not play the cast, and whoever holds the digest holds the mouth.** For
   all of M0–M12 `silenceRule` said "Other people may speak, and should", and the Narrator
   obliged: one turn came back as a single `Narrator:` block holding the room, three people's
@@ -1062,9 +1185,11 @@ in a migration, because `journal_mode` cannot run inside the transaction each mi
 ```
 internal/rules     THE game engine: dice, tags, riders. Pure — no I/O, no clock, no
                    global randomness. Nothing else may compute dice or tag arithmetic.
-                   THREE disjoint catalogs live here: tags/ (conditions, reachable from a
-                   roll), traits/ (permanent, reachable only from the reader) and places/
-                   (campaign-scoped, reachable from neither).
+                   FOUR disjoint catalogs live here: tags/ (conditions, reachable from a
+                   roll), traits/ (permanent, reachable only from the reader), places/
+                   (campaign-scoped, reachable from a roll aimed at the room) and items/
+                   (campaign-scoped and all negative, reachable from a roll aimed at a
+                   thing — the only one with a `suppresses` flag).
 internal/cards     reads a SillyTavern card, and drops the parts of that format whose
                    purpose is to override this app's own agent instructions. The one
                    hostile-input surface in the project. Pure.
@@ -1099,10 +1224,10 @@ agent receives means changing this table.
 
 | Agent | Receives | Must NOT receive |
 |---|---|---|
-| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), **what the player is working on** (open objectives, progress as words, `agents.ObjectiveBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`), the roll's **verdict in words** and who it was aimed at (`agents.OutcomeBlock`) AND **what that roll changed** (`agents.AftermathBlock`) — those two last, in that order | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit. It also may not WRITE any of them: no dialogue for anyone ever, and no deciding what a named character **wants, feels or sets out to do** — see `castRule`. It MAY write how somebody answers what just happened, in deeds; that half opened up when fights stopped supplying enemy actions |
-| Opening | the same, plus the closed scene's summary and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room | the same three — but it KEEPS the licence to write other people's dialogue (`othersMaySpeak`), being the one prose beat with no responder behind it |
+| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), **what the player is working on** (open objectives, progress as words, `agents.ObjectiveBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`), **what they have to hand** (item names and their states, `agents.GearBlock`, beside the tags), the roll's **verdict in words** and who it was aimed at (`agents.OutcomeBlock`) AND **what that roll changed** (`agents.AftermathBlock`) — those two last, in that order | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit. It also may not WRITE any of them: no dialogue for anyone ever, and no deciding what a named character **wants, feels or sets out to do** — see `castRule`. It MAY write how somebody answers what just happened, in deeds; that half opened up when fights stopped supplying enemy actions |
+| Opening | the same, plus the closed scene's summary and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room. It gets the **gear block** too, for the reason it gets everyone's tags: the transcript has just been cleared, so nothing else here remembers the mail was split | the same three — but it KEEPS the licence to write other people's dialogue (`othersMaySpeak`), being the one prose beat with no responder behind it |
 | NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns, plus **the beat they are answering into** when the Narrator just wrote one (`Happening`, in the system prompt: the transcript is a strict alternation ending in the player's line, so a second assistant message would leave the request ending on an assistant turn) and **the Director's move as a gloss** when it was a voiced one (`Beat`) | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did |
-| Skill check | the PLAYER's name and tags **as slugs** under the handle `actor` — they are the default actor and now also a possible target — the others present as short handles (`t1`) with their tags, the condition vocabulary, and the room's conditions **as slugs**, labelled as already counted | store ids, personas, digests, any **trait** slug — see the catalog split — a place's NAME or description (a referee offered a building will target it), **the player's objectives** (a referee that knows the roll matters will decide it succeeds), and **canon** |
+| Skill check | the PLAYER's name and tags **as slugs** under the handle `actor` — they are the default actor and now also a possible target — the others present as short handles (`t1`) with their tags, the condition vocabulary, the room's conditions **as slugs**, labelled as already counted, and **the player's things as handles** (`i1`, at most `MaxItemHandles`, equipped first) with the item vocabulary | store ids, personas, digests, any **trait** slug — see the catalog split — a place's NAME or description (a referee offered a building will target it), **anyone else's gear** (walk-ons have no item rows, and a wider list means breaking the wrong person's sword), **the player's objectives** (a referee that knows the roll matters will decide it succeeds), and **canon** |
 | Chronicler | the scene's transcript, the cast's names **as a whitelist**, the places already known by name, and the open objectives as handles (`o1`) with their progress in words | anything else, **canon most of all**; every entity it names is checked against that list, and every handle against that list |
 | Historian | several summaries at one level, oldest first, plus the campaign's name, brief and the player's NAME | canon — a fold that could see the world's rules would tidy the account towards them, the chronicler's reason one level up; the transcript, the cast, and anything mechanical. It has no arrays and no entity list to validate against, because there is nowhere for a name it invents to land |
 | Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
@@ -1184,6 +1309,22 @@ letting this become folklore.
   `memory.DefaultBudget` 700 are compile-time constants unrelated to what the server reports,
   and `HistoryTurns` and the summary count are limited by number, not by tokens. The estimator
   errs high, so the drift is in the safe direction, but nothing measures the sum.
+- **`remove` on a GRANTED tag is a silent no-op, and the outfit conditions made it reachable.**
+  `ApplyEffects`' `OpRemove` UPDATEs `tags`, and a granted tag has no row there — so it affects
+  zero rows, never reaches `landed`, and the aftermath block stays honest and says nothing. The
+  referee now sees `armoured` and `well-dressed` in the actor's slugs and will reach for
+  `remove` on a miss; `dropRelief` does not stop it, correctly, because removing a POSITIVE tag
+  is a real cost of missing. The op that actually works is `add filthy` on the item's handle,
+  and the prompt says so, but **which one the model reaches for has not been measured**. The
+  failure is quiet rather than wrong: a proposal that lands nowhere, on a turn where the prose
+  is free to describe a coat being ruined that the sheet still calls clean.
+- **`store.TagVocabulary` has no callers and would leak every catalog at once if it got one.**
+  Its doc says it is "passed to agents so they reuse existing slugs", and nothing has ever
+  passed it. That table holds every kind of tag there is, so the raw list mixes conditions with
+  place conditions, traits and item states — handed whole to a referee it offers `on-fire` and
+  `cowardly` for a person and `rusted` for anyone at all, which is precisely what four disjoint
+  catalogs exist to prevent. The comment on the function says this; anything that starts using
+  it must filter first.
 - The app icon (`build/appicon.png`) is still the Wails logo.
 
 ## Gotchas

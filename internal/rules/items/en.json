@@ -1,0 +1,50 @@
+{
+  "broken": {
+    "polarity": -1,
+    "scope": "campaign",
+    "suppresses": true,
+    "label": "broken"
+  },
+  "blunt": {
+    "polarity": -1,
+    "scope": "campaign",
+    "suppresses": true,
+    "label": "blunt"
+  },
+  "rusted": {
+    "polarity": -1,
+    "scope": "campaign",
+    "suppresses": true,
+    "label": "rusted"
+  },
+  "filthy": {
+    "polarity": -1,
+    "scope": "campaign",
+    "suppresses": true,
+    "label": "filthy"
+  },
+  "dirty": {
+    "polarity": -1,
+    "scope": "campaign",
+    "suppresses": false,
+    "label": "dirty"
+  },
+  "bloodstained": {
+    "polarity": -1,
+    "scope": "campaign",
+    "suppresses": false,
+    "label": "bloodstained"
+  },
+  "frayed": {
+    "polarity": -1,
+    "scope": "campaign",
+    "suppresses": false,
+    "label": "frayed"
+  },
+  "scorched": {
+    "polarity": -1,
+    "scope": "campaign",
+    "suppresses": false,
+    "label": "scorched"
+  }
+}

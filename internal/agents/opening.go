@@ -42,6 +42,24 @@ type OpeningInput struct {
 	// scene that just closed, because ending a scene is a transition and not a journey: the
 	// player is still in the tavern unless they walk out of it.
 	Place string
+	// Gear is what the player has on them, already rendered by GearBlock.
+	//
+	// It earns its place here for the reason Present carries everyone's tags: a scene opening
+	// is exactly where continuity is lost. The transcript has just been cleared, so nothing
+	// else in this prompt remembers that the mail was split in the fight that ended the last
+	// scene — and a suppressed grant is INVISIBLE here, because Tags is what the player still
+	// carries and a broken thing has quietly stopped contributing to it.
+	//
+	// MEASURED (opening_gear_live_test.go), ten runs per arm on a 26B Q4, and the shape of the
+	// win is different from the Narrator's. On an ORDINARY opening the block is inert: the mail
+	// went unmentioned 10/10 in both arms, because a scene opening is about place and mood and
+	// does not take stock of anybody's kit. Where the PLACE puts the gear in frame — "her kit
+	// is spread on the boards" — the bare arm still mentioned the mail 0/10 while this one
+	// mentioned it 10/10 and called it sound 0 times out of those 10. So the block is not
+	// merely keeping an existing mention honest here; it is what lets the beat use the thing at
+	// all, and the damage arrives as scenery ("a single broken link in her mail shirt glints
+	// dully") rather than as a list. The inventory control was 0/10 in every arm.
+	Gear string
 }
 
 // Presence is one character a new scene may open with, and the state they are in.
@@ -130,6 +148,7 @@ func (n *Narrator) openingPrompt(in OpeningInput) string {
 		section("Player character", playerBlock(in.CharacterName, in.Persona, in.LongTermGoal, in.CardBlock)),
 		section("What "+in.CharacterName+" is working on", in.Objectives),
 		section("Still affecting "+in.CharacterName, renderLabels(in.Tags)),
+		section("What "+in.CharacterName+" has to hand", in.Gear),
 		section("Others", present),
 		ProseFormat,
 		languageDirective(in.NarrativeLang),

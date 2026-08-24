@@ -57,6 +57,16 @@ type NarratorInput struct {
 	// has never named anywhere, which is every campaign before M12 and any that never uses
 	// places at all.
 	Place string
+	// Gear is what the player has on them, already rendered by GearBlock.
+	//
+	// The NAMES are the small half of this and the STATES are the reason it exists. Tags
+	// already reach this prompt and a grant is one of them, so the Narrator has always known
+	// the player was `armed` — but the moment a suppressing state lands, that tag simply
+	// disappears from the list, and a beat that is never told why writes the sword working.
+	// The engine is right the whole way down and the sentence has no idea, which is the same
+	// defect turns.effects exists to fix; the aftermath covers the beat a thing broke IN, and
+	// this covers every beat after it.
+	Gear string
 	// PlayerInput is what the player just typed.
 	PlayerInput string
 	// Outcome, when non-empty, is the already-resolved roll the Narrator must describe.
@@ -150,6 +160,11 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		section("Player character", playerBlock(in.CharacterName, in.Persona, in.LongTermGoal, in.CardBlock)),
 		section("What "+in.CharacterName+" is working on", in.Objectives),
 		section("Currently affecting them", renderLabels(in.Tags)),
+		// Beside the tags rather than at the end, because it is situation and not instruction:
+		// what is to hand, like where they are and what is true of them. The two blocks that
+		// have to survive the competition for two to four sentences are the verdict and the
+		// aftermath, and those stay where they were measured — at the bottom.
+		section("What "+in.CharacterName+" has to hand", in.Gear),
 		section("What the people here want", pressureBlock(in.CharacterName, in.Pressures)),
 		section("Your move this beat", moveBlock(in.Move, in.MoveTarget, in.CharacterName)),
 		// The verdict and the consequences sit together at the end, in that order, and the
@@ -433,6 +448,72 @@ func AftermathBlock(cs []Consequence) string {
 			"prose — in how someone looks, moves, holds themselves or fails to — without naming "+
 			"it as a condition and without softening it.",
 		"Whatever else happens in this beat, all of the above is true by the end of it.")
+	return strings.Join(lines, "\n")
+}
+
+// MaxGearShown caps how many things reach a prose agent at once.
+//
+// Six against the referee's four, because this prompt is the long one and has room — but
+// bounded all the same: a beat is two to four sentences with a move and a roll already
+// competing for them, and a fifteen-line inventory is a paragraph of things nobody asked about.
+const MaxGearShown = 6
+
+// CarriedItem is one thing the player has, as a prose agent sees it.
+//
+// No id, no grant and no quantity. What a narrating agent needs is what somebody is carrying
+// and whether it still works; the grant is already in this prompt as a tag, and a handle is for
+// the agent that may RUIN one, which this agent may not.
+type CarriedItem struct {
+	Name   string
+	States []rules.Tag
+}
+
+// GearBlock says what is to hand and what is wrong with it.
+//
+// The framing is the load-bearing part, and it is the pressure block's finding again: handed a
+// bare list, a model REPORTS it. Pressures rendered without an instruction produced status
+// updates — "Sera still wants the ledger" — and an inventory rendered without one produces a
+// character patting their pockets. So the closing line says to reach for these, not to take
+// stock of them.
+//
+// The state line is separate and blunt on purpose. A model reading "a set of thin lockpicks —
+// broken" beside a request to use what is to hand will use the lockpicks, because using things
+// is what the list is for; it has to be told that a marked thing is one that fails.
+//
+// MEASURED, on a 26B Q4, ten runs per arm against the same fixture (gear_live_test.go). With a
+// break that has scrolled OUT of the verbatim window, the beat narrated the broken picks
+// working **7 times out of 10** without this block and **0 out of 10** with it. The control —
+// a conversation, with the same broken picks in the block — took stock of the character's
+// possessions 0 out of 10 in both arms, which is the number that decides whether the framing
+// is safe: this is the pressure block's failure mode, where a bare list gets reported back.
+//
+// The first fixture measured 1/5 against 1/5 and proved nothing, because its history contained
+// the pick shearing off — so the bare arm read the break out of the transcript and the block
+// had nothing left to add. WHILE THE BREAK IS STILL IN THE WINDOW THIS BLOCK IS REDUNDANT. It
+// earns itself afterwards, and a state is campaign-scoped precisely so it outlives the window.
+func GearBlock(name string, items []CarriedItem) string {
+	lines := make([]string, 0, len(items)+2)
+	broken := false
+	for _, it := range items {
+		if strings.TrimSpace(it.Name) == "" {
+			continue
+		}
+		line := "- " + it.Name
+		if labels := renderLabels(it.States); labels != "" {
+			line += " — " + labels
+			broken = true
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	lines = append(lines, "These are what "+name+" has on them. Reach for one when the beat "+
+		"calls for it; do not take stock of them.")
+	if broken {
+		lines = append(lines, "Anything marked above is in that state now and stays that way "+
+			"until somebody repairs it. It does not work as it should, and "+name+" knows it.")
+	}
 	return strings.Join(lines, "\n")
 }
 

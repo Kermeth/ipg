@@ -7,7 +7,7 @@ import (
 	"sort"
 )
 
-//go:embed tags/*.json traits/*.json places/*.json
+//go:embed tags/*.json traits/*.json places/*.json items/*.json
 var catalogFS embed.FS
 
 // CanonicalTag is a known condition with its correct polarity, lifetime and localized names.
@@ -20,12 +20,18 @@ type CanonicalTag struct {
 	Polarity int               `json:"polarity"`
 	Scope    Scope             `json:"scope"`
 	Labels   map[string]string `json:"-"` // language code -> label
+	// Suppresses is read by the ITEM catalog alone: a state carrying it stops the thing it is
+	// on from granting anything. It is inert in the other three — a person or a room has no
+	// grant to suppress — and TestOnlyItemStatesSuppress pins that, so it cannot quietly
+	// acquire a second meaning by somebody copying an entry between files.
+	Suppresses bool `json:"suppresses,omitempty"`
 }
 
 type catalogEntry struct {
-	Polarity int    `json:"polarity"`
-	Scope    Scope  `json:"scope"`
-	Label    string `json:"label"`
+	Polarity   int    `json:"polarity"`
+	Scope      Scope  `json:"scope"`
+	Label      string `json:"label"`
+	Suppresses bool   `json:"suppresses,omitempty"`
 }
 
 var catalog = loadCatalog("tags")
@@ -50,6 +56,25 @@ var traitCatalog = loadCatalog("traits")
 // only place the guarantee can live. See place.go.
 var placeCatalog = loadCatalog("places")
 
+// itemCatalog is the fourth vocabulary: what has HAPPENED to a thing, as opposed to what the
+// thing does for whoever is carrying it.
+//
+// Separate for the place catalog's reason and one of its own. Expiry first: ExpireBoundary
+// retires every scene-scoped tag in the campaign when any scene ends, and a sword that
+// un-broke because a conversation two miles away finished is the `crowded` tavern bug with a
+// worse blast radius. So every entry here is ScopeCampaign, which ExpiresAt never clears.
+//
+// Note this is STRICTER than places, which give a referee-written condition ScopeScene so the
+// scene that tipped the brazier is the scene that puts the fire out. That reasoning does not
+// carry to a thing: a room recovers on its own — the fire burns out, the crowd disperses,
+// somebody who lives there relights the lamp — and a snapped strap does not. Repair is an
+// action, not a boundary.
+//
+// And the entries are all NEGATIVE, which is the line between this catalog and a grant. What
+// an item DOES is its grants_slug; what has happened to it is here. A positive item state
+// would be a second way to make a thing better, competing with the first and stacking with it.
+var itemCatalog = loadCatalog("items")
+
 // loadCatalog reads <dir>/en.json for the mechanics and every other <dir>/*.json for labels.
 // English is the source of truth: other languages supply translations only, so a condition
 // cannot mean different things in different languages.
@@ -66,9 +91,10 @@ func loadCatalog(dir string) map[string]CanonicalTag {
 			panic(fmt.Sprintf("catalog: %s has scope %q", slug, e.Scope))
 		}
 		out[slug] = CanonicalTag{
-			Polarity: e.Polarity,
-			Scope:    e.Scope,
-			Labels:   map[string]string{"en": e.Label},
+			Polarity:   e.Polarity,
+			Scope:      e.Scope,
+			Suppresses: e.Suppresses,
+			Labels:     map[string]string{"en": e.Label},
 		}
 	}
 

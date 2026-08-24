@@ -46,7 +46,9 @@ name ::= [a-zA-Z0-9- ]*`
 // entity is offered under. The class was once `[a-z0-9- ]`, which excluded the underscore in
 // a store id — so at the time the prompt showed ids, the grammar made it impossible to
 // answer with one. It stays permissive because resolveTarget also accepts a character's name.
-var SkillCheckGrammar = buildSkillCheckGrammar()
+// SkillCheckGrammar is the shape when nobody is carrying anything a roll could ruin. The
+// items case is built per call, because the handles differ every turn.
+var SkillCheckGrammar = buildSkillCheckGrammar(nil)
 
 // buildSkillCheckGrammar enumerates the action kinds from rules, rather than repeating them.
 //
@@ -57,11 +59,21 @@ var SkillCheckGrammar = buildSkillCheckGrammar()
 // Kind comes FIRST in the object. A model that has already named the consequences is arguing
 // for a classification that fits what it wrote; one that classifies first is answering the
 // question that was asked.
-func buildSkillCheckGrammar() string {
+//
+// itemHandles are enumerated into the `owner` rule for that one call, which is the discipline
+// AllowedMoves established: a handle nobody holds is UNEMITTABLE rather than merely discouraged,
+// so the referee cannot break a sword that is not there. With nothing carried the rule is
+// exactly what it has always been, and a turn where the player owns no items costs no tokens
+// and no behaviour change at all.
+func buildSkillCheckGrammar(itemHandles []string) string {
 	kinds := rules.ActionKinds()
 	quoted := make([]string, 0, len(kinds))
 	for _, k := range kinds {
 		quoted = append(quoted, `"\"`+k+`\""`)
+	}
+	owners := []string{`"\"actor\""`, `"\"target\""`, `"\"scene\""`}
+	for _, h := range itemHandles {
+		owners = append(owners, `"\"`+h+`\""`)
 	}
 	return `root  ::= "{\"kind\":" kind ",\"actor\":" name ",\"target\":" name ",\"actor_tags\":" slugs ",\"target_tags\":" slugs ",\"on_miss\":" ops ",\"on_partial\":" ops ",\"on_full\":" ops "}"
 kind  ::= ` + strings.Join(quoted, " | ") + `
@@ -69,7 +81,7 @@ slugs ::= "[" (slug ("," slug)*)? "]"
 ops   ::= "[" (op ("," op)*)? "]"
 op    ::= "{\"op\":" opkind ",\"owner\":" owner ",\"slug\":" slug ",\"polarity\":" pol "}"
 opkind ::= "\"add\"" | "\"remove\""
-owner ::= "\"actor\"" | "\"target\"" | "\"scene\""
+owner ::= ` + strings.Join(owners, " | ") + `
 pol   ::= "-1" | "1"
 slug  ::= "\"" [a-z0-9-]+ "\""
 name  ::= "\"" [a-zA-Z0-9_-]* "\""`

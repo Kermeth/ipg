@@ -58,7 +58,43 @@ type SkillCheckInput struct {
 	// room as an owner: a room with no row cannot hold a tag, so inviting the referee to
 	// change one would be inviting an op that Resolve then rejects.
 	PlaceVocabulary []string
-	PlayerInput     string
+	// Items are the things a roll may ruin, offered as handles exactly as entities are.
+	//
+	// THE PLAYER'S ONLY, and capped at MaxItemHandles. This is the shortest prompt in the app
+	// and every line here competes with the vocabularies below it, so the list is bounded twice
+	// over: an NPC's gear is out because walk-ons have no item rows at all and the cast's is
+	// rarely modelled, and even the player's is trimmed to what is equipped first. The cost of
+	// leaving a thing out is that it cannot be broken this turn; the cost of listing everyone's
+	// is a referee that breaks the wrong person's sword.
+	Items []ItemHandle
+	// ItemVocabulary is what may HAPPEN to a thing — the fourth catalog, and a fourth list for
+	// the same reason the third one exists: a sword must never be able to carry `wounded`, and
+	// a person must never be `rusted`.
+	//
+	// Empty when nothing is carried, which also removes the paragraph offering things as
+	// owners: a prompt inviting an answer that Resolve then rejects teaches the model to waste
+	// tokens.
+	ItemVocabulary []string
+	PlayerInput    string
+}
+
+// MaxItemHandles caps how many things are offered to the referee at once.
+//
+// Four, against RailLimit's eight, because this list is pure prompt budget on the app's
+// shortest prompt and there is no screen behind it that has to agree. Equipped things come
+// first: what is in somebody's hands is what a roll is most likely to ruin.
+const MaxItemHandles = 4
+
+// ItemHandle is one thing the referee may act on.
+//
+// ID is the real store id and never appears in the prompt, exactly as SceneEntity.ID does not:
+// the caller needs its answers mapped back and the mapping table has to travel with the
+// question. States are what has already happened to the thing, so the referee does not spend a
+// consequence proposing a break that is already true.
+type ItemHandle struct {
+	ID     string
+	Name   string
+	States []rules.Tag
 }
 
 // SceneEntity is a participant other than the player character.
@@ -79,6 +115,49 @@ type SceneEntity struct {
 // asking for the name back reintroduces spaces, accents, and the question of what happens
 // when two characters are both called the smith.
 func handleFor(i int) string { return fmt.Sprintf("t%d", i+1) }
+
+// handleForItem is the same idea for a thing, in its own letter so an item handle and an
+// entity handle can never be mistaken for one another — `t1` is somebody you can swing at and
+// `i1` is something that can be ruined, and one op kind aimed at the wrong one is a sword
+// carrying `wounded`.
+func handleForItem(i int) string { return fmt.Sprintf("i%d", i+1) }
+
+// isItemHandle reports whether an owner the model answered is one of the item handles.
+//
+// Matched on SHAPE rather than against the list, because normalizeOps runs inside parsePlan,
+// which decides which catalog corrects an op and has no item list in front of it. A handle
+// that matches the shape and nothing else is corrected by the item catalog and then dropped by
+// resolveItemOwners, which does have the list — so a made-up `i9` costs one dropped op rather
+// than a tag written onto an owner nothing holds.
+//
+// Store ids cannot collide: an item's is `itm_…`, which has letters after the i.
+func isItemHandle(owner string) bool {
+	if len(owner) < 2 || owner[0] != 'i' {
+		return false
+	}
+	for _, r := range owner[1:] {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// itemBlock lists the things a roll may ruin, with whatever is already true of them.
+func itemBlock(items []ItemHandle) string {
+	if len(items) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(items))
+	for i, it := range items {
+		line := fmt.Sprintf("- %s (id: %s)", it.Name, handleForItem(i))
+		if len(it.States) > 0 {
+			line += " — already " + renderTags(it.States)
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
 
 // placeConditionBlock states what is true of the room, and that it is already counted.
 func placeConditionBlock(slugs []string) string {
@@ -187,6 +266,18 @@ Changing the room, with "owner": "scene":
 - What you write here applies to EVERY roll anyone makes in this room until the scene ends,
   including your own side's. Putting out the light hinders the person who put it out.
 
+Ruining what someone is carrying, with "owner" set to a thing's handle:
+- Only when the attempt would plausibly damage or foul the thing ITSELF — a blade turned on a
+  shield, a lockpick forced, a coat dragged through a gutter, a lamp knocked into water. Most
+  attempts leave gear alone, and an empty list is the right answer for those.
+- Use only a slug from the list of what may happen to a thing. A condition of a person —
+  wounded, afraid, exhausted — is never true of an object, and naming one here does nothing.
+- Some of those ruin the thing outright, and it then stops helping whoever carries it until
+  somebody repairs it. That is one of the heaviest costs you can choose. It belongs on a miss,
+  it is occasionally the price of a partial, and it is almost never what a full success leaves
+  behind.
+- Do not name a thing that is already in that state; it changes nothing.
+
 Reply with JSON only.`
 
 // Plan asks the agent to classify the action, validating and repairing the reply.
@@ -200,6 +291,18 @@ func (s *SkillCheck) Plan(ctx context.Context, in SkillCheckInput) (CheckPlan, e
 		{Role: kobold.RoleUser, Content: in.PlayerInput},
 	}
 
+	// The owner rule carries this turn's item handles, so a thing nobody is carrying is
+	// unemittable rather than merely unlikely. Nothing carried means the grammar the package
+	// var already holds, unchanged from every milestone before this one.
+	grammar := SkillCheckGrammar
+	if len(in.Items) > 0 {
+		handles := make([]string, 0, len(in.Items))
+		for i := range in.Items {
+			handles = append(handles, handleForItem(i))
+		}
+		grammar = buildSkillCheckGrammar(handles)
+	}
+
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		out, err := s.client.Chat(ctx, kobold.ChatRequest{
@@ -207,7 +310,7 @@ func (s *SkillCheck) Plan(ctx context.Context, in SkillCheckInput) (CheckPlan, e
 			MaxTokens: 400,
 			// Low but not zero: the referee should be consistent, not robotic.
 			Temperature: 0.3,
-			Grammar:     SkillCheckGrammar,
+			Grammar:     grammar,
 		})
 		if err != nil {
 			return CheckPlan{}, err
@@ -243,6 +346,15 @@ func (s *SkillCheck) Plan(ctx context.Context, in SkillCheckInput) (CheckPlan, e
 					plan.NewTarget = "" // the player is not their own target
 				}
 			}
+
+			// Item handles become real ids HERE, for the reason the target does: the caller
+			// hands rules.Resolve a Request, resolveOwner returns anything it does not
+			// recognise as a literal entity id, and `i1` reaching that far would write a tag
+			// onto an owner nothing in the database holds. internal/rules never learns the
+			// word "item" — it sees an id like any other.
+			plan.OnMiss = resolveItemOwners(plan.OnMiss, in.Items)
+			plan.OnPartial = resolveItemOwners(plan.OnPartial, in.Items)
+			plan.OnFull = resolveItemOwners(plan.OnFull, in.Items)
 			return plan, nil
 		}
 		lastErr = err
@@ -313,9 +425,11 @@ func normalizeSlugs(in []string) []string {
 // failing the whole turn over one bad entry the player would never have noticed.
 //
 // Which catalog corrects an op is decided by its OWNER, and that is the whole of what keeps
-// the three catalogs disjoint at this boundary. `wounded` aimed at the room is refused, and
+// the four catalogs disjoint at this boundary. `wounded` aimed at the room is refused, and
 // `on-fire` aimed at a person is refused, because a room carrying an until-healed tag has no
-// healing path that reaches it and a person who is `crowded` is not a sentence.
+// healing path that reaches it and a person who is `crowded` is not a sentence. A thing is the
+// third branch and the strictest: `rusted` on somebody is not a sentence either, and unlike a
+// place condition an item state never expires, so a coined one is paid for forever.
 func normalizeOps(ops []rules.TagOp, lang string) []rules.TagOp {
 	out := make([]rules.TagOp, 0, len(ops))
 	for _, op := range ops {
@@ -335,10 +449,48 @@ func normalizeOps(ops []rules.TagOp, lang string) []rules.TagOp {
 			out = append(out, corrected)
 			continue
 		}
+		if isItemHandle(op.Owner) {
+			corrected, ok := rules.NormalizeItemOp(op, lang)
+			if !ok || isPlaceholderSlug(corrected.Slug) {
+				continue
+			}
+			out = append(out, corrected)
+			continue
+		}
 		op = rules.NormalizeOp(op, lang)
 		if !op.Valid() || isPlaceholderSlug(op.Slug) {
 			continue
 		}
+		out = append(out, op)
+	}
+	return out
+}
+
+// resolveItemOwners turns item handles into real store ids, dropping any that match nothing.
+//
+// Dropped rather than passed through, because resolveOwner's default branch treats an
+// unrecognised owner as a literal entity id — so `i9` on a turn with three things carried would
+// write a state onto an owner nobody holds, invisible everywhere and impossible to clear. The
+// grammar makes that unemittable in the ordinary case; this is what holds when the grammar was
+// discarded, which KoboldCpp does silently.
+func resolveItemOwners(ops []rules.TagOp, items []ItemHandle) []rules.TagOp {
+	out := make([]rules.TagOp, 0, len(ops))
+	for _, op := range ops {
+		if !isItemHandle(op.Owner) {
+			out = append(out, op)
+			continue
+		}
+		resolved := ""
+		for i, it := range items {
+			if op.Owner == handleForItem(i) {
+				resolved = it.ID
+				break
+			}
+		}
+		if resolved == "" {
+			continue
+		}
+		op.Owner = resolved
 		out = append(out, op)
 	}
 	return out
@@ -370,6 +522,13 @@ func dropRelief(ops []rules.TagOp) []rules.TagOp {
 			// cellar is the identical defect one rung wider: the roll cannot fail, and the
 			// relief is bigger because a place condition sits on every roll made there.
 			if c, known := rules.CanonicalPlaceCondition(op.Slug); known && c.Polarity < 0 {
+				continue
+			}
+			// And for a thing. Every entry in that catalog is negative, so this drops every
+			// repair a miss could ask for — which is the whole of it: a failed attempt that
+			// unbreaks your sword is a roll with no downside, and the fix costs nothing here
+			// because mending is its own action with its own dice.
+			if c, known := rules.CanonicalItemState(op.Slug); known && c.Polarity < 0 {
 				continue
 			}
 		}
@@ -405,11 +564,13 @@ func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
 			in.ActorName, PlayerHandle, renderTags(in.ActorTags))),
 		section("Others present", strings.Join(scene, "\n")),
 		section("Where this is happening", placeConditionBlock(in.PlaceConditions)),
-		// Last of the three vocabularies and separately headed, so the referee reads it as a
-		// list for one owner rather than as more slugs for a person. Absent entirely when the
-		// scene is nowhere named.
+		section("What the player is carrying", itemBlock(in.Items)),
+		// The vocabularies are separately headed, so the referee reads each as a list for one
+		// kind of owner rather than as more slugs for a person. Each is absent entirely when
+		// there is nothing it could apply to — no room named, nothing carried.
 		section("Known tag slugs", strings.Join(in.Vocabulary, ", ")),
 		section("What a roll may make true of the room", strings.Join(in.PlaceVocabulary, ", ")),
+		section("What may happen to a thing", strings.Join(in.ItemVocabulary, ", ")),
 		section("Kinds of attempt", strings.Join(rules.ActionKinds(), ", ")),
 	)
 }

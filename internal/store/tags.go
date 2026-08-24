@@ -85,8 +85,12 @@ func (s *Store) AllActiveTags(ctx context.Context, campaignID string) ([]rules.T
 
 // TagVocabulary lists the distinct slugs seen in a campaign, active or retired.
 //
-// Passed to agents so they reuse existing slugs instead of coining synonyms — the primary
-// defence against a model inventing "hurt" when "wounded" already exists.
+// Intended to be passed to agents so they reuse existing slugs instead of coining synonyms —
+// the primary defence against a model inventing "hurt" when "wounded" already exists. NOTHING
+// CALLS IT TODAY, and anything that starts to must filter first: this table holds every kind
+// of tag there is, so the raw list mixes conditions with place conditions, traits and item
+// states. Handed whole to a referee it offers `on-fire` and `cowardly` for a person and
+// `rusted` for anyone at all, which is precisely what four disjoint catalogs exist to prevent.
 func (s *Store) TagVocabulary(ctx context.Context, campaignID string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT DISTINCT slug FROM tags WHERE campaign_id = ? ORDER BY slug`, campaignID)

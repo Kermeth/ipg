@@ -274,3 +274,51 @@ func TestNoPressuresMeansNoSection(t *testing.T) {
 		t.Errorf("empty pressure section rendered:\n%s", sys)
 	}
 }
+
+// The framing is what stops a list being reported back rather than used — the pressure block's
+// finding, and the reason GearBlock is not just strings.Join.
+func TestGearBlockSaysWhatToDoWithTheList(t *testing.T) {
+	got := GearBlock("Kess", []CarriedItem{
+		{Name: "a good wool coat"},
+	})
+	if !strings.Contains(got, "a good wool coat") {
+		t.Errorf("the coat is missing:\n%s", got)
+	}
+	if !strings.Contains(got, "do not take stock of them") {
+		t.Errorf("no framing, so the list will be reported back:\n%s", got)
+	}
+	// Nothing is wrong with the coat, so the paragraph about broken things is absent: a
+	// standing warning about damage on every turn is noise on the prompt that has least room.
+	if strings.Contains(got, "repairs it") {
+		t.Errorf("an undamaged inventory carried the damage line:\n%s", got)
+	}
+}
+
+// A state has to say outright that the thing fails. Told only "reach for these", a model
+// reaches for them — using things is what the list is for.
+func TestGearBlockSaysABrokenThingDoesNotWork(t *testing.T) {
+	got := GearBlock("Kess", []CarriedItem{
+		{Name: "a set of thin lockpicks", States: []rules.Tag{{Slug: "broken", Label: "broken"}}},
+	})
+	if !strings.Contains(got, "broken") {
+		t.Errorf("the state went unmentioned:\n%s", got)
+	}
+	if !strings.Contains(got, "does not work as it should") {
+		t.Errorf("nothing says the picks fail, so the beat will have them working:\n%s", got)
+	}
+	// Named, because a pronoun collides with the "you" of the instructions — the rule every
+	// prompt in this package follows.
+	if !strings.Contains(got, "Kess knows it") {
+		t.Errorf("the player is not named:\n%s", got)
+	}
+}
+
+// Carrying nothing must leave this prompt exactly as it was before items existed.
+func TestGearBlockIsEmptyWhenNothingIsCarried(t *testing.T) {
+	if got := GearBlock("Kess", nil); got != "" {
+		t.Errorf("an empty inventory produced %q", got)
+	}
+	if got := GearBlock("Kess", []CarriedItem{{Name: "  "}}); got != "" {
+		t.Errorf("a nameless item produced %q", got)
+	}
+}

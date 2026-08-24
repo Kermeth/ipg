@@ -1,7 +1,6 @@
 <script lang="ts">
   import { ItemService } from '../../bindings/ipg';
-  import type { InventoryView } from '../../bindings/ipg/models';
-  import type { Item } from '../../bindings/ipg/internal/store/models';
+  import type { InventoryView, ItemEntry } from '../../bindings/ipg/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -34,12 +33,20 @@
   let grantsSlug = $state('');
   let emptySlug = $state('');
   let needsEquipped = $state(true);
+  // Defaults to true so adding a sword the way it was always added behaves the way it always
+  // did. Unticking it is the deliberate act that says this is worn rather than carried.
+  let held = $state(true);
   let notes = $state('');
 
   const items = $derived(view?.items ?? []);
   const granted = $derived(view?.granted ?? []);
   const kinds = $derived(view?.kinds ?? []);
   const grants = $derived(view?.grants ?? []);
+  const states = $derived(view?.states ?? []);
+  // Which states silence the thing they are on. Straight from the catalog, like the labels —
+  // the frontend keeps no copy of that judgement.
+  const suppressing = $derived(new Set(states.filter((s) => s.suppresses).map((s) => s.slug)));
+  const stateLabels = $derived(new Map(states.map((s) => [s.slug, s.label])));
   // The tag catalog is the authority on what a condition is called, and it travels with the
   // view already localized — so the label for a slug comes from there rather than from a
   // second copy in the i18n files that would eventually disagree with it.
@@ -69,6 +76,7 @@
     grantsSlug = '';
     emptySlug = '';
     needsEquipped = true;
+    held = true;
     notes = '';
   }
 
@@ -87,6 +95,7 @@
         grantsSlug,
         emptySlug,
         needsEquipped,
+        held: needsEquipped && held,
         notes,
       });
       adding = false;
@@ -98,7 +107,26 @@
     onChange?.();
   }
 
-  async function equip(item: Item, on: boolean) {
+  // A thing is silenced by any one of its states that the catalog says silences. The panel
+  // still shows what it WOULD grant, struck through — an item that quietly grants nothing and
+  // says nothing about why is the derived-tag problem all over again.
+  function silenced(item: ItemEntry): boolean {
+    return (item.states ?? []).some((s) => suppressing.has(s.slug));
+  }
+
+  async function setState(item: ItemEntry, slug: string, on: boolean) {
+    if (!slug) return;
+    errorCode = '';
+    try {
+      await ItemService.SetState(campaignId, item.id, slug, on);
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+    await refresh();
+    onChange?.();
+  }
+
+  async function equip(item: ItemEntry, on: boolean) {
     errorCode = '';
     try {
       await ItemService.Equip(campaignId, item.id, on);
@@ -109,7 +137,7 @@
     onChange?.();
   }
 
-  async function spend(item: Item, delta: number) {
+  async function spend(item: ItemEntry, delta: number) {
     errorCode = '';
     try {
       await ItemService.Spend(campaignId, item.id, delta);
@@ -120,7 +148,7 @@
     onChange?.();
   }
 
-  async function drop(item: Item) {
+  async function drop(item: ItemEntry) {
     if (!confirm(t('items.confirmDrop', { name: item.name }))) return;
     errorCode = '';
     try {
@@ -134,7 +162,7 @@
 
   // A supply is the only kind where a count means anything: one sword is one sword, and
   // "40 marks" is the whole point of a purse.
-  function counts(item: Item): boolean {
+  function counts(item: ItemEntry): boolean {
     return item.kind === 'supply' || item.kind === 'money';
   }
 
@@ -184,9 +212,16 @@
           {#if item.grantsSlug || item.emptySlug}
             <p class="grant">
               {#if item.grantsSlug}
-                <span class:good={item.grantsPolarity > 0} class:bad={item.grantsPolarity < 0}>
+                <span
+                  class:good={item.grantsPolarity > 0 && !silenced(item)}
+                  class:bad={item.grantsPolarity < 0 && !silenced(item)}
+                  class:silenced={silenced(item)}
+                >
                   {item.grantsPolarity > 0 ? '+1' : '−1'} {conditionLabel(item.grantsSlug)}
                 </span>
+                {#if silenced(item)}
+                  <span class="why">{t('items.silenced')}</span>
+                {/if}
               {/if}
               {#if item.emptySlug}
                 <span class="when-empty">
@@ -195,6 +230,38 @@
               {/if}
             </p>
           {/if}
+          <!-- What has happened to the thing, as opposed to what it does. A state whose slug
+               the catalog marks as silencing is drawn hard; the rest are wear that shows. -->
+          <p class="states">
+            {#each item.states ?? [] as s (s.slug)}
+              <button
+                type="button"
+                class="state"
+                class:stops={suppressing.has(s.slug)}
+                title={t('items.clearState')}
+                onclick={() => setState(item, s.slug, false)}
+              >
+                {stateLabels.get(s.slug) ?? s.slug} ×
+              </button>
+            {/each}
+            <select
+              class="addState"
+              value=""
+              onchange={(e) => {
+                const el = e.currentTarget as HTMLSelectElement;
+                const slug = el.value;
+                el.value = '';
+                void setState(item, slug, true);
+              }}
+            >
+              <option value="">{t('items.addState')}</option>
+              {#each states as s (s.slug)}
+                <option value={s.slug} disabled={(item.states ?? []).some((h) => h.slug === s.slug)}>
+                  {s.label}{s.suppresses ? ` — ${t('items.stopsItWorking')}` : ''}
+                </option>
+              {/each}
+            </select>
+          </p>
           {#if item.notes}
             <p class="notes">{item.notes}</p>
           {/if}
@@ -268,6 +335,14 @@
           <input type="checkbox" bind:checked={needsEquipped} />
           {t('items.needsEquipped')}
         </label>
+        {#if needsEquipped}
+          <!-- Nested, because being disarmed can only take away something the grant already
+               depended on being on you. A sword answers both the same way; mail does not. -->
+          <label class="inline nested">
+            <input type="checkbox" bind:checked={held} />
+            {t('items.held')}
+          </label>
+        {/if}
       {/if}
 
       <label>
@@ -321,7 +396,36 @@
   .grant { margin: 0; font-size: 0.78rem; color: var(--fg-muted); display: flex; gap: 0.6rem; flex-wrap: wrap; }
   .grant .good { color: var(--good, var(--accent)); }
   .grant .bad { color: var(--bad); }
+  .grant .silenced { color: var(--fg-faint); text-decoration: line-through; }
+  .grant .why { color: var(--fg-faint); font-style: italic; }
   .when-empty { color: var(--fg-faint); }
+
+  .states { margin: 0; display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
+
+  .state {
+    padding: 0.05rem 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: none;
+    color: var(--fg-faint);
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 400;
+    cursor: pointer;
+  }
+  /* A state that stops the thing working reads harder than one that only shows. */
+  .state.stops {
+    border-color: color-mix(in srgb, var(--bad) 45%, var(--border));
+    color: color-mix(in srgb, var(--bad) 85%, var(--fg-muted));
+  }
+
+  .addState {
+    inline-size: auto;
+    padding-block: 0.1rem;
+    padding-inline: 0.3rem;
+    font-size: 0.72rem;
+    color: var(--fg-faint);
+  }
 
   .notes { margin: 0; font-size: 0.8rem; color: var(--fg-faint); font-style: italic; }
 
@@ -344,6 +448,7 @@
 
   label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.78rem; color: var(--fg-muted); }
   label.inline { flex-direction: row; align-items: center; gap: 0.35rem; }
+  label.nested { margin-inline-start: 1.2rem; color: var(--fg-faint); }
 
   .actions { display: flex; align-items: center; gap: 0.6rem; }
 

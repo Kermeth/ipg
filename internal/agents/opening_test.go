@@ -104,3 +104,26 @@ func TestOpeningCarriesEveryonesState(t *testing.T) {
 		t.Errorf("the cast was forced into the scene:\n%s", got)
 	}
 }
+
+// The gear block has to actually reach this prompt, which is the first thing to rule out when
+// a live measurement reports that it changed nothing.
+func TestOpeningPromptCarriesTheGearBlock(t *testing.T) {
+	n := &Narrator{}
+	got := n.openingPrompt(OpeningInput{
+		CharacterName: "Kess",
+		Gear: GearBlock("Kess", []CarriedItem{
+			{Name: "a mail shirt", States: []rules.Tag{{Slug: "broken", Label: "broken"}}},
+		}),
+	})
+	if !strings.Contains(got, "a mail shirt") {
+		t.Errorf("the gear never reached the opening prompt:\n%s", got)
+	}
+	if !strings.Contains(got, "does not work as it should") {
+		t.Errorf("the damage line is missing from the opening prompt:\n%s", got)
+	}
+	// And carrying nothing leaves the prompt as it was before items existed.
+	bare := n.openingPrompt(OpeningInput{CharacterName: "Kess"})
+	if strings.Contains(bare, "has to hand") {
+		t.Errorf("an empty inventory produced a section:\n%s", bare)
+	}
+}

@@ -37,9 +37,13 @@ func validItemKind(kind string) bool {
 // DisarmedSlug is the condition that suppresses the grants of anything held.
 //
 // A sword only helps while it is in your hand, and `disarmed` is precisely the statement that
-// it is not. Keyed on needs_equipped rather than on a notion of "weapon", because the schema
-// has no such notion and needs_equipped is exactly the property that matters: a signet ring
-// goes on helping you when your sword is on the floor.
+// it is not. Keyed on Held rather than on a notion of "weapon", because the schema has no such
+// notion and being held is exactly the property that matters: a signet ring goes on helping you
+// when your sword is on the floor, and so does the mail you are wearing.
+//
+// It was keyed on NeedsEquipped until migration 022. That is the same test for a sword and the
+// wrong one for an outfit: armour has to be worn to count, so it needs that flag set, and
+// having your blade knocked away would then have stripped your armour off with it.
 const DisarmedSlug = "disarmed"
 
 // Item is a thing somebody is carrying.
@@ -62,6 +66,9 @@ type Item struct {
 	EmptySlug      string `json:"emptySlug"`
 	EmptyPolarity  int    `json:"emptyPolarity"`
 	NeedsEquipped  bool   `json:"needsEquipped"`
+	// Held is whether being disarmed takes this away. Two flags rather than one because a
+	// sword answers both questions the same way and an outfit does not — see migration 022.
+	Held bool `json:"held"`
 
 	Notes       string `json:"notes"`
 	CreatedTurn int    `json:"createdTurn"`
@@ -71,9 +78,16 @@ type Item struct {
 //
 // Two conditions, one row: the grant applies while there is any of it left, and the empty
 // slug applies when there is not. A supply with neither is just a thing you are counting.
-func (i Item) grants(lang string) (rules.Tag, bool) {
+//
+// `suppressed` is whether one of the item's own states has stopped it working, and it joins
+// the qty test rather than getting a branch of its own — deliberately, because a broken thing
+// and an empty one are the same situation from the owner's point of view: what it gave you is
+// gone, and what its absence gives you applies instead. One rule, already written, rather than
+// a fifth source of modifiers. The caller computes it (see rules.AnySuppresses) so this stays
+// pure and the whole cast can be composed without a query per item.
+func (i Item) grants(lang string, suppressed bool) (rules.Tag, bool) {
 	slug, polarity := i.GrantsSlug, i.GrantsPolarity
-	if i.Qty == 0 {
+	if i.Qty == 0 || suppressed {
 		slug, polarity = i.EmptySlug, i.EmptyPolarity
 	} else if i.NeedsEquipped && !i.Equipped {
 		return rules.Tag{}, false
@@ -101,6 +115,7 @@ type NewItem struct {
 	GrantsSlug    string
 	EmptySlug     string
 	NeedsEquipped bool
+	Held          bool
 	Notes         string
 	CreatedTurn   int
 }
@@ -115,7 +130,8 @@ func (s *Store) CreateItem(ctx context.Context, campaignID string, in NewItem) (
 	item, err := prepareItem(campaignID, Item{
 		OwnerID: in.OwnerID, Name: in.Name, Kind: in.Kind, Qty: in.Qty,
 		Equipped: in.Equipped, GrantsSlug: in.GrantsSlug, EmptySlug: in.EmptySlug,
-		NeedsEquipped: in.NeedsEquipped, Notes: in.Notes, CreatedTurn: in.CreatedTurn,
+		NeedsEquipped: in.NeedsEquipped, Held: in.Held,
+		Notes: in.Notes, CreatedTurn: in.CreatedTurn,
 	})
 	if err != nil {
 		return Item{}, err
@@ -129,12 +145,12 @@ func (s *Store) CreateItem(ctx context.Context, campaignID string, in NewItem) (
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO items (id, campaign_id, owner_id, name, slug, kind, qty, equipped,
 		                    grants_slug, grants_polarity, empty_slug, empty_polarity,
-		                    needs_equipped, notes, created_turn)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                    needs_equipped, held, notes, created_turn)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		item.ID, campaignID, item.OwnerID, item.Name, item.Slug, item.Kind, item.Qty,
 		boolToInt(item.Equipped), item.GrantsSlug, item.GrantsPolarity,
 		item.EmptySlug, item.EmptyPolarity, boolToInt(item.NeedsEquipped),
-		item.Notes, item.CreatedTurn); err != nil {
+		boolToInt(item.Held), item.Notes, item.CreatedTurn); err != nil {
 		return Item{}, fmt.Errorf("creating item: %w", err)
 	}
 	return item, nil
@@ -149,11 +165,11 @@ func (s *Store) UpdateItem(ctx context.Context, campaignID string, in Item) erro
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE items SET owner_id = ?, name = ?, slug = ?, kind = ?, qty = ?, equipped = ?,
 		                  grants_slug = ?, grants_polarity = ?, empty_slug = ?,
-		                  empty_polarity = ?, needs_equipped = ?, notes = ?
+		                  empty_polarity = ?, needs_equipped = ?, held = ?, notes = ?
 		  WHERE id = ? AND campaign_id = ?`,
 		item.OwnerID, item.Name, item.Slug, item.Kind, item.Qty, boolToInt(item.Equipped),
 		item.GrantsSlug, item.GrantsPolarity, item.EmptySlug, item.EmptyPolarity,
-		boolToInt(item.NeedsEquipped), item.Notes, in.ID, campaignID)
+		boolToInt(item.NeedsEquipped), boolToInt(item.Held), item.Notes, in.ID, campaignID)
 	if err != nil {
 		return fmt.Errorf("updating item: %w", err)
 	}
@@ -163,10 +179,21 @@ func (s *Store) UpdateItem(ctx context.Context, campaignID string, in Item) erro
 	return nil
 }
 
-// DeleteItem removes an item. Whatever it was granting stops being granted, with no tag left
-// behind to retire — which is the point of deriving them.
-func (s *Store) DeleteItem(ctx context.Context, campaignID, itemID string) error {
-	res, err := s.db.ExecContext(ctx,
+// DeleteItem removes an item, and its states with it.
+//
+// Whatever it was GRANTING stops being granted with no tag left behind to retire, which is the
+// point of deriving them. Its STATES are real rows, though, owned by an id that is about to
+// stop existing — so they are retired in the same transaction. Retired rather than deleted,
+// matching how every other tag leaves: `removed_turn` is how this schema says something stopped
+// being true, and a sword being broken was a thing that happened whatever became of the sword.
+func (s *Store) DeleteItem(ctx context.Context, campaignID, itemID string, turn int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx,
 		`DELETE FROM items WHERE id = ? AND campaign_id = ?`, itemID, campaignID)
 	if err != nil {
 		return fmt.Errorf("deleting item: %w", err)
@@ -174,7 +201,13 @@ func (s *Store) DeleteItem(ctx context.Context, campaignID, itemID string) error
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE tags SET removed_turn = ?
+		 WHERE campaign_id = ? AND owner_id = ? AND removed_turn IS NULL`,
+		turn, campaignID, itemID); err != nil {
+		return fmt.Errorf("retiring the states of %s: %w", itemID, err)
+	}
+	return tx.Commit()
 }
 
 // Items lists what one owner is carrying, oldest first.
@@ -182,7 +215,7 @@ func (s *Store) Items(ctx context.Context, campaignID, ownerID string) ([]Item, 
 	return s.queryItems(ctx,
 		`SELECT id, campaign_id, owner_id, name, slug, kind, qty, equipped,
 		        grants_slug, grants_polarity, empty_slug, empty_polarity,
-		        needs_equipped, notes, created_turn
+		        needs_equipped, held, notes, created_turn
 		 FROM items WHERE campaign_id = ? AND owner_id = ?
 		 ORDER BY created_turn, id`, campaignID, ownerID)
 }
@@ -192,7 +225,7 @@ func (s *Store) Item(ctx context.Context, campaignID, itemID string) (Item, erro
 	found, err := s.queryItems(ctx,
 		`SELECT id, campaign_id, owner_id, name, slug, kind, qty, equipped,
 		        grants_slug, grants_polarity, empty_slug, empty_polarity,
-		        needs_equipped, notes, created_turn
+		        needs_equipped, held, notes, created_turn
 		 FROM items WHERE campaign_id = ? AND id = ?`, campaignID, itemID)
 	if err != nil {
 		return Item{}, err
@@ -203,16 +236,78 @@ func (s *Store) Item(ctx context.Context, campaignID, itemID string) (Item, erro
 	return found[0], nil
 }
 
+// ItemStates reads what has happened to one item — broken, filthy, bloodstained.
+//
+// A state is an ordinary row in `tags` whose owner is the ITEM, exactly as a place's conditions
+// are rows whose owner is the room. No new table, and the index that forced grants to be
+// derived is the same one that makes this safe:
+//
+//	CREATE UNIQUE INDEX idx_tags_active_unique ON tags(campaign_id, owner_id, slug) ...
+//
+// One `broken` per owner, and the owner is the item — so two daggers are two owners and each
+// breaks on its own. Migration 013's argument inverts exactly: the grant is derived because
+// the index is per-owner, and the state is written for the same reason.
+func (s *Store) ItemStates(ctx context.Context, campaignID, itemID string) ([]rules.Tag, error) {
+	return s.ActiveTags(ctx, campaignID, itemID)
+}
+
+// ItemStatesFor reads the live states of many items in ONE query, keyed by item id.
+//
+// The exported half of itemStates, for the callers assembling a prompt: both the referee's
+// handle list and the Narrator's gear block want every state a character's things carry, and a
+// query per item would turn one read into seven on a pool of exactly one connection.
+func (s *Store) ItemStatesFor(ctx context.Context, campaignID string, items []Item) (map[string][]rules.Tag, error) {
+	return s.itemStates(ctx, campaignID, items)
+}
+
+// itemStates reads the live states of many items in ONE query, keyed by item id.
+//
+// GrantedTags answers for a single owner and has no campaign-wide read to piggyback on, so it
+// pays one query here; AllEffectiveTags already has every tag in the campaign in hand and pays
+// nothing. A query per item would turn a character with six things into seven round trips on a
+// connection pool of exactly one.
+func (s *Store) itemStates(ctx context.Context, campaignID string, items []Item) (map[string][]rules.Tag, error) {
+	if len(items) == 0 {
+		return map[string][]rules.Tag{}, nil
+	}
+	args := make([]any, 0, len(items)+1)
+	args = append(args, campaignID)
+	placeholders := make([]byte, 0, len(items)*2)
+	for i, item := range items {
+		if i > 0 {
+			placeholders = append(placeholders, ',')
+		}
+		placeholders = append(placeholders, '?')
+		args = append(args, item.ID)
+	}
+
+	tags, err := s.queryTags(ctx,
+		`SELECT slug, label, polarity, scope, owner_id, created_turn
+		 FROM tags
+		 WHERE campaign_id = ? AND owner_id IN (`+string(placeholders)+`) AND removed_turn IS NULL
+		 ORDER BY created_turn, id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]rules.Tag, len(items))
+	for _, t := range tags {
+		out[t.OwnerID] = append(out[t.OwnerID], t)
+	}
+	return out, nil
+}
+
 // GrantedTags composes the tags an owner's items are currently giving them.
 //
 // Composed, never stored. See migration 013: one active `armed` per owner is a unique index,
 // and AddTag returns the existing row rather than erroring, so two swords writing tags would
 // end up sharing one and dropping either would disarm the other.
 //
-// While `disarmed` is on the owner, anything that needs to be held gives nothing. One `if`,
-// trivial now and inexplicable in six months — which is why it is here rather than in the
-// caller: a sword only helps while it is in your hand, and `disarmed` is exactly the
-// statement that it is not.
+// While `disarmed` is on the owner, anything HELD gives nothing. One `if`, trivial now and
+// inexplicable in six months — which is why it is here rather than in the caller: a sword only
+// helps while it is in your hand, and `disarmed` is exactly the statement that it is not.
+//
+// Held, not NeedsEquipped. Mail needs equipping and is not held, so losing your grip on a
+// blade leaves it exactly where it was. See migration 022.
 func (s *Store) GrantedTags(ctx context.Context, campaignID, ownerID string) ([]rules.Tag, error) {
 	items, err := s.Items(ctx, campaignID, ownerID)
 	if err != nil {
@@ -233,14 +328,19 @@ func (s *Store) GrantedTags(ctx context.Context, campaignID, ownerID string) ([]
 		}
 	}
 
+	states, err := s.itemStates(ctx, campaignID, items)
+	if err != nil {
+		return nil, err
+	}
+
 	lang := s.langOf(ctx, campaignID)
 	seen := map[string]bool{}
 	out := []rules.Tag{}
 	for _, item := range items {
-		if disarmed && item.NeedsEquipped {
+		if disarmed && item.Held {
 			continue
 		}
-		tag, ok := item.grants(lang)
+		tag, ok := item.grants(lang, rules.AnySuppresses(states[item.ID]))
 		if !ok || seen[tag.Slug] {
 			// Two swords grant `armed` once. Flat ±1 means a second copy would be wrong even
 			// if the index allowed it.
@@ -289,7 +389,7 @@ func (s *Store) AllItems(ctx context.Context, campaignID string) ([]Item, error)
 	return s.queryItems(ctx,
 		`SELECT id, campaign_id, owner_id, name, slug, kind, qty, equipped,
 		        grants_slug, grants_polarity, empty_slug, empty_polarity,
-		        needs_equipped, notes, created_turn
+		        needs_equipped, held, notes, created_turn
 		 FROM items WHERE campaign_id = ? ORDER BY owner_id, created_turn, id`, campaignID)
 }
 
@@ -298,6 +398,11 @@ func (s *Store) AllItems(ctx context.Context, campaignID string) ([]Item, error)
 // Two queries for the whole campaign rather than two per owner. The three callers that need
 // this — the skill check's target list, the scene opening's cast, and the play screen's rail —
 // each want everyone at once, and a per-owner loop would turn one read into sixty.
+//
+// The returned map is keyed by owner, and ITEMS ARE OWNERS: an item's states are rows in
+// `tags` whose owner is the item, so `byOwner` carries a key per item that has any. Harmless
+// for every caller today, all of which look one character up by id — and worth knowing before
+// anyone ranges over it, because a range would hand the referee a sword as a possible target.
 func (s *Store) AllEffectiveTags(ctx context.Context, campaignID string) (map[string][]rules.Tag, error) {
 	all, err := s.AllActiveTags(ctx, campaignID)
 	if err != nil {
@@ -319,14 +424,17 @@ func (s *Store) AllEffectiveTags(ctx context.Context, campaignID string) (map[st
 	}
 	lang := s.langOf(ctx, campaignID)
 	for _, item := range items {
-		// Same suppression as GrantedTags: nothing you have to hold helps while you are
-		// disarmed. Read from the written tags, which is where `disarmed` always lives — an
-		// item cannot grant it, because grants come from the condition catalog and this
-		// checks the owner's own row.
-		if item.NeedsEquipped && written[item.OwnerID][DisarmedSlug] {
+		// Same suppression as GrantedTags: nothing you HOLD helps while you are disarmed, and
+		// what you are wearing is untouched. Read from the written tags, which is where
+		// `disarmed` always lives — an item cannot grant it, because grants come from the
+		// condition catalog and this checks the owner's own row.
+		if item.Held && written[item.OwnerID][DisarmedSlug] {
 			continue
 		}
-		tag, ok := item.grants(lang)
+		// An item's own states are already in `all`, because they are rows in `tags` whose
+		// owner is the item — so byOwner[item.ID] is here for nothing, and the whole cast is
+		// still composed in the two queries this function promises.
+		tag, ok := item.grants(lang, rules.AnySuppresses(byOwner[item.ID]))
 		if !ok || written[item.OwnerID][tag.Slug] {
 			// A written tag wins: a wound somebody rolled for is a fact about them, and an
 			// item must not overwrite it with a cheerier polarity. Two swords grant `armed`
@@ -371,7 +479,7 @@ func prepareItem(campaignID string, item Item) (Item, error) {
 	// Money buys things; it does not modify rolls. Letting a purse grant a tag would make
 	// wealth a permanent bonus on every roll, decided by nobody.
 	if item.Kind == ItemMoney {
-		item.GrantsSlug, item.EmptySlug, item.NeedsEquipped = "", "", false
+		item.GrantsSlug, item.EmptySlug, item.NeedsEquipped, item.Held = "", "", false, false
 	}
 
 	item.GrantsSlug, item.GrantsPolarity = normalizeGrant(item.GrantsSlug)
@@ -424,14 +532,15 @@ func (s *Store) queryItems(ctx context.Context, query string, args ...any) ([]It
 	out := []Item{}
 	for rows.Next() {
 		var i Item
-		var equipped, needsEquipped int
+		var equipped, needsEquipped, held int
 		if err := rows.Scan(&i.ID, &i.CampaignID, &i.OwnerID, &i.Name, &i.Slug, &i.Kind,
 			&i.Qty, &equipped, &i.GrantsSlug, &i.GrantsPolarity, &i.EmptySlug,
-			&i.EmptyPolarity, &needsEquipped, &i.Notes, &i.CreatedTurn); err != nil {
+			&i.EmptyPolarity, &needsEquipped, &held, &i.Notes, &i.CreatedTurn); err != nil {
 			return nil, fmt.Errorf("scanning item: %w", err)
 		}
 		i.Equipped = equipped != 0
 		i.NeedsEquipped = needsEquipped != 0
+		i.Held = held != 0
 		out = append(out, i)
 	}
 	return out, rows.Err()

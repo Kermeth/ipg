@@ -149,7 +149,7 @@ func TestALadderStepIsOneConsequenceNotTwo(t *testing.T) {
 		{Op: rules.OpAdd, OwnerID: pc.ID, Slug: "wounded", Tag: rules.Tag{Label: "wounded", Polarity: -1}},
 	}
 
-	got := consequencesOf(effects, pc, nil, store.Place{}, "en")
+	got := consequencesOf(effects, pc, nil, store.Place{}, nil, "en")
 	if len(got) != 1 {
 		t.Fatalf("a ladder step rendered as %d consequences: %+v", len(got), got)
 	}
@@ -163,7 +163,7 @@ func TestALadderStepIsOneConsequenceNotTwo(t *testing.T) {
 // retired tag's meaning still exists.
 func TestALiftedConditionSurvivesOnItsOwn(t *testing.T) {
 	pc := store.Character{ID: "chr_pc", Name: "Trancos"}
-	got := consequencesOf([]rules.Effect{{Op: rules.OpRemove, OwnerID: pc.ID, Slug: "wounded"}}, pc, nil, store.Place{}, "en")
+	got := consequencesOf([]rules.Effect{{Op: rules.OpRemove, OwnerID: pc.ID, Slug: "wounded"}}, pc, nil, store.Place{}, nil, "en")
 
 	if len(got) != 1 {
 		t.Fatalf("a healing rendered as %d consequences: %+v", len(got), got)
@@ -192,7 +192,7 @@ func TestConsequencesAreNamedNotIdentified(t *testing.T) {
 		{Op: rules.OpAdd, OwnerID: "chr_gone", Slug: "wounded", Tag: rules.Tag{Label: "wounded", Polarity: -1}},
 	}
 
-	got := consequencesOf(effects, pc, []store.Character{guard}, store.Place{}, "en")
+	got := consequencesOf(effects, pc, []store.Character{guard}, store.Place{}, nil, "en")
 	if len(got) != 2 {
 		t.Fatalf("got %d consequences, want the two that can be named: %+v", len(got), got)
 	}
