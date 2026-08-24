@@ -397,7 +397,7 @@
       <p class="empty">{t('play.empty')}</p>
     {/if}
 
-    {#each turns as turn (turn.id)}
+    {#each turns as turn, i (turn.id)}
       {@const who = turn.role === 'npc' ? castByName(turn.speaker) : turn.role === 'player' ? player : undefined}
       <Turn
         role={turn.role}
@@ -410,6 +410,7 @@
         onAim={aimAt}
         onEdit={(text) => editTurn(turn.id, text)}
         onRemove={() => removeTurn(turn.id)}
+        onRetry={i === turns.length - 1 && canRetry ? retry : undefined}
       />
     {/each}
 
@@ -510,15 +511,6 @@
       {:else}
         <button type="submit" disabled={!input.trim()}>{t('play.send')}</button>
       {/if}
-      <button
-        type="button"
-        class="ghost"
-        onclick={retry}
-        disabled={busy || !canRetry}
-        title={t('play.retryHint')}
-      >
-        {t('play.retry')}
-      </button>
       <button type="button" class="ghost" onclick={endScene} disabled={busy}>
         {t('play.endScene')}
       </button>

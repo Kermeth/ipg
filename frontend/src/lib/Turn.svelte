@@ -21,6 +21,7 @@
     onAim = undefined,
     onEdit = undefined,
     onRemove = undefined,
+    onRetry = undefined,
   }: {
     role: string;
     speaker?: string;
@@ -39,6 +40,12 @@
     onAim?: ((name: string) => void) | undefined;
     onEdit?: ((text: string) => Promise<void>) | undefined;
     onRemove?: (() => Promise<void>) | undefined;
+    /**
+     * Have the model write this reply again. Passed only for the LAST reply in the scene,
+     * because that is the only one Retry can rewrite — it reuses the roll and the move the
+     * turn already recorded, so there is nothing for it to reconstruct further back.
+     */
+    onRetry?: (() => Promise<void>) | undefined;
   } = $props();
 
   const isPlayer = $derived(role === 'player');
@@ -78,6 +85,16 @@
     saving = true;
     try {
       await onRemove?.();
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function rewrite() {
+    if (saving) return;
+    saving = true;
+    try {
+      await onRetry?.();
     } finally {
       saving = false;
     }
@@ -124,6 +141,11 @@
         <div class="tools">
           <button class="link" onclick={startEditing}>{t('play.editTurn')}</button>
           <button class="link" onclick={remove} disabled={saving}>{t('play.removeTurn')}</button>
+          {#if onRetry}
+            <button class="link" onclick={rewrite} disabled={saving} title={t('play.retryHint')}>
+              {t('play.retry')}
+            </button>
+          {/if}
         </div>
       {/if}
     {/if}
