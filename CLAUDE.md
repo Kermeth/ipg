@@ -187,6 +187,64 @@ end with a plot checker validating it against canon; and the world advances off-
   reachability check**: `place_links.travel` is prose, never a number, and a missing link
   means "reachable, tell me how" rather than a wall — turning links into a graph the player
   must satisfy would make authoring one mandatory before anybody could walk anywhere.
+- **The rail follows the prose, and a free Go scan decides whether that costs a call.** Travel
+  was the ONLY thing that could ever change `scenes.place_id`, so a Narrator that walked the
+  player down a stair left the rail in the taproom — and, worse than the rail, left that room's
+  conditions riding on every roll through `rules.PlaceRiders`. Nothing in a narrated beat
+  carries structure to read the move out of: the Narrator streams prose, and the Director runs
+  BEFORE it, so it cannot report where the paragraph ended. Somebody has to read the finished
+  text. `placesNamedIn` reads it first — `agents.Mentions`, the same whole-word boundary rule
+  that decides who is in the room — and on the great majority of beats it finds nothing and
+  **no model is asked anything at all**. Only a beat naming somewhere else runs
+  `agents.Wayfinder` (~0.83s), and only for the half a scan cannot do: a place in the prose is
+  not a place they went, and *"nobody's been down to the Salt Cellar since the flood"* names a
+  room nobody entered. Same split as `AllowedMoves` and `mayVoice` — Go decides whether the
+  question is worth asking, the model only answers it. It runs only when the NARRATOR answered
+  (an NPC's turn is a line they say), only against places the map already holds — a room the
+  story invents arrives the way it always has, through the chronicler's proposals at scene end
+  — and it writes **no system turn**, unlike `Travel`: a click leaves no trace in the
+  transcript and needs one, whereas here the paragraph the player just read IS the record.
+  `Retry` does not re-ask, the scene's place not being the last row's to own.
+- **Staying put had to become a HANDLE, and that is this app's empty-list bias arriving from
+  the other side.** The first draft made it the empty alternative — `dest ::= "" | "p1" | "p2"`
+  — reasoning from `premise.go` that the cheapest continuation after a key is the shortest one,
+  and that here the bias pointed the safe way. It pointed too far, and the failure was
+  *invisible in the aggregate*: every beat that merely mentioned a place was refused correctly,
+  which reads like success. So was most of the truth. A beat going down a stair into a named
+  cellar came back "still in the taproom" on half its runs, and one that crossed a day of road
+  and rode in through a gate on **five out of five** — an agent that can only answer "nothing
+  happened", at the cost of a call. `StayHandle` (`p0`) is the fix `premise.go` landed on for
+  the same bias: **remove the cheap alternative rather than argue with it in words.** Every
+  answer now costs the same two characters and the model chooses between places instead of
+  deciding whether to refuse. Three more things were measured and none is guessable.
+  `wayfinderRule` is rendered **LAST**, under the list it rules on — the same words above the
+  candidates read that arrival as "still in the taproom" 3/3, the finding that moved
+  `OutcomeBlock` down beside the aftermath. `p0` must read as *"where they started, **or
+  anywhere else these do not name**"*: worded only as where they started, a beat leaving the
+  player on a ridge looking at a keep a day off made every option false — they are plainly not
+  in the taproom any more — and the model took the only other one, 5/5, where the clause makes
+  it 5/5 correct. And the candidate list carries each place's **description**, because a beat
+  and a map need not use the same word for the same room. Eight cases, five runs each, on a 26B
+  Q4: **0 wrong in 40**, 15 answers moving the scene. Change this prompt only with
+  `IPG_WAY_RUNS=5` and the live test running; at n=3 the same prompt measured 3, 4 and 5 wrong
+  out of 18 on consecutive passes.
+- **The scan is loose on purpose, and prose is why.** Prose does not repeat proper nouns. Sent
+  down into the Salt Cellar, a real Narrator wrote *"the basement air is thick with the stench
+  of rotting cabbage"* — a paragraph unmistakably set in that room which contains neither its
+  name nor any word of its name, and an exact-name scan asked nothing at all, which is the
+  original defect reintroduced by the gate in front of it. Two widenings, both cheap. A single
+  word of a name stands in for the whole of it at `MinPlaceWord` (**5**) runes or more: four
+  would admit `keep`, `gate`, `road`, `hall` and `well`, which are ordinary English words
+  before they are places, and a campaign with a keep in it would pay a call every time somebody
+  was told to keep quiet. And the scan reads the **player's line as well as the beat**, which
+  is what catches the synonym case — they said "salt cellar" even though the Narrator wrote
+  "basement". That line reaches the model too, as `WayfinderInput.Said`, labelled as intent and
+  overruled in the same breath (*"That is what they meant to do, not what happened. The
+  paragraph decides."*), because a model handed an intention honours it and every "I set out
+  for the keep" would arrive — measured, and it does not. Whole-name matches are offered before
+  single-word ones, since the cap is a prompt budget and the place the beat actually named must
+  not be the one that falls off the end of it. A false positive costs one call answering "still
+  here"; a false negative costs the whole feature on that beat, silently.
 - **Propose-then-accept is one table, and every kind still needs its own validator.** A walk-on
   and the card reader were two hand-rolled instances of the same rule with nothing in common,
   and places, items, objectives and fights would have made six. `proposals` (migration 011) is
@@ -898,7 +956,7 @@ payload type so `Events.On(...)` is typed on the JS side. Backend emits with `ap
 frontend subscribes via `Events.On` from `@wailsio/runtime`. Registered today: `narration.delta`
 (the token stream), `turn.state` (`TurnState` — the queue's state and **whose**), `turn.stage`
 (`TurnStage` — which part of the turn is running: routing, checking, directing, narrating,
-speaking, chronicling, summarising, opening), `turn.roll` (a `rules.Detail` as JSON, empty string for no roll) and
+speaking, moving, chronicling, summarising, opening), `turn.roll` (a `rules.Detail` as JSON, empty string for no roll) and
 `turn.speaker` (the answering NPC's name, empty for the Narrator).
 
 The two campaign-scoped payloads are structs for one reason: **one queue set serves every
@@ -978,7 +1036,7 @@ internal/portrait  image normalisation: decode, centre-crop, 256px, JPEG. Pure, 
 `main` opens the store and passes it to services; it owns closing it. Failure to open the
 database is fatal at startup by design — nothing in the app works without it.
 
-**Who is told what.** Fifteen agents share one model, and most defects in this app are an agent
+**Who is told what.** Sixteen agents share one model, and most defects in this app are an agent
 being told something it should not have been, or not told something it needed. Changing what an
 agent receives means changing this table.
 
@@ -999,6 +1057,7 @@ agent receives means changing this table.
 | Tick | one entity's goals and description, plus what was already tried | the player: `tickTargets` filters `kind='npc'`, pinned by a test |
 | Router | the player's line and the names present | everything else; it answers one word |
 | Director | the allowed moves with their glosses, who is present, what they want, the roll's band and readout, the last few beats, and — only when `mayVoice` allowed it — the question of **who answers out loud** | the moves Go did not allow — they are absent from both the prompt and the grammar, as is the speaker field itself when nobody may answer; and the transcript beyond a few turns: it chooses a beat, it does not write one |
+| Wayfinder | the player's NAME, the room the beat started in, the beat itself, the line the player typed, and the places either of them NAMES — at most four, offered as handles (`p1`) with a trimmed description each | every other place on the map: a destination neither text mentions is unemittable rather than merely unlikely. Also the transcript, the cast, the roll and the objectives — it reads one finished paragraph and answers one question about it |
 
 Three of those rows are load-bearing rather than tidy: the Narrator's withholdings, the skill
 check's, and the reader's. Each is a case where handing over the extra information does not
