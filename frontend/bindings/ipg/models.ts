@@ -138,6 +138,18 @@ export interface CastEntry {
     "present": boolean;
 
     /**
+     * SentOut marks somebody the PLAYER has taken out of this scene, which is a different
+     * statement from `Present` being false and the rail needs both.
+     * 
+     * Not present is the ordinary state of most of the cast: they are elsewhere, this scene
+     * has not been about them, and there is nothing to undo. Sent out is a correction
+     * somebody made on purpose, so it is the one case that has to offer a way back — and
+     * without a flag saying which is which, the only way to draw that button would be to draw
+     * it against everyone the campaign has ever held.
+     */
+    "sentOut": boolean;
+
+    /**
      * Disposition is how they feel about the player, -3..3, rendered as words by the UI.
      * Always zero for the player character, who has no opinion of themselves to track.
      */

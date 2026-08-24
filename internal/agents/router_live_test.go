@@ -25,7 +25,12 @@ func TestLiveRoutingTellsActionFromDeclaration(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := NewRouter(client)
-	present := []string{"Bandit", "Torvin"}
+	// "The Gate Guard" is here on purpose. Presence filtering keeps an absent character out
+	// of this list on the live path (see offstage in sessionservice.go), but a character the
+	// cast has never held cannot be filtered out of anything, so the router has to read the
+	// tense unaided. Leaving him in is what makes the recounting cases below a real test:
+	// with the pre-change prompt and this list, two of them routed at the guard 5/5.
+	present := []string{"Bandit", "Torvin", "The Gate Guard"}
 
 	cases := []struct {
 		name  string
@@ -100,6 +105,35 @@ func TestLiveRoutingTellsActionFromDeclaration(t *testing.T) {
 		{
 			name:  "asking about a skill rather than for it",
 			input: `"Where did you learn to treat wounds like that?"`,
+			want:  KindNPCTalk,
+		},
+		{
+			// The reported case. The player recounts lifting a map off a guard several
+			// scenes ago; the router read the theft as a theft happening now, and the
+			// referee rolled a check against a man who was two districts away. Presence
+			// filtering in resolveCheck is the other half of this fix — see offstage — but
+			// a guard nobody has created yet is not in the cast to be filtered out, so the
+			// tense has to be read here as well.
+			name:  "recounting a past theft to someone present",
+			input: `*I lean on the bar* "That map? I lifted it off the guard on the east gate. He never even looked up."`,
+			want:  KindNPCTalk,
+		},
+		{
+			// The same recollection with nobody being told, which is where a skill check is
+			// likeliest: the line is all action verbs and the only clue is the tense. With
+			// the guard in the list and no paragraph about tense, this was
+			// skill_check/The Gate Guard five times out of five.
+			name:  "recounting a past theft with nobody addressed",
+			input: "I think back to the gate — slipping the map out of the guard's satchel while he argued with the carter.",
+			want:  KindNarrate,
+		},
+		{
+			// Naming the absent character outright, which is the hardest of the three: the
+			// player says his name in a sentence addressed to somebody else. Before the
+			// paragraph this was npc_talk targeting the guard 5/5 — the router picking the
+			// person in the story over the person being spoken to.
+			name:  "naming an absent character while telling someone about them",
+			input: `"You want to know where I got it? The Gate Guard had it in his satchel."`,
 			want:  KindNPCTalk,
 		},
 	}

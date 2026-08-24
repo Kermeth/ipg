@@ -679,6 +679,63 @@ end with a plot checker validating it against canon; and the world advances off-
   model weights them, and `RailLimit` (8) is a screen with no such constraint. A second rule
   for the screen would mean the player and the Narrator looking at different casts. It is still
   an approximation — **there is no presence model** — and places replace it.
+- **A MENTION is not a summons, and for thirteen milestones the two agents that decide who can
+  be acted on were handed the whole cast.** The rail and the pressure block were built from
+  `presentIn`; the router's "Characters present" list and the referee's "Others present" list
+  were both `store.NPCs`, which is every character the campaign has ever held. So a guard the
+  player robbed three scenes ago, in another district, was a name the router could route into
+  conversation and a handle the referee could pick as a target — and the reported symptom was
+  exactly that: a line RECOUNTING the theft came back as dice against the man it was about, in
+  a room he was not in. Both lists are `presentAmong` now (the pure half of `presentIn`, so
+  `resolveCheck` reuses the cast it has already loaded rather than querying again), at
+  `RailLimit` rather than `MaxPressures` — the pressure block is a budget for what four people
+  *want*, but this list decides what may be acted on at all and must not be narrower than the
+  faces the player can click. **Narrowing the list alone buys nothing**, which is the part that
+  is not guessable: `walkOn` deduplicates by name precisely so "the bandit" and "Bandit" are one
+  character, so the referee answering the bare word "guard" finds the row that was left out of
+  the prompt on purpose and hands it straight back. `offstage` is the guard on both walk-on
+  paths and on the router's answer — a name **nobody** holds is a person the Narrator just
+  introduced and still becomes a walk-on, a name the cast holds but the scene does not is
+  somebody who is elsewhere. An offstage routing decision drops to `narrate`, the router's own
+  documented fallback, which also skips a ~6s referee call; an offstage referee target resolves
+  to none, exactly as an action on nobody in particular always has. The **addressee path is
+  deliberately not filtered**: the player clicking a face is a fact rather than a guess, and the
+  rail already shows them who is present. The router prompt learns the tense as well, because a
+  guard nobody has created yet is not in the cast to be filtered out — recounting a settled
+  outcome is narration, and a person named inside a memory is not being spoken to, so `target`
+  is whoever is being TOLD. **Both halves were measured and both earn their place.** Against a
+  26B Q4, five runs per line, with the guard in the list: the old prompt routed *"slipping the
+  map out of the guard's satchel while he argued with the carter"* to `skill_check` at that
+  guard **5/5**, and *"The Gate Guard had it in his satchel"*, said to somebody else entirely,
+  to `npc_talk` at the guard **5/5**. The paragraph alone takes both to the right answer 5/5,
+  with the third line correctly targeting the person being told. Which is to say the prompt
+  fixes the judgement and the presence filter makes the wrong answer unemittable — the same
+  division of labour as `AllowedMoves` and `StayHandle`, where the cheap wrong alternative is
+  removed rather than argued with. The live test keeps `The Gate Guard` in its `present` list
+  deliberately: filter him out and the recounting cases stop testing anything.
+- **The player can correct who is in the room, and the correction beats the scan.** The
+  presence approximation has one failure the person playing can see and the engine cannot:
+  somebody who walked out three beats ago is still NAMED in the transcript, so `presentAmong`
+  keeps finding them — they stay in the rail, go on pressing the Narrator with what they want,
+  and go on being reachable by the router and the referee. `scene_absences` (migration 021) is
+  the fix and `SessionService.SetPresence` is the one way in. The row is applied **inside** the
+  scan rather than over its result, so a person sent out does not occupy one of the `limit`
+  places and push out somebody who is actually there — with `MaxPressures` at 4 that would cost
+  a pressure line for a character standing in front of the player. It is scoped to the SCENE,
+  because presence is: a new scene recomputes from an empty transcript, so the rows stop
+  applying rather than needing clearing, and what is left is a record of who was sent out and
+  when. **No system turn is written for it, unlike `PlaceService.Travel`.** That line would have
+  to say "X leaves" in the campaign's narrative language, and Go writes no narrative prose
+  anywhere in this app — the same reason the chronicler's disposition reason is left alone. This
+  is the player correcting what the ENGINE believes about the room, not narrating a departure;
+  if they want the story to say she left, they type it. `CastEntry.SentOut` is a separate flag
+  from `Present` because the rail needs to tell "somebody deliberately removed them" from "this
+  scene has not been about them", which is the ordinary state of most of the cast: without it
+  the way back would have to be drawn against everyone the campaign has ever held. The undo
+  DELETES the row rather than flagging it, so the scan genuinely decides again — a control that
+  looks like an undo and is not is worse than no control — and the player character is refused
+  outright rather than merely left out of the UI, since a row saying they are absent would empty
+  the pressure block and take the actor out of their own skill checks.
 - **Editing a turn edits the words. It does not edit history.** `store.UpdateTurn` writes
   `content` and nothing else: `idx` is the `(seed, turn)` point the dice came from and what
   every tag lifetime is measured against, `role` and `speaker` are what the transcript

@@ -45,7 +45,7 @@ func TestTheCastListCarriesWhatTheRailShows(t *testing.T) {
 		{Role: store.RolePlayer, Content: "I look around."},
 		{Role: store.RoleNPC, Speaker: "Torvin", Content: `"You are late."`},
 	}
-	cast := s.castOf(ctx, c.ID, turns)
+	cast := s.castOf(ctx, c.ID, "", turns)
 
 	byName := map[string]CastEntry{}
 	for _, e := range cast {

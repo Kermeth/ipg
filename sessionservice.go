@@ -155,6 +155,15 @@ type CastEntry struct {
 	// model in the schema, store.NPCs is the entire cast, and inventing a second rule here
 	// would mean the rail and the prompt disagreeing about who is in the room.
 	Present bool `json:"present"`
+	// SentOut marks somebody the PLAYER has taken out of this scene, which is a different
+	// statement from `Present` being false and the rail needs both.
+	//
+	// Not present is the ordinary state of most of the cast: they are elsewhere, this scene
+	// has not been about them, and there is nothing to undo. Sent out is a correction
+	// somebody made on purpose, so it is the one case that has to offer a way back — and
+	// without a flag saying which is which, the only way to draw that button would be to draw
+	// it against everyone the campaign has ever held.
+	SentOut bool `json:"sentOut"`
 	// Disposition is how they feel about the player, -3..3, rendered as words by the UI.
 	// Always zero for the player character, who has no opinion of themselves to track.
 	Disposition int `json:"disposition"`
@@ -327,7 +336,7 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 	return PlayView{
 		Campaign: c, Turns: turns, Scene: scene,
 		State: string(s.queueFor(campaignID).State()), Status: status,
-		Cast:  s.castOf(ctx, campaignID, turns),
+		Cast:  s.castOf(ctx, campaignID, scene.ID, turns),
 		Place: placeEntry(ctx, s.st, campaignID, place, names), KnownPlaces: known,
 		Review: s.reviewCounts(ctx, campaignID),
 	}, nil
@@ -362,7 +371,9 @@ const RailLimit = 8
 //
 // Best-effort: a cast that fails to load costs faces and the ability to address someone by
 // clicking them, which must never be enough to stop the transcript rendering.
-func (s *SessionService) castOf(ctx context.Context, campaignID string, turns []store.Turn) []CastEntry {
+func (s *SessionService) castOf(
+	ctx context.Context, campaignID, sceneID string, turns []store.Turn,
+) []CastEntry {
 	// Two queries for the whole campaign rather than two per character: the rail wants
 	// everyone, and the cast is small enough that the grouping costs less than the round
 	// trips would. Effective, not just written — a sword on the sheet and no `armed` beside
@@ -372,9 +383,13 @@ func (s *SessionService) castOf(ctx context.Context, campaignID string, turns []
 		byOwner = map[string][]rules.Tag{}
 	}
 	here := map[string]bool{}
-	for _, npc := range s.presentIn(ctx, campaignID, turns, RailLimit) {
+	for _, npc := range s.presentIn(ctx, campaignID, sceneID, turns, RailLimit) {
 		here[npc.ID] = true
 	}
+	// Who the player has sent out, so the rail can offer them a way back. Kept separate from
+	// `here`: they are not present, and the two must not be one tri-state that a caller can
+	// read the wrong way round.
+	sentOut, _ := s.st.AbsentIn(ctx, sceneID)
 
 	out := []CastEntry{}
 	if pc, err := s.st.PlayerCharacter(ctx, campaignID); err == nil {
@@ -393,6 +408,7 @@ func (s *SessionService) castOf(ctx context.Context, campaignID string, turns []
 		entry := entryFor(npc)
 		entry.Tags = byOwner[npc.ID]
 		entry.Present = here[npc.ID]
+		entry.SentOut = sentOut[npc.ID]
 		if state, err := s.st.NPCState(ctx, npc.ID); err == nil {
 			entry.Disposition = state.Disposition
 			entry.DispositionReason = state.DispositionReason
@@ -451,8 +467,13 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		// every avoidable call seconds of dead time.
 		s.stage(campaignID, StageRouting)
 		npcs, _ := s.st.NPCs(runCtx, campaignID)
-		names := make([]string, 0, len(npcs))
-		for _, n := range npcs {
+		// The router is told who is in the room, not who the campaign has ever held. Its
+		// prompt calls this list "Characters present" and answers npc_talk against it, so the
+		// whole cast in there means every name the player has ever met is somebody they can
+		// be routed into talking to — including the one they just mentioned in the past tense.
+		present := presentAmong(npcs, tc.Turns, tc.Absent, RailLimit)
+		names := make([]string, 0, len(present))
+		for _, n := range present {
 			names = append(names, n.Name)
 		}
 
@@ -469,13 +490,30 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 			decision = agents.Decision{Kind: agents.KindNPCTalk, NewTarget: agents.ProposedName(addressee)}
 		default:
 			decision, _ = agents.NewRouter(client).Route(runCtx, input, names)
+			// The router answers from the list it was given, but the player's line is in
+			// front of it too, and a small model reaches for a name it can see there. A
+			// character the cast holds who is not in this scene cannot answer and cannot be
+			// swung at, so the reported case — mentioning the guard a map was stolen from,
+			// and being handed dice against him — comes back here as ordinary narration.
+			//
+			// Narrate rather than "the same decision minus its target": that is the router's
+			// own documented fallback, and it is safe in the direction that matters, since a
+			// spurious check rolls dice the player never asked for. It also spends nothing —
+			// the referee call this skips is about six seconds.
+			//
+			// The addressee path above is deliberately NOT filtered. The player clicking a
+			// face is a fact, not a guess, and the rail shows them who is present; choosing
+			// somebody who is not is their call to make.
+			if offstage(npcs, present, decision.Target) {
+				decision = agents.Decision{Kind: agents.KindNarrate}
+			}
 		}
 
 		band, rolled := rules.Miss, false
 		var roll *rules.Detail
 		if decision.Kind == agents.KindSkillCheck {
 			s.stage(campaignID, StageChecking)
-			res, err := s.resolveCheck(runCtx, campaignID, c, pc, tc.Place, input)
+			res, err := s.resolveCheck(runCtx, campaignID, c, pc, tc.Place, tc.Turns, tc.Absent, input)
 			if err != nil {
 				// A failed check must not sink the turn: fall through and narrate, so the
 				// player gets prose rather than an error for an ordinary action.
@@ -502,7 +540,11 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		if decision.Kind == agents.KindNPCTalk {
 			// Someone the story introduced and the player then spoke to. They have to exist
 			// before they can answer, and answering is what makes them worth existing.
-			if _, known := findByName(npcs, decision.Target); !known && decision.NewTarget != "" {
+			//
+			// Someone the cast holds who is not in this scene is neither: they are elsewhere,
+			// and walkOn would hand their row straight back. See offstage.
+			if _, known := findByName(npcs, decision.Target); !known && decision.NewTarget != "" &&
+				!offstage(npcs, present, decision.NewTarget) {
 				if created, err := s.walkOn(runCtx, campaignID, decision.NewTarget); err == nil {
 					npcs = append(npcs, created)
 					decision.Target = created.Name
@@ -1018,6 +1060,11 @@ type turnContext struct {
 	// because resolveCheck needs its riders and the prompt needs its description, and reading
 	// it twice would let a place changed mid-turn reach one and not the other.
 	Place store.Place
+	// Absent is who the player has taken out of this scene (store.SetAbsent), read once and
+	// carried for the same reason Present and Place are: the router, the referee and the
+	// pressure block must not be able to disagree about who is in the room, and re-reading
+	// mid-turn is how they would.
+	Absent map[string]bool
 	// Turns is this scene's recent transcript as rows, the same read the history and the
 	// present list are built from.
 	//
@@ -1085,7 +1132,11 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 		exchanges = append(exchanges, agents.Exchange{Role: t.Role, Content: t.Content})
 	}
 
-	present := s.presentIn(ctx, campaignID, history, MaxPressures)
+	// One read of the player's corrections for the whole turn. presentIn would read them
+	// again on its own; passing the set it already has keeps the router, the referee and the
+	// pressure block looking at the same room.
+	absent, _ := s.st.AbsentIn(ctx, scene.ID)
+	present := presentAmong(npcsOf(ctx, s.st, campaignID), history, absent, MaxPressures)
 
 	// Where this is happening. Best-effort, like every other enrichment on this path: a
 	// storage hiccup costs the Narrator its sense of place for one turn and must not cost the
@@ -1115,7 +1166,8 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 			History:       exchanges,
 			PlayerInput:   input,
 		},
-		Scene: scene, Campaign: c, PC: pc, Present: present, Place: place, Turns: history,
+		Scene: scene, Campaign: c, PC: pc, Present: present, Absent: absent,
+		Place: place, Turns: history,
 	}, nil
 }
 
@@ -1339,19 +1391,41 @@ const MaxPressures = 4
 // Best-effort throughout: this is enrichment, and a storage hiccup must cost pressure rather
 // than the turn.
 func (s *SessionService) presentIn(
-	ctx context.Context, campaignID string, turns []store.Turn, limit int,
+	ctx context.Context, campaignID, sceneID string, turns []store.Turn, limit int,
 ) []store.Character {
 	npcs, err := s.st.NPCs(ctx, campaignID)
 	if err != nil || len(npcs) == 0 {
 		return nil
 	}
+	// Best-effort like everything else on this path: a storage hiccup reading the absences
+	// costs the correction for one turn, and must not cost the turn.
+	absent, _ := s.st.AbsentIn(ctx, sceneID)
+	return presentAmong(npcs, turns, absent, limit)
+}
 
+// presentAmong is the pure half of presentIn: who, out of this cast, this scene has been
+// about.
+//
+// Separated out because the referee needs the same answer inside resolveCheck, which has
+// already loaded the cast — and because two definitions of "who is in the room" is how the
+// rail, the pressure block and the target list start disagreeing with each other.
+//
+// `absent` is the player's own correction (store.SetAbsent), and it beats the scan: the
+// transcript goes on naming somebody for the rest of the scene after they have walked out of
+// it, which is the one failure of this approximation that the person playing can see and the
+// engine cannot.
+func presentAmong(
+	npcs []store.Character, turns []store.Turn, absent map[string]bool, limit int,
+) []store.Character {
 	// Newest first: the people the scene has been about most recently are the ones worth
 	// spending prompt on.
 	seen := map[string]bool{}
 	present := make([]store.Character, 0, limit)
 	add := func(npc store.Character) {
-		if seen[npc.ID] || len(present) >= limit {
+		// The player's correction is applied INSIDE the scan rather than over the result, so
+		// somebody who has been sent out does not occupy one of the `limit` places and push
+		// out somebody who is actually here.
+		if seen[npc.ID] || absent[npc.ID] || len(present) >= limit {
 			return
 		}
 		seen[npc.ID] = true
@@ -1372,6 +1446,54 @@ func (s *SessionService) presentIn(
 	}
 
 	return present
+}
+
+// npcsOf is store.NPCs with the error folded into an empty cast.
+//
+// Every caller here is best-effort enrichment: a cast that fails to load costs the pressure
+// block and the target list for one turn, and must never cost the turn itself.
+func npcsOf(ctx context.Context, st *store.Store, campaignID string) []store.Character {
+	npcs, err := st.NPCs(ctx, campaignID)
+	if err != nil {
+		return nil
+	}
+	return npcs
+}
+
+// offstage reports whether a name belongs to somebody the cast already holds who is NOT in
+// this scene.
+//
+// It is the one thing standing between a MENTION and a summons. The player recounting how
+// they lifted a map off a guard three scenes ago names a real character, and both the router
+// and the referee will happily answer with that name — at which point walkOn finds the
+// existing row by name and hands it back, and a guard who is two districts away is suddenly
+// in the room taking a swing. The walk-on path exists to bring somebody INTO being, not to
+// bring somebody BACK: a name nobody holds is a person the Narrator just introduced, and a
+// name the cast holds but the scene does not is somebody who is elsewhere.
+//
+// Deliberately keyed on presence rather than on tense. A model reading "the guard I stole the
+// map from" may or may not decide that is an attempt; whether that guard is standing here is
+// a question Go can answer without asking anybody.
+func offstage(npcs, present []store.Character, name string) bool {
+	if name == "" {
+		return false
+	}
+	known := false
+	for _, npc := range npcs {
+		if agents.SameName(npc.Name, name) {
+			known = true
+			break
+		}
+	}
+	if !known {
+		return false
+	}
+	for _, npc := range present {
+		if agents.SameName(npc.Name, name) {
+			return false
+		}
+	}
+	return true
 }
 
 // pressures renders what each of them wants.
@@ -1479,6 +1601,65 @@ func (s *SessionService) EditTurn(ctx context.Context, campaignID, turnID, conte
 		return store.Turn{}, codedStorageErr(err)
 	}
 	return s.turnByID(ctx, campaignID, turnID)
+}
+
+// SetPresence corrects who the engine believes is in the current scene.
+//
+// Presence is APPROXIMATED — there is no presence model, and `presentAmong` reads the scene's
+// own turns for it — and the approximation has one failure the player can see and the engine
+// cannot: the transcript goes on naming somebody for the rest of the scene after they have
+// walked out of it. So they stay in the rail, they go on pressing the Narrator with what they
+// want, and the router and the referee go on being allowed to reach them.
+//
+// This is not a fictional event and no system turn is written for it, unlike PlaceService.
+// Travel. That line would have to say "X leaves" in the campaign's narrative language, and Go
+// writes no narrative prose anywhere in this app — it is the reason the chronicler's
+// disposition reason is left alone. The player is correcting what the engine believes about
+// the room; if they want the story to say she left, they type it.
+//
+// Scoped to the scene, so a new one starts from the transcript again, and REVERSIBLE, which
+// is why store.ClearAbsent deletes the row rather than flagging it: a control that looks like
+// an undo and is not is worse than no control.
+func (s *SessionService) SetPresence(ctx context.Context, campaignID, entityID string, here bool) error {
+	// Refused rather than queued, exactly as EditTurn is: a turn in flight is building its
+	// prompt from this list, and moving somebody out of the room underneath it would mean the
+	// beat and the rail describing two different scenes.
+	if s.queueFor(campaignID).Busy() {
+		return apperr.New(apperr.CodeBusy, "a turn is in progress")
+	}
+	npcs, err := s.st.NPCs(ctx, campaignID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	// The player character is deliberately unreachable here, and not merely unlisted: they are
+	// in every scene they are playing by definition, and a row saying otherwise would empty
+	// the pressure block and take the actor out of their own skill checks.
+	if _, ok := findByID(npcs, entityID); !ok {
+		return apperr.New(apperr.CodeInvalidInput, "no such character in this scene's cast")
+	}
+	scene, err := s.st.CurrentScene(ctx, campaignID)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	// Never `return codedStorageErr(x)` on a path where x can be nil: Wrap returns a typed
+	// *apperr.Error, and a nil one boxed into an error interface is not nil.
+	if here {
+		if err := s.st.ClearAbsent(ctx, scene.ID, entityID); err != nil {
+			return codedStorageErr(err)
+		}
+		return nil
+	}
+	// The campaign's counter rather than the scene's start, so the row records WHEN in the
+	// scene they were sent out. One small read on a click, which is not a turn.
+	at := scene.StartedTurn
+	if c, err := s.st.Campaign(ctx, campaignID); err == nil {
+		at = c.TurnCounter
+	}
+	if err := s.st.SetAbsent(ctx, scene.ID, entityID, at); err != nil {
+		return codedStorageErr(err)
+	}
+	return nil
 }
 
 // RemoveTurn deletes one turn from the transcript.
@@ -2154,7 +2335,7 @@ type checkResult struct {
 
 func (s *SessionService) resolveCheck(
 	ctx context.Context, campaignID string, c store.Campaign, pc store.Character,
-	place store.Place, input string,
+	place store.Place, turns []store.Turn, absent map[string]bool, input string,
 ) (checkResult, error) {
 	client := s.settings.koboldClient()
 	if client == nil {
@@ -2181,8 +2362,18 @@ func (s *SessionService) resolveCheck(
 	if err != nil {
 		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	scene := make([]agents.SceneEntity, 0, len(npcs))
-	for _, npc := range npcs {
+	// Who is in THIS scene, not who the campaign has ever held. The prompt's heading has said
+	// "Others present" since M0 and the list under it was the whole cast, so a guard the
+	// player robbed three scenes ago was offered as a target every turn — and a line merely
+	// RECOUNTING that robbery could be answered by rolling against him. An entity list is a
+	// list of things that can be swung at, and somebody two districts away is not one.
+	//
+	// RailLimit rather than MaxPressures: the pressure block is a prompt budget for what four
+	// people want, but this list decides what may be acted upon at all, and it must not be
+	// narrower than the cast the rail is showing the player next to the text box.
+	present := presentAmong(npcs, turns, absent, RailLimit)
+	scene := make([]agents.SceneEntity, 0, len(present))
+	for _, npc := range present {
 		scene = append(scene, agents.SceneEntity{ID: npc.ID, Name: npc.Name, Tags: byOwner[npc.ID]})
 	}
 
@@ -2225,7 +2416,14 @@ func (s *SessionService) resolveCheck(
 	// The referee named someone the cast has never held — a character the Narrator introduced
 	// in prose. Bring them into being now, so the blow has somewhere to land. They are marked
 	// ephemeral and forgotten at scene end unless the story keeps them.
-	if plan.Target == "" && plan.NewTarget != "" {
+	//
+	// Unless the cast DOES hold them and this scene does not. walkOn deduplicates by name, so
+	// without this the narrowed list above buys nothing: the referee answers "the guard", no
+	// handle matches, ProposedName says it is a usable name, and walkOn hands back the very
+	// row that was left out of the prompt on purpose. An absent target resolves to none, which
+	// is what an action on nobody in particular has always resolved to — the roll still
+	// happens, and the consequences owned by "target" are dropped by resolveOps.
+	if plan.Target == "" && plan.NewTarget != "" && !offstage(npcs, present, plan.NewTarget) {
 		if walkOn, err := s.walkOn(ctx, campaignID, plan.NewTarget); err == nil {
 			plan.Target = walkOn.ID
 		}

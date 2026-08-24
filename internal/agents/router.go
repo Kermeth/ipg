@@ -44,6 +44,13 @@ staring someone down, refusing to back down, threatening, or saying what they ar
 nothing has been attempted yet, so there is nothing to find out. If they speak while doing it,
 answer "npc_talk". If they say nothing, answer "narrate".
 
+Something already done is not a skill check either. When the player refers back to a thing
+that has happened — a theft they got away with, a guard they slipped past, a fight they walked
+out of, somebody they met before — they are recounting it, not attempting it. The outcome is
+already settled, so there is nothing left to find out. Naming a person inside a memory is not
+acting on that person and not speaking to them: if the player is telling somebody present
+about it, "target" is the person they are TELLING, never the person in the story.
+
 Answer "npc_talk" when the player says something to a character who is present, UNLESS what
 they are saying is a request for something to be done — that is the skill check above, even
 though they spoke. Speech still counts when they describe a gesture or a stance while they

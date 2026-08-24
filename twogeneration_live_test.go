@@ -123,7 +123,7 @@ func TestLiveNarratedTurnCost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		present := session.presentIn(ctx, c.ID, before, MaxPressures)
+		present := session.presentIn(ctx, c.ID, "", before, MaxPressures)
 
 		start := time.Now()
 		turn, err := session.Submit(ctx, c.ID, input, "")

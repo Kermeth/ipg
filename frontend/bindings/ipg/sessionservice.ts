@@ -102,6 +102,29 @@ export function Retry(campaignID: string): $CancellablePromise<store$0.Turn> {
 }
 
 /**
+ * SetPresence corrects who the engine believes is in the current scene.
+ * 
+ * Presence is APPROXIMATED — there is no presence model, and `presentAmong` reads the scene's
+ * own turns for it — and the approximation has one failure the player can see and the engine
+ * cannot: the transcript goes on naming somebody for the rest of the scene after they have
+ * walked out of it. So they stay in the rail, they go on pressing the Narrator with what they
+ * want, and the router and the referee go on being allowed to reach them.
+ * 
+ * This is not a fictional event and no system turn is written for it, unlike PlaceService.
+ * Travel. That line would have to say "X leaves" in the campaign's narrative language, and Go
+ * writes no narrative prose anywhere in this app — it is the reason the chronicler's
+ * disposition reason is left alone. The player is correcting what the engine believes about
+ * the room; if they want the story to say she left, they type it.
+ * 
+ * Scoped to the scene, so a new one starts from the transcript again, and REVERSIBLE, which
+ * is why store.ClearAbsent deletes the row rather than flagging it: a control that looks like
+ * an undo and is not is worse than no control.
+ */
+export function SetPresence(campaignID: string, entityID: string, here: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3814168990, campaignID, entityID, here);
+}
+
+/**
  * Submit runs one turn: record the player's input, stream the Narrator's reply, record it.
  * 
  * Narration streams over EventNarrationDelta rather than being returned, so the first words

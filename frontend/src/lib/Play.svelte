@@ -309,6 +309,25 @@
     jumpToEnd();
   }
 
+  // Correcting who the engine thinks is in the room. Presence is approximated from the
+  // transcript, which goes on naming somebody for the rest of the scene after they have left
+  // it — so the rail keeps them, the Narrator keeps being pressed with what they want, and
+  // the referee keeps being able to roll against them.
+  //
+  // Nothing is written to the transcript for it, unlike travel: this is a correction to what
+  // the engine believes, not an event in the story. Refused while a turn is in flight, which
+  // arrives as ERR_BUSY.
+  async function setPresence(entityId: string, here: boolean) {
+    if (busy) return;
+    errorCode = '';
+    try {
+      await SessionService.SetPresence(campaignId, entityId, here);
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+    await refresh();
+  }
+
   async function refresh() {
     try {
       const v = await SessionService.View(campaignId);
@@ -528,6 +547,7 @@
       knownPlaces={view.knownPlaces ?? []}
       onAim={aimAt}
       onTravel={travel}
+      onPresence={setPresence}
     />
   {/if}
 </section>

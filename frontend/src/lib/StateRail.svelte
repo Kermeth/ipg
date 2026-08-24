@@ -16,6 +16,7 @@
     knownPlaces = [],
     onAim = undefined,
     onTravel = undefined,
+    onPresence = undefined,
   }: {
     cast: CastEntry[];
     scene: Scene | undefined;
@@ -27,6 +28,9 @@
     knownPlaces?: Place[];
     onAim?: ((name: string) => void) | undefined;
     onTravel?: ((placeId: string) => void) | undefined;
+    // Correcting who the engine thinks is in the room. Undefined leaves the control out
+    // entirely rather than drawing a dead one.
+    onPresence?: ((entityId: string, here: boolean) => void) | undefined;
   } = $props();
 
   // Everywhere except here. Not filtered by link: a missing link means "tell me how", not
@@ -55,6 +59,11 @@
   // deliberately the same one the Narrator's pressures use. A rail that disagreed with the
   // prompt about who is in the room would be worse than no rail.
   const here = $derived(cast.filter((c) => c.kind !== 'pc' && c.present));
+
+  // Only the people somebody deliberately sent out, never merely everyone the scene has not
+  // been about — the rest of the cast is elsewhere for the ordinary reason and there is
+  // nothing to undo. `sentOut` is a separate flag from `present` for exactly this.
+  const sentOut = $derived(cast.filter((c) => c.kind !== 'pc' && c.sentOut));
 
   // Same split as the character sheet: what a character IS, and what has happened to them.
   const traits = $derived((you?.tags ?? []).filter((tg) => tg.scope === Scope.ScopePermanent));
@@ -173,7 +182,21 @@
               onclick={onAim ? () => onAim(person.name) : undefined}
             />
             <div class="who">
-              <span class="name">{person.name}</span>
+              <span class="nameline">
+                <span class="name">{person.name}</span>
+                {#if onPresence}
+                  <!-- Presence is approximated from the transcript, which goes on naming
+                       somebody long after they have walked out. This is the player saying
+                       otherwise, and it is reversible from the list below. -->
+                  <button
+                    class="dismiss"
+                    title={t('rail.sendOutHint', { name: person.name })}
+                    onclick={() => onPresence?.(person.id, false)}
+                  >
+                    {t('rail.sendOut')}
+                  </button>
+                {/if}
+              </span>
               <span class="feels" class:warm={band > 0} class:cold={band < 0}>
                 {dispositionOf(person)}
               </span>
@@ -200,6 +223,22 @@
                 </div>
               {/if}
             </div>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if sentOut.length > 0}
+      <p class="sub">{t('rail.sentOut')}</p>
+      <ul class="gone">
+        {#each sentOut as person (person.id)}
+          <li>
+            <span class="name">{person.name}</span>
+            {#if onPresence}
+              <button class="link" onclick={() => onPresence?.(person.id, true)}>
+                {t('rail.bringBack')}
+              </button>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -421,6 +460,61 @@
   .name {
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+
+  /* The control sits on the name's line and appears on hover or keyboard focus: it is a
+     correction the player makes occasionally, and a button against every face turns a list of
+     people into a list of buttons. */
+  .nameline {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    min-inline-size: 0;
+  }
+
+  .dismiss {
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-faint);
+    font: inherit;
+    font-size: 0.7rem;
+    text-decoration: underline;
+    cursor: pointer;
+    opacity: 0;
+  }
+
+  .people li:hover .dismiss,
+  .dismiss:focus-visible {
+    opacity: 1;
+  }
+
+  .dismiss:hover {
+    color: var(--bad);
+  }
+
+  /* Not a second cast list. Only people somebody sent out appear here, and only so the
+     removal has a way back — see sentOut. */
+  .gone {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .gone li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    color: var(--fg-faint);
+  }
+
+  .gone .name {
+    font-weight: 500;
   }
 
   /* Disposition is words rather than a number everywhere in this app, for the reason the
