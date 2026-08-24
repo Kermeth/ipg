@@ -2,12 +2,10 @@
   import { CastService, CharacterService, PortraitService } from '../../bindings/ipg';
   import type { AcceptInput, CastView, CastMember, NPCInput } from '../../bindings/ipg/models';
   import type { Card } from '../../bindings/ipg/internal/store/models';
-  import { Scope } from '../../bindings/ipg/internal/rules/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import Avatar from './Avatar.svelte';
-  import PortraitPicker from './PortraitPicker.svelte';
-  import CharacterCard from './CharacterCard.svelte';
+  import CharacterPanel from './CharacterPanel.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
@@ -32,11 +30,6 @@
   // Traits and goals accepted for an NPC who has no row yet. Held until Save creates one,
   // exactly as an imported card and portrait are.
   let pendingAccept = $state<AcceptInput | null>(null);
-
-  // A brand-new NPC has no id, so there is nothing to attach a card or a trait to until they
-  // are saved — the same reason the portrait picker waits.
-  let newTrait = $state('');
-  let newPolarity = $state(1);
 
   function blankCard(): Card {
     return {
@@ -74,39 +67,6 @@
   // The member currently open in the editor. A brand new NPC has no id yet, and therefore
   // nothing to attach a portrait to until they are saved.
   const editingMember = $derived((view?.members ?? []).find((m) => m.character.id === draft.id));
-
-  // Same split as the player's sheet: what the character IS, versus what has happened to
-  // them. Only the first is authored; conditions arrive from play and can only be cleared.
-  const editingTraits = $derived(
-    (editingMember?.tags ?? []).filter((tg) => tg.scope === Scope.ScopePermanent),
-  );
-  const editingConditions = $derived(
-    (editingMember?.tags ?? []).filter((tg) => tg.scope !== Scope.ScopePermanent),
-  );
-
-  async function addTrait(event: Event) {
-    event.preventDefault();
-    if (!draft.id || !newTrait.trim()) return;
-    const ok = await run(async () => {
-      await CharacterService.AddTrait({
-        campaignId,
-        characterId: draft.id,
-        slug: newTrait,
-        label: newTrait,
-        polarity: newPolarity,
-      });
-      return CastService.View(campaignId);
-    });
-    if (ok) newTrait = '';
-  }
-
-  async function removeTrait(slug: string) {
-    if (!draft.id) return;
-    await run(async () => {
-      await CharacterService.RemoveTrait(campaignId, draft.id, slug);
-      return CastService.View(campaignId);
-    });
-  }
 
   // A card somebody else wrote. It lands as a NEW character and as a DRAFT: the parser drops
   // the fields whose purpose is to override this app's own instructions, but a mapping is
@@ -294,182 +254,70 @@
 
   {#if editing}
     <form class="editor" onsubmit={save}>
-      {#if editingMember}
-        <PortraitPicker
-          characterId={editingMember.character.id}
-          name={editingMember.character.name}
-          version={editingMember.character.portraitVersion}
-          hasPortrait={editingMember.character.hasPortrait}
-          onchange={() => refresh()}
-        />
-      {/if}
-
-      <div class="grid">
-        <label class="field grow">
-          <span class="label">{t('cast.name')}</span>
-          <input bind:value={draft.name} placeholder={t('cast.namePlaceholder')} required />
-        </label>
-        <label class="field">
-          <span class="label">{t('cast.faction')}</span>
-          <select bind:value={draft.factionId}>
-            <option value="">{t('cast.noFaction')}</option>
-            {#each view?.factions ?? [] as f (f.id)}
-              <option value={f.id}>{f.name}</option>
-            {/each}
-          </select>
-        </label>
-        {#if draft.factionId}
-          <label class="field">
-            <span class="label">{t('cast.rank')}</span>
-            <input bind:value={draft.rank} placeholder={t('cast.rankPlaceholder')} />
-          </label>
-        {/if}
-      </div>
-
-      <label class="field">
-        <span class="label">{t('cast.persona')}</span>
-        <textarea bind:value={draft.persona} rows="2" placeholder={t('cast.personaPlaceholder')}></textarea>
-      </label>
-
-      <label class="field">
-        <span class="label">{t('cast.voice')}</span>
-        <input bind:value={draft.voice} placeholder={t('cast.voicePlaceholder')} />
-      </label>
-
       {#if importShortened.length > 0}
         <p class="hint warn">{t('cast.importShortened', { fields: importShortened.join(', ') })}</p>
       {/if}
 
-      {#if card && (draft.id || editing === 'new')}
-        <!-- Keyed on who is being edited. The member list stays on screen under the open
-             editor, so switching to another one leaves this {#if} true and Svelte reuses the
-             component — and CharacterCard seeds its local draft once, with untrack, so
-             without a key it would go on showing the previous character's description. -->
-        {#key editing}
-        <div class="subcard">
-          <CharacterCard
-            {campaignId}
-            characterId={draft.id}
-            name={draft.name}
-            {card}
-            {notes}
-            disabled={busy}
-            onchange={(next) => { card = next; cardDirty = true; }}
-            onnotes={(next) => { notes = next; notesDirty = true; }}
-            onmeta={(patch) => {
-              // Name, summary, voice and disposition live on this form, not on the card.
-              if (patch.name) draft.name = patch.name;
-              if (patch.persona) draft.persona = patch.persona;
-              if (patch.voice) draft.voice = patch.voice;
-              if (patch.disposition !== undefined) draft.disposition = patch.disposition;
-              if (patch.dispositionReason !== undefined) {
-                draft.dispositionReason = patch.dispositionReason;
-              }
-            }}
-            onpending={(accept) => { pendingAccept = accept; }}
-            onaccepted={() => { void run(() => CastService.View(campaignId)); }}
-          />
-          <div class="row">
-            <button
-              type="button"
-              onclick={saveCard}
-              disabled={busy || !draft.id || (!cardDirty && !notesDirty)}
-            >
-              {t('card.save')}
+      {#if card}
+        <!-- The same panel the player's sheet renders. Everything an NPC has that a player
+             cannot — faction, disposition, the short-term goal the world tick advances — is a
+             section of it that simply is not drawn for kind="pc". -->
+        <CharacterPanel
+          {campaignId}
+          characterId={draft.id}
+          kind="npc"
+          {draft}
+          portraitVersion={editingMember?.character.portraitVersion ?? 0}
+          hasPortrait={editingMember?.character.hasPortrait ?? false}
+          {card}
+          {notes}
+          tags={editingMember?.tags ?? []}
+          cardKey={editing}
+          factions={view?.factions ?? []}
+          goalStatuses={view?.goalStatuses ?? []}
+          disabled={busy}
+          oncard={(next) => { card = next; cardDirty = true; }}
+          onnotes={(next) => { notes = next; notesDirty = true; }}
+          onmeta={(patch) => {
+            // Name and disposition live on this form; persona and voice have no input at all
+            // any more, so this is the only path that writes them and CastService.Save is
+            // what persists them, round-tripped through the draft.
+            if (patch.name) draft.name = patch.name;
+            if (patch.persona) draft.persona = patch.persona;
+            if (patch.voice) draft.voice = patch.voice;
+            if (patch.disposition !== undefined) draft.disposition = patch.disposition;
+            if (patch.dispositionReason !== undefined) {
+              draft.dispositionReason = patch.dispositionReason;
+            }
+            // Accept writes the goals server-side. Mirroring them here is what stops the next
+            // Save posting the value this editor opened with back over them.
+            if (patch.longTermGoal !== undefined) draft.longTermGoal = patch.longTermGoal;
+            if (patch.shortTermGoal !== undefined) draft.shortTermGoal = patch.shortTermGoal;
+          }}
+          onpending={(accept) => { pendingAccept = accept; }}
+          onaccepted={() => { void run(() => CastService.View(campaignId)); }}
+          ontags={() => void run(() => CastService.View(campaignId))}
+          onportrait={() => refresh()}
+          onerror={(code) => (errorCode = code)}
+        >
+          {#snippet actions()}
+            <button type="submit" disabled={busy}>{t('cast.save')}</button>
+            <button type="button" class="ghost" onclick={() => (editing = '')}>
+              {t('cast.cancel')}
             </button>
-          </div>
-        </div>
-        {/key}
+          {/snippet}
+        </CharacterPanel>
 
-        <div class="subcard">
-          <span class="label">{t('sheet.traits')}</span>
-          <span class="hint">{t('sheet.traitsHint')}</span>
-          {#if editingTraits.length === 0}
-            <span class="hint">{t('sheet.noTraits')}</span>
-          {:else}
-            <ul class="tags editable">
-              {#each editingTraits as tag (tag.slug)}
-                <li class:positive={tag.polarity > 0} class:negative={tag.polarity < 0}>
-                  <span class="sign">{tag.polarity > 0 ? '+1' : '−1'}</span>
-                  {tag.label}
-                  <button type="button" class="x" onclick={() => removeTrait(tag.slug)}
-                          disabled={busy} aria-label={t('sheet.remove')}>×</button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          <div class="row">
-            <input bind:value={newTrait} placeholder={t('sheet.traitPlaceholder')} />
-            <select bind:value={newPolarity}>
-              <option value={1}>+1</option>
-              <option value={-1}>−1</option>
-            </select>
-            <button type="button" onclick={addTrait} disabled={busy || !newTrait.trim()}>
-              {t('sheet.addTrait')}
-            </button>
-          </div>
-
-          {#if editingConditions.length > 0}
-            <span class="hint">{t('sheet.conditions')}</span>
-            <ul class="tags">
-              {#each editingConditions as tag (tag.slug)}
-                <li class:positive={tag.polarity > 0} class:negative={tag.polarity < 0}>
-                  {tag.polarity > 0 ? '+' : '−'}{tag.label}
-                  <span class="scope">{t(`scope.${tag.scope}`)}</span>
-                </li>
-              {/each}
-            </ul>
-          {/if}
+        <div class="row">
+          <button
+            type="button"
+            onclick={saveCard}
+            disabled={busy || !draft.id || (!cardDirty && !notesDirty)}
+          >
+            {t('card.save')}
+          </button>
         </div>
       {/if}
-
-      <div class="grid">
-        <label class="field grow">
-          <span class="label">{t('cast.longTermGoal')}</span>
-          <input bind:value={draft.longTermGoal} placeholder={t('cast.longTermGoalPlaceholder')} />
-        </label>
-      </div>
-
-      <div class="grid">
-        <label class="field grow">
-          <span class="label">{t('cast.shortTermGoal')}</span>
-          <input bind:value={draft.shortTermGoal} placeholder={t('cast.shortTermGoalPlaceholder')} />
-        </label>
-        <label class="field">
-          <span class="label">{t('cast.goalStatus')}</span>
-          <select bind:value={draft.goalStatus}>
-            {#each view?.goalStatuses ?? [] as g (g)}
-              <option value={g}>{t(`goal.${g}`)}</option>
-            {/each}
-          </select>
-        </label>
-      </div>
-
-      <label class="field">
-        <span class="label">{t('cast.nextStep')}</span>
-        <input bind:value={draft.nextStep} placeholder={t('cast.nextStepPlaceholder')} />
-      </label>
-
-      <div class="grid">
-        <label class="field">
-          <span class="label">{t('cast.disposition')}</span>
-          <select bind:value={draft.disposition}>
-            {#each [3, 2, 1, 0, -1, -2, -3] as v (v)}
-              <option value={v}>{t(`disposition.${v}`)}</option>
-            {/each}
-          </select>
-        </label>
-        <label class="field grow">
-          <span class="label">{t('cast.dispositionReason')}</span>
-          <input bind:value={draft.dispositionReason}
-                 placeholder={t('cast.dispositionReasonPlaceholder')} />
-        </label>
-      </div>
-
-      <div class="actions">
-        <button type="submit" disabled={busy}>{t('cast.save')}</button>
-        <button type="button" class="ghost" onclick={() => (editing = '')}>{t('cast.cancel')}</button>
-      </div>
     </form>
   {/if}
 
@@ -571,37 +419,6 @@
   }
   .import input { display: none; }
 
-  /* A block inside the editor form, set off from the plain fields around it. */
-  .subcard {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.8rem 0.9rem;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--bg-input);
-  }
-
-  .subcard .row { display: flex; gap: 0.5rem; align-items: center; }
-  .subcard .row input { flex: 1; }
-
-  .tags.editable li { padding-inline-end: 0.3rem; }
-  .tags .sign { font-variant-numeric: tabular-nums; opacity: 0.8; }
-  .tags .scope { margin-inline-start: 0.35rem; font-size: 0.7rem; opacity: 0.7; }
-
-  .x {
-    margin-inline-start: 0.35rem;
-    padding: 0 0.25rem;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    line-height: 1;
-    cursor: pointer;
-    opacity: 0.7;
-  }
-  .x:hover { opacity: 1; }
-
   .panel { display: flex; flex-direction: column; gap: 0.9rem; max-inline-size: 52rem; }
 
   /* A walk-on is real but provisional, so it reads as a note rather than a status. */
@@ -628,21 +445,6 @@
 
   .editor { border-color: var(--accent); }
 
-  .grid { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: flex-end; }
-  .field.grow { flex: 1; min-inline-size: 12rem; }
-
-  input, textarea, select {
-    inline-size: 100%;
-    padding-block: 0.45rem;
-    padding-inline: 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    background: var(--bg-input);
-    color: var(--fg);
-    font: inherit;
-    resize: vertical;
-  }
-
   .meta { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
   .badge {
     padding-block: 0.1rem; padding-inline: 0.4rem;
@@ -664,7 +466,7 @@
   .tags li.positive { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
   .tags li.negative { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
 
-  .row, .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+  .row { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 
   button {
     padding-block: 0.45rem; padding-inline: 0.85rem;

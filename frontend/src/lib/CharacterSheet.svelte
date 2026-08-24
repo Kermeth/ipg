@@ -2,13 +2,9 @@
   import { CampaignService, CharacterService } from '../../bindings/ipg';
   import type { Sheet } from '../../bindings/ipg/models';
   import type { Card } from '../../bindings/ipg/internal/store/models';
-  import type { Tag } from '../../bindings/ipg/internal/rules/models';
-  import { Scope } from '../../bindings/ipg/internal/rules/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
-  import PortraitPicker from './PortraitPicker.svelte';
-  import CharacterCard from './CharacterCard.svelte';
-  import Inventory from './Inventory.svelte';
+  import CharacterPanel from './CharacterPanel.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
@@ -16,9 +12,6 @@
   let errorCode = $state('');
   let busy = $state(false);
   let savedAt = $state(0);
-
-  let newTrait = $state('');
-  let newPolarity = $state(1);
 
   // The card is loaded and saved on its own, by character id, exactly as the backend holds
   // it. Keeping it off the Sheet payload is what stops SaveCharacter blanking it.
@@ -30,17 +23,6 @@
   // what the agents read every turn, and these are only the source it was filed from.
   let notes = $state('');
   let notesDirty = $state(false);
-
-  // What the cast is carrying, reported by Inventory so the folded section can show a count
-  // without this screen fetching the same list a second time.
-  let gearCount = $state(0);
-
-  // The description and the gear fold. They are hidden rather than unmounted: CharacterCard
-  // holds a draft seeded once with untrack and Inventory holds a fetched view and a
-  // half-filled add form, so unmounting one to collapse it would throw away work the author
-  // can see on screen.
-  let openDescription = $state(false);
-  let openGear = $state(false);
 
   $effect(() => {
     // Re-runs if the caller switches campaigns without unmounting.
@@ -63,59 +45,25 @@
     })();
   });
 
-  // Stats are permanent tags, so the sheet splits on scope: what the character IS versus
-  // what has happened to them.
-  const traits = $derived((sheet?.tags ?? []).filter((tg) => tg.scope === Scope.ScopePermanent));
-  const conditions = $derived((sheet?.tags ?? []).filter((tg) => tg.scope !== Scope.ScopePermanent));
-
-  // Card is exactly the eight description fields, so counting its own values needs no list of
-  // keys here that could fall out of step with the one the store holds.
-  const cardFields = $derived(Object.values(card ?? {}) as string[]);
-  const written = $derived(cardFields.filter((v) => (v ?? '').trim() !== '').length);
+  async function refreshTags() {
+    if (!sheet) return;
+    try {
+      sheet = await CampaignService.Sheet(campaignId);
+      errorCode = '';
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
 
   async function save() {
     if (!sheet) return;
     busy = true;
     try {
+      // The whole character row, so the persona and voice the composer wrote are saved with
+      // the name. Neither has an input any more; this is what persists them.
       await CampaignService.SaveCharacter(sheet.character);
       savedAt = Date.now();
       errorCode = '';
-    } catch (e) {
-      errorCode = codeOf(e);
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function addTrait(event: Event) {
-    event.preventDefault();
-    if (!sheet || !newTrait.trim()) return;
-    busy = true;
-    try {
-      const tags = (await CharacterService.AddTrait({
-        campaignId,
-        characterId: sheet.character.id,
-        slug: newTrait,
-        label: newTrait,
-        polarity: newPolarity,
-      })) ?? [];
-      sheet = { ...sheet, tags };
-      newTrait = '';
-      errorCode = '';
-    } catch (e) {
-      errorCode = codeOf(e);
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function removeTrait(slug: string) {
-    if (!sheet) return;
-    busy = true;
-    try {
-      const tags =
-        (await CharacterService.RemoveTrait(campaignId, sheet.character.id, slug)) ?? [];
-      sheet = { ...sheet, tags };
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
@@ -141,21 +89,7 @@
       busy = false;
     }
   }
-
-  function sign(tag: Tag): string {
-    return tag.polarity > 0 ? '+1' : '−1';
-  }
 </script>
-
-<!-- One header for all four folded sections. The count sits in the header on purpose: a
-     folded section that does not say how much is inside it is a section nobody opens. -->
-{#snippet head(label: string, count: string, open: boolean, toggle: () => void)}
-  <button type="button" class="disclose" aria-expanded={open} onclick={toggle}>
-    <span class="caret" class:open>&#9656;</span>
-    <span class="section">{label}</span>
-    <span class="count">{count}</span>
-  </button>
-{/snippet}
 
 <section class="panel">
   <h2>{t('sheet.title')}</h2>
@@ -164,157 +98,53 @@
     <p class="error">{tError(errorCode)}</p>
   {/if}
 
-  {#if sheet}
-    <!-- One panel for what a character IS: their face, their name, and the tags the engine
-         actually reads. Prose about them is a field of the description below, which is where
-         the notes compose into, and it folds away because nothing on it is mechanical. -->
-    <div class="card identity">
-      <PortraitPicker
-        characterId={sheet.character.id}
-        name={sheet.character.name}
-        version={sheet.character.portraitVersion}
-        hasPortrait={sheet.character.hasPortrait}
-        onchange={(v) => {
-          if (!sheet) return;
-          sheet.character.portraitVersion = v;
-          sheet.character.hasPortrait = v > 0;
-        }}
-      />
-
-      <div class="name-row">
-        <label class="field grow">
-          <span class="label">{t('sheet.name')}</span>
-          <input bind:value={sheet.character.name} />
-        </label>
+  {#if sheet && card}
+    <CharacterPanel
+      {campaignId}
+      characterId={sheet.character.id}
+      kind="pc"
+      draft={sheet.character}
+      portraitVersion={sheet.character.portraitVersion}
+      hasPortrait={sheet.character.hasPortrait}
+      {card}
+      {notes}
+      tags={sheet.tags ?? []}
+      cardKey={sheet.character.id}
+      disabled={busy}
+      oncard={(next) => { card = next; cardDirty = true; }}
+      onnotes={(next) => { notes = next; notesDirty = true; }}
+      onmeta={(patch) => {
+        // The only path that writes persona and voice: there is no input for either, so they
+        // arrive by accepting a composition and are persisted by Save. A player character has
+        // no disposition toward themselves, so that half of the patch is not theirs to apply.
+        if (!sheet) return;
+        const character = { ...sheet.character };
+        if (patch.name) character.name = patch.name;
+        if (patch.persona) character.persona = patch.persona;
+        if (patch.voice) character.voice = patch.voice;
+        sheet = { ...sheet, character };
+      }}
+      onaccepted={(result) => { sheet = { ...sheet!, tags: result.tags ?? [] }; }}
+      ontags={refreshTags}
+      onportrait={(v) => {
+        if (!sheet) return;
+        sheet.character.portraitVersion = v;
+        sheet.character.hasPortrait = v > 0;
+      }}
+      onerror={(code) => (errorCode = code)}
+    >
+      {#snippet actions()}
         <button onclick={save} disabled={busy}>{t('sheet.save')}</button>
         {#if savedAt}<span class="saved">{t('sheet.saved')}</span>{/if}
-      </div>
+      {/snippet}
+    </CharacterPanel>
 
-      <!-- Tags are what a character IS, so they sit at the top level rather than behind a
-           fold. Neither carries a count in its heading, unlike the two folded sections
-           below: a count answers "is there anything in there", and the list is right here. -->
-      <hr />
-
-      <h3>{t('sheet.traits')}</h3>
-      <p class="hint">{t('sheet.traitsHint')}</p>
-
-      {#if traits.length === 0}
-        <p class="empty">{t('sheet.noTraits')}</p>
-      {:else}
-        <ul class="tags">
-          {#each traits as tag (tag.slug)}
-            <li class:positive={tag.polarity > 0} class:negative={tag.polarity < 0}>
-              <span class="sign">{sign(tag)}</span>
-              <span class="tag-label">{tag.label}</span>
-              <button class="x" onclick={() => removeTrait(tag.slug)} disabled={busy}
-                      aria-label={t('sheet.remove')}>×</button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-
-      <form class="add" onsubmit={addTrait}>
-        <input bind:value={newTrait} placeholder={t('sheet.traitPlaceholder')} />
-        <select bind:value={newPolarity}>
-          <option value={1}>{t('sheet.positive')}</option>
-          <option value={-1}>{t('sheet.negative')}</option>
-        </select>
-        <button type="submit" disabled={busy || !newTrait.trim()}>{t('sheet.addTrait')}</button>
-      </form>
-
-      <hr />
-
-      <h3>{t('sheet.conditions')}</h3>
-      <p class="hint">{t('sheet.conditionsHint')}</p>
-
-      {#if conditions.length === 0}
-        <p class="empty">{t('sheet.noConditions')}</p>
-      {:else}
-        <ul class="tags">
-          {#each conditions as tag (tag.slug)}
-            <li class:positive={tag.polarity > 0} class:negative={tag.polarity < 0}>
-              <span class="sign">{sign(tag)}</span>
-              <span class="tag-label">{tag.label}</span>
-              <span class="scope">{t(`scope.${tag.scope}`)}</span>
-              <button class="x" onclick={() => removeTrait(tag.slug)} disabled={busy}
-                      aria-label={t('sheet.clearCondition')}
-                      title={t('sheet.clearCondition')}>×</button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
+    <div class="actions">
+      <button onclick={saveCard} disabled={busy || (!cardDirty && !notesDirty)}>
+        {t('card.save')}
+      </button>
+      {#if cardSavedAt && !cardDirty && !notesDirty}<span class="saved">{t('card.saved')}</span>{/if}
     </div>
-
-    {#if card}
-      <!-- Keyed on the character, so switching campaigns without unmounting reseeds the
-           editor: CharacterCard seeds its local draft once, with untrack. -->
-      {#key sheet.character.id}
-      <div class="card">
-        {@render head(t('card.title'), t('sheet.ofCount', { n: written, m: cardFields.length }),
-                      openDescription, () => (openDescription = !openDescription))}
-
-        <div class="body" class:folded={!openDescription}>
-          <CharacterCard
-            heading={false}
-            {campaignId}
-            characterId={sheet.character.id}
-            name={sheet.character.name}
-            {card}
-            {notes}
-            kind="pc"
-            disabled={busy}
-            onchange={(next) => {
-              card = next;
-              cardDirty = true;
-            }}
-            onnotes={(next) => {
-              notes = next;
-              notesDirty = true;
-            }}
-            onmeta={(patch) => {
-              // This is the only path that writes persona and voice: there is no input for
-              // either, so they arrive by accepting a composition and are persisted by Save
-              // above. A player character has no disposition toward themselves, so that half
-              // of the patch is simply not theirs to apply.
-              if (!sheet) return;
-              const character = { ...sheet.character };
-              if (patch.name) character.name = patch.name;
-              if (patch.persona) character.persona = patch.persona;
-              if (patch.voice) character.voice = patch.voice;
-              sheet = { ...sheet, character };
-            }}
-            onaccepted={(result) => {
-              sheet = { ...sheet!, tags: result.tags ?? [] };
-            }}
-          />
-          <div class="actions">
-            <button onclick={saveCard} disabled={busy || (!cardDirty && !notesDirty)}>
-              {t('card.save')}
-            </button>
-            {#if cardSavedAt && !cardDirty && !notesDirty}<span class="saved">{t('card.saved')}</span>{/if}
-          </div>
-        </div>
-      </div>
-      {/key}
-    {/if}
-
-    <!-- Gear is its own section rather than more tags in the panel above: an item's
-         mechanical arm is derived at read time, so what it grants is shown against the thing
-         that grants it rather than in a conditions list with a clear button that could not
-         work. -->
-    <div class="card">
-      {@render head(t('items.title'), String(gearCount), openGear, () => (openGear = !openGear))}
-
-      <div class="body" class:folded={!openGear}>
-        <Inventory
-          {campaignId}
-          ownerId={sheet.character.id}
-          heading={false}
-          oncount={(n) => (gearCount = n)}
-        />
-      </div>
-    </div>
-
   {/if}
 </section>
 
@@ -327,67 +157,8 @@
   }
 
   h2 { margin: 0; font-size: 1.4rem; font-weight: 700; }
-  h3 { margin: 0; font-size: 1rem; font-weight: 600; }
-
-  /* Divides the one panel into what this character is called, what they are, and what has
-     happened to them, without splitting it into three cards again. */
-  hr { inline-size: 100%; border: 0; border-block-start: 1px solid var(--border); margin: 0; }
-
-  .card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
-    padding: 1.15rem;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--bg-raised);
-  }
-
-  input, select {
-    inline-size: 100%;
-    padding-block: 0.5rem;
-    padding-inline: 0.7rem;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg-input);
-    color: var(--fg);
-    font: inherit;
-    resize: vertical;
-  }
 
   .actions { display: flex; align-items: center; gap: 0.7rem; }
-
-  .identity { gap: 1rem; }
-  .name-row { display: flex; align-items: flex-end; gap: 0.7rem; }
-  .field.grow { flex: 1; min-inline-size: 0; }
-
-  /* Folded rather than unmounted: the description editor holds a draft and the gear panel
-     holds a half-filled add form, and collapsing a section must not discard either. */
-  .body { display: flex; flex-direction: column; gap: 0.85rem; }
-  .body.folded { display: none; }
-
-  .disclose {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--fg);
-    font: inherit;
-    text-align: start;
-    cursor: pointer;
-  }
-
-  .caret { display: inline-block; font-size: 0.7rem; transition: transform 120ms ease; }
-  .caret.open { transform: rotate(90deg); }
-  .section { font-size: 1rem; font-weight: 600; }
-  .count {
-    margin-inline-start: auto;
-    font-size: 0.8rem;
-    color: var(--fg-faint);
-    font-variant-numeric: tabular-nums;
-  }
   .saved { font-size: 0.85rem; color: var(--ok); }
 
   button {
@@ -403,43 +174,4 @@
   }
 
   button:disabled { opacity: 0.55; cursor: default; }
-
-  .tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.45rem; }
-
-  .tags li {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    padding-block: 0.3rem;
-    padding-inline: 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    font-size: 0.88rem;
-    background: var(--bg-input);
-  }
-
-  .tags li.positive { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
-  .tags li.negative { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
-
-  .sign { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 0.8rem; color: var(--fg-muted); }
-  .tag-label { color: var(--fg); }
-  .scope { font-size: 0.75rem; color: var(--fg-faint); }
-
-  .x {
-    padding: 0;
-    inline-size: 1.1rem;
-    block-size: 1.1rem;
-    line-height: 1;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--fg-faint);
-    font-size: 1rem;
-  }
-
-  .x:hover:not(:disabled) { color: var(--bad); }
-
-  .add { display: flex; gap: 0.5rem; }
-  .add input { flex: 1; }
-  .add select { inline-size: auto; }
-
 </style>

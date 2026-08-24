@@ -164,9 +164,9 @@
             <span class="kind">{t(`itemKind.${item.kind}`)}</span>
             {#if counts(item)}
               <span class="qty">
-                <button onclick={() => spend(item, -1)} disabled={item.qty === 0}>−</button>
+                <button type="button" onclick={() => spend(item, -1)} disabled={item.qty === 0}>−</button>
                 <b>{item.qty}</b>
-                <button onclick={() => spend(item, 1)}>+</button>
+                <button type="button" onclick={() => spend(item, 1)}>+</button>
               </span>
             {/if}
             {#if item.needsEquipped}
@@ -179,7 +179,7 @@
                 {t('items.equipped')}
               </label>
             {/if}
-            <button class="link" onclick={() => drop(item)}>{t('items.drop')}</button>
+            <button type="button" class="link" onclick={() => drop(item)}>{t('items.drop')}</button>
           </div>
           {#if item.grantsSlug || item.emptySlug}
             <p class="grant">
@@ -215,10 +215,14 @@
   {/if}
 
   {#if adding}
-    <form onsubmit={(e) => { e.preventDefault(); add(); }}>
+    <!-- A div rather than a <form>: this panel renders inside the cast editor's form, and a
+         form inside a form is invalid. Every button below is type="button" for the same
+         reason — a bare one submits whatever form happens to be around it. -->
+    <div class="adder">
       <label>
         {t('items.name')}
-        <input bind:value={name} placeholder={t('items.namePlaceholder')} />
+        <input bind:value={name} placeholder={t('items.namePlaceholder')}
+               onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add(); } }} />
       </label>
       <div class="fields">
         <label>
@@ -272,14 +276,14 @@
       </label>
       <p class="hint">{t('items.grantHint')}</p>
       <div class="actions">
-        <button type="submit" disabled={!name.trim()}>{t('items.add')}</button>
+        <button type="button" onclick={add} disabled={!name.trim()}>{t('items.add')}</button>
         <button type="button" class="link" onclick={() => { adding = false; reset(); }}>
           {t('cast.cancel')}
         </button>
       </div>
-    </form>
+    </div>
   {:else}
-    <button class="link" onclick={() => (adding = true)}>{t('items.new')}</button>
+    <button type="button" class="link" onclick={() => (adding = true)}>{t('items.new')}</button>
   {/if}
 </div>
 
@@ -334,7 +338,7 @@
     color: color-mix(in srgb, var(--bad) 80%, var(--fg-muted));
   }
 
-  form { display: flex; flex-direction: column; gap: 0.5rem; margin-block-start: 0.3rem; }
+  .adder { display: flex; flex-direction: column; gap: 0.5rem; margin-block-start: 0.3rem; }
   .fields { display: flex; gap: 0.7rem; flex-wrap: wrap; }
   .fields label { flex: 1; min-inline-size: 9rem; }
 

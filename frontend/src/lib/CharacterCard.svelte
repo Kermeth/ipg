@@ -24,6 +24,13 @@
     voice?: string;
     disposition?: number;
     dispositionReason?: string;
+    /**
+     * Set only when the goal rows were actually ticked. Accept writes these server-side, so a
+     * parent editing a copy of the state would otherwise send its stale value back on the next
+     * Save and undo what was just accepted.
+     */
+    longTermGoal?: string;
+    shortTermGoal?: string;
   };
 
   let {
@@ -258,6 +265,14 @@
           setShortTerm: takeShort,
           shortTermGoal: proposals.shortTermGoal,
         } as AcceptInput;
+
+        // What Accept is about to write, mirrored into whatever the parent is editing. Only
+        // the rows that were ticked: assigning the whole state back would clobber a goal the
+        // author had already typed into the form.
+        const goals: MetaPatch = {};
+        if (takeLong) goals.longTermGoal = proposals.longTermGoal;
+        if (takeShort) goals.shortTermGoal = proposals.shortTermGoal;
+        if (Object.keys(goals).length > 0) onmeta?.(goals);
 
         if (characterId) {
           onaccepted?.(await CharacterService.Accept(ticked as any));

@@ -94,11 +94,11 @@
   </div>
 
   <div class="actions">
-    <button class="ghost" onclick={() => input?.click()} disabled={busy}>
+    <button type="button" class="ghost" onclick={() => input?.click()} disabled={busy}>
       {hasPortrait ? t('portrait.change') : t('portrait.set')}
     </button>
     {#if hasPortrait}
-      <button class="ghost danger" onclick={remove} disabled={busy}>
+      <button type="button" class="ghost danger" onclick={remove} disabled={busy}>
         {t('portrait.remove')}
       </button>
     {/if}
