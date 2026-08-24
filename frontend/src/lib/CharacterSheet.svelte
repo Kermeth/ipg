@@ -5,6 +5,7 @@
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import CharacterPanel from './CharacterPanel.svelte';
+  import { markUnsaved } from './unsaved.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
@@ -13,11 +14,16 @@
   let busy = $state(false);
   let savedAt = $state(0);
 
+  // What was last written, so the button can say whether there is anything to write. The
+  // character's three fields are compared rather than flagged: the name is bound straight
+  // into sheet.character by the panel, and persona and voice are written by the composer,
+  // so there is no one edit event to hang a flag on.
+  let stored = $state({ name: '', persona: '', voice: '' });
+
   // The card is loaded and saved on its own, by character id, exactly as the backend holds
   // it. Keeping it off the Sheet payload is what stops SaveCharacter blanking it.
   let card = $state<Card | null>(null);
   let cardDirty = $state(false);
-  let cardSavedAt = $state(0);
 
   // The notes the card was composed from. Stored beside it and never inside it: the card is
   // what the agents read every turn, and these are only the source it was filed from.
@@ -36,8 +42,14 @@
         notes = await CharacterService.Notes(id, loaded.character.id);
         sheet = loaded;
         card = loadedCard;
+        stored = {
+          name: loaded.character.name,
+          persona: loaded.character.persona,
+          voice: loaded.character.voice,
+        };
         cardDirty = false;
         notesDirty = false;
+        savedAt = 0;
         errorCode = '';
       } catch (e) {
         errorCode = codeOf(e);
@@ -45,43 +57,47 @@
     })();
   });
 
-  async function refreshTags() {
-    if (!sheet) return;
-    try {
-      sheet = await CampaignService.Sheet(campaignId);
-      errorCode = '';
-    } catch (e) {
-      errorCode = codeOf(e);
-    }
-  }
+  // Everything on this screen that waits for a button. Two service calls, because the row and
+  // the card are held apart on purpose — a card on the Sheet payload would let SaveCharacter
+  // blank it — but one press, because the author edited one character.
+  const characterDirty = $derived(
+    !!sheet &&
+      (sheet.character.name !== stored.name ||
+        sheet.character.persona !== stored.persona ||
+        sheet.character.voice !== stored.voice),
+  );
+  const dirty = $derived(characterDirty || cardDirty || notesDirty);
+
+  // What the tab bar checks before letting the screen go. Cleared on unmount by the effect's
+  // own teardown, so a tab that is not on screen can never hold the guard up.
+  $effect(() => {
+    markUnsaved(dirty);
+    return () => markUnsaved(false);
+  });
 
   async function save() {
-    if (!sheet) return;
-    busy = true;
-    try {
-      // The whole character row, so the persona and voice the composer wrote are saved with
-      // the name. Neither has an input any more; this is what persists them.
-      await CampaignService.SaveCharacter(sheet.character);
-      savedAt = Date.now();
-      errorCode = '';
-    } catch (e) {
-      errorCode = codeOf(e);
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function saveCard() {
     if (!sheet || !card) return;
     busy = true;
     try {
-      await CharacterService.SaveCard(campaignId, sheet.character.id, card);
-      // Saved together: the notes and the card they were filed into are one edit, and a
-      // button that saved half of it would be the surprise.
-      if (notesDirty) await CharacterService.SaveNotes(campaignId, sheet.character.id, notes);
-      cardDirty = false;
-      notesDirty = false;
-      cardSavedAt = Date.now();
+      if (characterDirty) {
+        // The whole character row, so the persona and voice the composer wrote are saved with
+        // the name. Neither has an input any more; this is what persists them.
+        await CampaignService.SaveCharacter(sheet.character);
+        stored = {
+          name: sheet.character.name,
+          persona: sheet.character.persona,
+          voice: sheet.character.voice,
+        };
+      }
+      if (cardDirty || notesDirty) {
+        await CharacterService.SaveCard(campaignId, sheet.character.id, card);
+        // Saved together: the notes and the card they were filed into are one edit, and a
+        // button that saved half of it would be the surprise.
+        if (notesDirty) await CharacterService.SaveNotes(campaignId, sheet.character.id, notes);
+        cardDirty = false;
+        notesDirty = false;
+      }
+      savedAt = Date.now();
       errorCode = '';
     } catch (e) {
       errorCode = codeOf(e);
@@ -125,7 +141,7 @@
         sheet = { ...sheet, character };
       }}
       onaccepted={(result) => { sheet = { ...sheet!, tags: result.tags ?? [] }; }}
-      ontags={refreshTags}
+      ontags={(tags) => { if (sheet) sheet = { ...sheet, tags }; }}
       onportrait={(v) => {
         if (!sheet) return;
         sheet.character.portraitVersion = v;
@@ -134,17 +150,12 @@
       onerror={(code) => (errorCode = code)}
     >
       {#snippet actions()}
-        <button onclick={save} disabled={busy}>{t('sheet.save')}</button>
-        {#if savedAt}<span class="saved">{t('sheet.saved')}</span>{/if}
+        <button onclick={save} disabled={busy || !dirty}>{t('sheet.save')}</button>
+        <!-- Cleared by the next edit rather than left standing: a "Saved" that outlives what
+             it described says the opposite of the truth. -->
+        {#if savedAt && !dirty}<span class="saved">{t('sheet.saved')}</span>{/if}
       {/snippet}
     </CharacterPanel>
-
-    <div class="actions">
-      <button onclick={saveCard} disabled={busy || (!cardDirty && !notesDirty)}>
-        {t('card.save')}
-      </button>
-      {#if cardSavedAt && !cardDirty && !notesDirty}<span class="saved">{t('card.saved')}</span>{/if}
-    </div>
   {/if}
 </section>
 
@@ -158,7 +169,6 @@
 
   h2 { margin: 0; font-size: 1.4rem; font-weight: 700; }
 
-  .actions { display: flex; align-items: center; gap: 0.7rem; }
   .saved { font-size: 0.85rem; color: var(--ok); }
 
   button {

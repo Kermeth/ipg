@@ -89,6 +89,7 @@
     }}
     ondragleave={() => (dragging = false)}
     ondrop={onDrop}
+    title={t('portrait.hint')}
   >
     <Avatar {characterId} {version} {name} size="lg" onclick={() => input?.click()} />
   </div>
@@ -102,7 +103,9 @@
         {t('portrait.remove')}
       </button>
     {/if}
-    <p class="hint">{t('portrait.hint')}</p>
+    {#if !hasPortrait}
+      <p class="hint">{t('portrait.hint')}</p>
+    {/if}
     {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
   </div>
 

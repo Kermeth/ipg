@@ -10,6 +10,7 @@
   import Journal from './lib/Journal.svelte';
   import { t } from './lib/i18n/index.svelte';
   import { load as loadTheme } from './lib/theme.svelte';
+  import { hasUnsaved } from './lib/unsaved.svelte';
 
   type View = 'campaigns' | 'settings';
   // Within an open campaign: its character sheet, or its authored world.
@@ -26,6 +27,31 @@
   $effect(() => {
     void loadTheme();
   });
+
+  /**
+   * Leaving a tab throws away whatever the editor on it has not written. Traits, conditions,
+   * gear and portraits save themselves the moment they change, but a name and a description
+   * wait for a button, and until now walking away from them was silent.
+   *
+   * The check is here rather than in each editor because this is the only place a tab
+   * actually changes, and it covers the way back to the campaign list for the same reason.
+   */
+  function leave(go: () => void) {
+    if (hasUnsaved() && !confirm(t('nav.discard'))) return;
+    go();
+  }
+
+  /** The tab bar's buttons. Clicking the tab already open is not leaving it. */
+  function goTab(tab: CampaignTab) {
+    if (tab === campaignTab) return;
+    leave(() => (campaignTab = tab));
+  }
+
+  /** The header's two, which abandon the open campaign entirely. */
+  function goView(next: View) {
+    if (next === view) return;
+    leave(() => (view = next));
+  }
 </script>
 
 <div class="app">
@@ -35,10 +61,10 @@
       <p>{t('app.tagline')}</p>
     </div>
     <nav>
-      <button class:active={view === 'campaigns'} onclick={() => (view = 'campaigns')}>
+      <button class:active={view === 'campaigns'} onclick={() => goView('campaigns')}>
         {t('nav.campaigns')}
       </button>
-      <button class:active={view === 'settings'} onclick={() => (view = 'settings')}>
+      <button class:active={view === 'settings'} onclick={() => goView('settings')}>
         {t('nav.settings')}
       </button>
     </nav>
@@ -49,26 +75,26 @@
       <Settings />
     {:else if openCampaign}
       <div class="tabs">
-        <button class="back" onclick={() => (openCampaign = '')}>{t('nav.back')}</button>
-        <button class:active={campaignTab === 'play'} onclick={() => (campaignTab = 'play')}>
+        <button class="back" onclick={() => leave(() => (openCampaign = ''))}>{t('nav.back')}</button>
+        <button class:active={campaignTab === 'play'} onclick={() => goTab('play')}>
           {t('nav.playTab')}
         </button>
-        <button class:active={campaignTab === 'journal'} onclick={() => (campaignTab = 'journal')}>
+        <button class:active={campaignTab === 'journal'} onclick={() => goTab('journal')}>
           {t('nav.journal')}
         </button>
-        <button class:active={campaignTab === 'sheet'} onclick={() => (campaignTab = 'sheet')}>
+        <button class:active={campaignTab === 'sheet'} onclick={() => goTab('sheet')}>
           {t('sheet.title')}
         </button>
-        <button class:active={campaignTab === 'cast'} onclick={() => (campaignTab = 'cast')}>
+        <button class:active={campaignTab === 'cast'} onclick={() => goTab('cast')}>
           {t('nav.cast')}
         </button>
-        <button class:active={campaignTab === 'places'} onclick={() => (campaignTab = 'places')}>
+        <button class:active={campaignTab === 'places'} onclick={() => goTab('places')}>
           {t('nav.places')}
         </button>
-        <button class:active={campaignTab === 'world'} onclick={() => (campaignTab = 'world')}>
+        <button class:active={campaignTab === 'world'} onclick={() => goTab('world')}>
           {t('nav.world')}
         </button>
-        <button class:active={campaignTab === 'factions'} onclick={() => (campaignTab = 'factions')}>
+        <button class:active={campaignTab === 'factions'} onclick={() => goTab('factions')}>
           {t('nav.factions')}
         </button>
       </div>

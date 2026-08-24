@@ -6,6 +6,7 @@
   import { codeOf } from './errors';
   import Avatar from './Avatar.svelte';
   import CharacterPanel from './CharacterPanel.svelte';
+  import { markUnsaved } from './unsaved.svelte';
 
   let { campaignId }: { campaignId: string } = $props();
 
@@ -30,6 +31,20 @@
   // Traits and goals accepted for an NPC who has no row yet. Held until Save creates one,
   // exactly as an imported card and portrait are.
   let pendingAccept = $state<AcceptInput | null>(null);
+
+  // The draft as it was when the editor opened. Compared rather than flagged: the panel binds
+  // straight into this object and the composer patches it, so there is no single edit event to
+  // hang a flag on — the same reason the player's sheet keeps a copy of its three fields.
+  let opened = $state('');
+  const draftDirty = $derived(!!editing && JSON.stringify(draft) !== opened);
+  const dirty = $derived(draftDirty || cardDirty || notesDirty);
+
+  // What the tab bar checks before letting the screen go. An unsaved NPC counts: their name,
+  // their description and any traits ticked for them all live in this draft until Save.
+  $effect(() => {
+    markUnsaved(dirty);
+    return () => markUnsaved(false);
+  });
 
   function blankCard(): Card {
     return {
@@ -124,6 +139,7 @@
     notesDirty = false;
     pendingAccept = null;
     importShortened = [];
+    opened = JSON.stringify(draft);
     editing = 'new';
   }
 
@@ -143,24 +159,10 @@
     notesDirty = false;
     pendingAccept = null;
     importShortened = [];
+    opened = JSON.stringify(draft);
     editing = m.character.id;
   }
 
-  async function saveCard() {
-    if (!draft.id || !card) return;
-    const saving = card;
-    const savingNotes = notesDirty ? notes : null;
-    const ok = await run(async () => {
-      await CharacterService.SaveCard(campaignId, draft.id, saving);
-      // One edit: the notes and the card they were filed into are saved together.
-      if (savingNotes !== null) await CharacterService.SaveNotes(campaignId, draft.id, savingNotes);
-      return CastService.View(campaignId);
-    });
-    if (ok) {
-      cardDirty = false;
-      notesDirty = false;
-    }
-  }
 
   $effect(() => {
     const id = campaignId;
@@ -200,7 +202,19 @@
     const draftedNotes = notes;
     const accepting = pendingAccept;
     const portrait = pendingPortrait;
+    const existing = draft.id;
     if (!(await run(() => CastService.Save(draft)))) return;
+
+    // The description goes with the row it describes. An NPC being created has no id yet, so
+    // theirs is written below with everything else that needed one.
+    if (existing && drafted && (cardDirty || notesDirty)) {
+      const savingNotes = notesDirty ? draftedNotes : null;
+      await run(async () => {
+        await CharacterService.SaveCard(campaignId, existing, drafted);
+        if (savingNotes !== null) await CharacterService.SaveNotes(campaignId, existing, savingNotes);
+        return CastService.View(campaignId);
+      });
+    }
 
     // An imported or composed character exists only now, so everything that needs a character
     // id is committed here — together, so the text, the face and the traits never disagree
@@ -224,7 +238,9 @@
     pendingAccept = null;
     pendingPortrait = '';
     importShortened = [];
+    cardDirty = false;
     notesDirty = false;
+    opened = '';
     editing = '';
   }
 </script>
@@ -296,7 +312,16 @@
           }}
           onpending={(accept) => { pendingAccept = accept; }}
           onaccepted={() => { void run(() => CastService.View(campaignId)); }}
-          ontags={() => void run(() => CastService.View(campaignId))}
+          ontags={(tags) => {
+            // Patched in place rather than re-read: the roster row shows the same tags, and
+            // reloading every member to move one chip redraws the list under the editor.
+            if (!view) return;
+            view = {
+              ...view,
+              members: (view.members ?? []).map((m) =>
+                m.character.id === draft.id ? { ...m, tags } : m),
+            };
+          }}
           onportrait={() => refresh()}
           onerror={(code) => (errorCode = code)}
         >
@@ -307,16 +332,6 @@
             </button>
           {/snippet}
         </CharacterPanel>
-
-        <div class="row">
-          <button
-            type="button"
-            onclick={saveCard}
-            disabled={busy || !draft.id || (!cardDirty && !notesDirty)}
-          >
-            {t('card.save')}
-          </button>
-        </div>
       {/if}
     </form>
   {/if}

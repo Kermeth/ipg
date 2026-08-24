@@ -81,8 +81,12 @@
     onmeta?: (patch: MetaPatch) => void;
     onpending?: (accept: AcceptInput) => void;
     onaccepted?: (result: Accepted) => void;
-    /** A trait was added or cleared. Each host refreshes its own way. */
-    ontags?: () => void;
+    /**
+     * The tag list after a trait was added or cleared. AddTrait and RemoveTrait both return
+     * it, so a host that re-fetched its whole view here would be paying for an answer it had
+     * already been given — and redrawing the screen around a change of one chip.
+     */
+    ontags?: (tags: Tag[]) => void;
     onportrait?: (version: number) => void;
     onerror?: (code: string) => void;
   } = $props();
@@ -125,15 +129,15 @@
     if (!characterId || !newTrait.trim()) return;
     busy = true;
     try {
-      await CharacterService.AddTrait({
+      const next = (await CharacterService.AddTrait({
         campaignId,
         characterId,
         slug: newTrait,
         label: newTrait,
         polarity: newPolarity,
-      });
+      })) ?? [];
       newTrait = '';
-      ontags?.();
+      ontags?.(next);
     } catch (e) {
       onerror?.(codeOf(e));
     } finally {
@@ -145,8 +149,8 @@
     if (!characterId) return;
     busy = true;
     try {
-      await CharacterService.RemoveTrait(campaignId, characterId, slug);
-      ontags?.();
+      const next = (await CharacterService.RemoveTrait(campaignId, characterId, slug)) ?? [];
+      ontags?.(next);
     } catch (e) {
       onerror?.(codeOf(e));
     } finally {
@@ -197,13 +201,10 @@
     />
   {/if}
 
-  <div class="name-row">
-    <label class="field grow">
-      <span class="label">{t('sheet.name')}</span>
-      <input bind:value={draft.name} placeholder={t('sheet.namePlaceholder')} {disabled} required />
-    </label>
-    {@render actions()}
-  </div>
+  <label class="field">
+    <span class="label">{t('sheet.name')}</span>
+    <input bind:value={draft.name} placeholder={t('sheet.namePlaceholder')} {disabled} required />
+  </label>
 
   <hr />
 
@@ -238,6 +239,13 @@
       {t('sheet.addTrait')}
     </button>
   </div>
+
+  {#if !characterId}
+    <!-- Said rather than left to be inferred: a row of disabled controls with no explanation
+         reads as broken, and the reason is not guessable — a trait is a row keyed on a
+         character that does not exist yet. -->
+    <p class="hint">{t('sheet.traitsNeedSaving')}</p>
+  {/if}
 
   <hr />
 
@@ -362,6 +370,14 @@
   </div>
 {/if}
 
+<!-- One Save, below everything it writes. Traits, conditions, gear and the portrait are not
+     under it: each is its own call the moment it is made, which is why the button says what
+     it covers rather than just "Save". -->
+<div class="save-row">
+  {@render actions()}
+  <span class="hint">{t('sheet.saveHint')}</span>
+</div>
+
 <style>
   h3 { margin: 0; font-size: 1rem; font-weight: 600; }
 
@@ -380,8 +396,8 @@
   }
 
   .identity { gap: 1rem; }
-  .name-row { display: flex; align-items: flex-end; gap: 0.7rem; }
   .field.grow { flex: 1; min-inline-size: 0; }
+  .save-row { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
   .grid { display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: flex-end; }
 
   input, select {
