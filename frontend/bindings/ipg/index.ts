@@ -72,6 +72,7 @@ export type {
     ProposalEntry,
     ProposalView,
     Proposals,
+    ReviewCounts,
     RuleProposal,
     SceneRecord,
     SceneReport,

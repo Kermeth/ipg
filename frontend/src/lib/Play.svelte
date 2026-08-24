@@ -13,8 +13,14 @@
   import Roll from './Roll.svelte';
   import Turn from './Turn.svelte';
   import StateRail from './StateRail.svelte';
+  import SceneReview from './SceneReview.svelte';
 
-  let { campaignId }: { campaignId: string } = $props();
+  let {
+    campaignId,
+    // Switching to the world tab, which is where a continuity note is acted on. Owned by
+    // App.svelte, which holds the tab state; the review panel only knows it can ask.
+    onOpenWorld = undefined,
+  }: { campaignId: string; onOpenWorld?: (() => void) | undefined } = $props();
 
   let view = $state<PlayView | null>(null);
   let turns = $state<TurnRow[]>([]);
@@ -47,6 +53,10 @@
   // thing the player actually types into. It is a deliberate act, so it gets a deliberate
   // reveal instead.
   let showTime = $state(false);
+
+  // Bumped when a scene ends, which is when the chronicler's suggestions appear. The review
+  // panel watches it to unfold itself exactly then, and the proposals list to refetch.
+  let reviewRevision = $state(0);
 
   // The mechanical state beside the prose. Open by default: the whole point of building it
   // was that tags, dispositions and the scene itself were invisible from the play screen, and
@@ -335,6 +345,9 @@
       view = report.view;
       // The view is already scoped to the new scene, so this is where the transcript clears.
       turns = report.view.turns ?? [];
+      // Whatever the chronicler proposed is in that view's counts already; this is what opens
+      // the panel on it rather than leaving the player to find the badge.
+      reviewRevision += 1;
       jumpToEnd();
     } catch (e) {
       errorCode = codeOf(e);
@@ -460,6 +473,15 @@
     {/if}
   {/if}
 
+  <SceneReview
+    {campaignId}
+    proposals={view?.review?.proposals ?? 0}
+    contradictions={view?.review?.contradictions ?? 0}
+    revision={reviewRevision}
+    onChange={refresh}
+    {onOpenWorld}
+  />
+
   {#if addressing}
     {@const who = castByName(addressing)}
     <div class="addressing">
@@ -526,7 +548,7 @@
     display: flex;
     gap: 0.9rem;
     block-size: 100%;
-    max-inline-size: 64rem;
+    max-inline-size: 66.5rem;
   }
 
   .column {
@@ -538,7 +560,7 @@
     max-inline-size: 48rem;
   }
 
-  @media (max-inline-size: 60rem) {
+  @media (max-inline-size: 62rem) {
     .play :global(aside.rail) { display: none; }
   }
 

@@ -38,6 +38,12 @@ type Request struct {
 	// hates you.
 	Disposition int `json:"disposition,omitempty"`
 
+	// PlaceID is the room the action happens in, and what OwnerScene resolves to.
+	//
+	// Empty when the scene is nowhere named, in which case an op aimed at the room is rejected
+	// exactly as one aimed at an absent target is — there is nothing for it to attach to.
+	PlaceID string `json:"placeId,omitempty"`
+
 	// Rules is active canon. Only entries with a rider can affect the roll.
 	Rules []WorldRule `json:"rules,omitempty"`
 
@@ -72,6 +78,12 @@ type Result struct {
 	FiredRules   []string   `json:"firedRules,omitempty"`
 	IgnoredSlugs []string   `json:"ignoredSlugs,omitempty"`
 	RejectedOps  []TagOp    `json:"rejectedOps,omitempty"`
+	// DispositionShift is how this action moved the target's feeling about the actor, in rungs.
+	//
+	// Reported rather than applied, like every other consequence in this package: rules is
+	// pure and the store is the only thing that writes. Zero when the action had no target,
+	// and zero for every kind DispositionShift does not speak for.
+	DispositionShift int `json:"dispositionShift,omitempty"`
 }
 
 // Resolve performs one check: gather modifiers, fire matching riders, roll, then select the
@@ -179,16 +191,22 @@ func Resolve(req Request) Result {
 
 	res.Outcome = Roll(NewRNG(req.Seed, req.Turn), net)
 
+	// Only with somebody on the other side of it. An action on nobody in particular — forcing
+	// a door, keeping your feet — has no one whose feelings it could have moved.
+	if req.Target != nil && targetID != req.Actor.ID {
+		res.DispositionShift = DispositionShift(req.Kind, res.Outcome.Band)
+	}
+
 	// Consequences: the agent's branch first, then each fired rider's branch, so canon
 	// lands on top of what the agent proposed.
 	res.Effects, res.RejectedOps = resolveOps(
 		req.Consequences.For(res.Outcome.Band), SourceAgent,
-		req.Actor.ID, targetID, req.Turn,
+		req.Actor.ID, targetID, req.PlaceID, req.Turn,
 	)
 	for _, rule := range fired {
 		effects, rejected := resolveOps(
 			rule.Rider.For(res.Outcome.Band), rule.ID,
-			req.Actor.ID, targetID, req.Turn,
+			req.Actor.ID, targetID, req.PlaceID, req.Turn,
 		)
 		res.Effects = append(res.Effects, effects...)
 		res.RejectedOps = append(res.RejectedOps, rejected...)
@@ -214,15 +232,16 @@ func Band3(v int) int {
 }
 
 // resolveOps validates operations and turns symbolic owners into concrete entity ids.
-func resolveOps(ops []TagOp, source, actorID, targetID string, turn int) (effects []Effect, rejected []TagOp) {
+func resolveOps(ops []TagOp, source, actorID, targetID, placeID string, turn int) (effects []Effect, rejected []TagOp) {
 	for _, op := range ops {
 		if !op.Valid() {
 			rejected = append(rejected, op)
 			continue
 		}
-		owner := resolveOwner(op.Owner, actorID, targetID)
+		owner := resolveOwner(op.Owner, actorID, targetID, placeID)
 		if owner == "" {
-			// Names the target when there is no target — nothing to attach to.
+			// Names the target when there is no target, or the room when the scene is nowhere
+			// named — nothing to attach to either way.
 			rejected = append(rejected, op)
 			continue
 		}
@@ -244,14 +263,19 @@ func resolveOps(ops []TagOp, source, actorID, targetID string, turn int) (effect
 	return effects, rejected
 }
 
-func resolveOwner(owner, actorID, targetID string) string {
+func resolveOwner(owner, actorID, targetID, placeID string) string {
 	switch owner {
 	case OwnerActor:
 		return actorID
 	case OwnerTarget:
 		return targetID // empty when the action had no target
 	case OwnerScene:
-		return OwnerScene
+		// The room itself. Returned the literal string "scene" for every milestone up to this
+		// one, which is not an id anything holds — so a rider that named the scene, and the
+		// loremaster's grammar has always let one, wrote a tag onto an owner no read ever
+		// looked at. Empty when the scene is nowhere named, and rejected by the caller like an
+		// absent target: a room with no row cannot carry a condition.
+		return placeID
 	default:
 		return owner // a literal entity id, e.g. a bystander
 	}

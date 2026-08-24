@@ -88,12 +88,44 @@ type PlayView struct {
 	Cast []CastEntry `json:"cast"`
 	// Place is where this scene is, the zero value when it is nowhere named — which is every
 	// campaign before migration 012 and any that never uses places.
-	Place store.Place `json:"place"`
+	//
+	// The assembled entry rather than the bare row, and the same one the places screen renders:
+	// a place's conditions are a rider on every roll made here (rules.PlaceRiders, id
+	// place:<slug>), so a rail that named the room and not what is true of it was hiding the
+	// one half of it the dice actually read.
+	Place PlaceEntry `json:"place"`
 	// KnownPlaces is everywhere the campaign has, for the "go to" control.
 	//
 	// Everywhere, not just what links out from here: a missing link means "reachable, tell me
 	// how", so filtering by link would turn a note about the journey into a wall.
 	KnownPlaces []store.Place `json:"knownPlaces"`
+	// Review is what agents have left for the player to rule on.
+	Review ReviewCounts `json:"review"`
+}
+
+// ReviewCounts is what the scene-end passes left behind, waiting on the player.
+//
+// Everything the chronicler and the plot checker propose has always landed in a tab the player
+// was not looking at — the review lives in the journal, the continuity notes in the world — so
+// a scene could suggest three places and a finished quest and look, from the play screen,
+// exactly like a scene that suggested nothing.
+//
+// Counts rather than payloads, and carried on PlayView rather than fetched: this screen already
+// refreshes on precisely the schedule the numbers change on — after every turn, and at scene
+// end, where EndScene returns a PlayView of its own — so a badge that rides along costs no round
+// trip and cannot go stale against the transcript beside it. The detail is fetched only when the
+// player opens the panel, which is the one time it is wanted.
+type ReviewCounts struct {
+	// Proposals are the places, items and quest closes the chronicler suggested. Rulable in
+	// one click, which is why the play screen offers the whole panel rather than a pointer.
+	Proposals int `json:"proposals"`
+	// Contradictions are what the plot checker flagged against authored canon.
+	//
+	// Counted here and reviewed in the World tab, deliberately: a contradiction cites a rule
+	// id and is meaningless without the rule, so a dismiss button with that rule off screen
+	// would be a control whose only use is clearing a warning unread. Nothing is rewritten or
+	// blocked on their say-so either way.
+	Contradictions int `json:"contradictions"`
 }
 
 // CastEntry identifies one character to the play screen. Never their portrait: that is
@@ -122,6 +154,18 @@ type CastEntry struct {
 	// splits them by Scope exactly as the character sheet does; the split is a presentation
 	// decision and belongs where the labels are.
 	Tags []rules.Tag `json:"tags"`
+
+	// ShortTermGoal, NextStep and DispositionReason are what this character is pressing with.
+	//
+	// Deliberately the same three fields memory.Pressures hands the Narrator, for the reason
+	// Present is the same approximation the pressures use: the rail exists to show the
+	// mechanical half of the game in the place it is happening, and a rail that disagreed with
+	// the prompt about what the world wants from the player would be worse than no rail. They
+	// cost nothing to carry — castOf already reads store.NPCState for the disposition and threw
+	// the rest of the row away.
+	ShortTermGoal     string `json:"shortTermGoal"`
+	NextStep          string `json:"nextStep"`
+	DispositionReason string `json:"dispositionReason"`
 }
 
 // SceneReport is what ending a scene actually did.
@@ -266,11 +310,35 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 	if err != nil {
 		known = []store.Place{}
 	}
+	// The names map is built from the campaign's places, which are already loaded for the
+	// travel control, so resolving the parent and every way out costs no further query.
+	names := make(map[string]string, len(known))
+	for _, pl := range known {
+		names[pl.ID] = pl.Name
+	}
 	return PlayView{
 		Campaign: c, Turns: turns, Scene: scene,
 		State: string(s.queueFor(campaignID).State()), Status: status,
-		Cast: s.castOf(ctx, campaignID, turns), Place: place, KnownPlaces: known,
+		Cast:  s.castOf(ctx, campaignID, turns),
+		Place: placeEntry(ctx, s.st, campaignID, place, names), KnownPlaces: known,
+		Review: s.reviewCounts(ctx, campaignID),
 	}, nil
+}
+
+// reviewCounts says how much is waiting on the player.
+//
+// Best-effort, like the cast and the place: a count that fails to load costs a badge, and a
+// badge is never worth the transcript. Both reads are over a handful of rows — a campaign's
+// pending set is small by construction, since ruling on one is a click.
+func (s *SessionService) reviewCounts(ctx context.Context, campaignID string) ReviewCounts {
+	var out ReviewCounts
+	if pending, err := s.st.PendingProposals(ctx, campaignID); err == nil {
+		out.Proposals = len(pending)
+	}
+	if open, err := s.st.OpenContradictions(ctx, campaignID); err == nil {
+		out.Contradictions = len(open)
+	}
+	return out
 }
 
 // RailLimit is how many present characters the state rail will name.
@@ -319,6 +387,9 @@ func (s *SessionService) castOf(ctx context.Context, campaignID string, turns []
 		entry.Present = here[npc.ID]
 		if state, err := s.st.NPCState(ctx, npc.ID); err == nil {
 			entry.Disposition = state.Disposition
+			entry.DispositionReason = state.DispositionReason
+			entry.ShortTermGoal = state.ShortTermGoal
+			entry.NextStep = state.NextStep
 		}
 		out = append(out, entry)
 	}
@@ -482,6 +553,25 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 			return apperr.Wrap(apperr.CodeStorage, err)
 		}
 
+		// A hard move on a beat with no dice in it is allowed to cost something.
+		//
+		// Guarded on `!rolled`, and that guard is the whole design: on a check the referee has
+		// already pre-committed a consequence for every band and resolveCheck has already
+		// applied it, so charging again here would make one missed roll cost twice for a
+		// reason nothing on screen explains. What it fixes is the other case — a scene where
+		// nobody rolls, where the world presses in prose and the sheet never moves. The move
+		// was chosen from a set Go computed, and PatienceLimit is what let a hard one be
+		// chosen at all after three soft beats.
+		//
+		// After the narration rather than before it: the move's gloss is what drove the prose,
+		// so the beat already describes this, and putting the tag on first would only mean the
+		// aftermath block claiming the dice decided something they had no part in.
+		if !rolled {
+			if slug := agents.MoveCondition(move); slug != "" {
+				s.applyMoveCost(runCtx, campaignID, c, pc, slug)
+			}
+		}
+
 		// The world has answered; now one of the people standing in it does, in their own
 		// turn, with their own name on it and their own digest behind it.
 		//
@@ -504,6 +594,30 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		return narration, err
 	}
 	return narration, nil
+}
+
+// applyMoveCost puts a hard move's condition on the player.
+//
+// The catalog is the authority on what the slug means, exactly as it is for a referee's op:
+// rules.Normalize supplies the polarity, the scope and the localized label, so the move file
+// names a condition and never defines one. An unknown slug cannot reach here — loadMoves
+// panics on one at startup — but it is normalized anyway, because the alternative is a tag
+// with no polarity silently skewing nothing.
+//
+// Best-effort and deliberately silent. The beat has already been written and shown; failing
+// the turn now, over a condition the player has just read about in prose, would be the worst
+// possible moment to raise an error.
+func (s *SessionService) applyMoveCost(
+	ctx context.Context, campaignID string, c store.Campaign, pc store.Character, slug string,
+) {
+	tag := rules.Normalize(rules.Tag{Slug: slug, OwnerID: pc.ID}, c.NarrativeLang)
+	tag.CreatedTurn = c.TurnCounter
+	if !tag.Valid() {
+		return
+	}
+	// Adding one already active is a no-op in the store, so a run of hard beats cannot stack
+	// the same condition — the same rule ApplyEffects relies on.
+	_, _ = s.st.AddTag(ctx, campaignID, tag)
 }
 
 // generate streams one reply and returns it, without persisting anything.
@@ -1870,6 +1984,15 @@ func (s *SessionService) resolveCheck(
 		placeSlugs = append(placeSlugs, t.Slug)
 	}
 
+	// What a roll may make true of the room, offered only when there is a room. A scene set
+	// nowhere named has no row for a condition to attach to, so Resolve would reject the op —
+	// and a prompt that invites an answer the engine then throws away is a prompt teaching the
+	// model to waste tokens.
+	placeVocabulary := []string{}
+	if place.ID != "" {
+		placeVocabulary = rules.PlaceConditionSlugs()
+	}
+
 	plan, err := agents.NewSkillCheck(client).Plan(ctx, agents.SkillCheckInput{
 		NarrativeLang:   c.NarrativeLang,
 		ActorName:       pc.Name,
@@ -1878,6 +2001,7 @@ func (s *SessionService) resolveCheck(
 		Scene:           scene,
 		Vocabulary:      s.vocabulary(ctx, campaignID),
 		PlaceConditions: placeSlugs,
+		PlaceVocabulary: placeVocabulary,
 		PlayerInput:     input,
 	})
 	if err != nil {
@@ -1946,12 +2070,15 @@ func (s *SessionService) resolveCheck(
 
 	res := rules.Resolve(rules.Request{
 		Kind: plan.Kind, Seed: c.Seed, Turn: c.TurnCounter,
-		Actor:        rules.Participant{ID: actorID, Tags: actorTags},
-		Target:       target,
-		ActorSlugs:   plan.ActorTags,
-		TargetSlugs:  plan.TargetTags,
-		Standing:     standing,
-		Disposition:  disposition,
+		Actor:       rules.Participant{ID: actorID, Tags: actorTags},
+		Target:      target,
+		ActorSlugs:  plan.ActorTags,
+		TargetSlugs: plan.TargetTags,
+		Standing:    standing,
+		Disposition: disposition,
+		// What `owner: "scene"` resolves to. Empty is the honest answer for a scene set
+		// nowhere named, and resolveOps rejects the op rather than inventing an owner.
+		PlaceID:      place.ID,
 		Rules:        riders,
 		Consequences: plan.Consequences(),
 	})
@@ -1968,6 +2095,22 @@ func (s *SessionService) resolveCheck(
 	// last turn has now been spent.
 	if _, err := s.st.ExpireExchange(ctx, campaignID, c.TurnCounter); err != nil {
 		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+
+	// The roll moved how the target feels, and this is where that lands.
+	//
+	// Guarded on the PLAYER being the one who acted, because the schema holds one feeling per
+	// NPC and it is their feeling about the player: an NPC healing another NPC has nobody whose
+	// row this could be. The reason is left alone deliberately — it is prose, it is rendered
+	// into the target's own digest by memory.dispositionLine, and it would have to be written
+	// in the campaign's narrative language, which is not something Go writes anywhere in this
+	// app. The chronicler refreshes it at scene end; until then the standing explanation is
+	// still the true one for most of the feeling.
+	//
+	// Best-effort, like the walk-on above it: a feeling that fails to move must not cost the
+	// player the roll it came from.
+	if res.DispositionShift != 0 && actorID == pc.ID && plan.Target != "" && plan.Target != pc.ID {
+		_ = s.st.AdjustDisposition(ctx, plan.Target, res.DispositionShift, "")
 	}
 	// The target as a NAME. The referee answers with a handle, resolveTarget turns that into
 	// a store id, and neither is a thing to show a player — least of all a walk-on's id, which
@@ -1991,7 +2134,7 @@ func (s *SessionService) resolveCheck(
 	detail := rules.Describe(plan.Kind, rolledBy, targetName, res)
 	return checkResult{
 		Readout:   rules.Readout(res),
-		Aftermath: agents.AftermathBlock(consequencesOf(landed, pc, npcs, c.NarrativeLang)),
+		Aftermath: agents.AftermathBlock(consequencesOf(landed, pc, npcs, place, c.NarrativeLang)),
 		Band:      res.Outcome.Band,
 		Detail:    &detail,
 	}, nil
@@ -2010,7 +2153,8 @@ func (s *SessionService) resolveCheck(
 // they gained. A removal with no add beside it is a real event on its own — a condition lifted
 // is worth a sentence — so it survives.
 func consequencesOf(
-	effects []rules.Effect, pc store.Character, npcs []store.Character, lang string,
+	effects []rules.Effect, pc store.Character, npcs []store.Character,
+	place store.Place, lang string,
 ) []agents.Consequence {
 	nameOf := func(id string) string {
 		if id == pc.ID {
@@ -2019,9 +2163,31 @@ func consequencesOf(
 		if npc, ok := findByID(npcs, id); ok {
 			return npc.Name
 		}
+		// The room. Named here even though the referee that asked for it never saw the name —
+		// the Narrator already has the place by name from PlaceBlock, and a beat told "is now
+		// on fire" with nobody it is true of would attach the fire to a person.
+		if place.ID != "" && id == place.ID {
+			return place.Name
+		}
 		// Somebody the cast no longer holds. Nothing is invented to cover for them: a beat
 		// told to describe a change to a person nobody can name would name one.
 		return ""
+	}
+	// Which catalog explains a slug depends on whose it was, exactly as it does when the op is
+	// normalized. Asking the condition catalog what `on-fire` means finds nothing, and the
+	// answer would be "not good for them" by default — accidentally right, for the wrong
+	// reason, and wrong the moment the room gains something that helps.
+	meaning := func(ownerID, slug string) (label string, good bool) {
+		if place.ID != "" && ownerID == place.ID {
+			if c, ok := rules.CanonicalPlaceCondition(slug); ok {
+				return rules.PlaceConditionLabel(slug, lang), c.Polarity > 0
+			}
+			return rules.PlaceConditionLabel(slug, lang), false
+		}
+		if c, ok := rules.Canonical(slug); ok {
+			return rules.CanonicalLabel(slug, lang), c.Polarity > 0
+		}
+		return rules.CanonicalLabel(slug, lang), false
 	}
 
 	gained := map[string]bool{}
@@ -2048,12 +2214,9 @@ func consequencesOf(
 			// catalog — which is the authority on both anyway, and the only place a removed
 			// tag's meaning still exists once the row is retired. An unknown slug falls back
 			// to itself, which reads as a game term but is better than dropping the fact.
-			good := false
-			if c, ok := rules.Canonical(e.Slug); ok {
-				good = c.Polarity > 0
-			}
+			label, good := meaning(e.OwnerID, e.Slug)
 			out = append(out, agents.Consequence{
-				Who: who, Label: rules.CanonicalLabel(e.Slug, lang), Gone: true, Good: good,
+				Who: who, Label: label, Gone: true, Good: good,
 			})
 		}
 	}

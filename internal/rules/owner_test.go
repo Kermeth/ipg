@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Consequences can land on the actor, the target, the scene itself, or a named bystander.
-// The scene case is how "the bridge collapses" attaches to somewhere durable.
+// Consequences can land on the actor, the target, the room itself, or a named bystander.
+// The room case is how "the lamp goes out" attaches to somewhere durable.
 func TestOwnerResolution(t *testing.T) {
 	cases := []struct {
 		owner string
@@ -14,12 +14,16 @@ func TestOwnerResolution(t *testing.T) {
 	}{
 		{OwnerActor, "pc"},
 		{OwnerTarget, "bandit-1"},
-		{OwnerScene, OwnerScene},
+		// The ROOM's id, not the literal word. It resolved to "scene" for every milestone up
+		// to this one, which is not an id anything holds — so an op that named the scene wrote
+		// a tag onto an owner no read ever looked at.
+		{OwnerScene, "plc_cellar"},
 		{"innkeeper", "innkeeper"}, // a literal id: a bystander caught in the action
 	}
 
 	for _, c := range cases {
 		req := fight()
+		req.PlaceID = "plc_cellar"
 		req.Consequences = Consequences{
 			OnMiss:    []TagOp{{Op: OpAdd, Owner: c.owner, Slug: "shaken", Polarity: -1, Scope: ScopeScene}},
 			OnPartial: []TagOp{{Op: OpAdd, Owner: c.owner, Slug: "shaken", Polarity: -1, Scope: ScopeScene}},
@@ -35,6 +39,24 @@ func TestOwnerResolution(t *testing.T) {
 		if got := res.Effects[0].Tag.OwnerID; got != c.want {
 			t.Errorf("owner %q: created tag carries %q", c.owner, got)
 		}
+	}
+}
+
+// A room needs a row before anything can be written onto it. A scene set nowhere named has
+// none, so an op aimed at the room is rejected exactly as one aimed at an absent target is —
+// rather than landing on an owner called "" that every read would then have to know about.
+func TestSceneOwnerNeedsAPlace(t *testing.T) {
+	req := fight()
+	req.PlaceID = ""
+	op := TagOp{Op: OpAdd, Owner: OwnerScene, Slug: "on-fire", Polarity: -1, Scope: ScopeScene}
+	req.Consequences = Consequences{OnMiss: []TagOp{op}, OnPartial: []TagOp{op}, OnFull: []TagOp{op}}
+
+	res := Resolve(req)
+	if len(res.Effects) != 0 {
+		t.Fatalf("got %d effects with no place, want 0", len(res.Effects))
+	}
+	if len(res.RejectedOps) != 1 {
+		t.Fatalf("got %d rejected ops, want 1", len(res.RejectedOps))
 	}
 }
 

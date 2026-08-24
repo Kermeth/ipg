@@ -30,6 +30,42 @@ type PlaceEntry struct {
 	// Links are the ways out, in prose. A place with none is not cut off — travel is a
 	// player action and a missing link means "reachable, tell me how".
 	Links []PlaceLinkEntry `json:"links"`
+	// ParentName is what ParentID points at, resolved here rather than on the screen.
+	//
+	// The play rail shows a room inside its region ("Cellar Nook, in Ashfall Keep"), and the
+	// only other way to get that is to ship every place to the play screen so it can look one
+	// id up in a list it otherwise has no use for.
+	ParentName string `json:"parentName"`
+}
+
+// placeEntry assembles one place: its conditions, its ways out, and what contains it.
+//
+// Shared with the play screen's rail, which needs exactly this for the one place the scene is
+// set in. names maps place id to name and may be nil, in which case the parent and every link
+// destination go unnamed rather than costing a query each.
+//
+// Best-effort throughout, like every other read behind the rail: a place whose conditions or
+// links fail to load is still a place, and losing the name of the room is not worth losing the
+// screen over.
+func placeEntry(ctx context.Context, st *store.Store, campaignID string, pl store.Place, names map[string]string) PlaceEntry {
+	entry := PlaceEntry{Place: pl, Conditions: []rules.Tag{}, Links: []PlaceLinkEntry{}}
+	// The zero value, which is what a scene set nowhere named carries. Two queries against an
+	// empty owner id on every play-screen load, to learn what is already known.
+	if pl.ID == "" {
+		return entry
+	}
+	if conditions, err := st.ActiveTags(ctx, campaignID, pl.ID); err == nil {
+		entry.Conditions = conditions
+	}
+	if links, err := st.PlaceLinksFrom(ctx, pl.ID); err == nil {
+		for _, l := range links {
+			entry.Links = append(entry.Links, PlaceLinkEntry{
+				ToID: l.ToID, ToName: names[l.ToID], Travel: l.Travel,
+			})
+		}
+	}
+	entry.ParentName = names[pl.ParentID]
+	return entry
 }
 
 // PlaceLinkEntry is one way out, with the destination's name resolved for display.
@@ -100,19 +136,7 @@ func (p *PlaceService) View(ctx context.Context, campaignID string) (PlaceView, 
 
 	entries := make([]PlaceEntry, 0, len(places))
 	for _, pl := range places {
-		entry := PlaceEntry{Place: pl, Conditions: []rules.Tag{}, Links: []PlaceLinkEntry{}}
-		if conditions, err := p.st.ActiveTags(ctx, campaignID, pl.ID); err == nil {
-			entry.Conditions = conditions
-		}
-		links, err := p.st.PlaceLinksFrom(ctx, pl.ID)
-		if err == nil {
-			for _, l := range links {
-				entry.Links = append(entry.Links, PlaceLinkEntry{
-					ToID: l.ToID, ToName: names[l.ToID], Travel: l.Travel,
-				})
-			}
-		}
-		entries = append(entries, entry)
+		entries = append(entries, placeEntry(ctx, p.st, campaignID, pl, names))
 	}
 
 	view := PlaceView{Places: entries, ConditionSlugs: rules.PlaceConditionSlugs()}

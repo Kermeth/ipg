@@ -149,6 +149,20 @@ export interface CastEntry {
      * decision and belongs where the labels are.
      */
     "tags": rules$0.Tag[] | null;
+
+    /**
+     * ShortTermGoal, NextStep and DispositionReason are what this character is pressing with.
+     * 
+     * Deliberately the same three fields memory.Pressures hands the Narrator, for the reason
+     * Present is the same approximation the pressures use: the rail exists to show the
+     * mechanical half of the game in the place it is happening, and a rail that disagreed with
+     * the prompt about what the world wants from the player would be worse than no rail. They
+     * cost nothing to carry — castOf already reads store.NPCState for the disposition and threw
+     * the rest of the row away.
+     */
+    "shortTermGoal": string;
+    "nextStep": string;
+    "dispositionReason": string;
 }
 
 /**
@@ -619,6 +633,15 @@ export interface PlaceEntry {
      * player action and a missing link means "reachable, tell me how".
      */
     "links": PlaceLinkEntry[] | null;
+
+    /**
+     * ParentName is what ParentID points at, resolved here rather than on the screen.
+     * 
+     * The play rail shows a room inside its region ("Cellar Nook, in Ashfall Keep"), and the
+     * only other way to get that is to ship every place to the play screen so it can look one
+     * id up in a list it otherwise has no use for.
+     */
+    "parentName": string;
 }
 
 /**
@@ -723,8 +746,13 @@ export interface PlayView {
     /**
      * Place is where this scene is, the zero value when it is nowhere named — which is every
      * campaign before migration 012 and any that never uses places.
+     * 
+     * The assembled entry rather than the bare row, and the same one the places screen renders:
+     * a place's conditions are a rider on every roll made here (rules.PlaceRiders, id
+     * place:<slug>), so a rail that named the room and not what is true of it was hiding the
+     * one half of it the dice actually read.
      */
-    "place": store$0.Place;
+    "place": PlaceEntry;
 
     /**
      * KnownPlaces is everywhere the campaign has, for the "go to" control.
@@ -733,6 +761,11 @@ export interface PlayView {
      * how", so filtering by link would turn a note about the journey into a wall.
      */
     "knownPlaces": store$0.Place[] | null;
+
+    /**
+     * Review is what agents have left for the player to rule on.
+     */
+    "review": ReviewCounts;
 }
 
 /**
@@ -799,6 +832,38 @@ export interface Proposals {
      * unreachable model are states this screen renders inline, not exceptions it throws.
      */
     "errorCode": string;
+}
+
+/**
+ * ReviewCounts is what the scene-end passes left behind, waiting on the player.
+ * 
+ * Everything the chronicler and the plot checker propose has always landed in a tab the player
+ * was not looking at — the review lives in the journal, the continuity notes in the world — so
+ * a scene could suggest three places and a finished quest and look, from the play screen,
+ * exactly like a scene that suggested nothing.
+ * 
+ * Counts rather than payloads, and carried on PlayView rather than fetched: this screen already
+ * refreshes on precisely the schedule the numbers change on — after every turn, and at scene
+ * end, where EndScene returns a PlayView of its own — so a badge that rides along costs no round
+ * trip and cannot go stale against the transcript beside it. The detail is fetched only when the
+ * player opens the panel, which is the one time it is wanted.
+ */
+export interface ReviewCounts {
+    /**
+     * Proposals are the places, items and quest closes the chronicler suggested. Rulable in
+     * one click, which is why the play screen offers the whole panel rather than a pointer.
+     */
+    "proposals": number;
+
+    /**
+     * Contradictions are what the plot checker flagged against authored canon.
+     * 
+     * Counted here and reviewed in the World tab, deliberately: a contradiction cites a rule
+     * id and is meaningless without the rule, so a dismiss button with that rule off screen
+     * would be a control whose only use is clearing a warning unread. Nothing is rewritten or
+     * blocked on their say-so either way.
+     */
+    "contradictions": number;
 }
 
 /**

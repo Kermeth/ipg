@@ -76,16 +76,6 @@ func (s *ProposalService) View(ctx context.Context, campaignID string) (Proposal
 	return out, nil
 }
 
-// Count is how many are waiting, for a badge. Its own method because the play screen wants the
-// number every turn and the payloads never.
-func (s *ProposalService) Count(ctx context.Context, campaignID string) (int, error) {
-	pending, err := s.st.PendingProposals(ctx, campaignID)
-	if err != nil {
-		return 0, apperr.Wrap(apperr.CodeStorage, err)
-	}
-	return len(pending), nil
-}
-
 // Dismiss says no. The row is kept rather than deleted, so a model suggesting the same tavern
 // at every scene end is visibly doing that.
 func (s *ProposalService) Dismiss(ctx context.Context, campaignID, id string) error {

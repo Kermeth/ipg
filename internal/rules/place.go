@@ -15,14 +15,21 @@ import "sort"
 // `crowded` tavern would empty because someone finished an argument in a cellar.
 //
 // Discipline at the call site cannot prevent it, because NormalizeOp overrides scope from the
-// catalog. So the catalog is the fix: every place condition is ScopeCampaign, which ExpiresAt
-// never clears, and a place stays as it is until something says otherwise. There is no sixth
-// scope — five are baked into a CHECK constraint, ValidScopes, ExpiresAt and the sheet — and a
-// "place" scope would mean teaching every one of them about a kind of owner they have no
-// business knowing.
+// catalog. So the catalog is the fix: an AUTHORED place condition is ScopeCampaign, which
+// ExpiresAt never clears, and a place stays as it is until something says otherwise. There is
+// no sixth scope — five are baked into a CHECK constraint, ValidScopes, ExpiresAt and the sheet
+// — and a "place" scope would mean teaching every one of them about a kind of owner they have
+// no business knowing.
 //
-// Nothing here is reachable from a skill check. CatalogSlugs() is the referee's vocabulary and
-// does not include these: a room's condition is not a consequence a missed roll may write.
+// A referee CAN now change the room, and the scope split is what makes that safe. See
+// NormalizePlaceConditionInPlay: a condition a roll creates is ScopeScene, so the scene that
+// created it is the scene that ends it, and a knocked-over brazier cannot leave a tavern
+// burning for the rest of the campaign. The nine catalog entries are the whole of what a roll
+// may do to a room — an invented slug is refused there, though an author may still coin one.
+//
+// CatalogSlugs() remains the referee's vocabulary for PEOPLE and still does not include these:
+// the two lists reach the grammar separately, so `wounded` can never land on a building and
+// `on-fire` can never land on a person.
 
 // CanonicalPlaceCondition returns the known meaning of a place-condition slug, if any.
 func CanonicalPlaceCondition(slug string) (CanonicalTag, bool) {
@@ -73,6 +80,35 @@ func PlaceConditionSlugs() []string {
 // A slug in neither catalog is accepted as invented, keeping the proposed polarity: coining
 // "flooded" for one campaign's cellar is legitimate, it just has to be well formed.
 func NormalizePlaceCondition(t Tag, lang string) (Tag, bool) {
+	// Authored, so campaign-scoped and free to coin a slug: a person typing "flooded" into the
+	// Places tab has decided something about their own world, deliberately, once.
+	return normalizePlaceCondition(t, lang, ScopeCampaign, true)
+}
+
+// NormalizePlaceConditionInPlay corrects a place condition a REFEREE asked for mid-scene, when
+// a lamp goes out or a brazier goes over.
+//
+// Two things differ from the authored path, and both are about authority rather than tidiness.
+//
+// SCOPE IS SCENE, not campaign. The whole argument for campaign scope above is that a room is
+// not party to events elsewhere — but a condition a roll just created is party to exactly this
+// scene, and it is the scene ending that should end it. The alternative is worse in a way that
+// compounds: a model that sets a tavern `on-fire` campaign-scoped has set it on fire until
+// somebody opens the Places tab, because ExpiresAt never clears campaign scope and no boundary
+// in the game reaches it. One rung of authority is the most a single roll should buy.
+//
+// AN INVENTED SLUG IS REFUSED. The authored path accepts one because a person chose it; here
+// the catalog's entries are the entire mechanical surface of a room. A coined slug with a
+// coined polarity is a model deciding the difficulty of every roll made in that room for the
+// rest of the scene, which is the authority a proposed item is denied when it arrives with no
+// grant. The grammar cannot express this — its slug rule is one character class shared by
+// every op, and splitting it by owner would mean two — so unlike the action kinds this is
+// enforced in Go, with the prompt listing the vocabulary as a request.
+func NormalizePlaceConditionInPlay(t Tag, lang string) (Tag, bool) {
+	return normalizePlaceCondition(t, lang, ScopeScene, false)
+}
+
+func normalizePlaceCondition(t Tag, lang string, scope Scope, allowInvented bool) (Tag, bool) {
 	t.Slug = NormalizeSlug(t.Slug)
 	if t.Slug == "" {
 		return Tag{}, false
@@ -85,11 +121,14 @@ func NormalizePlaceCondition(t Tag, lang string) (Tag, bool) {
 		return Tag{}, false
 	}
 
-	t.Scope = ScopeCampaign
+	t.Scope = scope
 	if c, ok := placeCatalog[t.Slug]; ok {
 		t.Polarity = c.Polarity
 		t.Label = PlaceConditionLabel(t.Slug, lang)
 		return t, true
+	}
+	if !allowInvented {
+		return Tag{}, false
 	}
 	if t.Polarity != 1 && t.Polarity != -1 {
 		return Tag{}, false
@@ -98,6 +137,29 @@ func NormalizePlaceCondition(t Tag, lang string) (Tag, bool) {
 		t.Label = t.Slug
 	}
 	return t, true
+}
+
+// NormalizePlaceOp corrects an operation a referee aimed at the ROOM, reporting whether it is
+// usable. The place catalog overrules the model on what a condition means, exactly as the
+// condition catalog does for one aimed at a person.
+func NormalizePlaceOp(op TagOp, lang string) (TagOp, bool) {
+	// A removal only has to name something. It cannot invent state, and refusing to let a roll
+	// put a fire out because the slug is not in the catalog would leave the room burning.
+	if op.Op == OpRemove {
+		op.Slug = NormalizeSlug(op.Slug)
+		if op.Slug == "" {
+			return TagOp{}, false
+		}
+		return op, true
+	}
+	tag, ok := NormalizePlaceConditionInPlay(Tag{
+		Slug: op.Slug, Label: op.Label, Polarity: op.Polarity,
+	}, lang)
+	if !ok {
+		return TagOp{}, false
+	}
+	op.Slug, op.Label, op.Polarity, op.Scope = tag.Slug, tag.Label, tag.Polarity, tag.Scope
+	return op, true
 }
 
 // PlaceRiderID is the world-rule id a place condition fires under.

@@ -50,6 +50,14 @@ type SkillCheckInput struct {
 	// reading a list of slugs puts them straight into actor_tags, where they match nothing on
 	// the actor and land in IgnoredSlugs — harmless, and noise in the one log that matters.
 	PlaceConditions []string
+	// PlaceVocabulary is what a roll may make true of the ROOM, and it is a different list
+	// from Vocabulary on purpose — the third catalog, whose whole reason for existing is that
+	// a tavern must never be able to carry `wounded`.
+	//
+	// Empty when the scene is nowhere named, which also removes the paragraph offering the
+	// room as an owner: a room with no row cannot hold a tag, so inviting the referee to
+	// change one would be inviting an op that Resolve then rejects.
+	PlaceVocabulary []string
 	PlayerInput     string
 }
 
@@ -152,7 +160,8 @@ Something is being attempted. Decide four things.
    something, a full success usually costs nothing.
 
 Consequence rules:
-- "owner" is "actor" for whoever is attempting it, "target" for what they act upon.
+- "owner" is "actor" for whoever is attempting it, "target" for what they act upon, and
+  "scene" for the ROOM itself.
 - "op" is "add" to give someone a condition, or "remove" to take one away. A remove is how
   anything is ever healed, cured, calmed, freed or repaired: without one the condition stays
   on that character for the rest of the campaign. If the attempt is meant to fix something,
@@ -168,6 +177,15 @@ Consequence rules:
 - Use "polarity" -1 for something bad for that owner, 1 for something good for them. It is
   ignored on a remove, but still has to be there.
 - A band that costs nothing gets an empty list. Never invent a tag meaning "nothing".
+
+Changing the room, with "owner": "scene":
+- Only when the attempt genuinely changes the place everyone is standing in — a lamp knocked
+  out, a brazier tipped over, a barricade thrown up, a crowd scattering. Most attempts change
+  nobody but the people in them, and an empty list is the right answer for those.
+- Use only a slug from the room's list. A condition of a person — wounded, afraid, exhausted —
+  is never true of a room, and naming one here does nothing at all.
+- What you write here applies to EVERY roll anyone makes in this room until the scene ends,
+  including your own side's. Putting out the light hinders the person who put it out.
 
 Reply with JSON only.`
 
@@ -293,6 +311,11 @@ func normalizeSlugs(in []string) []string {
 
 // normalizeOps corrects each operation and drops any that remain unusable. Dropping beats
 // failing the whole turn over one bad entry the player would never have noticed.
+//
+// Which catalog corrects an op is decided by its OWNER, and that is the whole of what keeps
+// the three catalogs disjoint at this boundary. `wounded` aimed at the room is refused, and
+// `on-fire` aimed at a person is refused, because a room carrying an until-healed tag has no
+// healing path that reaches it and a person who is `crowded` is not a sentence.
 func normalizeOps(ops []rules.TagOp, lang string) []rules.TagOp {
 	out := make([]rules.TagOp, 0, len(ops))
 	for _, op := range ops {
@@ -303,6 +326,14 @@ func normalizeOps(ops []rules.TagOp, lang string) []rules.TagOp {
 			// KoboldCpp cannot parse is discarded silently and generation then runs
 			// unconstrained — so the safe default is the one that cannot erase anything.
 			op.Op = rules.OpAdd
+		}
+		if op.Owner == rules.OwnerScene {
+			corrected, ok := rules.NormalizePlaceOp(op, lang)
+			if !ok || isPlaceholderSlug(corrected.Slug) {
+				continue
+			}
+			out = append(out, corrected)
+			continue
 		}
 		op = rules.NormalizeOp(op, lang)
 		if !op.Valid() || isPlaceholderSlug(op.Slug) {
@@ -333,6 +364,12 @@ func dropRelief(ops []rules.TagOp) []rules.TagOp {
 	for _, op := range ops {
 		if op.Op == rules.OpRemove {
 			if c, known := rules.Canonical(op.Slug); known && c.Polarity < 0 {
+				continue
+			}
+			// And the same for the room. A miss that puts the fire out or lights the dark
+			// cellar is the identical defect one rung wider: the roll cannot fail, and the
+			// relief is bigger because a place condition sits on every roll made there.
+			if c, known := rules.CanonicalPlaceCondition(op.Slug); known && c.Polarity < 0 {
 				continue
 			}
 		}
@@ -368,7 +405,11 @@ func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
 			in.ActorName, PlayerHandle, renderTags(in.ActorTags))),
 		section("Others present", strings.Join(scene, "\n")),
 		section("Where this is happening", placeConditionBlock(in.PlaceConditions)),
+		// Last of the three vocabularies and separately headed, so the referee reads it as a
+		// list for one owner rather than as more slugs for a person. Absent entirely when the
+		// scene is nowhere named.
 		section("Known tag slugs", strings.Join(in.Vocabulary, ", ")),
+		section("What a roll may make true of the room", strings.Join(in.PlaceVocabulary, ", ")),
 		section("Kinds of attempt", strings.Join(rules.ActionKinds(), ", ")),
 	)
 }

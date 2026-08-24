@@ -71,7 +71,8 @@
     "bands": [
       "miss",
       "partial"
-    ]
+    ],
+    "condition": "cornered"
   },
   "take-away-their-footing": {
     "label": "take away their footing",
@@ -81,7 +82,8 @@
     "bands": [
       "miss",
       "partial"
-    ]
+    ],
+    "condition": "exposed"
   },
   "inflict-a-cost": {
     "label": "inflict a cost",

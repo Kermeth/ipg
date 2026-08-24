@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CastEntry } from '../../bindings/ipg/models';
+  import type { CastEntry, PlaceEntry } from '../../bindings/ipg/models';
   import type { Scene, Place } from '../../bindings/ipg/internal/store/models';
   import { Scope, type Tag } from '../../bindings/ipg/internal/rules/models';
   import { t } from './i18n/index.svelte';
@@ -20,9 +20,10 @@
     cast: CastEntry[];
     scene: Scene | undefined;
     turnCounter: number;
-    // Where the scene is. Undefined or unnamed means nowhere — the ordinary state of a
-    // campaign that does not use places, and of every scene recorded before they existed.
-    place?: Place | undefined;
+    // Where the scene is, assembled: the room, what is true of it, and the ways out.
+    // Undefined or unnamed means nowhere — the ordinary state of a campaign that does not use
+    // places, and of every scene recorded before they existed.
+    place?: PlaceEntry | undefined;
     knownPlaces?: Place[];
     onAim?: ((name: string) => void) | undefined;
     onTravel?: ((placeId: string) => void) | undefined;
@@ -32,6 +33,22 @@
   // "you cannot", so hiding unlinked places would turn a note about a journey into a wall.
   const elsewhere = $derived(knownPlaces.filter((p) => p.id !== place?.id));
   let going = $state(false);
+
+  // A room's conditions are a rider on every roll made in it (rules.PlaceRiders, id
+  // `place:<slug>`), applied in Go whether or not any agent mentions them. Naming them here is
+  // what lets the roll box's `place:pitch-dark` mean something to the person reading it.
+  const placeConditions = $derived(place?.conditions ?? []);
+
+  // The ways out that were actually authored, with somewhere real on the other end. A link
+  // whose destination has since been deleted keeps its prose but has nothing to travel to.
+  const waysOut = $derived((place?.links ?? []).filter((l) => l.toId && l.toName));
+
+  // A description is authored prose of any length, and the rail is a column. Clamped by
+  // default, with the toggle offered only when there is something to unfold — measuring the
+  // rendered height would be exact and would also mean a layout read on every turn, for a
+  // question a character count answers well enough.
+  let showDesc = $state(false);
+  const longDesc = $derived((place?.description ?? '').length > 150);
 
   const you = $derived(cast.find((c) => c.kind === 'pc'));
   // Present is the backend's approximation — spoke in this scene, or was named by it — and
@@ -49,19 +66,69 @@
     return (entry.tags ?? []).filter((tg) => tg.scope !== Scope.ScopePermanent);
   }
 
+  function bandOf(entry: CastEntry): number {
+    return Math.max(-3, Math.min(3, entry.disposition ?? 0));
+  }
+
   function dispositionOf(entry: CastEntry): string {
-    const n = Math.max(-3, Math.min(3, entry.disposition ?? 0));
-    return t(`disposition.${n}`);
+    return t(`disposition.${bandOf(entry)}`);
   }
 </script>
 
 <aside class="rail">
   <section class="block">
-    <h3>{scene?.title || t('rail.untitled')}</h3>
+    <h4>{t('rail.where')}</h4>
+
     {#if place?.name}
-      <p class="place">{place.name}</p>
+      <h3>{place.name}</h3>
+      {#if place.parentName}
+        <p class="parent">{t('rail.inside', { name: place.parentName })}</p>
+      {/if}
+
+      {#if place.description}
+        <p class="desc" class:clamped={longDesc && !showDesc}>{place.description}</p>
+        {#if longDesc}
+          <button class="link" onclick={() => (showDesc = !showDesc)}>
+            {showDesc ? t('rail.less') : t('rail.more')}
+          </button>
+        {/if}
+      {/if}
+
+      {#if placeConditions.length > 0}
+        <div class="tags">
+          {#each placeConditions as tag (tag.slug)}
+            <!-- An authored condition is campaign-scoped and simply true of the room; one a
+                 roll just made is scene-scoped and ends with the scene. Worth telling apart:
+                 the second is why the cellar went dark this turn. -->
+            <span class="tag" class:bad={tag.polarity < 0}>
+              {tag.label || tag.slug}
+              {#if tag.scope !== Scope.ScopeCampaign}
+                <span class="scope">{t(`scope.${tag.scope}`)}</span>
+              {/if}
+            </span>
+          {/each}
+        </div>
+        <!-- Said out loud because it is not guessable: these are counted in Go on every roll
+             made here, and the referee is handed them already applied. -->
+        <p class="meta">{t('rail.placeAffects')}</p>
+      {/if}
+    {:else}
+      <p class="meta">{t('rail.nowhere')}</p>
     {/if}
-    <p class="meta">{t('rail.turn', { n: turnCounter })}</p>
+
+    {#if waysOut.length > 0}
+      <p class="sub">{t('rail.waysOut')}</p>
+      <ul class="exits">
+        {#each waysOut as way (way.toId)}
+          <li>
+            <button class="exit" disabled={!onTravel} onclick={() => onTravel?.(way.toId)}>
+              {way.toName}
+            </button>
+            {#if way.travel}<span class="travel">{way.travel}</span>{/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
 
     {#if onTravel && elsewhere.length > 0}
       {#if going}
@@ -78,9 +145,15 @@
           {/each}
         </select>
       {:else}
-        <button class="go" onclick={() => (going = true)}>{t('rail.goTo')}</button>
+        <button class="link" onclick={() => (going = true)}>
+          {waysOut.length > 0 ? t('rail.elsewhere') : t('rail.goTo')}
+        </button>
       {/if}
     {/if}
+
+    <p class="meta scene">
+      {t('rail.sceneMeta', { title: scene?.title || t('rail.untitled'), n: turnCounter })}
+    </p>
   </section>
 
   <section class="block">
@@ -90,6 +163,7 @@
     {:else}
       <ul class="people">
         {#each here as person (person.id)}
+          {@const band = bandOf(person)}
           <li>
             <Avatar
               characterId={person.id}
@@ -100,10 +174,31 @@
             />
             <div class="who">
               <span class="name">{person.name}</span>
-              <span class="meta">{dispositionOf(person)}</span>
-              {#each conditionsOf(person) as tag (tag.slug)}
-                <span class="tag" class:bad={tag.polarity < 0}>{tag.label || tag.slug}</span>
-              {/each}
+              <span class="feels" class:warm={band > 0} class:cold={band < 0}>
+                {dispositionOf(person)}
+              </span>
+              {#if person.dispositionReason}
+                <span class="because">
+                  {t('rail.feelsBecause', { reason: person.dispositionReason })}
+                </span>
+              {/if}
+
+              <!-- What the world is pressing with. The same three fields memory.Pressures
+                   hands the Narrator, so the rail and the prose want the same things. -->
+              {#if person.shortTermGoal}
+                <p class="want"><span class="lbl">{t('rail.wants')}</span>{person.shortTermGoal}</p>
+              {/if}
+              {#if person.nextStep}
+                <p class="want"><span class="lbl">{t('rail.next')}</span>{person.nextStep}</p>
+              {/if}
+
+              {#if conditionsOf(person).length > 0}
+                <div class="tags">
+                  {#each conditionsOf(person) as tag (tag.slug)}
+                    <span class="tag" class:bad={tag.polarity < 0}>{tag.label || tag.slug}</span>
+                  {/each}
+                </div>
+              {/if}
             </div>
           </li>
         {/each}
@@ -142,7 +237,7 @@
 
 <style>
   .rail {
-    inline-size: 15rem;
+    inline-size: 17.5rem;
     flex: none;
     display: flex;
     flex-direction: column;
@@ -156,9 +251,25 @@
     --wails-draggable: no-drag;
   }
 
-  .block { display: flex; flex-direction: column; gap: 0.4rem; }
+  /* A hairline between blocks. The rail answers three unrelated questions — where, who else,
+     and what is on you — and gap alone left them reading as one list. */
+  .block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
 
-  h3 { margin: 0; font-size: 0.95rem; line-height: 1.3; }
+  .block + .block {
+    padding-block-start: 0.9rem;
+    border-block-start: 1px solid var(--border);
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
 
   h4 {
     margin: 0;
@@ -169,10 +280,49 @@
     color: var(--fg-faint);
   }
 
-  .place { margin: 0; font-size: 0.82rem; color: var(--fg-muted); }
-  .sub { margin: 0.2rem 0 0; font-size: 0.75rem; color: var(--fg-muted); }
+  .parent {
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--fg-faint);
+  }
 
-  .go {
+  .desc {
+    margin: 0.1rem 0 0;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .desc.clamped {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .sub {
+    margin: 0.2rem 0 0;
+    font-size: 0.75rem;
+    color: var(--fg-muted);
+  }
+
+  .meta {
+    margin: 0;
+    font-size: 0.76rem;
+    color: var(--fg-faint);
+  }
+
+  /* The scene's own name and the turn counter close the block rather than open it: the room
+     is what the player needs at a glance, and "Unnamed scene" was the largest text in the
+     rail while carrying the least. */
+  .meta.scene {
+    margin-block-start: 0.15rem;
+    font-size: 0.73rem;
+  }
+
+  .link {
     align-self: flex-start;
     padding: 0;
     border: 0;
@@ -182,6 +332,56 @@
     font-size: 0.76rem;
     text-decoration: underline;
     cursor: pointer;
+  }
+
+  .link:hover {
+    color: var(--fg);
+  }
+
+  .exits {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .exits li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.05rem;
+  }
+
+  .exit {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-align: start;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+
+  .exit:hover:not(:disabled) {
+    color: var(--accent);
+  }
+
+  .exit:disabled {
+    color: var(--fg-muted);
+    cursor: default;
+  }
+
+  /* Prose, not a distance. It is the whole of what a link records. */
+  .travel {
+    font-size: 0.74rem;
+    line-height: 1.35;
+    color: var(--fg-faint);
+    overflow-wrap: anywhere;
   }
 
   select {
@@ -195,15 +395,81 @@
     font: inherit;
     font-size: 0.8rem;
   }
-  .meta { margin: 0; font-size: 0.76rem; color: var(--fg-faint); }
 
-  .people { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.6rem; }
-  .people li { display: flex; gap: 0.5rem; align-items: start; }
+  .people {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
 
-  .who { display: flex; flex-direction: column; gap: 0.15rem; min-inline-size: 0; }
-  .name { font-weight: 600; overflow-wrap: anywhere; }
+  .people li {
+    display: flex;
+    gap: 0.5rem;
+    align-items: start;
+  }
 
-  .tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+  .who {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-inline-size: 0;
+  }
+
+  .name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  /* Disposition is words rather than a number everywhere in this app, for the reason the
+     engine gives: "-2" does not drive behaviour. The colour is that same fact again, at a
+     glance, and carries nothing the words do not. */
+  .feels {
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+  }
+
+  .feels.warm {
+    color: color-mix(in srgb, var(--ok) 75%, var(--fg-muted));
+  }
+
+  .feels.cold {
+    color: color-mix(in srgb, var(--bad) 70%, var(--fg-muted));
+  }
+
+  .because {
+    font-size: 0.73rem;
+    font-style: italic;
+    line-height: 1.35;
+    color: var(--fg-faint);
+    overflow-wrap: anywhere;
+  }
+
+  .want {
+    margin: 0.1rem 0 0;
+    font-size: 0.76rem;
+    line-height: 1.35;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .want .lbl {
+    margin-inline-end: 0.3rem;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--fg-faint);
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-block-start: 0.15rem;
+  }
 
   .tag {
     align-self: flex-start;
@@ -223,5 +489,8 @@
     color: color-mix(in srgb, var(--bad) 80%, var(--fg-muted));
   }
 
-  .scope { font-size: 0.66rem; color: var(--fg-faint); }
+  .scope {
+    font-size: 0.66rem;
+    color: var(--fg-faint);
+  }
 </style>

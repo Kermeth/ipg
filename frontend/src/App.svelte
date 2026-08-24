@@ -69,7 +69,7 @@
         </button>
       </div>
       {#if campaignTab === 'play'}
-        <Play campaignId={openCampaign} />
+        <Play campaignId={openCampaign} onOpenWorld={() => (campaignTab = 'world')} />
       {:else if campaignTab === 'journal'}
         <Journal campaignId={openCampaign} />
       {:else if campaignTab === 'sheet'}

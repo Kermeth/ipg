@@ -130,18 +130,40 @@ end with a plot checker validating it against canon; and the world advances off-
   and `empty_slug` applies at zero, so one `rations` row with `empty_slug: exhausted` is supply
   pressure with nothing new invented. Money is `kind='money'` with grants forced empty: it buys
   things, it does not modify rolls.
-- **A place's conditions are a THIRD catalog, and campaign scope is the whole reason.** Tag
-  expiry is campaign-wide and scope-driven: `ExpireBoundary` retires every scene-scoped tag in
-  the campaign when *any* scene ends, and `ExpireExchange` clears every exchange-scoped one
-  when *any* check resolves. Correct for the cast, who were in that scene; wrong for a room,
-  which was not party to a conversation two miles away — a `crowded` tavern would empty
-  because someone finished an argument in a cellar. Discipline at the call site cannot fix it,
-  because `NormalizeOp` overrides scope from the catalog, so the catalog is the fix:
-  `internal/rules/places/*.json` mirrors the trait split one for one, every entry is
-  `ScopeCampaign` (which `ExpiresAt` never clears), and `NormalizePlaceCondition` forces it
-  and refuses any slug the condition **or** trait catalogs know — a `wounded` tavern would
+- **A place's conditions are a THIRD catalog, and the scope split is what lets a roll change a
+  room.** Tag expiry is campaign-wide and scope-driven: `ExpireBoundary` retires every
+  scene-scoped tag in the campaign when *any* scene ends, and `ExpireExchange` clears every
+  exchange-scoped one when *any* check resolves. Correct for the cast, who were in that scene;
+  wrong for a room, which was not party to a conversation two miles away — a `crowded` tavern
+  would empty because someone finished an argument in a cellar. Discipline at the call site
+  cannot fix it, because `NormalizeOp` overrides scope from the catalog, so the catalog is the
+  fix: `internal/rules/places/*.json` mirrors the trait split one for one, and both entry
+  points refuse any slug the condition **or** trait catalogs know — a `wounded` tavern would
   carry an until-healed tag no healing path reaches. **There is no sixth scope**: five are
-  baked into a CHECK, `ValidScopes`, `ExpiresAt` and the sheet.
+  baked into a CHECK, `ValidScopes`, `ExpiresAt` and the sheet. What differs is WHO is asking.
+  `NormalizePlaceCondition` is the authored path: `ScopeCampaign`, which `ExpiresAt` never
+  clears, and free to coin a slug, because a person typing "flooded" into the Places tab has
+  decided something about their own world once, deliberately.
+  `NormalizePlaceConditionInPlay` is the referee's: **`ScopeScene`**, so the scene that tipped
+  a brazier over is the scene that puts it out, and an **invented slug is refused** — the
+  catalog's nine entries are the whole of what a roll may do to a room, because a coined slug
+  with a coined polarity is a model setting the difficulty of every roll made there. That
+  refusal cannot live in the grammar: its `slug` rule is one character class shared by every
+  op, so splitting it by owner would mean two. It is enforced in Go, with the prompt listing
+  the vocabulary as a request — the same shape as `dropRelief`.
+- **`owner: "scene"` now means the room, and for thirteen milestones it meant nothing.**
+  `rules.OwnerScene` has been in the rider vocabulary since M0 and the loremaster's grammar has
+  always been able to emit it, but `resolveOwner` returned the literal string `"scene"` — which
+  is not an id anything holds, so the tag was written onto an owner no read ever looked at. It
+  resolves to `Request.PlaceID` now, empty is rejected exactly as an absent target is, and the
+  referee's `owner` rule offers it alongside `actor` and `target`. Which catalog corrects an op
+  is decided **by its owner**, in `normalizeOps`, and that one branch is the whole of what keeps
+  the catalogs disjoint at this boundary. `dropRelief` had to learn the place catalog too: a
+  miss that puts the fire out or lights the dark cellar is the same defect one rung wider,
+  because a place condition sits on *every* roll made there. `consequencesOf` names the room so
+  the aftermath block can say what changed — the Narrator already has the place by name from
+  `PlaceBlock`, and a beat told "is now on fire" with nobody it is true of attaches the fire to
+  a person.
 - **A place reaches the dice as a RIDER, never as tags on a participant.** `rules.PlaceRiders`
   builds one always-true `WorldRule` per condition, id `place:<slug>`, appended after the
   authored riders in `resolveCheck`. Put on the actor, a room's conditions are *optional* —
@@ -278,9 +300,27 @@ end with a plot checker validating it against canon; and the world advances off-
   `rules.Request` from the first milestone and neither was ever set, so a stranger, a friend
   and someone who hates you rolled identically. They are treated differently on purpose:
   standing is AUTHORED, so its size is a deliberate statement and applies verbatim, while
-  disposition MOVES IN PLAY — the chronicler proposes a delta at every scene end — and a few
-  warm scenes becoming a permanent +3 on every roll would be an answer rather than a modifier.
-  `rules.Band3` is the fold, and it is deliberately dead between -1 and 1.
+  disposition MOVES IN PLAY and a few warm scenes becoming a permanent +3 on every roll would
+  be an answer rather than a modifier. `rules.Band3` is the fold, and it is deliberately dead
+  between -1 and 1.
+- **A roll moves how the target feels, and no model is asked about it.** For every milestone up
+  to this one the only thing that ever moved a disposition was the chronicler, at scene end —
+  so an NPC talked round in the second turn of a scene felt exactly the same in the twentieth,
+  and the modifier the player had just earned did not exist until the scene closed.
+  `rules.DispositionShift` decides it in Go from the kind and the band, two answers that already
+  exist by then: the referee classified the action and `Resolve` found the band, so this is
+  arithmetic rather than a judgement anybody needs a generation for, and it replays with the roll
+  that produced it. Three kinds speak, each for its own reason — `persuade` is the kind whose
+  subject IS how somebody feels (full +1, miss -1); `mend` is a favour, and only a clean success
+  counts, because charging for a failed attempt makes offering to help a risk nobody takes
+  twice; `attack` costs goodwill on EVERY band including a miss, since swinging at somebody is
+  the part they remember. One rung, where the chronicler is allowed two — the `objective_log`
+  asymmetry again, a nudge applied and a verdict proposed. Guarded on the **player** being the
+  actor, because the schema holds one feeling per NPC and it is their feeling about the player:
+  an NPC healing another NPC has no row this could be. The **reason is left alone deliberately**
+  — it is prose, `memory.dispositionLine` renders it into that character's own digest, and it
+  would have to be in the campaign's narrative language, which is not something Go writes
+  anywhere in this app.
 - **An NPC can be the one attempting something, and nothing could heal anybody until it was.**
   The reported symptom was a healer who never rolled: the player asked her to tend a wound, she
   answered in prose that she would, and `wounded` stayed on him for twenty-eight turns and two
@@ -490,6 +530,25 @@ end with a plot checker validating it against canon; and the world advances off-
   front of it — and the field is **absent from the grammar** when nobody may answer, because a
   question whose only correct answer is "nobody" is one a small model answers wrongly. The
   prompt spends most of its words arguing for silence for the same reason.
+- **A hard move may cost something, but only on a beat with no dice in it.** A turn without a
+  check could not change anything mechanically: the referee is the only thing that writes a
+  condition and the referee only runs on a check, so a conversation could run a dozen turns
+  while the world pressed in prose and the sheet never moved. `Move.Condition` (the catalog's
+  optional `condition`) is what a hard beat is finally allowed to cost, and every part of it is
+  narrow on purpose. Only a **hard** move may carry one, because a soft move that costs a tag is
+  not soft. Only a move whose gloss already names something mechanical carries one at all — two
+  of eleven, `separate-them` → `cornered` and `take-away-their-footing` → `exposed` — because a
+  generic "something is lost" has no slug that is honest for it. The slug is checked against the
+  **condition catalog at load** and `loadMoves` panics on an unknown one or a non-negative one,
+  alongside the existing hardness and voice panics: this file is embedded in the binary, so a
+  bad entry is a build mistake, and a silently dropped arm would be a beat that presses in prose
+  and quietly costs nothing. And it fires **only when `!rolled`** — on a check the referee has
+  already pre-committed a consequence for every band and `resolveCheck` has already applied it,
+  so charging again would make one missed roll cost twice for a reason nothing on screen
+  explains. `PatienceLimit` is what lets a hard move be chosen on a dice-less beat in the first
+  place, so the arm fires exactly when patience ran out. Applied AFTER the narration, because
+  the gloss is what drove the prose and putting the tag on first would only mean the aftermath
+  block claiming the dice decided something they had no part in.
 - **A move goes to whoever can enact it, and two of them need a mouth.** Once the Narrator
   stopped writing dialogue, `offer-a-deal-with-a-price` and `put-someone-in-a-spot` became
   unmakeable by it — an offer with a price is a sentence somebody says. `Move.Voiced` (the
@@ -532,6 +591,29 @@ end with a plot checker validating it against canon; and the world advances off-
   inspector passes an empty query and shows the unfiltered pool that narrowing draws from.
   `cast.digestHint` says that rather than claiming the text is exact. `CastMember.Tags` stays
   the WRITTEN set, because it feeds the sheet and a granted tag has no row to clear.
+- **The play rail shows the room and the wants, and both had to be added to `PlayView` first.**
+  It carried a bare `store.Place`, so the rail could name the room and not say what was true of
+  it — while those conditions were riding on every roll made there. `PlayView.Place` is the
+  assembled `PlaceEntry` now (conditions, ways out, `ParentName`), and `CastEntry` carries
+  `ShortTermGoal`, `NextStep` and `DispositionReason` — deliberately the same three fields
+  `memory.Pressures` hands the Narrator, on the reasoning that already made `Present` the
+  pressures' own approximation: a rail disagreeing with the prompt about what the world wants
+  from the player is worse than no rail. They cost nothing to carry, since `castOf` already read
+  `store.NPCState` for the disposition and threw the rest of the row away. A place condition is
+  rendered with its **scope** when it is not campaign-scoped, which is how an authored fact about
+  the room reads differently from one a roll just made.
+- **`PlayView.Review` is why the scene-end passes are visible from the play screen.** Everything
+  the chronicler and the plot checker produce lands in a tab the player is not looking at — the
+  proposals in the journal, the continuity notes in the world — so a scene that suggested three
+  places and a finished quest looked, from Play, exactly like one that suggested nothing.
+  `ReviewCounts` rides on the view rather than being fetched, because this screen already
+  refreshes on precisely the schedule those numbers change on: every turn, and at scene end,
+  where `EndScene` returns a `PlayView` of its own. `SceneReview.svelte` unfolds `Proposals.svelte`
+  **verbatim** and unfolds itself only on a scene end, never on an ordinary turn. Contradictions
+  are **counted and not ruled on there**: one cites a rule id and means nothing without the rule,
+  so a dismiss button with that rule off screen would be a control whose only use is clearing a
+  warning unread — it links to the World tab instead. `ProposalService.Count` was deleted; its
+  doc said it existed for this badge and nothing ever called it.
 - **The rail and the prompt must agree about who is in the room.** `presentIn` answers "who is
   here" once — whoever spoke in this scene, plus whoever its prose named — and both
   `memory.Pressures` and `PlayView.Cast` are built from it. They take different amounts:

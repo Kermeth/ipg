@@ -34,14 +34,6 @@ export function Accept($in: $models.AcceptProposal): $CancellablePromise<void> {
 }
 
 /**
- * Count is how many are waiting, for a badge. Its own method because the play screen wants the
- * number every turn and the payloads never.
- */
-export function Count(campaignID: string): $CancellablePromise<number> {
-    return $Call.ByID(2900670486, campaignID);
-}
-
-/**
  * Dismiss says no. The row is kept rather than deleted, so a model suggesting the same tavern
  * at every scene end is visibly doing that.
  */

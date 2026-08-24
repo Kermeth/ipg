@@ -46,14 +46,34 @@ type Move struct {
 	// Bands are the outcomes this move may follow: "miss", "partial", "full", or "none" for a
 	// turn with no dice in it.
 	Bands []string
+	// Condition is a mechanical arm: the condition slug this move puts on the player, empty
+	// for the moves that have none — which is most of them.
+	//
+	// It exists because a turn with no dice in it could not change anything. The referee is
+	// the only thing that writes a condition, the referee only runs on a check, and a
+	// conversation can run for a dozen turns while the world presses in prose and the sheet
+	// never moves. PatienceLimit already says three soft beats with no dice buy a hard one;
+	// this is what that hard beat is finally allowed to cost.
+	//
+	// Deliberately narrow, in three ways. Only a HARD move may carry one, because a soft move
+	// that costs a tag is not soft. Only a move whose gloss already names something mechanical
+	// carries one at all — two of eleven — because a generic "something is lost" has no slug
+	// that is honest for it. And it is applied ONLY on a beat with no roll behind it: on a
+	// miss the referee has already pre-committed and applied a cost, and charging again for
+	// the same beat would make a missed roll cost twice for reasons the player cannot see.
+	//
+	// The slug is the catalog's, checked at load, so the model chooses the move and never the
+	// consequence — the same split as AllowedMoves, one level down.
+	Condition string
 }
 
 type moveEntry struct {
-	Label    string   `json:"label"`
-	Gloss    string   `json:"gloss"`
-	Hardness string   `json:"hardness"`
-	Voice    string   `json:"voice"`
-	Bands    []string `json:"bands"`
+	Label     string   `json:"label"`
+	Gloss     string   `json:"gloss"`
+	Hardness  string   `json:"hardness"`
+	Voice     string   `json:"voice"`
+	Bands     []string `json:"bands"`
+	Condition string   `json:"condition,omitempty"`
 }
 
 var moveCatalog = loadMoves()
@@ -84,9 +104,27 @@ func loadMoves() map[string]Move {
 				panic(fmt.Sprintf("moves: %s lists band %q", slug, b))
 			}
 		}
+		// Panicking rather than dropping, like hardness and voice above: this file is embedded
+		// in the binary and a bad entry is a build-time mistake, whereas a silently dropped arm
+		// would be a beat that presses in prose and quietly costs nothing.
+		if e.Condition != "" {
+			if e.Hardness != "hard" {
+				panic(fmt.Sprintf("moves: %s is soft and carries a condition", slug))
+			}
+			c, known := rules.Canonical(e.Condition)
+			if !known {
+				panic(fmt.Sprintf("moves: %s names condition %q, which is not in the catalog", slug, e.Condition))
+			}
+			// A move that HELPED the player would be a strange kind of pressure, and the
+			// arithmetic would run the wrong way against the beat's own gloss.
+			if c.Polarity >= 0 {
+				panic(fmt.Sprintf("moves: %s names condition %q, which is not a cost", slug, e.Condition))
+			}
+		}
 		out[slug] = Move{
 			Slug: slug, Label: e.Label, Gloss: e.Gloss,
 			Hard: e.Hardness == "hard", Voiced: e.Voice == "person", Bands: e.Bands,
+			Condition: rules.NormalizeSlug(e.Condition),
 		}
 	}
 	return out
@@ -312,4 +350,18 @@ func localizedMove(slug, lang string) (Move, bool) {
 		}
 	}
 	return m, true
+}
+
+// MoveCondition is the condition a move puts on the player, empty for a move with no
+// mechanical arm and for a slug the catalog does not hold.
+//
+// A lookup rather than a field on beatPlan, matching MoveGloss and VoicedMove: the caller
+// stores a slug on the turn and asks the catalog what it means, so there is one authority on
+// what a move is and not a copy travelling beside it.
+func MoveCondition(slug string) string {
+	m, ok := moveCatalog[strings.TrimSpace(slug)]
+	if !ok {
+		return ""
+	}
+	return m.Condition
 }
