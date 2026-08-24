@@ -70,6 +70,10 @@ const (
 	// looks like a spinner that is stuck — the same argument that produced turn.stage at all.
 	StageSpeaking    = "speaking"
 	StageChronicling = "chronicling"
+	// StageSummarising is the rollup, which runs on one scene close in five. Its own stage
+	// rather than sharing the chronicler's: it is a second generation the player is waiting
+	// through, and a close that takes twice as long for no visible reason reads as a hang.
+	StageSummarising = "summarising"
 	StageOpening     = "opening"
 )
 
@@ -904,11 +908,12 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 		return turnContext{}, apperr.Wrap(apperr.CodeInternal, err)
 	}
 
-	// Scene summaries carry what happened before the verbatim window. Without them a long
-	// campaign forgets everything older than HistoryTurns.
-	summaries, _ := s.st.Summaries(ctx, campaignID, store.LevelScene, 6)
+	// What happened before the verbatim window, layered arcs → chapters → scenes so nothing is
+	// told twice. Without it a long campaign forgets everything older than HistoryTurns; with
+	// only the scene level, which is all there was before the pyramid, it forgot everything
+	// older than six scenes however long it ran.
 	var story []string
-	for _, sum := range summaries {
+	for _, sum := range s.storySoFar(ctx, campaignID) {
 		story = append(story, "- "+sum.Text)
 	}
 
@@ -950,6 +955,31 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 		Scene: scene, Campaign: c, PC: pc, Present: present, Place: place, Turns: history,
 	}, nil
 }
+
+// How many summaries make one of the next size up.
+//
+// The pyramid exists because a campaign had no memory of its own shape: the Narrator got the
+// last six SCENE summaries and nothing else, so scene thirty could not know what scene three
+// was about. store.LevelSession and store.LevelArc were declared in M0, accepted by the
+// store's validator, and written by nothing.
+//
+// Five and four, which is one fold per five scene closes and one per twenty. The numbers are a
+// budget as much as a shape: a fold is a generation on a close that already costs ~18s, so the
+// cost is one extra call on one close in five rather than on all of them. Small enough that a
+// campaign reaches its first fold in an evening; large enough that folding is never most of
+// what the pass is doing.
+const (
+	SessionEvery = 5
+	ArcEvery     = 4
+)
+
+// How much of each level reaches a prompt. Together these bound the story block: at most three
+// arcs, three chapters and six scenes, whatever the campaign's length.
+const (
+	ArcsShown    = 3
+	SessionShown = 3
+	ScenesShown  = 6
+)
 
 // RecentBeats is how far back the pacing rule looks.
 //
@@ -1374,6 +1404,23 @@ func (s *SessionService) EndScene(ctx context.Context, campaignID string) (Scene
 		report.ErrorCode = apperr.CodeNoModel
 	}
 
+	// Fold the record up a level when enough has accumulated. After the chronicle, because the
+	// scene that just closed is one of the parts being folded and its summary is written by the
+	// pass above; in its own queue slot, because a chronicle that failed must not stop a rollup
+	// that reads only what is already stored.
+	//
+	// Silent on failure, and it is the one best-effort step here that is allowed to be. A failed
+	// chronicle loses a scene permanently, which is why the player is told; a failed fold loses
+	// nothing — every summary it would have folded is still stored, still reaches the prompt,
+	// and still meets the threshold at the next close, so the pass retries itself.
+	if client := s.settings.koboldClient(); client != nil {
+		_ = s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
+			s.stage(campaignID, StageSummarising)
+			report.Recorded = append(report.Recorded, s.rollUp(runCtx, client, campaignID, c)...)
+			return nil
+		})
+	}
+
 	if _, err := s.st.ExpireBoundary(ctx, campaignID, rules.BoundaryScene, c.TurnCounter); err != nil {
 		return SceneReport{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
@@ -1465,9 +1512,13 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 		return apperr.Wrap(apperr.CodeInternal, err)
 	}
 
-	// Summaries arrive oldest first, so the last one is the scene that just closed — the only
-	// one the opening needs to follow on from directly.
-	summaries, _ := s.st.Summaries(ctx, campaignID, store.LevelScene, 6)
+	// Layered, like the Narrator's. Summaries arrive oldest first, so the last one is the scene
+	// that just closed — the only one the opening needs to follow on from directly.
+	//
+	// It is the last one whatever level it is: a close that also folded a chapter leaves that
+	// chapter newest, and following on from "the stretch amounted to" is still the right beat to
+	// open on, since it ends where the closed scene ended.
+	summaries := s.storySoFar(ctx, campaignID)
 	var story []string
 	last := ""
 	for i, sum := range summaries {

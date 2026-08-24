@@ -789,6 +789,27 @@ end with a plot checker validating it against canon; and the world advances off-
 - **Tags are the shared world state**, not decoration. Flat ±1, explicit lifetime scope, and a
   language-neutral `slug` that mechanics key on plus a localized `label` for display. Never
   match on `label`.
+- **Summaries fold into a pyramid, and the layering is a correctness rule rather than a
+  refinement.** `store.LevelSession` and `store.LevelArc` were declared in M0, accepted by the
+  store's validator, and written by nothing — a test asserted `LevelArc` came back empty. So the
+  whole of a campaign's memory behind `HistoryTurns` was the last six SCENE summaries, which is a
+  memory of six scenes however long it ran: scene thirty could not know what scene three was
+  about. `internal/agents/historian.go` folds `SessionEvery` (5) scenes into a chapter and
+  `ArcEvery` (4) chapters into an arc. Three things carry the design. **The turn range IS the
+  record of what was consumed** — `SummariesAfter` finds what is pending at a level by asking for
+  everything starting past the newest summary of the level above, so a fold is idempotent with no
+  `folded` column and the sentinel is **-1, not 0**, because turn zero is a real turn and `> 0`
+  would silently drop the first scene of every campaign. **`storySoFar` reads each level only
+  from where the level above stops**: handing the Narrator a chapter AND the five scene summaries
+  inside it says the same events twice at two levels of detail, which is worse than either alone,
+  because a model reading a compressed account beside its own source treats them as two separate
+  stretches of history. And the **cost is a budget**: a fold is a generation on a close that
+  already runs ~18s, so it fires on one close in five rather than on all of them, and 3+3+6
+  bounds the story block at up to eighty-one scenes' worth in about the tokens six used to take.
+  It is the **one best-effort step at scene end allowed to fail silently** — a failed chronicle
+  loses a scene permanently, which is why the player is told, but a failed fold loses nothing:
+  every summary is still stored, still reaches the prompt, and still meets the threshold at the
+  next close, so the pass retries itself.
 - **Canon is budgeted.** `CanonBudget` (600 tokens) caps the always-injected block. Entries
   that do not fit are **skipped, never truncated** — half a world rule reads as a
   contradiction of itself — and the authoring UI shows the overflow count, because canon the
@@ -877,7 +898,7 @@ payload type so `Events.On(...)` is typed on the JS side. Backend emits with `ap
 frontend subscribes via `Events.On` from `@wailsio/runtime`. Registered today: `narration.delta`
 (the token stream), `turn.state` (`TurnState` — the queue's state and **whose**), `turn.stage`
 (`TurnStage` — which part of the turn is running: routing, checking, directing, narrating,
-speaking, chronicling, opening), `turn.roll` (a `rules.Detail` as JSON, empty string for no roll) and
+speaking, chronicling, summarising, opening), `turn.roll` (a `rules.Detail` as JSON, empty string for no roll) and
 `turn.speaker` (the answering NPC's name, empty for the Narrator).
 
 The two campaign-scoped payloads are structs for one reason: **one queue set serves every
@@ -957,7 +978,7 @@ internal/portrait  image normalisation: decode, centre-crop, 256px, JPEG. Pure, 
 `main` opens the store and passes it to services; it owns closing it. Failure to open the
 database is fatal at startup by design — nothing in the app works without it.
 
-**Who is told what.** Fourteen agents share one model, and most defects in this app are an agent
+**Who is told what.** Fifteen agents share one model, and most defects in this app are an agent
 being told something it should not have been, or not told something it needed. Changing what an
 agent receives means changing this table.
 
@@ -968,6 +989,7 @@ agent receives means changing this table.
 | NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns, plus **the beat they are answering into** when the Narrator just wrote one (`Happening`, in the system prompt: the transcript is a strict alternation ending in the player's line, so a second assistant message would leave the request ending on an assistant turn) and **the Director's move as a gloss** when it was a voiced one (`Beat`) | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did |
 | Skill check | the PLAYER's name and tags **as slugs** under the handle `actor` — they are the default actor and now also a possible target — the others present as short handles (`t1`) with their tags, the condition vocabulary, and the room's conditions **as slugs**, labelled as already counted | store ids, personas, digests, any **trait** slug — see the catalog split — a place's NAME or description (a referee offered a building will target it), **the player's objectives** (a referee that knows the roll matters will decide it succeeds), and **canon** |
 | Chronicler | the scene's transcript, the cast's names **as a whitelist**, the places already known by name, and the open objectives as handles (`o1`) with their progress in words | anything else, **canon most of all**; every entity it names is checked against that list, and every handle against that list |
+| Historian | several summaries at one level, oldest first, plus the campaign's name, brief and the player's NAME | canon — a fold that could see the world's rules would tidy the account towards them, the chronicler's reason one level up; the transcript, the cast, and anything mechanical. It has no arrays and no entity list to validate against, because there is nowhere for a name it invents to land |
 | Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
 | Reader | one card rendered at `ReaderBudget`, the traits already held, the **trait** vocabulary | the condition vocabulary, which would invite a permanent `wounded` |
 | Cartographer | the map's freeform notes (capped at `store.MaxPlaceNotes`), the campaign name and brief, the places already on the map by name, and the PLACE condition catalog | the condition and trait catalogs — this is the third catalog precisely so a room cannot be `wounded`, carrying an until-healed tag no healing path reaches; and anything from play |
@@ -1102,7 +1124,9 @@ letting this become folklore.
   carries place, objectives, pressures and aftermath blocks. `mayVoice` is what rations it:
   never twice running.
 - A scene-end pass is **~18s** end to end for an eight-turn scene: chronicle, plot check, then
-  the Narrator's opening beat for the next scene. (~15s before the chronicler grew its three
+  the Narrator's opening beat for the next scene. **On one close in five it also folds**, which
+  is a further generation and its own `summarising` stage; on one in twenty it folds twice, when
+  a completed chapter finishes an arc in the same pass. Neither figure is measured yet. (~15s before the chronicler grew its three
   proposal arrays; `endscene_live_test.go` now times it and fails past 45s.) It runs on the same queue as turns, so it cannot
   overlap play, and every stage is best-effort: a scene must always be closable even with no
   model reachable.

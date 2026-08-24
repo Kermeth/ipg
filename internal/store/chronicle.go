@@ -266,6 +266,48 @@ func (s *Store) AddSummary(ctx context.Context, sum Summary) (Summary, error) {
 	return sum, nil
 }
 
+// SummariesAfter returns a campaign's summaries at one level covering turns after `turn`,
+// oldest first.
+//
+// This is what makes a rollup idempotent without a "folded" column: a session summary records
+// the turn range it covers, so the scene summaries still waiting to be folded are exactly the
+// ones starting past the newest session summary's CoversTo. Pass -1 for everything, since turn
+// zero is a real turn.
+//
+// It is also what stops the same events reaching a prompt twice, once folded and once raw —
+// the layered read hands over the arcs, then the sessions after the last arc, then the scenes
+// after the last session.
+func (s *Store) SummariesAfter(ctx context.Context, campaignID, level string, turn, limit int) ([]Summary, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, campaign_id, level, covers_from, covers_to, text
+		 FROM summaries WHERE campaign_id = ? AND level = ? AND covers_from > ?
+		 ORDER BY covers_from DESC LIMIT ?`, campaignID, level, turn, limit)
+	if err != nil {
+		return nil, fmt.Errorf("querying summaries after %d: %w", turn, err)
+	}
+	defer rows.Close()
+
+	out := []Summary{}
+	for rows.Next() {
+		var sum Summary
+		if err := rows.Scan(&sum.ID, &sum.CampaignID, &sum.Level, &sum.CoversFrom, &sum.CoversTo, &sum.Text); err != nil {
+			return nil, fmt.Errorf("scanning summary: %w", err)
+		}
+		out = append(out, sum)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Queried newest-first so LIMIT keeps the RECENT ones; reversed for chronological reading.
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
+}
+
 // Summaries returns a campaign's summaries at one level, oldest first.
 func (s *Store) Summaries(ctx context.Context, campaignID, level string, limit int) ([]Summary, error) {
 	if limit <= 0 {
