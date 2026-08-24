@@ -47,10 +47,14 @@
     leave(() => (campaignTab = tab));
   }
 
-  /** The header's two, which abandon the open campaign entirely. */
-  function goView(next: View) {
-    if (next === view) return;
-    leave(() => (view = next));
+  /**
+   * Settings is a detour, not a destination beside the campaign — the view switch below puts
+   * an open campaign ahead of `view === 'campaigns'`, so that value never meant "the list", it
+   * meant "not settings". As a pair it was a button that did nothing while a campaign was
+   * open and highlighted itself as the campaign list mid-scene. One button that toggles.
+   */
+  function toggleSettings() {
+    leave(() => (view = view === 'settings' ? 'campaigns' : 'settings'));
   }
 </script>
 
@@ -61,11 +65,8 @@
       <p>{t('app.tagline')}</p>
     </div>
     <nav>
-      <button class:active={view === 'campaigns'} onclick={() => goView('campaigns')}>
-        {t('nav.campaigns')}
-      </button>
-      <button class:active={view === 'settings'} onclick={() => goView('settings')}>
-        {t('nav.settings')}
+      <button class:active={view === 'settings'} onclick={toggleSettings}>
+        {view === 'settings' ? t('nav.leaveSettings') : t('nav.settings')}
       </button>
     </nav>
   </header>
