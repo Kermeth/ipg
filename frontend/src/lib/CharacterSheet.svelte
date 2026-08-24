@@ -31,10 +31,16 @@
   let notes = $state('');
   let notesDirty = $state(false);
 
-  // The player's long-term drive. Stored beside an NPC's goals — one home for "what this
-  // character is ultimately after" — but authored only here: play never writes it.
-  let longTermGoal = $state('');
-  let goalSavedAt = $state(0);
+  // What the cast is carrying, reported by Inventory so the folded section can show a count
+  // without this screen fetching the same list a second time.
+  let gearCount = $state(0);
+
+  // The description and the gear fold. They are hidden rather than unmounted: CharacterCard
+  // holds a draft seeded once with untrack and Inventory holds a fetched view and a
+  // half-filled add form, so unmounting one to collapse it would throw away work the author
+  // can see on screen.
+  let openDescription = $state(false);
+  let openGear = $state(false);
 
   $effect(() => {
     // Re-runs if the caller switches campaigns without unmounting.
@@ -46,7 +52,6 @@
         // card rendered before its notes arrived would show an empty notes box for good.
         const loadedCard = await CharacterService.Card(id, loaded.character.id);
         notes = await CharacterService.Notes(id, loaded.character.id);
-        longTermGoal = (await CharacterService.Goal(id, loaded.character.id)).longTermGoal;
         sheet = loaded;
         card = loadedCard;
         cardDirty = false;
@@ -62,6 +67,11 @@
   // what has happened to them.
   const traits = $derived((sheet?.tags ?? []).filter((tg) => tg.scope === Scope.ScopePermanent));
   const conditions = $derived((sheet?.tags ?? []).filter((tg) => tg.scope !== Scope.ScopePermanent));
+
+  // Card is exactly the eight description fields, so counting its own values needs no list of
+  // keys here that could fall out of step with the one the store holds.
+  const cardFields = $derived(Object.values(card ?? {}) as string[]);
+  const written = $derived(cardFields.filter((v) => (v ?? '').trim() !== '').length);
 
   async function save() {
     if (!sheet) return;
@@ -113,20 +123,6 @@
     }
   }
 
-  async function saveGoal() {
-    if (!sheet) return;
-    busy = true;
-    try {
-      await CharacterService.SetLongTermGoal(campaignId, sheet.character.id, longTermGoal);
-      goalSavedAt = Date.now();
-      errorCode = '';
-    } catch (e) {
-      errorCode = codeOf(e);
-    } finally {
-      busy = false;
-    }
-  }
-
   async function saveCard() {
     if (!sheet || !card) return;
     busy = true;
@@ -151,6 +147,16 @@
   }
 </script>
 
+<!-- One header for all four folded sections. The count sits in the header on purpose: a
+     folded section that does not say how much is inside it is a section nobody opens. -->
+{#snippet head(label: string, count: string, open: boolean, toggle: () => void)}
+  <button type="button" class="disclose" aria-expanded={open} onclick={toggle}>
+    <span class="caret" class:open>&#9656;</span>
+    <span class="section">{label}</span>
+    <span class="count">{count}</span>
+  </button>
+{/snippet}
+
 <section class="panel">
   <h2>{t('sheet.title')}</h2>
 
@@ -159,7 +165,10 @@
   {/if}
 
   {#if sheet}
-    <div class="card">
+    <!-- One panel for what a character IS: their face, their name, and the tags the engine
+         actually reads. Prose about them is a field of the description below, which is where
+         the notes compose into, and it folds away because nothing on it is mechanical. -->
+    <div class="card identity">
       <PortraitPicker
         characterId={sheet.character.id}
         name={sheet.character.name}
@@ -172,81 +181,20 @@
         }}
       />
 
-      <label class="field">
-        <span class="label">{t('sheet.name')}</span>
-        <input bind:value={sheet.character.name} />
-      </label>
-
-      <label class="field">
-        <span class="label">{t('sheet.persona')}</span>
-        <textarea bind:value={sheet.character.persona} rows="2"></textarea>
-      </label>
-
-      <label class="field">
-        <span class="label">{t('sheet.voice')}</span>
-        <input bind:value={sheet.character.voice} placeholder={t('sheet.voicePlaceholder')} />
-      </label>
-
-      <label class="field">
-        <span class="label">{t('sheet.longTermGoal')}</span>
-        <input bind:value={longTermGoal} placeholder={t('sheet.longTermGoalPlaceholder')} />
-        <span class="hint">{t('sheet.longTermGoalHint')}</span>
-      </label>
-
-      <div class="actions">
+      <div class="name-row">
+        <label class="field grow">
+          <span class="label">{t('sheet.name')}</span>
+          <input bind:value={sheet.character.name} />
+        </label>
         <button onclick={save} disabled={busy}>{t('sheet.save')}</button>
-        <button class="ghost" onclick={saveGoal} disabled={busy}>{t('card.save')}</button>
-        {#if savedAt || goalSavedAt}<span class="saved">{t('sheet.saved')}</span>{/if}
+        {#if savedAt}<span class="saved">{t('sheet.saved')}</span>{/if}
       </div>
-    </div>
 
-    {#if card}
-      <!-- Keyed on the character, so switching campaigns without unmounting reseeds the
-           editor: CharacterCard seeds its local draft once, with untrack. -->
-      {#key sheet.character.id}
-      <div class="card">
-        <CharacterCard
-          {campaignId}
-          characterId={sheet.character.id}
-          name={sheet.character.name}
-          {card}
-          {notes}
-          kind="pc"
-          disabled={busy}
-          onchange={(next) => {
-            card = next;
-            cardDirty = true;
-          }}
-          onnotes={(next) => {
-            notes = next;
-            notesDirty = true;
-          }}
-          onmeta={(patch) => {
-            // The sheet owns the name and the summary; a player character has no disposition
-            // toward themselves, so that half of the patch is simply not theirs to apply.
-            if (!sheet) return;
-            const character = { ...sheet.character };
-            if (patch.name) character.name = patch.name;
-            if (patch.persona) character.persona = patch.persona;
-            if (patch.voice) character.voice = patch.voice;
-            sheet = { ...sheet, character };
-          }}
-          onaccepted={(result) => {
-            sheet = { ...sheet!, tags: result.tags ?? [] };
-            longTermGoal = result.state.longTermGoal;
-          }}
-        />
-        <div class="actions">
-          <button onclick={saveCard} disabled={busy || (!cardDirty && !notesDirty)}>
-            {t('card.save')}
-          </button>
-          {#if cardSavedAt && !cardDirty && !notesDirty}<span class="saved">{t('card.saved')}</span>{/if}
-        </div>
-      </div>
-      {/key}
-    {/if}
+      <!-- Tags are what a character IS, so they sit at the top level rather than behind a
+           fold. Neither carries a count in its heading, unlike the two folded sections
+           below: a count answers "is there anything in there", and the list is right here. -->
+      <hr />
 
-    <div class="card">
       <h3>{t('sheet.traits')}</h3>
       <p class="hint">{t('sheet.traitsHint')}</p>
 
@@ -273,18 +221,15 @@
         </select>
         <button type="submit" disabled={busy || !newTrait.trim()}>{t('sheet.addTrait')}</button>
       </form>
-    </div>
 
-    <!-- Gear sits between what a character IS and what has happened to them, which is where
-         it belongs: an item's mechanical arm is derived at read time, so what it grants is
-         shown against the thing rather than in a conditions list with a clear button that
-         could not work. -->
-    <Inventory {campaignId} ownerId={sheet.character.id} />
+      <hr />
 
-    {#if conditions.length > 0}
-      <div class="card">
-        <h3>{t('sheet.conditions')}</h3>
-        <p class="hint">{t('sheet.conditionsHint')}</p>
+      <h3>{t('sheet.conditions')}</h3>
+      <p class="hint">{t('sheet.conditionsHint')}</p>
+
+      {#if conditions.length === 0}
+        <p class="empty">{t('sheet.noConditions')}</p>
+      {:else}
         <ul class="tags">
           {#each conditions as tag (tag.slug)}
             <li class:positive={tag.polarity > 0} class:negative={tag.polarity < 0}>
@@ -297,8 +242,79 @@
             </li>
           {/each}
         </ul>
+      {/if}
+    </div>
+
+    {#if card}
+      <!-- Keyed on the character, so switching campaigns without unmounting reseeds the
+           editor: CharacterCard seeds its local draft once, with untrack. -->
+      {#key sheet.character.id}
+      <div class="card">
+        {@render head(t('card.title'), t('sheet.ofCount', { n: written, m: cardFields.length }),
+                      openDescription, () => (openDescription = !openDescription))}
+
+        <div class="body" class:folded={!openDescription}>
+          <CharacterCard
+            heading={false}
+            {campaignId}
+            characterId={sheet.character.id}
+            name={sheet.character.name}
+            {card}
+            {notes}
+            kind="pc"
+            disabled={busy}
+            onchange={(next) => {
+              card = next;
+              cardDirty = true;
+            }}
+            onnotes={(next) => {
+              notes = next;
+              notesDirty = true;
+            }}
+            onmeta={(patch) => {
+              // This is the only path that writes persona and voice: there is no input for
+              // either, so they arrive by accepting a composition and are persisted by Save
+              // above. A player character has no disposition toward themselves, so that half
+              // of the patch is simply not theirs to apply.
+              if (!sheet) return;
+              const character = { ...sheet.character };
+              if (patch.name) character.name = patch.name;
+              if (patch.persona) character.persona = patch.persona;
+              if (patch.voice) character.voice = patch.voice;
+              sheet = { ...sheet, character };
+            }}
+            onaccepted={(result) => {
+              sheet = { ...sheet!, tags: result.tags ?? [] };
+            }}
+          />
+          <div class="actions">
+            <button onclick={saveCard} disabled={busy || (!cardDirty && !notesDirty)}>
+              {t('card.save')}
+            </button>
+            {#if cardSavedAt && !cardDirty && !notesDirty}<span class="saved">{t('card.saved')}</span>{/if}
+          </div>
+        </div>
       </div>
+      {/key}
     {/if}
+
+    <!-- Gear is its own section rather than more tags in the panel above: an item's
+         mechanical arm is derived at read time, so what it grants is shown against the thing
+         that grants it rather than in a conditions list with a clear button that could not
+         work. -->
+    <div class="card">
+      {@render head(t('items.title'), String(gearCount), openGear, () => (openGear = !openGear))}
+
+      <div class="body" class:folded={!openGear}>
+        <Inventory
+          {campaignId}
+          ownerId={sheet.character.id}
+          heading={false}
+          oncount={(n) => (gearCount = n)}
+        />
+      </div>
+    </div>
+
   {/if}
 </section>
 
@@ -313,6 +329,10 @@
   h2 { margin: 0; font-size: 1.4rem; font-weight: 700; }
   h3 { margin: 0; font-size: 1rem; font-weight: 600; }
 
+  /* Divides the one panel into what this character is called, what they are, and what has
+     happened to them, without splitting it into three cards again. */
+  hr { inline-size: 100%; border: 0; border-block-start: 1px solid var(--border); margin: 0; }
+
   .card {
     display: flex;
     flex-direction: column;
@@ -323,8 +343,7 @@
     background: var(--bg-raised);
   }
 
-
-  input, textarea, select {
+  input, select {
     inline-size: 100%;
     padding-block: 0.5rem;
     padding-inline: 0.7rem;
@@ -337,6 +356,38 @@
   }
 
   .actions { display: flex; align-items: center; gap: 0.7rem; }
+
+  .identity { gap: 1rem; }
+  .name-row { display: flex; align-items: flex-end; gap: 0.7rem; }
+  .field.grow { flex: 1; min-inline-size: 0; }
+
+  /* Folded rather than unmounted: the description editor holds a draft and the gear panel
+     holds a half-filled add form, and collapsing a section must not discard either. */
+  .body { display: flex; flex-direction: column; gap: 0.85rem; }
+  .body.folded { display: none; }
+
+  .disclose {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .caret { display: inline-block; font-size: 0.7rem; transition: transform 120ms ease; }
+  .caret.open { transform: rotate(90deg); }
+  .section { font-size: 1rem; font-weight: 600; }
+  .count {
+    margin-inline-start: auto;
+    font-size: 0.8rem;
+    color: var(--fg-faint);
+    font-variant-numeric: tabular-nums;
+  }
   .saved { font-size: 0.85rem; color: var(--ok); }
 
   button {
@@ -352,12 +403,6 @@
   }
 
   button:disabled { opacity: 0.55; cursor: default; }
-
-  button.ghost {
-    background: transparent;
-    border-color: var(--border);
-    color: var(--fg);
-  }
 
   .tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.45rem; }
 

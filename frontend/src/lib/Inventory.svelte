@@ -8,13 +8,20 @@
   let {
     campaignId,
     ownerId,
+    heading = true,
     onChange = undefined,
+    oncount = undefined,
   }: {
     campaignId: string;
     ownerId: string;
+    /** False where the caller already titles the section this sits in, as the sheet does. */
+    heading?: boolean;
     // The sheet's tag lists do not change when gear does — a granted tag is derived and is
     // shown here rather than there — but the caller may still want to know.
     onChange?: (() => void) | undefined;
+    // How many things are carried, reported after every load so a caller that folds this
+    // panel away can say so in its header without fetching the same list again.
+    oncount?: ((n: number) => void) | undefined;
   } = $props();
 
   let view = $state<InventoryView | null>(null);
@@ -48,6 +55,7 @@
     if (!o) return;
     try {
       view = await ItemService.Inventory(c, o);
+      oncount?.((view.items ?? []).length);
       errorCode = '';
     } catch (e) {
       errorCode = codeOf(e);
@@ -136,7 +144,9 @@
 </script>
 
 <div class="card">
-  <h3>{t('items.title')}</h3>
+  {#if heading}
+    <h3>{t('items.title')}</h3>
+  {/if}
   <p class="hint">{t('items.hint')}</p>
 
   {#if errorCode}

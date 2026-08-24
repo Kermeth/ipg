@@ -33,6 +33,7 @@
     card,
     notes = '',
     kind = 'npc',
+    heading = true,
     disabled = false,
     onchange,
     onnotes,
@@ -49,6 +50,8 @@
     notes?: string;
     /** A player character is never given their own secrets in the Narrator's prompt. */
     kind?: string;
+    /** False where the caller already titles the section this sits in, as the sheet does. */
+    heading?: boolean;
     disabled?: boolean;
     onchange: (card: Card) => void;
     onnotes?: (notes: string) => void;
@@ -274,9 +277,11 @@
 </script>
 
 <div class="card-fields">
-  <div class="head">
-    <span class="label">{t('card.title')}</span>
-  </div>
+  {#if heading}
+    <div class="head">
+      <span class="label">{t('card.title')}</span>
+    </div>
+  {/if}
   <span class="hint">{t('card.hint')}</span>
 
   <div class="notes">

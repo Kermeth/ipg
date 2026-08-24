@@ -292,8 +292,12 @@ func (s *CharacterService) Compose(ctx context.Context, in ComposeInput) (Compos
 	if err != nil {
 		return Composition{}, codedStorageErr(err)
 	}
+	// The row is kept rather than discarded: persona and voice are proposed as fields, and a
+	// proposal with nothing on the left of the arrow cannot be reviewed as a replacement.
+	var held store.Character
 	if in.CharacterID != "" {
-		if _, err := s.owned(ctx, in.CampaignID, in.CharacterID); err != nil {
+		held, err = s.owned(ctx, in.CampaignID, in.CharacterID)
+		if err != nil {
 			return Composition{}, err
 		}
 	}
@@ -377,8 +381,8 @@ func (s *CharacterService) Compose(ctx context.Context, in ComposeInput) (Compos
 		})
 	}
 	add("name", in.Name, composed.Name)
-	add("persona", "", composed.Persona)
-	add("voice", "", composed.Voice)
+	add("persona", held.Persona, composed.Persona)
+	add("voice", held.Voice, composed.Voice)
 	current := (&in.Card).Fields()
 	for i, f := range (&composed).CardFields() {
 		add(composeFieldKeys[i], *current[i], *f)
