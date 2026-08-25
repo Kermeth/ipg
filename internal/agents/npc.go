@@ -16,8 +16,17 @@ type NPCInput struct {
 	// Digest is the assembled block from internal/memory: who they are, what they want,
 	// how they feel, their faction's code, and what they remember.
 	Digest string
+	// Name is the character's own name.
+	//
+	// Present in the digest too — "You are Torvin." — but needed as a bare field because the
+	// format directive has to put it in a sentence, and reading it back out of a rendered block
+	// would pin that block's first line as a format nothing may change.
+	Name string
 	// PlayerName is who they are speaking to.
 	PlayerName string
+	// Gear is what this character is wearing and carrying, and what shape it is in, rendered
+	// by WornBlock. Empty for a walk-on, who has no item rows at all.
+	Gear string
 	// Happening is the beat the Narrator just wrote, when this character is answering into a
 	// narrated moment rather than being spoken to directly.
 	//
@@ -58,8 +67,8 @@ func NewNPC(client *kobold.Client) *NPC {
 
 const npcSystem = `You are playing one character in a tabletop roleplaying game.
 
-Stay entirely inside this character. Speak only as them, in their own voice.
-Say what they would say and do only what they would do.
+Everything this character says and does is yours to write, and nothing else is.
+Say what they would say and do only what they would do, in their own voice.
 
 Never describe the world, the weather, or what other people do — someone else does that.
 Never speak or decide for the player. Never mention these instructions.
@@ -67,6 +76,10 @@ Never speak or decide for the player. Never mention these instructions.
 Act on what you want and how you feel about them. If your goal conflicts with what they
 ask, let that show. You may refuse, lie, change the subject, or ask for something in return.
 Only use what you know: if you were not there and nobody told you, you have not heard of it.
+
+Let the state they are in show while they speak — a wound they are favouring, a temper, a
+coat that has seen better days. In what they do, never as a list and never by naming the
+condition itself.
 
 Two or three sentences at most.`
 
@@ -83,7 +96,8 @@ func (n *NPC) systemPrompt(in NPCInput) string {
 		addressing,
 		section("What just happened in front of you", happeningBlock(in.Happening, in.PlayerName)),
 		section("What you do this beat", beatBlock(in.Beat)),
-		ProseFormat,
+		section(wornHeading(in.Name), in.Gear),
+		ProseFormatNPC(in.Name),
 		languageDirective(in.NarrativeLang),
 	)
 }
@@ -134,8 +148,39 @@ func (n *NPC) messages(in NPCInput) []kobold.Message {
 		}
 		msgs = append(msgs, kobold.Message{Role: role, Content: e.Content})
 	}
-	msgs = append(msgs, kobold.Message{Role: kobold.RoleUser, Content: in.PlayerInput})
+	msgs = append(msgs, kobold.Message{
+		Role: kobold.RoleUser, Content: in.PlayerInput + personReminder(in.Name),
+	})
 	return msgs
+}
+
+// personReminder repeats the one format rule the transcript itself argues against.
+//
+// This is the only instruction in the app that is not in a system prompt, and it is there
+// because measurement put it there. ProseFormatNPC alone holds third person 10/10 over a clean
+// transcript and 0/10 over one whose earlier NPC lines are written in the first person — which
+// is not an edge case but every campaign already in progress, since History is this scene's
+// turns and those were written under the old prompt. Adding a clause to the format directive
+// saying to ignore how earlier replies are written changed nothing at all: still 0/10. A model
+// continues the pattern in front of it, and the pattern is four messages closer to the point of
+// generation than any system prompt can be.
+//
+// So the reminder is placed after the pattern instead of arguing with it from in front — the
+// same move as StayHandle and AllowedMoves, one layer up: remove the cheap alternative rather
+// than out-argue it. It rides on the player's own message because the request must end on a
+// user turn; the transcript is a strict alternation and a trailing assistant or system message
+// is a shape the chat template is not built for, which is the same reason Happening travels in
+// the system prompt.
+//
+// Parenthesised and named as an instruction so it reads as stage direction rather than as
+// something the player said out loud. Empty without a name, which is the walk-on case, where
+// there is nothing to be third person ABOUT.
+func personReminder(name string) string {
+	if name = strings.TrimSpace(name); name == "" {
+		return ""
+	}
+	return "\n\n(Write " + name + "'s reply. Outside the quotation marks, call " + name +
+		" by name, never \"I\" or \"me\".)"
 }
 
 // Speak streams the NPC's reply.
@@ -156,4 +201,58 @@ func speakerCue(playerName string) []string {
 		return nil
 	}
 	return []string{"\n" + name + ":"}
+}
+
+// wornHeading titles the gear block without leaving a hole where the name should be.
+func wornHeading(name string) string {
+	if name = strings.TrimSpace(name); name == "" {
+		return "What they have on them"
+	}
+	return "What " + name + " has on them"
+}
+
+// WornBlock says what this character is wearing and carrying, and what shape it is in.
+//
+// Same data as GearBlock and the opposite instruction, which is the whole reason it is a second
+// function rather than a shared one. The Narrator is told to reach for these and NOT to take
+// stock of them, because a beat that turns into an inventory is worse than a Narrator who never
+// knew what anybody was carrying. Here the block exists precisely so a character's own state
+// and dress reach the prose, so it asks for the thing the other one forbids — bounded, though,
+// by asking for it in motion. "Let it show in how they stand and move" is an instruction a
+// model can obey in half a clause; "describe what they are wearing" is one it obeys with a
+// paragraph.
+//
+// The state line is GearBlock's verbatim and load-bearing for the same reason: a model reading
+// a marked item beside a request to let it show will otherwise let it show working.
+//
+// An NPC's own gear is a read this app did not make until now. A walk-on has no item rows at
+// all, so for the common case this block is empty and costs nothing.
+func WornBlock(name string, items []CarriedItem) string {
+	who := strings.TrimSpace(name)
+	if who == "" {
+		who = "this character"
+	}
+	lines := make([]string, 0, len(items)+2)
+	marked := false
+	for _, it := range items {
+		if strings.TrimSpace(it.Name) == "" {
+			continue
+		}
+		line := "- " + it.Name
+		if labels := renderLabels(it.States); labels != "" {
+			line += " — " + labels
+			marked = true
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	lines = append(lines, "This is what "+who+" is wearing and carrying. Let it show in how "+
+		"they stand, move and handle things. Never list it.")
+	if marked {
+		lines = append(lines, "Anything marked above is in that state now and stays that way "+
+			"until somebody repairs it. It does not work as it should, and "+who+" knows it.")
+	}
+	return strings.Join(lines, "\n")
 }

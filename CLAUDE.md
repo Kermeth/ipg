@@ -398,8 +398,11 @@ end with a plot checker validating it against canon; and the world advances off-
   anyway. Entities are now offered as `Name (id: t1)` and `resolveTarget` maps the answer
   back; a target matching nobody present resolves to none rather than to a ghost.
 - **The transcript is written in the *actions* / "dialogue" convention, and parsing it is
-  best-effort by design.** `agents.ProseFormat` puts the directive in the Narrator, NPC and
-  opening prompts; `frontend/src/lib/prose.ts` splits a line into action / speech / plain runs
+  best-effort by design.** The directive comes in three variants, one per audience:
+  `agents.ProseFormat` for the scene opening, `ProseFormatNarration` for the Narrator, who may
+  not speak for anyone, and `ProseFormatNPC(name)` for a character speaking as themselves, where
+  the person splits at the quotation mark — third person and named outside it, their own voice
+  inside. `frontend/src/lib/prose.ts` splits a line into action / speech / plain runs
   that a palette colours. The parser is **lossless or nothing**: an unclosed marker, a nested
   one, a model that ignores the format, and every turn recorded before the convention existed
   all fall back to `plain`, which is an ordinary reading colour rather than an error. Nothing
@@ -544,8 +547,14 @@ end with a plot checker validating it against canon; and the world advances off-
   other, and a field that does not fit is skipped while the scan continues — canon's rule and
   canon's reason: half a description of a person is a mis-description of them. The field ORDER
   is a parameter, because the priority genuinely inverts: appearance leads for the Narrator,
-  who describes people, and comes last for an NPC, who has no use for a description of their
-  own face. **Secrets, voice and speech never reach the Narrator** — a secret in its window is
+  who describes people. It sat LAST for an NPC for twelve milestones, on the reasoning that a
+  character has no use for a description of their own face — sound while the unspoken half of
+  their line was written in the first person, and false the moment `ProseFormatNPC` moved that
+  half into the third person and named them in it. A sentence written from outside has to
+  describe somebody, so appearance is now second, behind manner: at the bottom of a 220-token
+  sub-budget it is the field most likely to be the one that does not fit, and a character whose
+  scar moves between turns is worse than one who is never described.
+  **Secrets, voice and speech never reach the Narrator** — a secret in its window is
   in its prose within a few turns, and speech samples are the tool for breaking "never speak
   for the player".
 - **A rich player card makes the Narrator perform.** Measured over five turns: with only a name
@@ -698,6 +707,41 @@ end with a plot checker validating it against canon; and the world advances off-
   examples are people again, kept inside castRule by being about STATE rather than choice —
   where somebody stands, what they are watching, what they have not let go of. 0/5, 0/5, 3/5
   became 5/5, 4/5, 5/5, with no dialogue returning.
+- **An NPC is written in the third person and by NAME, and the instruction that achieves it is
+  the only one in the app outside a system prompt.** `ProseFormatNPC` splits the person at the
+  quotation mark — outside it the character is named and described from outside like anybody
+  else in the story, inside it they speak in their own voice, because that is what speech is.
+  The **scope clause is the load-bearing half**: third-person prose is the NARRATOR's voice, so
+  an agent handed it reaches for the room and everybody in it, which `npcSystem` forbids in
+  general terms several paragraphs above where the format is defined. Naming the room, the
+  weather and everybody else as forbidden *inside the format block* puts the prohibition beside
+  the example that would otherwise invite breaking it. Measured over 30 beats per arm on a 26B
+  Q4, the control did not move at all — third person did not turn the cast into Narrators — and
+  what the directive actually buys is **identity rather than person**: left alone the model
+  wrote the first person in only 3 of 30 runs and the NAME in 0 of 30, so the defect was an
+  unnamed "he" beside an unnamed "you" in a room with two people in it.
+  **`personReminder` is the part that is not guessable.** The directive alone holds 10/10 over a
+  clean transcript and **0/10** over one whose earlier NPC lines are written the old way — which
+  is not an edge case but every campaign already in progress, since `History` is this scene's
+  turns. Adding a clause telling the model to ignore how earlier replies are written changed
+  **nothing**: still 0/10. A model continues the pattern in front of it, and that pattern sits
+  four messages closer to the point of generation than any system prompt can. So the rule is
+  repeated *after* the transcript, riding on the last user message — 10/10, with the
+  parenthetical appearing in **0 of 60** generated lines. It is `StayHandle`'s finding one layer
+  up: **remove the cheap alternative rather than argue with it in words**, and when the cheap
+  alternative is a pattern rather than a grammar rule, "removing" it means speaking last. It
+  rides on the player's message rather than a trailing system one because the request must end
+  on a user turn — the same constraint that puts `Happening` in the system prompt.
+- **A character may describe their own state and dress, and `WornBlock` is `GearBlock` with the
+  opposite instruction.** Same data, same two reads against a different owner, and they are two
+  functions because the one line that differs is the whole point: the Narrator is told to reach
+  for these and **not to take stock of them**, since a beat that becomes an inventory is worse
+  than a Narrator who never knew what anybody carried, while a character is told to **let it
+  show in how they stand and move**. Bounding it to motion is what keeps the second from
+  becoming the first — a model obeys "let it show" in half a clause and "describe what they are
+  wearing" with a paragraph. The state line is `GearBlock`'s verbatim, for its reason: a marked
+  thing beside a request to let it show otherwise gets shown working. Most calls find nothing,
+  a walk-on having no item rows at all.
 - **Go decides whether anyone may answer; the Director decides who.** A spontaneous line is a
   second ~5s generation on a sequential server, so how OFTEN one may happen is a budget, not a
   judgement about a sentence — the same split as `AllowedMoves`. `mayVoice` allows one only
@@ -1226,7 +1270,7 @@ agent receives means changing this table.
 |---|---|---|
 | Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns, **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), **what the player is working on** (open objectives, progress as words, `agents.ObjectiveBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`), **what they have to hand** (item names and their states, `agents.GearBlock`, beside the tags), the roll's **verdict in words** and who it was aimed at (`agents.OutcomeBlock`) AND **what that roll changed** (`agents.AftermathBlock`) — those two last, in that order | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit. It also may not WRITE any of them: no dialogue for anyone ever, and no deciding what a named character **wants, feels or sets out to do** — see `castRule`. It MAY write how somebody answers what just happened, in deeds; that half opened up when fights stopped supplying enemy actions |
 | Opening | the same, plus the closed scene's summary and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room. It gets the **gear block** too, for the reason it gets everyone's tags: the transcript has just been cleared, so nothing else here remembers the mail was split | the same three — but it KEEPS the licence to write other people's dialogue (`othersMaySpeak`), being the one prose beat with no responder behind it |
-| NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns, plus **the beat they are answering into** when the Narrator just wrote one (`Happening`, in the system prompt: the transcript is a strict alternation ending in the player's line, so a second assistant message would leave the request ending on an assistant turn) and **the Director's move as a gloss** when it was a voiced one (`Beat`) | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did |
+| NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns, plus **the beat they are answering into** when the Narrator just wrote one (`Happening`, in the system prompt: the transcript is a strict alternation ending in the player's line, so a second assistant message would leave the request ending on an assistant turn) and **the Director's move as a gloss** when it was a voiced one (`Beat`), plus **what they are wearing and carrying** with its states (`agents.WornBlock`) — the same data the Narrator's `GearBlock` carries under the opposite instruction, since this block exists so a character's own dress and state reach the prose | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did. It also may not narrate: `ProseFormatNPC` confines the asterisks to this one person, never the room, the weather or anybody else |
 | Skill check | the PLAYER's name and tags **as slugs** under the handle `actor` — they are the default actor and now also a possible target — the others present as short handles (`t1`) with their tags, the condition vocabulary, the room's conditions **as slugs**, labelled as already counted, and **the player's things as handles** (`i1`, at most `MaxItemHandles`, equipped first) with the item vocabulary | store ids, personas, digests, any **trait** slug — see the catalog split — a place's NAME or description (a referee offered a building will target it), **anyone else's gear** (walk-ons have no item rows, and a wider list means breaking the wrong person's sword), **the player's objectives** (a referee that knows the roll matters will decide it succeeds), and **canon** |
 | Chronicler | the scene's transcript, the cast's names **as a whitelist**, the places already known by name, and the open objectives as handles (`o1`) with their progress in words | anything else, **canon most of all**; every entity it names is checked against that list, and every handle against that list |
 | Historian | several summaries at one level, oldest first, plus the campaign's name, brief and the player's NAME | canon — a fold that could see the world's rules would tidy the account towards them, the chronicler's reason one level up; the transcript, the cast, and anything mechanical. It has no arrays and no entity list to validate against, because there is nowhere for a name it invents to land |

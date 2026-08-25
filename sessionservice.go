@@ -2604,6 +2604,24 @@ func (s *SessionService) gearBlock(ctx context.Context, campaignID string, pc st
 	return agents.GearBlock(pc.Name, carried)
 }
 
+// wornBlock renders what an NPC is wearing and carrying, for their own prompt.
+//
+// The player's gearBlock is the same two reads against a different owner, and the two are kept
+// apart only by which framing they end in — see agents.WornBlock, which asks for the thing
+// agents.GearBlock forbids.
+//
+// Most calls find nothing. A walk-on is created with no item rows and stays that way unless
+// somebody edits it, so this is two cheap queries that usually return empty against a ~4s
+// generation, and it costs a turn nothing when the cast has no gear authored.
+func (s *SessionService) wornBlock(ctx context.Context, campaignID string, npc store.Character) string {
+	items, states := s.carriedBy(ctx, campaignID, npc.ID, agents.MaxGearShown)
+	carried := make([]agents.CarriedItem, 0, len(items))
+	for _, it := range items {
+		carried = append(carried, agents.CarriedItem{Name: it.Name, States: states[it.ID]})
+	}
+	return agents.WornBlock(npc.Name, carried)
+}
+
 // carriedBy picks the things worth telling an agent about, with their states.
 //
 // Equipped first, then the rest, capped by the caller — what is in somebody's hands is both
@@ -2911,7 +2929,9 @@ func (s *SessionService) npcInput(
 		NarrativeLang: c.NarrativeLang,
 		Canon:         narratorIn.Canon,
 		Digest:        digest.Text,
+		Name:          npc.Name,
 		PlayerName:    pc.Name,
+		Gear:          s.wornBlock(ctx, campaignID, npc),
 		History:       narratorIn.History,
 		PlayerInput:   input,
 	}, nil

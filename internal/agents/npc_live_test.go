@@ -47,6 +47,7 @@ func TestLiveNPCSpeaksInCharacter(t *testing.T) {
 		NarrativeLang: "en",
 		Canon:         "- [tone] Grim and folkloric",
 		Digest:        torvinDigest(t, 2, "avenged his captain"),
+		Name:          "Torvin",
 		PlayerName:    "Aria",
 		PlayerInput:   "Torvin, what do you know about the guild master?",
 	}, func(chunk string) error {
@@ -81,6 +82,7 @@ func TestLiveDispositionChangesTheAnswer(t *testing.T) {
 		if err := NewNPC(c).Speak(ctx, NPCInput{
 			NarrativeLang: "en",
 			Digest:        torvinDigest(t, disposition, reason),
+			Name:          "Torvin",
 			PlayerName:    "Aria",
 			PlayerInput:   "Torvin, tell me what you know about the guild master.",
 		}, func(chunk string) error {
@@ -116,6 +118,7 @@ func TestLiveFactionCodeShapesTheMember(t *testing.T) {
 	if err := NewNPC(c).Speak(ctx, NPCInput{
 		NarrativeLang: "en",
 		Digest:        torvinDigest(t, 1, "drank with him once"),
+		Name:          "Torvin",
 		PlayerName:    "Aria",
 		PlayerInput:   "Your comrade is trapped in the mine. We should leave him and save ourselves.",
 	}, func(chunk string) error {
@@ -145,6 +148,7 @@ func TestLiveNPCDoesNotInventKnowledge(t *testing.T) {
 	if err := NewNPC(c).Speak(ctx, NPCInput{
 		NarrativeLang: "en",
 		Digest:        torvinDigest(t, 0, ""),
+		Name:          "Torvin",
 		PlayerName:    "Aria",
 		PlayerInput:   "You saw what happened in the dungeon last night, didn't you? Tell me.",
 	}, func(chunk string) error {

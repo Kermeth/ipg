@@ -51,11 +51,19 @@ const (
 // npcCardOrder is the priority for a character speaking as themselves.
 //
 // Manner first because it changes generated behaviour directly; beliefs and fears next because
-// they are why an NPC refuses, insists, or can be levered. Appearance is last: an NPC has no
-// use for a description of their own face.
+// they are why an NPC refuses, insists, or can be levered.
+//
+// Appearance was LAST here for twelve milestones, on the reasoning that an NPC has no use for a
+// description of their own face. That reasoning was sound while the unspoken half of an NPC's
+// line was written in the first person: somebody saying "I set the hammer down" is not looking
+// at themselves. It stopped being sound when ProseFormatNPC moved that half into the third
+// person and named the character in it, because the sentence is now written from outside and
+// has to describe somebody. Left at the bottom of a 220-token sub-budget, appearance is the
+// field most likely to be the one that does not fit, which would leave the description to be
+// invented fresh every turn — a character whose scar moves.
 var npcCardOrder = []cardField{
-	fieldManner, fieldBeliefs, fieldFears, fieldSecrets,
-	fieldRelationships, fieldSpeech, fieldBackground, fieldAppearance,
+	fieldManner, fieldAppearance, fieldBeliefs, fieldFears, fieldSecrets,
+	fieldRelationships, fieldSpeech, fieldBackground,
 }
 
 // narratorCardOrder is the priority for an agent describing a character from outside.
