@@ -329,7 +329,7 @@
   "infer.acceptNothing": "Nada seleccionado",
   "infer.discard": "Descartar",
   "compose.title": "A partir de notas",
-  "compose.hint": "Escríbelos como los imagines — un párrafo, una lista, lo que tengas. El modelo lo reparte en los campos de abajo para que lo revises.",
+  "compose.hint": "Escríbelos como los imagines — un párrafo, una lista, lo que tengas. El modelo lo reparte en los campos de abajo e inventa el resto, así que espera que rellene cosas que nunca escribiste. Revisa cada fila antes de guardar.",
   "compose.placeholder": "Torvin. Herrero, perdió la Fragua Hueca por una deuda que nunca firmó. Se quemó de niño y no se acerca a una llama abierta. Habla con frases cortas. Debe dinero al Círculo de Ceniza y los odia por ello.",
   "compose.button": "Estructurar desde las notas",
   "compose.working": "Estructurando…",

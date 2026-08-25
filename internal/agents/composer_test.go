@@ -219,3 +219,35 @@ func TestComposerGrammarProseNeedsALeadingAlphanumeric(t *testing.T) {
 		t.Error("fields lost their way of saying the notes do not cover this")
 	}
 }
+
+// Only one key may come back empty, and which one is the whole design.
+//
+// `disposition` is mechanical — it reaches rules.Request.Disposition and is banded to ±1 on
+// every roll against that character — so the model is not allowed to invent how somebody feels
+// about the player, and the clause explaining a feeling keeps the escape hatch that goes with
+// the number. Every other key had its `""` alternative removed, because a blank field is a
+// button that did nothing and the review panel is where an invention gets caught.
+//
+// Pinned as a shape test rather than a live one: restoring `f` to a key is a one-character edit
+// that would silently return a third of the fields to empty, and nothing else here would fail.
+func TestOnlyTheDispositionReasonMayBeEmpty(t *testing.T) {
+	for _, key := range []string{
+		"name", "persona", "voice", "long_term_goal", "short_term_goal",
+		"appearance", "manner", "background", "beliefs", "fears",
+		"relationships", "secrets", "speech",
+	} {
+		marker := `\"` + key + `\":" f `
+		if strings.Contains(ComposerGrammar, marker) {
+			t.Errorf("%q can still be emitted as \"\": a model takes the cheapest continuation "+
+				"after a key, so this field will come back blank and the author's button will "+
+				"look like it did nothing", key)
+		}
+	}
+	if !strings.Contains(ComposerGrammar, `\"disposition_reason\":" f `) {
+		t.Error("disposition_reason lost its empty alternative; a feeling of 0 has no reason, " +
+			"and forcing prose there invents a modifier's justification")
+	}
+	if !strings.Contains(ComposerGrammar, `f     ::= "\"\"" | prose`) {
+		t.Error("the empty-or-prose rule is gone entirely")
+	}
+}

@@ -329,7 +329,7 @@
   "infer.acceptNothing": "Nothing selected",
   "infer.discard": "Discard",
   "compose.title": "From notes",
-  "compose.hint": "Write them however you think of them — a paragraph, a list, whatever you have. The model files it into the fields below for you to check.",
+  "compose.hint": "Write them however you think of them — a paragraph, a list, whatever you have. The model files that into the fields below and invents the rest, so expect it to fill in things you never wrote. Check every row before you save.",
   "compose.placeholder": "Torvin. Blacksmith, lost the Hollow Forge to a debt he never signed for. Burned as a boy, won't stand near an open flame. Talks in short sentences. Owes the Ashen Circle and hates them for it.",
   "compose.button": "Structure from notes",
   "compose.working": "Structuring…",

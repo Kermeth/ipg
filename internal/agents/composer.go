@@ -17,11 +17,29 @@ import (
 // every axis. There is no list here at all, so the empty-array bias that exception exists for
 // cannot apply.
 //
-// Every key can be the empty string, and that is the single most important rule in this file.
-// Notes that say nothing about someone's fears must have a way to say so; with only `prose`
-// available the model has no choice but to invent, and an invented field is worse than a blank
-// one because it reads as authored. It is the reader's `goal` rule and its reason, applied to
-// every key at once.
+// ONE key can be the empty string, and for twelve milestones every key could.
+//
+// The original rule was that notes saying nothing about someone's fears must have a way to say
+// so, because an invented field reads as authored. What that missed is where the reading
+// happens: nothing here is ever written. Every field lands in `CharacterCard.svelte`'s draft as
+// a `current → proposed` row that the author ticks, so an invented detail is a suggestion in
+// front of the person who would have had to write it anyway — while a blank field is a button
+// that did nothing, which is the complaint that reversed this.
+//
+// The exception is `disposition_reason`, and it is an exception because `disposition` is
+// MECHANICAL: it reaches rules.Request.Disposition and is banded to ±1 on every roll against
+// that character. A model that invents how somebody feels about the player has invented a
+// modifier, which is the argument that keeps a grant off a proposed item. So the number keeps
+// its "0 unless the notes say" instruction, and the clause explaining it keeps the escape hatch
+// that goes with it.
+//
+// Removing the alternative rather than asking in the prompt is the discipline AllowedMoves and
+// StayHandle established, arriving at a string: `""` is the cheapest continuation straight
+// after a key, and premise.go measured that bias eating whichever field came first, three runs
+// out of three, in a shape with only two keys in it. It also CONTAINS the other half of that
+// finding — telling a model it may leave a field empty makes it empty everything — because the
+// one prompt line that still mentions "" now names a key where the grammar allows it, and there
+// is nowhere for the bias to spread to.
 //
 // KEY ORDER IS TRUNCATION ORDER. This is the largest generation in the app, and a cut-off
 // answer loses its tail. The short, high-value keys come first; `secrets` and `speech` come
@@ -34,25 +52,40 @@ import (
 // without quotation marks, and the prompt says so. Escaping one into a character class is the
 // exact shape of the silent-grammar-failure bug: KoboldCpp discards a grammar it cannot parse
 // and generates completely unconstrained, with no error.
-const ComposerGrammar = `root ::= "{\"name\":" f ",\"persona\":" f ",\"voice\":" f ",\"long_term_goal\":" f ",\"short_term_goal\":" f ",\"disposition\":" disp ",\"disposition_reason\":" f ",\"appearance\":" f ",\"manner\":" f ",\"background\":" f ",\"beliefs\":" f ",\"fears\":" f ",\"relationships\":" f ",\"secrets\":" f ",\"speech\":" f "}"
+const ComposerGrammar = `root ::= "{\"name\":" prose ",\"persona\":" prose ",\"voice\":" prose ",\"long_term_goal\":" prose ",\"short_term_goal\":" prose ",\"disposition\":" disp ",\"disposition_reason\":" f ",\"appearance\":" prose ",\"manner\":" prose ",\"background\":" prose ",\"beliefs\":" prose ",\"fears\":" prose ",\"relationships\":" prose ",\"secrets\":" prose ",\"speech\":" prose "}"
 f     ::= "\"\"" | prose
 disp  ::= "-3" | "-2" | "-1" | "0" | "1" | "2" | "3"
 prose ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""`
 
 // composerMaxTokens is the ceiling on the longest generation in the app.
 //
-// Measured on a 26B Q4 over two real sketches, three runs each: **6.7-8.8s a composition**,
-// well under the 40-60s the plan for this feature guessed at. The estimate was wrong in an
-// instructive way — it assumed fifteen keys meant fifteen filled fields, and a model told to
-// use "" for anything the notes do not cover leaves a third to a half of them empty. Output
-// size is the whole cost here as everywhere, and the prompt is what controls it.
+// The original note here recorded 6.7-8.8s and observed that the plan's 40-60s guess had been
+// wrong because "it assumed fifteen keys meant fifteen filled fields, and a model told to use
+// "" for anything the notes do not cover leaves a third to a half of them empty". That is now
+// the measurement of the OLD behaviour, and the plan's assumption is the new one.
 //
-// So 900 is not a budget being spent, it is a ceiling that is not being approached: it exists
-// so a model that decides to write an essay in `background` cannot hold the queue for minutes.
-// The real defence against size is "one or two sentences per field" in the prompt; raising
-// this number would buy longer fields, not more of them.
+// MEASURED (TestLiveComposerFillRateAndCost), 26B Q4, three runs per arm, both halves of the
+// "before" frozen — fields filled out of the thirteen prose keys:
 //
-// Chained with the reader pass, a whole Structure-from-notes click measures ~13-15s.
+//	sketch   arm      filled     per run
+//	thin     full     13.0/13    16.8s
+//	thin     sparse    4.3/13     5.5s
+//	fuller   full     13.0/13    12.4s
+//	fuller   sparse    6.0/13     9.0s
+//
+// So roughly double to triple the character for roughly double the wait, and a whole
+// Structure-from-notes click — this plus the reader pass — goes from ~13-15s to ~20-25s.
+// Note the inversion in the first column: the THIN sketch is now the slow one, because the less
+// the notes say the more there is to invent. Under the old prompt it was the fast one, for the
+// same reason read the other way.
+//
+// 900 stays, and the number that decides that is `repaired`: **0 of 12 runs** were truncated,
+// so the ceiling is still not being approached even with every key filled. It exists so a model
+// that decides to write an essay in `background` cannot hold the queue for minutes. Raising it
+// would buy longer fields, not more of them — the defence against size is "one or two sentences
+// per field" in the prompt. Watch this if the field list ever grows: key order is truncation
+// order, and a truncated tail now loses real content rather than keys that were going to be ""
+// anyway.
 const composerMaxTokens = 900
 
 // ComposerInput is what somebody wrote about a character, on its way to being filed.
@@ -133,34 +166,35 @@ type Composer struct {
 // NewComposer builds the agent.
 func NewComposer(client *kobold.Client) *Composer { return &Composer{client: client} }
 
-const composerSystem = `You are filing a character's notes into a fixed set of fields for a tabletop roleplaying game.
+const composerSystem = `You are finishing a character for a tabletop roleplaying game from the notes their author started.
 
-The notes are rough — a paragraph, a list, whatever the author had. Your job is to sort what is
-already there into the right fields and write each one as clean prose. You are not inventing a
-character; you are organising one.
+The notes are rough — a paragraph, a list, whatever the author had. Sort what is already there
+into the right fields, and fill in the rest yourself.
 
 Two rules matter more than the rest.
 
-- Use ONLY what the notes say, or what they plainly imply. If the notes say nothing that belongs
-  in a field, that field is "". An invented detail is worse than a blank field, because it reads
-  as though the author wrote it.
+- EVERY field gets a real answer. Where the notes cover a field, use what they say. Where the
+  notes are silent, invent something that follows from the rest of them — the same person,
+  described further. Never contradict anything the notes do say, and never write a field that
+  would fit anybody.
 - One or two sentences per field. These are reference notes an agent reads every turn, not prose.
 
 What goes where:
-- "name": the character's name alone. "" if the notes never name them.
+- "name": the character's name alone.
 - "persona": one line summarising who they are, the way a cast list would.
 - "voice": how they sound — pitch, pace, accent, volume. Not what they say.
-- "long_term_goal": what they are ultimately after. "" if the notes state no ambition.
-- "short_term_goal": what they are working on right now. "" if the notes do not say.
-- "disposition": how they feel about the player character, -3 hostile to 3 devoted, 0 if the
-  notes do not say. "disposition_reason": one short clause saying why.
+- "long_term_goal": what they are ultimately after.
+- "short_term_goal": what they are working on right now.
+- "disposition": how they feel about the player character, -3 hostile to 3 devoted. This one is
+  not yours to invent: use 0 unless the notes actually say. "disposition_reason": one short
+  clause saying why, or "" when it is 0.
 - "appearance": what someone sees looking at them.
 - "manner": how they carry themselves and treat people.
 - "background": where they came from and what happened to them.
 - "beliefs": what they hold to be true or right.
 - "fears": what they avoid, dread or will not do.
 - "relationships": who they are tied to, and how.
-- "secrets": what they hide. "" unless the notes actually give one.
+- "secrets": something they keep hidden that none of the other fields would tell you.
 - "speech": a sample line or two in their own words, written WITHOUT quotation marks.
 
 Reply with JSON only.`
@@ -225,9 +259,15 @@ func (c *Composer) systemPrompt(in ComposerInput) string {
 	// Phrased around the JSON key, never as a bare sentence. Measured on the reader: the terser
 	// wording "Both goals are wanted." came back verbatim AS the goal, three runs out of three.
 	// A line of instruction floating in a prompt reads as content.
-	disposition := `Fill in "disposition", "disposition_reason" and "short_term_goal" from the notes.`
+	// Only ever about the two keys the grammar still lets go empty. Asking for `""` on
+	// `short_term_goal` — which the old wording did — now contradicts a grammar that cannot
+	// emit it, and a prompt asking for keys it cannot produce is what made the chronicler pad
+	// until it hit its ceiling: 35s and 2360 characters against 12s and 830. The player's
+	// short-term goal is generated and then discarded in Compose, which costs a few tokens and
+	// keeps the two halves agreeing.
+	disposition := `Fill in "disposition" and "disposition_reason" from the notes.`
 	if !in.WantDisposition {
-		disposition = `These notes are about the player's own character. Leave "disposition" as 0, and "disposition_reason" and "short_term_goal" as "".`
+		disposition = `These notes are about the player's own character, who has no feelings toward themselves: use 0 for "disposition" and "" for "disposition_reason".`
 	}
 
 	return join(

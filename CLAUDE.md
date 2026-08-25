@@ -1042,14 +1042,32 @@ end with a plot checker validating it against canon; and the world advances off-
   own column (017) and deliberately **not** on `store.Card`: `Card.Empty()` is what stops a
   blank card being sent to the reader, and `(*Card).Fields()` is walked by the prompt renderer,
   so notes inside either one would reach a prompt during play. They are read by one agent on one
-  button press and by nothing else. Every key in the grammar can be `""` — the reader's `goal`
-  rule applied to all of them — because a model asked to describe somebody will describe them
-  whether or not the notes did, and an invented field reads as authored. Key order **is**
-  truncation order (`secrets` and `speech` last), and unlike the chronicler a truncated
-  composition degrades field by field: `closeJSON` closes at the last complete value and the
-  missing keys unmarshal to empty strings. Measured on a 26B Q4: 6.7-8.8s composing, ~13-15s
-  for the whole click — the plan guessed 40-60s and was wrong because it assumed fifteen keys
-  meant fifteen filled fields.
+  button press and by nothing else. Key order **is** truncation order (`secrets` and `speech`
+  last), and unlike the chronicler a truncated composition degrades field by field: `closeJSON`
+  closes at the last complete value and the missing keys unmarshal to empty strings.
+- **The composer FINISHES a character, and for twelve milestones it refused to.** Every key in
+  the grammar could be `""` and the prompt said an invented detail was worse than a blank field,
+  because it reads as authored. That missed where the reading happens: nothing the composer
+  returns is ever written. Every field lands in the draft as a `current → proposed` row the
+  author ticks, so an invention is a suggestion in front of the one person who would otherwise
+  have had to write it — while a blank field is a button that did nothing, which is the reported
+  symptom that reversed this. The fix is **structural, not a reworded prompt**: `""` is the
+  cheapest continuation straight after a key, the bias `premise.go` measured eating whichever
+  field came first 3/3, so the alternative was REMOVED from the grammar rather than argued out
+  of it — `AllowedMoves` and `StayHandle` arriving at a string. Removing it also contains the
+  other half of that finding, that telling a model it may leave a field empty empties
+  *everything*: the one prompt line still mentioning `""` names the one key where the grammar
+  allows it, so the bias has nowhere to spread. **`disposition` is that exception, and it is the
+  whole of it.** It reaches `rules.Request.Disposition` and is banded to ±1 on every roll against
+  that character, so a model inventing how somebody feels about the player has invented a
+  modifier — the argument that keeps a grant off a proposed item. It keeps "0 unless the notes
+  say", and measured over six live compositions it came back 0 every time. **MEASURED**, 26B Q4,
+  three runs per arm with both halves of the "before" frozen: a thin sketch went **4.3/13 fields
+  filled at 5.5s → 13.0/13 at 16.8s**, a fuller one **6.0/13 at 9.0s → 13.0/13 at 12.4s**, and
+  the whole click ~13-15s → ~20-25s. Note the inversion: the THIN sketch is now the slow one,
+  because the less the notes say the more there is to invent. `repaired` was **0 of 12**, which
+  is what says `composerMaxTokens` (900) still has headroom — watch it if the field list grows,
+  since a truncated tail now loses real content rather than keys that were going to be `""`.
 - **The composer is asked for goals too, and its answer beats the reader's.** The reader only
   ever sees the eight card fields and **none of them is a want**, so notes ending "wants the
   forge back" produced a card with no trace of it and a reading with no goal — measured, in a
