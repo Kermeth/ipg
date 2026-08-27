@@ -25,6 +25,7 @@ const (
 	prefixPlace     = "plc"
 	prefixItem      = "itm"
 	prefixObjective = "obj"
+	prefixThreat    = "thr"
 )
 
 // newID returns a random, prefixed identifier such as "cmp_9f2c1a7b40de".

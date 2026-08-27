@@ -23,7 +23,7 @@ import (
 // `places` reuses `names`, which means a place name is limited to the same class a character
 // name is: no accents. That is a pre-existing limit on this grammar rather than a new one, and
 // sharing the rule is worth more than a fourth prose class.
-const ChroniclerGrammar = `root ::= "{\"title\":" prose ",\"summary\":" prose ",\"facts\":" facts ",\"episodes\":" episodes ",\"updates\":" updates ",\"places\":" names ",\"items\":" items ",\"objectives\":" objs "}"
+const ChroniclerGrammar = `root ::= "{\"title\":" prose ",\"summary\":" prose ",\"facts\":" facts ",\"episodes\":" episodes ",\"updates\":" updates ",\"places\":" names ",\"items\":" items ",\"objectives\":" objs ",\"threats\":" threats "}"
 facts    ::= "[" (fact ("," fact)*)? "]"
 fact     ::= "{\"text\":" prose ",\"witnesses\":" names ",\"salience\":" sal "}"
 episodes ::= "[" (episode ("," episode)*)? "]"
@@ -33,6 +33,8 @@ update   ::= "{\"entity\":" name ",\"disposition_delta\":" delta ",\"reason\":" 
 items    ::= "[" (item ("," item)*)? "]"
 item     ::= "{\"holder\":" name ",\"item\":" prose ",\"lost\":" bool "}"
 objs     ::= "[" (obj ("," obj)*)? "]"
+threats  ::= "[" (threat ("," threat)*)? "]"
+threat   ::= "{\"name\":" prose ",\"detail\":" prose "}"
 obj      ::= "{\"id\":" name ",\"move\":" mv ",\"status\":" status ",\"note\":" prose "}"
 names    ::= "[" (name ("," name)*)? "]"
 bool     ::= "true" | "false"
@@ -63,6 +65,15 @@ type ChronicleInput struct {
 	// KnownPlaces are the places the campaign already holds, so the chronicler proposes the
 	// tavern once rather than at every scene end that happens in it.
 	KnownPlaces []string
+	// Coming names what the campaign already has on a clock, for KnownPlaces' reason and more
+	// sharply. A model asked at every scene end whether anything is looming will answer with
+	// the same monster every time — it is still looming, which is what a threat IS — and four
+	// copies of it in the review is a review nobody reads.
+	//
+	// Names only. The clock, the detail and how close it is are all deliberately withheld: the
+	// question here is "is this already known", not "how is it going", and a chronicler shown
+	// how near something is would start writing the scene towards it.
+	Coming []string
 	// Objectives are what the player is working on, offered as short handles exactly as the
 	// skill check offers its targets. A store id is a hex string a small model has no reason
 	// to reproduce accurately, and the grammar's name class would not permit one anyway.
@@ -116,6 +127,32 @@ type ChronicleItem struct {
 	Lost   bool   `json:"lost"`
 }
 
+// MaxProposedThreats caps how many one scene may propose.
+//
+// Two. A scene that genuinely started two things is a busy scene; one that started three is a
+// model listing everything mildly ominous in the transcript, which is the failure this cap
+// exists to bound rather than to argue with. It is smaller than the other arrays' implicit
+// caps because a threat is the most expensive kind of proposal to accept by mistake: it comes
+// back every scene close from then on, under its own power.
+const MaxProposedThreats = 2
+
+// ChronicleThreat is a danger the scene showed circling.
+//
+// Proposed, never created. It arrives with a name and a line of prose and NO CLOCK: how many
+// segments a threat needs is the one dial that makes authoring one mean anything, and a model
+// that set it would be deciding how many scenes the campaign has before the monster arrives.
+// That is the same argument that keeps a grant off a proposed item — a model may invent where a
+// wrong guess is prose, and may not where it is arithmetic.
+//
+// It carries no entity either. The chronicler validates names against the cast, so it could name
+// one; but pointing a threat at a character PROMOTES that character out of being a walk-on, and
+// promoting somebody permanently is exactly the kind of commitment propose-then-accept exists to
+// keep on the player's side of the line.
+type ChronicleThreat struct {
+	Name   string `json:"name"`
+	Detail string `json:"detail"`
+}
+
 // ChronicleObjectiveMove is a nudge to something the player is working on.
 type ChronicleObjectiveMove struct {
 	// Handle is what the model answered with; ID is what it resolved to. Kept apart so a
@@ -152,6 +189,16 @@ type Chronicle struct {
 	Places     []string                 `json:"places"`
 	Items      []ChronicleItem          `json:"items"`
 	Objectives []ChronicleObjectiveMove `json:"objectives"`
+	// Threats are dangers the scene showed circling: something the story has been building
+	// towards that nobody has given a clock to yet.
+	//
+	// LAST in the root rule, and that position is deliberate rather than incidental. A
+	// truncated answer loses everything after the point it stopped, so whatever is last is
+	// what gets lost — and of the four arrays this is the one that should be. Places, items
+	// and objectives all describe things that HAPPENED and cannot be recovered from
+	// anywhere else; a threat the pass missed is one the next scene close can notice again,
+	// because the thing it is about is still circling.
+	Threats []ChronicleThreat `json:"threats"`
 	// Raw is the model's unmodified reply, stored in the audit trail so a bad pass can be
 	// diagnosed against what was actually applied.
 	Raw string `json:"-"`
@@ -190,8 +237,14 @@ not everything that happened.
 - "objectives": progress on what the player is working on, by the id in brackets. "move" is
   -1, 0 or 1 and nothing else: one step per scene. Say "achieved" or "abandoned" only when the
   scene truly settled it.
+- "threats": dangers the scene showed CIRCLING — something building towards the player that has
+  not landed yet. A thing seen at a distance, a warning, a deadline, someone hunting them.
+  Usually none: leave it empty unless the scene really pointed at something. Never something
+  that already happened, never something already listed as coming, and never a person the
+  player is merely in an argument with. "name" is what it would be called; "detail" is one line
+  saying what happens when it finally arrives — a plain sentence, and nothing after it.
 
-Salience is 1 for a detail and 5 for something that changes everything.
+Salience, on facts and episodes, is 1 for a detail and 5 for something that changes everything.
 Only ever refer to characters by their exact name from the list given.
 
 Reply with JSON only.`
@@ -207,12 +260,14 @@ func (c *Chronicler) Extract(ctx context.Context, in ChronicleInput) (Chronicle,
 			{Role: kobold.RoleSystem, Content: c.systemPrompt(in)},
 			{Role: kobold.RoleUser, Content: renderTranscript(in.Transcript)},
 		},
-		// Raised from 700 when the three proposal arrays were added. The old ceiling was set
-		// for five keys, and the failure mode of overrunning it is the worst one this agent
-		// has: the arrays are LAST in the root rule, so a truncated answer has already
-		// emitted the title, the summary and the facts — and then loses all of them, because
-		// unterminated JSON does not parse. closeJSON is the second half of that defence.
-		MaxTokens: 820,
+		// 700 for five keys, 820 when the three proposal arrays were added, 900 for the
+		// fourth. The failure mode of overrunning it is the worst one this agent has: the
+		// arrays are LAST in the root rule, so a truncated answer has already emitted the
+		// title, the summary and the facts — and then loses all of them, because unterminated
+		// JSON does not parse. closeJSON is the second half of that defence, and `threats`
+		// being last in the root rule is the third: of the four arrays it is the one that can
+		// afford to be lost, because the thing it is about is still circling at the next close.
+		MaxTokens: 900,
 		// Low: this is bookkeeping, not storytelling.
 		Temperature: 0.2,
 		Grammar:     ChroniclerGrammar,
@@ -426,6 +481,35 @@ func parseProposals(ch *Chronicle, raw Chronicle, known map[string]string, in Ch
 			Note: strings.TrimSpace(o.Note), NeedsConfirming: needs,
 		})
 	}
+
+	// Threats the scene showed circling. Capped at MaxProposedThreats, and deduplicated
+	// against what the campaign already has coming: a model asked every scene end whether
+	// anything is looming will keep proposing the same monster, and a review filling up
+	// with four copies of it is a review nobody reads.
+	held := make(map[string]bool, len(in.Coming))
+	for _, name := range in.Coming {
+		held[strings.ToLower(strings.TrimSpace(name))] = true
+	}
+	for _, th := range raw.Threats {
+		if len(ch.Threats) >= MaxProposedThreats {
+			break
+		}
+		// ProposedItemName's licence rather than ProposedName's, for that function's own
+		// stated reason: it refuses descriptions, which is right for a person and wrong
+		// here. "the thing in the flooded levels" is a threat's name.
+		name := ProposedItemName(th.Name)
+		if name == "" {
+			ch.Rejected = append(ch.Rejected, fmt.Sprintf("not a threat name: %q", truncate(th.Name)))
+			continue
+		}
+		if held[strings.ToLower(name)] {
+			continue // already coming; proposing it again every scene is noise
+		}
+		held[strings.ToLower(name)] = true
+		ch.Threats = append(ch.Threats, ChronicleThreat{
+			Name: name, Detail: strings.TrimSpace(th.Detail),
+		})
+	}
 }
 
 func (c *Chronicler) systemPrompt(in ChronicleInput) string {
@@ -445,6 +529,7 @@ func (c *Chronicler) systemPrompt(in ChronicleInput) string {
 		chroniclerSystem,
 		section("Characters", strings.Join(names, ", ")),
 		section("Places already known", strings.Join(in.KnownPlaces, ", ")),
+		section("Already coming", strings.Join(in.Coming, ", ")),
 		section("What the player is working on", strings.Join(objectives, "\n")),
 		// The record is written in the campaign's language because everything downstream —
 		// digests, retrieval, summaries — reads it back in that language.
@@ -452,6 +537,18 @@ func (c *Chronicler) systemPrompt(in ChronicleInput) string {
 	)
 }
 
+// renderTranscript lays the scene out for the pass that decides who did what.
+//
+// The speaker's NAME, not the word "NPC". For thirteen milestones every character in the scene
+// was rendered as the same three letters, so the one pass whose entire job is attributing facts
+// to the people who witnessed them read a transcript in which two characters were indistinct.
+// It validates every name it emits against the cast whitelist, which catches an INVENTED
+// person and cannot catch a real one credited with somebody else's line — and that fact then
+// lands in the wrong digest and comes back next scene as a character remembering something
+// they never did.
+//
+// A turn with no speaker on it falls back to the old label: it is a row written before
+// store.Turn.Speaker existed, and "NPC" is at least honest about knowing nothing.
 func renderTranscript(turns []Exchange) string {
 	var b strings.Builder
 	for _, t := range turns {
@@ -460,7 +557,9 @@ func renderTranscript(turns []Exchange) string {
 		case "player":
 			who = "Player"
 		case "npc":
-			who = "NPC"
+			if who = strings.TrimSpace(t.Speaker); who == "" {
+				who = "NPC"
+			}
 		}
 		fmt.Fprintf(&b, "%s: %s\n", who, t.Content)
 	}

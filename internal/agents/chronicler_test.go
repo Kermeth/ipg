@@ -188,9 +188,20 @@ func TestRenderTranscriptLabelsSpeakers(t *testing.T) {
 	got := renderTranscript([]Exchange{
 		{Role: "player", Content: "I open the door."},
 		{Role: "narrator", Content: "It groans."},
-		{Role: "npc", Content: "Shut it, you'll let the cold in."},
+		{Role: "npc", Speaker: "Sera", Content: "Shut it, you'll let the cold in."},
+		{Role: "npc", Speaker: "Torvin", Content: "Leave it open."},
+		// A row from before store.Turn.Speaker existed.
+		{Role: "npc", Content: "Somebody laughs."},
 	})
-	for _, want := range []string{"Player: I open", "Narrator: It groans", "NPC: Shut it"} {
+	// By NAME. This pass decides who witnessed what, and for thirteen milestones every
+	// character in the scene was rendered as the same three letters — so a fact could be
+	// attributed to the wrong person, land in their digest, and come back next scene as a
+	// character remembering something they never did. The whitelist catches an invented
+	// person; it cannot catch a real one credited with somebody else's line.
+	for _, want := range []string{
+		"Player: I open", "Narrator: It groans",
+		"Sera: Shut it", "Torvin: Leave it open", "NPC: Somebody laughs",
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("transcript missing %q:\n%s", want, got)
 		}

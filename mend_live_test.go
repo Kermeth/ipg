@@ -113,7 +113,7 @@ func TestLiveMendEndToEnd(t *testing.T) {
 		// the Director lets somebody answer, the beat is a narration carrying the roll AND an
 		// NPC row after it — so reading only the final turn finds a row with no dice on it and
 		// reports the check as never having happened. That misreading is what made this look
-		// like a routing failure, and it alternated exactly as mayVoice does. The router was
+		// like a routing failure, and it alternated exactly as the voice budget does. The router was
 		// right eighteen times out of eighteen on this line.
 		var rolled *store.Turn
 		for i := seen; i < len(turns); i++ {

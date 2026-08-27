@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CastEntry, PlaceEntry } from '../../bindings/ipg/models';
+  import type { CastEntry, PlaceEntry, ThreatBadge } from '../../bindings/ipg/models';
   import type { Scene, Place } from '../../bindings/ipg/internal/store/models';
   import { Scope, type Tag } from '../../bindings/ipg/internal/rules/models';
   import { t } from './i18n/index.svelte';
@@ -17,6 +17,9 @@
     onAim = undefined,
     onTravel = undefined,
     onPresence = undefined,
+    paces = [],
+    onPace = undefined,
+    coming = [],
   }: {
     cast: CastEntry[];
     scene: Scene | undefined;
@@ -31,6 +34,17 @@
     // Correcting who the engine thinks is in the room. Undefined leaves the control out
     // entirely rather than drawing a dead one.
     onPresence?: ((entityId: string, here: boolean) => void) | undefined;
+    // The pace vocabulary, from Go. Never hardcoded here: a second copy of the list is one
+    // that disagrees with agents.ValidPaces the first time either moves, and the wrong one
+    // would be the one with a click on it.
+    paces?: string[];
+    // Overriding how hard the world may press. Undefined leaves the control out, onPresence's
+    // rule — a dead control is worse than no control.
+    onPace?: ((pace: string) => void) | undefined;
+    // What is on its way, nearest first. Read-only: winding is authoring and lives in the World
+    // tab, and a button here would be the player turning their own screw beside prose that has
+    // not earned it.
+    coming?: ThreatBadge[];
   } = $props();
 
   // Everywhere except here. Not filtered by link: a missing link means "tell me how", not
@@ -163,7 +177,44 @@
     <p class="meta scene">
       {t('rail.sceneMeta', { title: scene?.title || t('rail.untitled'), n: turnCounter })}
     </p>
+
+    <!-- How hard the world may press here. Go picks it at every scene open from the rhythm of
+         the ones behind it; this is the override, and it takes effect on the next beat rather
+         than the next scene. Beside the scene's own name because it is a fact about the scene,
+         not about the room. -->
+    {#if onPace && paces.length > 0}
+      <label class="pace" title={t('rail.paceHint')}>
+        <span>{t('rail.pace')}</span>
+        <select
+          value={scene?.pace ?? 'even'}
+          onchange={(e) => onPace?.((e.currentTarget as HTMLSelectElement).value)}
+        >
+          {#each paces as p (p)}
+            <option value={p}>{t(`pace.${p}`)}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
   </section>
+
+  <!-- Second, directly under where the player is, because what is coming is SITUATION — the
+       same kind of thing as the room and what is true of it. Drawn only when there is something
+       on its way: an empty block on every campaign that does not use threats is a permanent
+       reminder of a feature nobody asked for. -->
+  {#if coming.length > 0}
+    <section class="block">
+      <h4>{t('rail.coming')}</h4>
+      <ul class="coming">
+        {#each coming as threat (threat.name)}
+          <li class:arrived={threat.arrived}>
+            <span class="name">{threat.name}</span>
+            <span class="near">{t(`nearness.${threat.nearnessWord}`)}</span>
+            <span class="count">{threat.filled}/{threat.segments}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 
   <section class="block">
     <h4>{t('rail.here')}</h4>
@@ -356,6 +407,60 @@
   /* The scene's own name and the turn counter close the block rather than open it: the room
      is what the player needs at a glance, and "Unnamed scene" was the largest text in the
      rail while carrying the least. */
+  .coming {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .coming li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    padding: 0.12rem 0;
+  }
+
+  .coming .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .coming .near {
+    opacity: 0.75;
+  }
+
+  .coming .count {
+    opacity: 0.5;
+    font-size: 0.72rem;
+  }
+
+  /* Landed, and waiting on a scene to say so. */
+  .coming li.arrived .near {
+    opacity: 1;
+    font-weight: 600;
+  }
+
+  /* One line, label and picker, sitting under the scene's own name. Deliberately quiet: it is
+     a dial the player rarely touches, and the rail is already dense. */
+  .pace {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    margin-top: 0.35rem;
+    font-size: 0.78rem;
+    opacity: 0.75;
+  }
+
+  .pace select {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.78rem;
+  }
+
   .meta.scene {
     margin-block-start: 0.15rem;
     font-size: 0.73rem;

@@ -5,6 +5,7 @@
   import type { Campaign, WorldRule } from '../../bindings/ipg/internal/store/models';
   import RuleEditor from './RuleEditor.svelte';
   import CampaignFields from './CampaignFields.svelte';
+  import Threats from './Threats.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -79,15 +80,21 @@
   let takeRule = $state<Record<number, boolean>>({});
   let takeRider = $state<Record<number, boolean>>({});
   let takeFaction = $state<Record<number, boolean>>({});
+  let takeObjective = $state<Record<number, boolean>>({});
 
   const composedRules = $derived(composition?.rules ?? []);
   const composedFactions = $derived(composition?.factions ?? []);
+  const composedObjectives = $derived(composition?.objectives ?? []);
   const pickedRules = $derived(composedRules.filter((_, i) => takeRule[i]));
   const pickedFactions = $derived(composedFactions.filter((_, i) => takeFaction[i]));
-  const selected = $derived(pickedRules.length + pickedFactions.length);
+  const pickedObjectives = $derived(composedObjectives.filter((_, i) => takeObjective[i]));
+  const selected = $derived(
+    pickedRules.length + pickedFactions.length + pickedObjectives.length,
+  );
   const nothingComposed = $derived(
     composition !== null && !composition.errorCode &&
-      composedRules.length === 0 && composedFactions.length === 0,
+      composedRules.length === 0 && composedFactions.length === 0 &&
+      composedObjectives.length === 0,
   );
 
   $effect(() => {
@@ -132,6 +139,9 @@
       takeRule = Object.fromEntries((got.rules ?? []).map((r, i) => [i, !r.existing]));
       takeRider = {};
       takeFaction = Object.fromEntries((got.factions ?? []).map((f, i) => [i, !f.existing]));
+      takeObjective = Object.fromEntries(
+        (got.objectives ?? []).map((o, i) => [i, !o.existing]),
+      );
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
@@ -145,7 +155,9 @@
       .map((r, i) => ({ ...r, rider: takeRider[i] ? r.rider : undefined }))
       .filter((_, i) => takeRule[i]);
     const ok = await run(() =>
-      CanonService.AcceptCanon({ campaignId, rules, factions: pickedFactions } as any),
+      CanonService.AcceptCanon({
+        campaignId, rules, factions: pickedFactions, objectives: pickedObjectives,
+      } as any),
     );
     if (ok) composition = null;
   }
@@ -322,6 +334,35 @@
               </ul>
             {/if}
 
+            {#if composition.objectivesErrorCode}
+              <!-- Same reasoning as the factions code above: an earlier pass succeeded and only
+                   this one failed, and saying which is the difference between "try again" and
+                   "the world is fine, there is just nothing to do in it yet". -->
+              <span class="hint warn">{tError(composition.objectivesErrorCode)}</span>
+            {/if}
+
+            {#if composedObjectives.length > 0}
+              <span class="label">{t('lore.objectives')}</span>
+              <span class="hint">{t('lore.objectivesHint')}</span>
+              <ul class="rows">
+                {#each composedObjectives as o, i (i)}
+                  <li class:muted={o.existing}>
+                    <label class="line">
+                      <input type="checkbox" bind:checked={takeObjective[i]} disabled={busy} />
+                      <span class="text"><strong>{o.title}</strong></span>
+                      {#if o.existing}<span class="badge dim">{t('infer.existing')}</span>{/if}
+                    </label>
+                    <div class="detail">
+                      {#if o.detail}<span class="hint sub">{o.detail}</span>{/if}
+                      {#if o.nextStep}
+                        <span class="hint sub">{t('lore.objectiveNext', { step: o.nextStep })}</span>
+                      {/if}
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+
             {#if (composition.dropped ?? []).length > 0}
               <details class="dropped">
                 <summary class="hint">{t('lore.dropped', { n: (composition.dropped ?? []).length })}</summary>
@@ -411,6 +452,10 @@
         {/each}
       </section>
     {/if}
+
+    <!-- Threats are authored here because this is where the world is authored, even though
+         they are not canon: canon never decays and a threat's clock advances every scene. -->
+    <Threats {campaignId} />
 
     <section class="group">
       <h3>{t('world.story')}</h3>

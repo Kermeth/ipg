@@ -251,6 +251,18 @@ export interface Scene {
     "startedTurn": number;
     "endedTurn": number;
     "summary": string;
+
+    /**
+     * Pace is how hard the world may press here: agents.PaceCalm, PaceEven or
+     * PacePressing. Never empty — the column is NOT NULL with a default, and every scene
+     * recorded before migration 023 reads as PaceEven, which is defined to be exactly the
+     * behaviour it was played under.
+     * 
+     * ON the struct, where place_id deliberately is not. A place id is a handle nothing on
+     * a screen can read without a second query; a pace is the value itself, and
+     * PlayView.Scene is this whole struct, so it reaches the rail for free.
+     */
+    "pace": string;
 }
 
 /**
@@ -276,6 +288,57 @@ export interface Tenet {
     "factionId": string;
     "text": string;
     "weight": number;
+}
+
+/**
+ * Threat is something coming for the player, and how close it is.
+ * 
+ * An objective the WORLD holds — see migration 024 — so Status reuses the goal vocabulary of
+ * npc_state and factions verbatim rather than inventing a fifth list meaning the same four
+ * things.
+ */
+export interface Threat {
+    "id": string;
+    "campaignId": string;
+    "name": string;
+    "detail": string;
+
+    /**
+     * EntityID is the character this threat is, when it is one. Empty otherwise — a flood, a
+     * deadline and a fever are all threats and none of them is in the cast.
+     */
+    "entityId": string;
+    "status": string;
+    "filled": number;
+    "segments": number;
+    "createdTurn": number;
+
+    /**
+     * ArrivedTurn and AnnouncedTurn are nil until each happens, and they are POINTERS for the
+     * reason store.Turn.Roll is: turn zero is a real turn, so "arrived on turn 0" has to be
+     * tellable from "has not arrived".
+     * 
+     * Two columns rather than a fifth status word. The gap between them is the window in which
+     * a clock has filled and no opening has said so yet — which is a real state with a real
+     * consumer, because the opening beat is best-effort and can fail. While Arrived is set and
+     * Announced is not, the next scene close announces it instead. The pass retries itself,
+     * which is the property the historian's fold has for the same reason.
+     */
+    "arrivedTurn"?: number | null;
+    "announcedTurn"?: number | null;
+}
+
+/**
+ * ThreatMovement is one row of the audit log.
+ */
+export interface ThreatMovement {
+    "id": string;
+    "threatId": string;
+    "threatName": string;
+    "atTurn": number;
+    "source": string;
+    "proposed": string;
+    "applied": string;
 }
 
 /**

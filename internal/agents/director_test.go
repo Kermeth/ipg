@@ -60,7 +60,7 @@ func TestTheFallbackIsDeterministic(t *testing.T) {
 // Pressing hard is a decision. When nobody made one — no model, or an answer that could not be
 // parsed — the world does not get to hurt the player by accident.
 func TestTheFallbackPrefersQuietWhenItIsAllowed(t *testing.T) {
-	allowed := AllowedMoves(bandNone, nil)
+	allowed := AllowedMoves(bandNone, nil, PaceEven)
 	if got := FallbackMove(allowed, 1, 1); got != QuietMove {
 		t.Errorf("fallback chose %q with the quiet move available", got)
 	}

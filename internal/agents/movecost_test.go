@@ -43,7 +43,7 @@ func TestOnlyHardMovesCostAnything(t *testing.T) {
 // hard, and AllowedMoves already refuses hard moves on a full success — so the arm cannot fire
 // on a beat that went the player's way.
 func TestAnArmedMoveIsNeverAllowedOnAFullSuccess(t *testing.T) {
-	for _, slug := range AllowedMoves(bandFull, nil) {
+	for _, slug := range AllowedMoves(bandFull, nil, PaceEven) {
 		if got := MoveCondition(slug); got != "" {
 			t.Errorf("%s carries the cost %q and is allowed on a full success", slug, got)
 		}

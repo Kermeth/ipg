@@ -40,10 +40,19 @@ export function AddTenet(campaignID: string, $in: $models.TenetInput): $Cancella
 /**
  * ComposeWorld files a world's notes into canon. It writes nothing.
  * 
- * Two passes inside ONE queue slot: rules with their riders, then factions with their tenets.
- * Two slots would let a player's turn land between them, and one grammar emitting both arrays
- * is the chronicler's truncation failure with twice as much to lose — whichever array came
- * second would be the one that vanished.
+ * THREE passes inside ONE queue slot: rules with their riders, factions with their tenets, and
+ * the objectives a player could pursue in the world those two describe. Separate passes rather
+ * than one grammar with three arrays, which is the chronicler's truncation failure with three
+ * times as much to lose — whichever array came last would be the one that vanished. Separate
+ * slots would let a player's turn land between the readings.
+ * 
+ * Only the first pass is allowed to fail the whole call, because it is the only one with
+ * nothing before it worth keeping.
+ * 
+ * The objectives pass is the one that is not canon. It is here because it reads the same
+ * document: an objective is a handhold into a world, and the notes that say what the world is
+ * are the notes that say what there is to do in it. It is written to `objectives`, not to
+ * `world_rules` — canon is authored and permanent, an objective is finished and closed.
  */
 export function ComposeWorld($in: $models.ComposeWorldInput): $CancellablePromise<$models.WorldComposition> {
     return $Call.ByID(2726394462, $in);

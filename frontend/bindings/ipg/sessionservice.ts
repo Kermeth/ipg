@@ -125,6 +125,24 @@ export function SetPresence(campaignID: string, entityID: string, here: boolean)
 }
 
 /**
+ * SetScenePace overrides how hard the world may press in the scene on screen.
+ * 
+ * Go picks a pace at every scene open from the rhythm of the ones behind it (see setNextPace),
+ * which is right most of the time and cannot know what the player is in the mood for. This is
+ * the override, and it is a real one: the value is read fresh on every beat, so it applies to
+ * the next thing that happens rather than to the next scene.
+ * 
+ * NO ERR_BUSY GUARD, unlike EditTurn and RemoveTurn and like SetPresence's `here` path. Those
+ * refuse because a turn in flight is building a prompt out of the very thing being changed, and
+ * a rewrite underneath it would leave the beat and the rail describing two different scenes.
+ * The pace is read once, at the top of the Director's call, and a change that lands a moment
+ * later costs one beat's allowed set — not correctness, and not a contradiction on screen.
+ */
+export function SetScenePace(campaignID: string, pace: string): $CancellablePromise<void> {
+    return $Call.ByID(2245638034, campaignID, pace);
+}
+
+/**
  * Submit runs one turn: record the player's input, stream the Narrator's reply, record it.
  * 
  * Narration streams over EventNarrationDelta rather than being returned, so the first words

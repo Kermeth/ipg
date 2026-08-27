@@ -97,6 +97,7 @@ func (n *NPC) systemPrompt(in NPCInput) string {
 		section("What just happened in front of you", happeningBlock(in.Happening, in.PlayerName)),
 		section("What you do this beat", beatBlock(in.Beat)),
 		section(wornHeading(in.Name), in.Gear),
+		transcriptRule("yours", true),
 		ProseFormatNPC(in.Name),
 		languageDirective(in.NarrativeLang),
 	)
@@ -141,13 +142,9 @@ func beatBlock(gloss string) string {
 func (n *NPC) messages(in NPCInput) []kobold.Message {
 	msgs := make([]kobold.Message, 0, len(in.History)+2)
 	msgs = append(msgs, kobold.Message{Role: kobold.RoleSystem, Content: n.systemPrompt(in)})
-	for _, e := range in.History {
-		role := kobold.RoleAssistant
-		if e.Role == "player" {
-			role = kobold.RoleUser
-		}
-		msgs = append(msgs, kobold.Message{Role: role, Content: e.Content})
-	}
+	// Everyone in this scene except this character is named. Their own past lines stay
+	// bare, so the shape they are continuing is the shape they should write in.
+	msgs = append(msgs, transcriptMessages(in.History, "npc", in.Name)...)
 	msgs = append(msgs, kobold.Message{
 		Role: kobold.RoleUser, Content: in.PlayerInput + personReminder(in.Name),
 	})
@@ -185,13 +182,22 @@ func personReminder(name string) string {
 
 // Speak streams the NPC's reply.
 func (n *NPC) Speak(ctx context.Context, in NPCInput, onChunk func(string) error) error {
-	return n.client.ChatStream(ctx, kobold.ChatRequest{
+	// The transcript teaches "Sera: ..." and this character's own name is the cue they are
+	// likeliest to copy. Not a stop sequence: it would arrive as the first token and cut
+	// the reply to nothing. NarrationCue too, because a beat is the other thing in the
+	// window wearing a label, and an NPC narrating is what npcSystem exists to forbid.
+	strip := newCueStripper(onChunk, in.Name, NarrationCue)
+	err := n.client.ChatStream(ctx, kobold.ChatRequest{
 		Messages:    n.messages(in),
 		MaxTokens:   n.MaxTokens,
 		Temperature: n.Temperature,
 		// Models like to write the player's next line. Cutting is more reliable than asking.
 		Stop: append([]string{"\nPlayer:", "\nYou say:", "\n> "}, speakerCue(in.PlayerName)...),
-	}, onChunk)
+	}, strip.write)
+	if ferr := strip.flush(); err == nil {
+		err = ferr
+	}
+	return err
 }
 
 // speakerCue stops the model writing dialogue attributed to the player by name.

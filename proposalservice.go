@@ -37,6 +37,8 @@ type ProposalEntry struct {
 	// ObjectiveID and Status carry a proposed close: which quest, and to what.
 	ObjectiveID string `json:"objectiveId"`
 	Status      string `json:"status"`
+	// Detail is what happens when a threat arrives. Empty for the other kinds.
+	Detail string `json:"detail"`
 }
 
 // AcceptProposal turns a proposal into a real row, with whatever the player corrected.
@@ -163,6 +165,27 @@ func (s *ProposalService) Accept(ctx context.Context, in AcceptProposal) error {
 			return apperr.Wrap(apperr.CodeInvalidInput, err)
 		}
 
+	case store.ProposalThreat:
+		// ProposedItemName's licence rather than ProposedName's: a threat's name is often a
+		// description, and "the thing in the flooded levels" is exactly what it should be
+		// called. Re-validated here as well as in the chronicler, because the review lets
+		// the player edit the name and an edited one is untrusted input like any other.
+		threat := agents.ProposedItemName(name)
+		if threat == "" {
+			return apperr.New(apperr.CodeInvalidInput, "that is not a threat name")
+		}
+		// The DEFAULT clock, and no entity. A model that set the clock would be deciding
+		// how many scenes the campaign has before the monster arrives, which is the same
+		// arithmetic argument that keeps a grant off a proposed item; and pointing one at a
+		// character promotes that character permanently, which is a commitment the player
+		// makes in the World tab rather than by clicking accept.
+		if _, err := s.st.CreateThreat(ctx, in.CampaignID, store.NewThreat{
+			Name: threat, Detail: entry.Detail,
+			Segments: store.DefaultSegments, CreatedTurn: c.TurnCounter,
+		}); err != nil {
+			return apperr.Wrap(apperr.CodeInvalidInput, err)
+		}
+
 	default:
 		return apperr.New(apperr.CodeInvalidInput, "nothing can accept that yet")
 	}
@@ -212,6 +235,7 @@ func entryForProposal(p store.Proposal) ProposalEntry {
 		Lost        bool   `json:"lost"`
 		ObjectiveID string `json:"objectiveId"`
 		Status      string `json:"status"`
+		Detail      string `json:"detail"`
 	}
 	if err := json.Unmarshal([]byte(p.Payload), &payload); err != nil {
 		return entry
@@ -222,5 +246,6 @@ func entryForProposal(p store.Proposal) ProposalEntry {
 	}
 	entry.Holder, entry.Lost = payload.Holder, payload.Lost
 	entry.ObjectiveID, entry.Status = payload.ObjectiveID, payload.Status
+	entry.Detail = payload.Detail
 	return entry
 }

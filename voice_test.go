@@ -8,47 +8,180 @@ import (
 	"ipg/internal/store"
 )
 
-// Whether somebody may answer the player unprompted is Go's decision, like every other
-// question of whether rather than how — and this one is about cost as much as about pacing. A
-// spontaneous answer is a second five-second generation on a server that does one thing at a
-// time, so a cast that replied to everything would double the length of every turn in the game.
-func TestNobodyAnswersTwiceRunning(t *testing.T) {
+// How many people may answer the player unprompted is Go's decision, like every other question
+// of whether rather than how — and this one is about cost as much as about pacing. A
+// spontaneous answer is a five-second generation on a server that does one thing at a time.
+//
+// It used to be a boolean allowing exactly one, and only when the previous reply was not an
+// NPC. That rationed correctly and counted wrongly: one is not a budget, it is a queue, and a
+// scene with three people in it could only ever produce one voice a beat.
+func TestTheVoiceBudgetIsSpentByThePreviousBeat(t *testing.T) {
 	narrated := []store.Turn{
 		{Role: store.RolePlayer, Content: "I look around."},
 		{Role: store.RoleNarrator, Content: "The lamps are out."},
 		{Role: store.RolePlayer, Content: "I keep going."},
 	}
-	if !mayVoice(narrated) {
-		t.Error("nobody may answer a scene where nobody has spoken")
+	if got := voiceSlots(narrated); got != MaxVoices {
+		t.Errorf("a beat nobody spoke in bought %d voices, want %d", got, MaxVoices)
 	}
 
-	answered := append(narrated, store.Turn{Role: store.RoleNPC, Speaker: "Torvin", Content: "Don't."})
-	if mayVoice(append(answered, store.Turn{Role: store.RolePlayer, Content: "Why not?"})) {
-		t.Error("somebody answered twice in a row")
+	// One line last beat leaves one.
+	answered := append(narrated,
+		store.Turn{Role: store.RoleNPC, Speaker: "Torvin", Content: "Don't."},
+		store.Turn{Role: store.RolePlayer, Content: "Why not?"})
+	if got := voiceSlots(answered); got != 1 {
+		t.Errorf("one answer last beat left %d slots, want 1", got)
 	}
-	// One beat later the world has had its say again, so somebody may have theirs.
-	recovered := append(answered,
-		store.Turn{Role: store.RolePlayer, Content: "Why not?"},
+
+	// Two is the whole budget: a scene where everybody has just spoken is a scene where the
+	// next thing said should be the player's.
+	chorus := append(narrated,
+		store.Turn{Role: store.RoleNPC, Speaker: "Torvin", Content: "Don't."},
+		store.Turn{Role: store.RoleNPC, Speaker: "Sera", Content: "Let him."},
+		store.Turn{Role: store.RolePlayer, Content: "Why not?"})
+	if got := voiceSlots(chorus); got != 0 {
+		t.Errorf("two answers last beat left %d slots, want 0", got)
+	}
+
+	// And one beat later the room has its voice back.
+	recovered := append(chorus,
 		store.Turn{Role: store.RoleNarrator, Content: "The stair creaks."},
-		store.Turn{Role: store.RolePlayer, Content: "I climb it."},
-	)
-	if !mayVoice(recovered) {
-		t.Error("the rule never lets go: a narrated beat did not clear it")
+		store.Turn{Role: store.RolePlayer, Content: "I climb it."})
+	if got := voiceSlots(recovered); got != MaxVoices {
+		t.Errorf("the rule never lets go: a narrated beat left %d slots", got)
 	}
 }
 
 // The player's own lines say nothing about whether anyone wants to speak — a scene is a run of
-// them — so they must not be what breaks or extends the run.
+// them — so they must not be what breaks or extends the run. The trailing one matters most:
+// Submit appends it BEFORE any of this runs, so counting it as part of the previous beat is
+// the off-by-one that made the pacing rule inert for a milestone.
 func TestAPlayerLineIsNotAnAnswer(t *testing.T) {
 	only := []store.Turn{
 		{Role: store.RolePlayer, Content: "I wait."},
 		{Role: store.RolePlayer, Content: "I wait longer."},
 	}
-	if !mayVoice(only) {
-		t.Error("a transcript of nothing but the player blocked an answer")
+	if got := voiceSlots(only); got != MaxVoices {
+		t.Errorf("a transcript of nothing but the player left %d slots", got)
 	}
-	if !mayVoice(nil) {
-		t.Error("an empty scene blocked an answer")
+	if got := voiceSlots(nil); got != MaxVoices {
+		t.Errorf("an empty scene left %d slots", got)
+	}
+	// A scene that opens on a narrated beat has no player line behind it at all. That is one
+	// beat, and somebody answering it consumed one slot of it.
+	opened := []store.Turn{
+		{Role: store.RoleNarrator, Content: "Later that evening, the rain has stopped."},
+		{Role: store.RoleNPC, Speaker: "Torvin", Content: "You are up early."},
+		{Role: store.RolePlayer, Content: "I could not sleep."},
+	}
+	if got := voiceSlots(opened); got != 1 {
+		t.Errorf("an opening somebody answered left %d slots, want 1", got)
+	}
+}
+
+// A second voice answers into the first one, and it has to be told what the first one said:
+// neither row is in History, which was assembled before either existed. Without it the second
+// character answers the Narrator as though nobody had spoken, which reads as two people talking
+// past each other — the exact impression a second voice exists to remove.
+func TestTheSecondVoiceHearsTheFirst(t *testing.T) {
+	spoke := store.Turn{Role: store.RoleNPC, Speaker: "Torvin", Content: "Leave it where it is."}
+
+	got := answeredInto("The drawer sticks, then gives.", spoke)
+	if !strings.Contains(got, "The drawer sticks") {
+		t.Errorf("the narration was dropped: %q", got)
+	}
+	// NAMED, matching how the transcript itself now reaches a prompt. A paragraph of
+	// unattributed dialogue here is the anonymity transcriptMessages removes, one field over.
+	if !strings.Contains(got, "Torvin: Leave it where it is.") {
+		t.Errorf("the first line reached the second speaker unattributed: %q", got)
+	}
+	// A dialogue turn has no narration behind it, only the line that was just said.
+	if got := answeredInto("", spoke); got != "Torvin: Leave it where it is." {
+		t.Errorf("a bare answer was mangled: %q", got)
+	}
+	// And a line that never landed leaves the narration exactly as it was.
+	if got := answeredInto("The drawer sticks.", store.Turn{}); got != "The drawer sticks." {
+		t.Errorf("an empty answer was rendered as one: %q", got)
+	}
+}
+
+// Whoever a character NAMES is who answers them, and the rule is Go's because the model could
+// not answer it. An agent asked whether anybody had a reason to speak into a line measured
+// INVERTED against a charged line and a dull one — nobody 5/5 on the charged one, somebody 4/5
+// on the dull one — which is noise wearing a judgement's clothes. See answerBack.
+func TestACharacterAnswersTheOneTheyNamed(t *testing.T) {
+	present := []store.Character{
+		{ID: "chr_sera", Name: "Sera Vane"},
+		{ID: "chr_torvin", Name: "Torvin"},
+		{ID: "chr_warden", Name: "The Warden"},
+	}
+	none := map[string]bool{}
+
+	if got := namedIn(`"Tell the truth, Sera, how much did they pay you?"`, present, none); got != "Sera Vane" {
+		t.Errorf("the person being spoken to was not found: %q", got)
+	}
+	// Article-insensitive and bounded on both sides, matching every other name comparison here.
+	if got := namedIn("*He watches the warden's hands.*", present, none); got != "The Warden" {
+		t.Errorf("an article-insensitive name was missed: %q", got)
+	}
+	// A line naming nobody is the common case and must cost nothing.
+	if got := namedIn("*He sets the tongs down and says nothing.*", present, none); got != "" {
+		t.Errorf("a line naming nobody produced %q", got)
+	}
+	// Whoever has already spoken this beat cannot be named into speaking again, or two
+	// characters bounce a conversation off each other while the player watches.
+	spoke := map[string]bool{"sera vane": true}
+	if got := namedIn(`"Sera is lying and Torvin knows it."`, present, spoke); got != "Torvin" {
+		t.Errorf("somebody who had already spoken was named again: %q", got)
+	}
+	// Cast order, not sentence order: tc.Present is newest-first, so a line naming two people
+	// answers with the one the scene has most recently been about rather than with whichever
+	// name happens to come first in the sentence.
+	if got := namedIn(`"Torvin says Sera took it."`, present, none); got != "Sera Vane" {
+		t.Errorf("sentence order beat cast order: %q", got)
+	}
+}
+
+// Names are not enough on their own, and the number that says so is 0 of 6: two characters
+// argued through the player for six turns, each about the other, and neither used the other's
+// name once. Prose does not repeat proper nouns — the wayfinder learned the same thing about
+// places. So the second rule is a fuse rather than a cue, PatienceLimit's shape one system over:
+// somebody who has stood in the scene for SilenceLimit beats without a word gets one.
+func TestSomebodyStandingSilentEventuallySpeaks(t *testing.T) {
+	present := []store.Character{{ID: "chr_sera", Name: "Sera Vane"}, {ID: "chr_torvin", Name: "Torvin"}}
+	none := map[string]bool{}
+
+	// Two beats of the player talking to Sera. Torvin has been quiet, but not long enough:
+	// firing here would go off on the ordinary rhythm of a conversation.
+	short := []store.Turn{
+		{Role: store.RolePlayer, Content: "Sera, the books."},
+		{Role: store.RoleNPC, Speaker: "Sera Vane", Content: "Mine."},
+		{Role: store.RolePlayer, Content: "Not any more."},
+		{Role: store.RoleNPC, Speaker: "Sera Vane", Content: "We will see."},
+		{Role: store.RolePlayer, Content: "Will we."},
+	}
+	if got := silentTooLong(short, present, none); got != "" {
+		t.Errorf("the fuse went off after two beats: %q", got)
+	}
+
+	// One beat more and he has been standing there through the whole exchange.
+	long := append(short,
+		store.Turn{Role: store.RoleNPC, Speaker: "Sera Vane", Content: "Hand it over."},
+		store.Turn{Role: store.RolePlayer, Content: "No."})
+	if got := silentTooLong(long, present, none); got != "Torvin" {
+		t.Errorf("somebody silent for three beats never got a word: %q", got)
+	}
+
+	// Speaking resets it, which is what stops the room becoming a queue: at most one beat in
+	// three carries a patience voice for any one person.
+	spoken := append(long, store.Turn{Role: store.RoleNPC, Speaker: "Torvin", Content: "Enough."},
+		store.Turn{Role: store.RolePlayer, Content: "Sit down."})
+	if got := silentTooLong(spoken, present, none); got != "" {
+		t.Errorf("the fuse re-lit immediately for somebody who had just spoken: %q", got)
+	}
+	// And whoever has already spoken in the beat being built cannot be pulled back into it.
+	if got := silentTooLong(long, present, map[string]bool{"torvin": true}); got != "" {
+		t.Errorf("somebody was named into speaking twice in one beat: %q", got)
 	}
 }
 

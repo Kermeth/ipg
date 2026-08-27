@@ -19,7 +19,7 @@ import (
 // ended up. Somebody has to read the finished text.
 //
 // Go reads it first. A name scan decides whether this agent runs at all, so the call happens
-// only on the beats that name somewhere else — the same split as AllowedMoves and mayVoice:
+// only on the beats that name somewhere else — the same split as AllowedMoves and voiceSlots:
 // Go decides whether the question is worth asking, the model only answers it. That gate is
 // what keeps a second per turn off the most common turn in the game, and it is also why the
 // prompt can be this narrow: the candidates are already known to be named in the text.

@@ -328,6 +328,21 @@
     await refresh();
   }
 
+  // Overriding how hard the world may press in this scene. Go picks a pace at every scene open
+  // from the rhythm of the ones behind it, which cannot know what the player is in the mood
+  // for. Unlike travel and presence this is not refused mid-turn: the pace is read once at the
+  // top of the Director's call, so a change that lands a moment later costs one beat's allowed
+  // set rather than leaving the beat and the rail describing two different scenes.
+  async function setPace(pace: string) {
+    errorCode = '';
+    try {
+      await SessionService.SetScenePace(campaignId, pace);
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+    await refresh();
+  }
+
   async function refresh() {
     try {
       const v = await SessionService.View(campaignId);
@@ -548,6 +563,9 @@
       onAim={aimAt}
       onTravel={travel}
       onPresence={setPresence}
+      paces={view.paces ?? []}
+      onPace={setPace}
+      coming={view.coming ?? []}
     />
   {/if}
 </section>

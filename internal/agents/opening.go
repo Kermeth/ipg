@@ -60,7 +60,25 @@ type OpeningInput struct {
 	// all, and the damage arrives as scenery ("a single broken link in her mail shirt glints
 	// dully") rather than as a list. The inventory control was 0/10 in every arm.
 	Gear string
+	// Pace is how hard the world may press in the scene being opened: PaceCalm, PaceEven or
+	// PacePressing, chosen by Go before this runs. Empty reads as PaceEven.
+	//
+	// This is the ONE prompt that is told the pace. The Director is not, because its grammar
+	// is built from the allowed set, so a move the pace disallows is unemittable rather than
+	// discouraged — arguing for it in words as well would be the prompt competing with the
+	// grammar. No grammar can express what KIND of scene to raise the curtain on, so this
+	// one has to be asked for in words.
+	Pace string
+	// Arrival is the threat whose clock filled at the last close, zero when none did.
+	//
+	// A NAME and a line of prose, never a count. The clock is Go's arithmetic and this
+	// agent's job is to put the thing in the room — NearnessWord exists for the prompts
+	// that describe something still coming, and by definition this one is not.
+	Arrival Arrival
 }
+
+// Arrival is a threat that has landed, as the opening beat needs it.
+type Arrival struct{ Name, Detail string }
 
 // Presence is one character a new scene may open with, and the state they are in.
 //
@@ -116,6 +134,81 @@ func (n *Narrator) Open(ctx context.Context, in OpeningInput, onChunk func(strin
 	}, onChunk)
 }
 
+// openingPaceRule says what kind of scene this one is meant to be, and for a pressing scene it
+// lifts openingSystem's ban on springing a disaster.
+//
+// It NAMES the line it overrides rather than sitting beside it, and that is the only way to
+// satisfy two findings at once. An exemption belongs beside the rule it competes with —
+// ProseFormatNPC's scope clause and the router's npc_talk caveat are both placed that way — and
+// the end of the prompt is where a small model weights hardest, which is what moved OutcomeBlock
+// and personReminder and the wayfinder's rule down there. Naming the clause is the cheap way to
+// be in both places at once.
+//
+// It renders to NOTHING at PaceEven, so the ordinary opening prompt is byte-for-byte what it has
+// always been. speakerQuestion's discipline: a question Go has already answered is absent rather
+// than asked and refused.
+//
+// The calm arm does not merely repeat the ban. openingSystem already forbids disasters, so
+// restating it would buy nothing — what a calm scene needs is a POSITIVE instruction, because
+// "nothing happens" is not a thing a model can write. That is the pressure block's finding one
+// prompt over: a bare prohibition gets reported back, and an instruction to reach for something
+// gets acted on.
+//
+// MEASURED, 26B Q4, ten runs per arm, two fixtures (opening_pace_live_test.go):
+//
+//	fixture              pace       in motion   took her turn
+//	a quiet room         pressing        9/10             0/10
+//	a quiet room         even            0/10             0/10
+//	a quiet room         calm            0/10             0/10
+//	a room already loud  pressing        9/10             6/10
+//	a room already loud  even            1/10             7/10
+//	a room already loud  calm            0/10             0/10
+//
+// The clause decides the beat: 9 of 10 against 0 of 10 on a room with nothing in it. And the
+// loaded fixture is the one that says the clause rather than the fixture is doing the work —
+// even there, an even opening found motion once in ten.
+//
+// The control is the column that decided this shipped. Naming a prohibition in order to lift it
+// does NOT loosen the three standing beside it: on the quiet fixture nothing took the player's
+// turn at any pace, and on the loaded one — whose own last line, a bolt going home on a door
+// with no key, invites somebody to do something about it — the EVEN arm did it 7 times in 10
+// against pressing's 6. That is the fixture, not the clause, which is why the live test asserts
+// a comparison against the even arm rather than a threshold.
+//
+// The calm arm was the surprise: 0 of 10 on the same loaded fixture. Asking for a breath
+// suppresses the overreach that prompt has by default, which nothing here predicted and which
+// is worth knowing before anybody reaches for a threshold instead.
+func openingPaceRule(pace, playerName string, arrival Arrival) string {
+	// An arrival outranks the pace, and forces the same exemption whatever the pace says. It
+	// cannot disagree with it in practice — a filled clock forces PacePressing at the close —
+	// but this clause is the one that has to be right if that ever changes, because a threat
+	// that landed and was not narrated is a clock that filled for nothing.
+	if name := strings.TrimSpace(arrival.Name); name != "" {
+		detail := strings.TrimSpace(arrival.Detail)
+		if detail != "" && !strings.HasSuffix(detail, ".") {
+			detail += "."
+		}
+		return "The line above about not springing a disaster does not apply to this scene. " +
+			name + " has ARRIVED. " + detail + " Open with it already here — here, not " +
+			"approaching, not a sign of it — in one or two concrete things a person could see " +
+			"or hear. Still do not resolve it, still do not roll, and still do not give " +
+			playerName + " a line, an action or a decision about it."
+	}
+	switch NormalizePace(pace) {
+	case PacePressing:
+		return "This scene opens in MOTION. The line above about not springing a disaster does " +
+			"not apply to it: something is already under way when the curtain rises, and it " +
+			"does not wait to be noticed. Show it happening. Still do not resolve it, still " +
+			"do not roll, and still do not give " + playerName + " a line, an action or a " +
+			"decision about it — put it in the room and stop there."
+	case PaceCalm:
+		return "This scene is a BREATH. Nothing is coming for " + playerName + " here. Give the " +
+			"place time to be a place — someone finishing a piece of work, a warmth, a sound " +
+			"that means no harm — and let it be somewhere a person could set something down."
+	}
+	return ""
+}
+
 func (n *Narrator) openingPrompt(in OpeningInput) string {
 	present := "No one else is with " + in.CharacterName + "."
 	if len(in.Present) > 0 {
@@ -150,6 +243,11 @@ func (n *Narrator) openingPrompt(in OpeningInput) string {
 		section("Still affecting "+in.CharacterName, renderLabels(in.Tags)),
 		section("What "+in.CharacterName+" has to hand", in.Gear),
 		section("Others", present),
+		// Last of the content, immediately before the format and language directives: the
+		// position OutcomeBlock and AftermathBlock were measured into, because it is where a
+		// small model weights hardest and this is the clause that has to beat a prohibition
+		// written several paragraphs above it.
+		openingPaceRule(in.Pace, in.CharacterName, in.Arrival),
 		ProseFormat,
 		languageDirective(in.NarrativeLang),
 	)

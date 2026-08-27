@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -434,4 +435,79 @@ func TestRiderSummaryReadsAsEnglish(t *testing.T) {
 	if RiderSummary(nil) != "" {
 		t.Error("a rule with no mechanics got a summary")
 	}
+}
+
+func TestParseLoreObjectives(t *testing.T) {
+	out := `{"objectives":[` +
+		`{"title":"recover the drowned ledger","detail":"The audit lands at midwinter.","next_step":"Ask the harbourmaster who dived last"},` +
+		`{"title":"Recover the Drowned Ledger","detail":"dup","next_step":"dup"},` +
+		`{"title":"a thing that somebody, somewhere, might conceivably want to do about it","detail":"x","next_step":"y"}]}`
+
+	got, err := ParseLoreObjectives(out)
+	if err != nil {
+		t.Fatalf("ParseLoreObjectives: %v", err)
+	}
+	if len(got.Objectives) != 1 {
+		t.Fatalf("objectives = %+v", got.Objectives)
+	}
+	o := got.Objectives[0]
+	// Only the first letter is touched. Title-casing a phrase produces a headline, and this is
+	// the player's own sentence about what they are doing.
+	if o.Title != "Recover the drowned ledger" {
+		t.Errorf("title = %q", o.Title)
+	}
+	if o.NextStep != "Ask the harbourmaster who dived last" {
+		t.Errorf("next step = %q", o.NextStep)
+	}
+	// The third is a description of an objective rather than one, and the second is the first
+	// again — a model asked for four handholds into one premise offers the same one twice.
+	if len(got.Rejected) != 1 {
+		t.Errorf("rejected = %v, want the description refused", got.Rejected)
+	}
+}
+
+// The cap is smaller than the other two passes' because every open objective is rendered into
+// the Narrator's prompt on every turn.
+func TestParseLoreObjectivesCaps(t *testing.T) {
+	var parts []string
+	for i := 0; i < MaxObjectives+3; i++ {
+		parts = append(parts, fmt.Sprintf(
+			`{"title":"Objective number %d","detail":"d","next_step":"n"}`, i))
+	}
+	got, err := ParseLoreObjectives(`{"objectives":[` + strings.Join(parts, ",") + `]}`)
+	if err != nil {
+		t.Fatalf("ParseLoreObjectives: %v", err)
+	}
+	if len(got.Objectives) != MaxObjectives {
+		t.Errorf("objectives = %d, want %d", len(got.Objectives), MaxObjectives)
+	}
+}
+
+// The grammar's title class is a strict subset of what ProposedObjectiveTitle accepts, so a
+// title the grammar can emit is a title the validator keeps. Letting the prose class through
+// would mean generating objectives that are then silently thrown away.
+func TestTheObjectiveGrammarCannotEmitATitleTheValidatorRefuses(t *testing.T) {
+	for _, punctuation := range []string{",", ":", "(", ")", "?", "!", ";", "."} {
+		if strings.Contains(objectiveTitleClass(), punctuation) {
+			t.Errorf("the title class admits %q, which ProposedObjectiveTitle refuses", punctuation)
+		}
+	}
+	if !strings.Contains(ObjectivesGrammar, `",\"next_step\":" prose`) {
+		t.Error("next_step is no longer prose")
+	}
+	// No empty alternative anywhere: "" is the cheapest continuation after a key, and an
+	// objective with no next step is the question having objectives was meant to answer.
+	if strings.Contains(ObjectivesGrammar, `"\"\""`) {
+		t.Error("the objectives grammar grew an empty alternative")
+	}
+}
+
+// objectiveTitleClass returns the character class of the grammar's title rule.
+func objectiveTitleClass() string {
+	_, rest, ok := strings.Cut(ObjectivesGrammar, "title ::=")
+	if !ok {
+		return ""
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	return line
 }

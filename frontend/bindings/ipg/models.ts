@@ -21,6 +21,7 @@ export interface AcceptCanonInput {
     "campaignId": string;
     "rules": RuleProposal[] | null;
     "factions": FactionProposal[] | null;
+    "objectives": ObjectiveProposal[] | null;
 }
 
 /**
@@ -584,6 +585,20 @@ export interface ObjectiveInput {
 }
 
 /**
+ * ObjectiveProposal is one thing to work on, as the review panel renders it.
+ * 
+ * Existing marks a title the campaign already holds, greyed rather than hidden for the reason
+ * a known rule is: a second pass over the same notes proposing the same objectives has not
+ * changed its mind, and hiding them would make it look as though it had.
+ */
+export interface ObjectiveProposal {
+    "title": string;
+    "detail": string;
+    "nextStep": string;
+    "existing": boolean;
+}
+
+/**
  * ObjectiveView is what the objectives panel renders.
  */
 export interface ObjectiveView {
@@ -828,6 +843,25 @@ export interface PlayView {
      * Review is what agents have left for the player to rule on.
      */
     "review": ReviewCounts;
+
+    /**
+     * Coming is what is on its way, nearest first — the play screen's read-only view of the
+     * clocks the World tab authors.
+     * 
+     * Situation rather than authoring, so it belongs beside where the player is and what is
+     * true of the room. There is no control on the rail: winding is authoring, and a button
+     * here would be the player turning their own screw next to prose that has not earned it.
+     */
+    "coming": ThreatBadge[] | null;
+
+    /**
+     * Paces is the pace vocabulary, in the order a picker should offer it.
+     * 
+     * From Go so the screen keeps no copy of it — ObjectiveView.Statuses' reason. A second
+     * list in a Svelte file is a list that disagrees with agents.ValidPaces the first time
+     * either of them moves, and the one that would be wrong is the one the player clicks.
+     */
+    "paces": string[] | null;
 }
 
 /**
@@ -865,6 +899,11 @@ export interface ProposalEntry {
      */
     "objectiveId": string;
     "status": string;
+
+    /**
+     * Detail is what happens when a threat arrives. Empty for the other kinds.
+     */
+    "detail": string;
 }
 
 /**
@@ -1081,6 +1120,136 @@ export interface TenetInput {
 }
 
 /**
+ * ThreatBadge is one clock as the rail draws it.
+ * 
+ * A trimmed struct rather than the store row, CastEntry's rule: this travels on every turn, and
+ * a rail carrying a threat's detail and its audit trail would be shipping an authoring panel
+ * down a wire that only needs a name and a distance.
+ * 
+ * It carries both the WORD and the count, which is deliberate and is the one place they appear
+ * together. Every prompt gets the word alone, for the reason dispositions are words — "almost
+ * here" drives prose and "4 of 6" invites arithmetic on a story. A player reading their own
+ * engine is a different audience, and is what Roll.svelte exists for.
+ */
+export interface ThreatBadge {
+    "name": string;
+    "nearnessWord": string;
+    "filled": number;
+    "segments": number;
+
+    /**
+     * Arrived marks the one that has landed and is waiting on an opening to say so.
+     */
+    "arrived": boolean;
+}
+
+/**
+ * ThreatCandidate is somebody a threat could be.
+ */
+export interface ThreatCandidate {
+    "id": string;
+    "name": string;
+}
+
+/**
+ * ThreatEntry is one threat plus what the screen needs to show about it.
+ */
+export interface ThreatEntry {
+    "id": string;
+    "campaignId": string;
+    "name": string;
+    "detail": string;
+
+    /**
+     * EntityID is the character this threat is, when it is one. Empty otherwise — a flood, a
+     * deadline and a fever are all threats and none of them is in the cast.
+     */
+    "entityId": string;
+    "status": string;
+    "filled": number;
+    "segments": number;
+    "createdTurn": number;
+
+    /**
+     * ArrivedTurn and AnnouncedTurn are nil until each happens, and they are POINTERS for the
+     * reason store.Turn.Roll is: turn zero is a real turn, so "arrived on turn 0" has to be
+     * tellable from "has not arrived".
+     * 
+     * Two columns rather than a fifth status word. The gap between them is the window in which
+     * a clock has filled and no opening has said so yet — which is a real state with a real
+     * consumer, because the opening beat is best-effort and can fail. While Arrived is set and
+     * Announced is not, the next scene close announces it instead. The pass retries itself,
+     * which is the property the historian's fold has for the same reason.
+     */
+    "arrivedTurn"?: number | null;
+    "announcedTurn"?: number | null;
+
+    /**
+     * NearnessWord is the clock as the MODEL sees it. Shown to the player too, so the panel and
+     * the prompt cannot describe the same threat differently — ObjectiveEntry.ProgressWord's
+     * reason.
+     */
+    "nearnessWord": string;
+
+    /**
+     * EntityName resolves EntityID for display; empty when the threat is not a person.
+     */
+    "entityName": string;
+
+    /**
+     * Landed says the clock has filled, so the panel can mark it without knowing which status
+     * slug means that. Named Landed rather than Arrived because store.Threat.Arrived is a
+     * METHOD on the embedded struct — the bindings flatten fields and not methods, so the
+     * screen cannot see it, and a field of the same name would shadow it here.
+     */
+    "landed": boolean;
+}
+
+/**
+ * ThreatInput creates or edits a threat.
+ */
+export interface ThreatInput {
+    "campaignId": string;
+    "id": string;
+    "name": string;
+    "detail": string;
+    "entityId": string;
+    "status": string;
+    "filled": number;
+    "segments": number;
+}
+
+/**
+ * ThreatView is the threats panel.
+ */
+export interface ThreatView {
+    "threats": ThreatEntry[] | null;
+
+    /**
+     * Statuses is the goal vocabulary, from Go so the UI keeps no copy. npc_state's and
+     * factions' and objectives' verbatim — a fifth list meaning the same four things is how a
+     * codebase acquires two words for one state.
+     */
+    "statuses": string[] | null;
+
+    /**
+     * Cast lets a threat be pointed at somebody, and gives the panel names to show.
+     */
+    "cast": ThreatCandidate[] | null;
+
+    /**
+     * Movements is the audit trail, newest first: what was asked for beside what landed.
+     */
+    "movements": store$0.ThreatMovement[] | null;
+
+    /**
+     * The clock bounds, so the UI does not hardcode the height of a ladder that varies per row.
+     */
+    "minSegments": number;
+    "maxSegments": number;
+}
+
+/**
  * TickReport is what one advance did.
  * 
  * Events are listed but the UI keeps them hidden by default: the player is not supposed to
@@ -1179,6 +1348,7 @@ export interface TurnState {
 export interface WorldComposition {
     "rules": RuleProposal[] | null;
     "factions": FactionProposal[] | null;
+    "objectives": ObjectiveProposal[] | null;
 
     /**
      * Dropped is what validation threw away, in the author's face rather than in a log. A pass
@@ -1187,10 +1357,11 @@ export interface WorldComposition {
     "dropped": string[] | null;
 
     /**
-     * FactionsErrorCode is set when the rules pass succeeded and only the second one failed.
-     * The rules are still returned: two model calls is a long wait, and losing the half that
-     * worked because the half after it did not is the wrong trade.
+     * FactionsErrorCode and ObjectivesErrorCode are set when an earlier pass succeeded and only
+     * a later one failed. What came before is still returned: three model calls is a long wait,
+     * and losing the parts that worked because a part after them did not is the wrong trade.
      */
     "factionsErrorCode": string;
+    "objectivesErrorCode": string;
     "errorCode": string;
 }

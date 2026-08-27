@@ -112,7 +112,13 @@ type NarratorInput struct {
 
 // Exchange is one prior turn.
 type Exchange struct {
-	Role    string // "player" or "narrator"
+	Role string // "player", "narrator", "npc" or "system"
+	// Speaker is the character's name on an npc turn, empty otherwise.
+	//
+	// store.Turn has carried this since the first milestone and it stopped at the edge of
+	// the prompt: buildInput copied the role and the text and left the name behind, so
+	// every agent read a scene in which nobody was anybody. See transcriptMessages.
+	Speaker string
 	Content string
 }
 
@@ -183,6 +189,7 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		// the only one describing something already written to the database. The end of the
 		// prompt is where a small model weights hardest, which is why the directives live there.
 		section("What the dice changed", in.Aftermath),
+		transcriptRule("your own narration", false),
 		ProseFormatNarration,
 		languageDirective(in.NarrativeLang),
 	)
@@ -669,13 +676,10 @@ func (n *Narrator) messages(in NarratorInput) []kobold.Message {
 	msgs := make([]kobold.Message, 0, len(in.History)+2)
 	msgs = append(msgs, kobold.Message{Role: kobold.RoleSystem, Content: n.systemPrompt(in)})
 
-	for _, e := range in.History {
-		role := kobold.RoleAssistant
-		if e.Role == "player" {
-			role = kobold.RoleUser
-		}
-		msgs = append(msgs, kobold.Message{Role: role, Content: e.Content})
-	}
+	// Named, except the Narrator's own beats. Everything in this scene that somebody else
+	// said or did now arrives with their name on it, which is the difference between a
+	// transcript and a wall of assistant messages.
+	msgs = append(msgs, transcriptMessages(in.History, "narrator", "")...)
 
 	msgs = append(msgs, kobold.Message{Role: kobold.RoleUser, Content: in.PlayerInput})
 	return msgs
@@ -683,12 +687,21 @@ func (n *Narrator) messages(in NarratorInput) []kobold.Message {
 
 // Narrate streams the Narrator's reply, calling onChunk for each fragment.
 func (n *Narrator) Narrate(ctx context.Context, in NarratorInput, onChunk func(string) error) error {
-	return n.client.ChatStream(ctx, kobold.ChatRequest{
+	// Everyone else's lines now carry a name, so the shape "Sera: ..." is in front of the
+	// model as it writes. Its own beats are bare, which is most of the defence; this is the
+	// rest of it. Never a stop sequence: the cue arrives first and would truncate the beat
+	// to the empty string.
+	strip := newCueStripper(onChunk, NarrationCue)
+	err := n.client.ChatStream(ctx, kobold.ChatRequest{
 		Messages:    n.messages(in),
 		MaxTokens:   n.MaxTokens,
 		Temperature: n.Temperature,
 		// The model sometimes starts speaking as the player. Cutting at these markers is
 		// cheaper and more reliable than asking it not to.
 		Stop: []string{"\nPlayer:", "\nYou say:", "\n> "},
-	}, onChunk)
+	}, strip.write)
+	if ferr := strip.flush(); err == nil {
+		err = ferr
+	}
+	return err
 }

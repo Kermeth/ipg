@@ -13,6 +13,7 @@ import * as ProposalService from "./proposalservice.js";
 import * as SessionService from "./sessionservice.js";
 import * as SettingsService from "./settingsservice.js";
 import * as ThemeService from "./themeservice.js";
+import * as ThreatService from "./threatservice.js";
 export {
     CampaignService,
     CanonService,
@@ -25,7 +26,8 @@ export {
     ProposalService,
     SessionService,
     SettingsService,
-    ThemeService
+    ThemeService,
+    ThreatService
 };
 
 export type {
@@ -57,6 +59,7 @@ export type {
     NPCInput,
     ObjectiveEntry,
     ObjectiveInput,
+    ObjectiveProposal,
     ObjectiveView,
     PaletteSet,
     PlaceComposition,
@@ -82,6 +85,11 @@ export type {
     StandingInput,
     StateOption,
     TenetInput,
+    ThreatBadge,
+    ThreatCandidate,
+    ThreatEntry,
+    ThreatInput,
+    ThreatView,
     TickReport,
     TraitInput,
     TraitProposal,

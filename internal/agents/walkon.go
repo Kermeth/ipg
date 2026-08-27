@@ -177,3 +177,46 @@ func bareName(s string) string {
 	}
 	return strings.Join(fields, " ")
 }
+
+// MinNameWord is the shortest part of a name that may stand in for the whole of it.
+//
+// Four runes, against MinPlaceWord's five, and the difference is what the two are made of. A
+// place is named out of ordinary English — keep, gate, hall, road, well — so a short word there
+// is a word before it is a place. A given name is a proper noun that is rarely anything else,
+// and four is where the names people actually use begin: Sera, Bram, Kess, Rhys. Three would
+// admit Tam and Bel and, worse, any three-letter word a cast member happens to be called.
+//
+// The cost of getting this wrong is not symmetric, which is why it errs short. A false positive
+// costs one generation and a line from somebody who was not really being addressed; a false
+// negative costs the whole feature on that beat, silently, which is the state this was written
+// to fix.
+const MinNameWord = 4
+
+// MentionsPerson reports whether prose names somebody, allowing any substantial part of their
+// name to stand in for the whole of it.
+//
+// Mentions alone is not enough for a PERSON, and the reason is the same one that made the
+// wayfinder's scan loose: prose does not use full names. A character stored as "Sera Vane" is
+// called Sera by everyone who talks to her, so a whole-name test finds her in the roster and
+// never in the dialogue — and a rule keyed on being named would then fire for one-word names
+// and for nobody else, which is a rule that looks like it works.
+//
+// Every part is tried rather than only the first, because people are called by their surname as
+// often as by their given name — "Vane" is what somebody who dislikes her would say — and
+// deciding which half of a name is the familiar one is not something this code can know.
+// Articles are stripped first, so "The Warden" offers "Warden" and never "The".
+func MentionsPerson(prose, name string) bool {
+	if Mentions(prose, name) {
+		return true
+	}
+	parts := strings.Fields(bareName(name))
+	if len(parts) < 2 {
+		return false // a one-word name has already been tried whole
+	}
+	for _, part := range parts {
+		if len([]rune(part)) >= MinNameWord && Mentions(prose, part) {
+			return true
+		}
+	}
+	return false
+}

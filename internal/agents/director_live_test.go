@@ -45,7 +45,7 @@ func TestLiveDirectorStaysInsideTheAllowedSet(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		allowed := AllowedMoves(tc.band, nil)
+		allowed := AllowedMoves(tc.band, nil, PaceEven)
 		in := base
 		in.Band, in.Outcome = tc.band, tc.outcome
 
@@ -84,7 +84,7 @@ func TestLiveDirectorsChoiceRendersForTheNarrator(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	allowed := AllowedMoves(bandMiss, nil)
+	allowed := AllowedMoves(bandMiss, nil, PaceEven)
 	beat, err := NewDirector(c).Choose(ctx, DirectorInput{
 		NarrativeLang: "es",
 		CharacterName: "Kess",
@@ -141,7 +141,7 @@ func TestLiveTheDirectorUsuallyNamesNobody(t *testing.T) {
 		MayVoice: true,
 		Seed:     99,
 	}
-	allowed := AllowedMoves(bandNone, nil)
+	allowed := AllowedMoves(bandNone, nil, PaceEven)
 
 	// The first two are addressed at somebody and ought to draw an answer more often; the last
 	// two are the player acting on the room, where a cast that comments is a cast that cannot
@@ -197,7 +197,7 @@ func TestLiveNoSpeakerIsEmittableWhenNobodyMayAnswer(t *testing.T) {
 		MayVoice:      false,
 		PlayerInput:   "I put my hand flat on the ledger and look at her.",
 		Seed:          99,
-	}, AllowedMoves(bandNone, nil))
+	}, AllowedMoves(bandNone, nil, PaceEven))
 	if err != nil {
 		t.Fatalf("Choose: %v", err)
 	}

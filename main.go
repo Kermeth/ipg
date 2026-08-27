@@ -65,6 +65,10 @@ func main() {
 	// time, so nothing here needs the queue.
 	items := NewItemService(st)
 	objectives := NewObjectiveService(st)
+	// Threats are authored like canon and move in play like a fact, which is why they are
+	// not behind CanonService: that service's defining property is that what it owns never
+	// decays. No model and no queue, like objectives and items.
+	threats := NewThreatService(st)
 	// The review: what the chronicler suggested, and what the player did about it. No model
 	// call of its own — it only ever turns an existing proposal into a row.
 	proposals := NewProposalService(st)
@@ -84,6 +88,7 @@ func main() {
 			application.NewService(places),
 			application.NewService(items),
 			application.NewService(objectives),
+			application.NewService(threats),
 			application.NewService(proposals),
 			application.NewService(play),
 		},

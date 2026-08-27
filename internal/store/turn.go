@@ -74,6 +74,15 @@ type Scene struct {
 	StartedTurn int    `json:"startedTurn"`
 	EndedTurn   int    `json:"endedTurn"`
 	Summary     string `json:"summary"`
+	// Pace is how hard the world may press here: agents.PaceCalm, PaceEven or
+	// PacePressing. Never empty — the column is NOT NULL with a default, and every scene
+	// recorded before migration 023 reads as PaceEven, which is defined to be exactly the
+	// behaviour it was played under.
+	//
+	// ON the struct, where place_id deliberately is not. A place id is a handle nothing on
+	// a screen can read without a second query; a pace is the value itself, and
+	// PlayView.Scene is this whole struct, so it reaches the rail for free.
+	Pace string `json:"pace"`
 }
 
 // CurrentScene returns the campaign's open scene, creating one if none is open.
@@ -82,12 +91,13 @@ type Scene struct {
 // the chronicler will later summarise.
 func (s *Store) CurrentScene(ctx context.Context, campaignID string) (Scene, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, campaign_id, title, started_turn, COALESCE(ended_turn, 0), summary
+		`SELECT id, campaign_id, title, started_turn, COALESCE(ended_turn, 0), summary, pace
 		 FROM scenes WHERE campaign_id = ? AND ended_turn IS NULL
 		 ORDER BY started_turn DESC, id LIMIT 1`, campaignID)
 
 	var sc Scene
-	err := row.Scan(&sc.ID, &sc.CampaignID, &sc.Title, &sc.StartedTurn, &sc.EndedTurn, &sc.Summary)
+	err := row.Scan(&sc.ID, &sc.CampaignID, &sc.Title, &sc.StartedTurn, &sc.EndedTurn,
+		&sc.Summary, &sc.Pace)
 	if err == nil {
 		return sc, nil
 	}
@@ -119,7 +129,15 @@ func (s *Store) CurrentScene(ctx context.Context, campaignID string) (Scene, err
 		id, campaignID, c.TurnCounter, campaignID); err != nil {
 		return Scene{}, fmt.Errorf("creating scene: %w", err)
 	}
-	return Scene{ID: id, CampaignID: campaignID, StartedTurn: c.TurnCounter}, nil
+	// Pace is set from the column's default rather than read back, so this literal has to
+	// agree with migration 023. It is a hand-built struct and not a re-read of the row,
+	// which makes it the easiest thing in this function to forget: every reader between
+	// here and the next SELECT — openScene's own, on the very next line of the close —
+	// sees what is written here and nothing else. Pinned by a test in the root package,
+	// where the store writes a scene and the agents' vocabulary reads it back.
+	return Scene{
+		ID: id, CampaignID: campaignID, StartedTurn: c.TurnCounter, Pace: defaultPace,
+	}, nil
 }
 
 // EndScene closes the open scene and expires its scene-scoped tags.
@@ -134,6 +152,65 @@ func (s *Store) EndScene(ctx context.Context, campaignID string) error {
 		return fmt.Errorf("ending scene: %w", err)
 	}
 	return nil
+}
+
+// defaultPace is what migration 023 writes for a scene nobody has decided about.
+//
+// A literal rather than a reference to agents.PaceEven: internal/store does not import
+// internal/agents and must not start — the store is where rows live, not where the meaning of
+// a slug lives. The two are pinned together by a test in the root package, which is the same
+// arrangement every other slug in this schema has with its catalog.
+const defaultPace = "even"
+
+// SetScenePace records how hard the world may press in one scene.
+//
+// SetScenePlace's shape, including its restraint: the value is written as given and never
+// checked against a vocabulary, because the vocabulary is agents.ValidPaces and this package
+// does not know it. The service validates at the door. An unrecognised value that got here
+// anyway degrades to today's behaviour, since agents.NormalizePace answers PaceEven for
+// anything it does not know.
+func (s *Store) SetScenePace(ctx context.Context, campaignID, sceneID, pace string) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE scenes SET pace = ? WHERE id = ? AND campaign_id = ?`,
+		strings.TrimSpace(pace), sceneID, campaignID)
+	if err != nil {
+		return fmt.Errorf("setting scene pace: %w", err)
+	}
+	// A refusal rather than a silent no-op, so a stale scene id on a screen says so.
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// RecentPaces lists the paces of the scenes that have CLOSED, most recent first.
+//
+// Its own query rather than Scenes(): that read carries every title and summary a campaign has
+// ever held, and this wants four short strings on every scene close.
+//
+// Closed only. The scene still open is the one whose pace is about to be decided, and counting
+// it would make the rhythm read its own answer back.
+func (s *Store) RecentPaces(ctx context.Context, campaignID string, n int) ([]string, error) {
+	if n <= 0 {
+		return []string{}, nil
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT pace FROM scenes WHERE campaign_id = ? AND ended_turn IS NOT NULL
+		 ORDER BY ended_turn DESC, id DESC LIMIT ?`, campaignID, n)
+	if err != nil {
+		return nil, fmt.Errorf("listing scene paces: %w", err)
+	}
+	defer rows.Close()
+
+	out := []string{}
+	for rows.Next() {
+		var pace string
+		if err := rows.Scan(&pace); err != nil {
+			return nil, fmt.Errorf("scanning scene pace: %w", err)
+		}
+		out = append(out, pace)
+	}
+	return out, rows.Err()
 }
 
 // TurnDraft is one entry on its way into the transcript.
@@ -299,17 +376,70 @@ func (s *Store) SceneTurns(ctx context.Context, campaignID, sceneID string, n in
 // order the Director's prompt lists them in, so reversing it here would only make both
 // callers reverse it back.
 //
-// Turns with no move (the player's own lines, NPC replies, and everything recorded before the
-// Director existed) are included as empty strings rather than skipped: a beat nobody chose a
-// move for breaks a run of hard or quiet ones, and dropping it would silently join two runs
-// that were never consecutive.
+// Turns with no move are SKIPPED, and for one milestone they were not — which made the whole
+// pacing rule inert, silently, in every campaign. The reasoning for keeping them was that a
+// beat nobody chose a move for breaks a run of hard or quiet ones and dropping it would join
+// two runs that were never consecutive. That is true of a beat. It is not true of the rows
+// this actually returned: the player's own line is not a beat, it is the INPUT to one, and
+// `Submit` appends it before the Director runs — so the newest row was always an empty string,
+// `agents.runOf` stopped on it, and every run was length zero. `PatienceLimit` never once
+// fired. Measured on a real campaign: 32 turns, 7 moves, all of them soft, the world signalling
+// an approaching threat five times and never landing it.
+//
+// An NPC reply is skipped for the stronger version of the same argument. The fuse exists so
+// that a scene where nobody rolls can still go wrong, and a scene carried by dialogue is
+// exactly that scene — so counting each reply as a run-breaker disarmed the rule precisely
+// where it was needed. What is left is what the name says: the last n BEATS the Director
+// chose, consecutive among beats, which is the unit every run rule is phrased in.
 func (s *Store) RecentMoves(ctx context.Context, campaignID, sceneID string, n int) ([]string, error) {
 	if n <= 0 || sceneID == "" {
 		return []string{}, nil
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT move FROM turns WHERE campaign_id = ? AND scene_id = ?
+		`SELECT move FROM turns WHERE campaign_id = ? AND scene_id = ? AND move != ''
 		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, sceneID, n)
+	if err != nil {
+		return nil, fmt.Errorf("listing moves: %w", err)
+	}
+	defer rows.Close()
+
+	out := []string{}
+	for rows.Next() {
+		var move string
+		if err := rows.Scan(&move); err != nil {
+			return nil, fmt.Errorf("scanning move: %w", err)
+		}
+		out = append(out, move)
+	}
+	return out, rows.Err()
+}
+
+// PacingMoves lists the last n BEATS of the CAMPAIGN, most recent first, across scene
+// boundaries.
+//
+// RecentMoves is scene-scoped and stays that way: it feeds the Director's prompt, which says
+// "already made in this scene" and means it. This one feeds the pacing RULE, and patience is
+// not a property of a scene. A curtain is not a press.
+//
+// That distinction is the second half of the defect RecentMoves' own comment documents. The
+// first half was blanks breaking every run; this one is the boundary resetting them. agents.
+// AllowedMoves computes `patient` from a run of soft beats, and `patient` is the only route by
+// which inflict-a-cost, separate-them, take-away-their-footing and turn-their-move-back-on-them
+// reach a turn with no dice in it — so with a scene-scoped window those four were unreachable
+// at the START of every scene in the game, and a scene rarely holds PatienceLimit beats before
+// the curtain wipes them. The reported symptom was a monster foreshadowed across three scenes
+// that never once arrived: three scenes of soft beats, and a fuse that never got past one.
+//
+// Same skip rule as RecentMoves and for its reasons: a turn with no move is not a beat. The
+// scene opening's own narration carries no move either, so a curtain does not break a run —
+// which is exactly what it should not do.
+func (s *Store) PacingMoves(ctx context.Context, campaignID string, n int) ([]string, error) {
+	if n <= 0 {
+		return []string{}, nil
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT move FROM turns WHERE campaign_id = ? AND move != ''
+		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, n)
 	if err != nil {
 		return nil, fmt.Errorf("listing moves: %w", err)
 	}
@@ -378,7 +508,7 @@ func nullable(s string) any {
 // for any reader, since both are equally empty.
 func (s *Store) Scenes(ctx context.Context, campaignID string) ([]Scene, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, campaign_id, title, started_turn, COALESCE(ended_turn, 0), summary
+		`SELECT id, campaign_id, title, started_turn, COALESCE(ended_turn, 0), summary, pace
 		 FROM scenes WHERE campaign_id = ?
 		 ORDER BY started_turn DESC, id DESC`, campaignID)
 	if err != nil {
@@ -390,7 +520,7 @@ func (s *Store) Scenes(ctx context.Context, campaignID string) ([]Scene, error) 
 	for rows.Next() {
 		var sc Scene
 		if err := rows.Scan(&sc.ID, &sc.CampaignID, &sc.Title, &sc.StartedTurn,
-			&sc.EndedTurn, &sc.Summary); err != nil {
+			&sc.EndedTurn, &sc.Summary, &sc.Pace); err != nil {
 			return nil, fmt.Errorf("scanning scene: %w", err)
 		}
 		out = append(out, sc)

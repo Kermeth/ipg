@@ -143,13 +143,15 @@ func TestAMoveSurvivesTheRoundTrip(t *testing.T) {
 		t.Errorf("the last turn's move came back %q", got)
 	}
 
-	// Most recent first, and the blanks are kept: a turn nobody chose a move for breaks a run
-	// of hard or quiet beats, and dropping it would join two runs that were never consecutive.
+	// Most recent first, and beats only. The player's lines interleave with every beat there
+	// is, so returning them made the newest entry an empty string on every turn in the game —
+	// and agents.runOf stops at the first slug it does not recognise, which left every run
+	// length zero and the pacing rule permanently inert.
 	moves, err := s.RecentMoves(ctx, c.ID, scene.ID, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"a-quiet-moment", "", "inflict-a-cost", ""}
+	want := []string{"a-quiet-moment", "inflict-a-cost"}
 	if len(moves) != len(want) {
 		t.Fatalf("got %v, want %v", moves, want)
 	}

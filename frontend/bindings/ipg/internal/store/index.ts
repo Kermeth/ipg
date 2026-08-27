@@ -16,6 +16,8 @@ export type {
     Scene,
     Summary,
     Tenet,
+    Threat,
+    ThreatMovement,
     Turn,
     WorldRule
 } from "./models.js";

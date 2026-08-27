@@ -127,3 +127,61 @@ func TestOpeningPromptCarriesTheGearBlock(t *testing.T) {
 		t.Errorf("an empty inventory produced a section:\n%s", bare)
 	}
 }
+
+// The pace reaches the one prompt that needs it, and leaves the others exactly as they were.
+//
+// PaceEven must render to nothing at all: every measurement recorded on this prompt — the gear
+// arms, the person arms — was taken without this clause, and an opening that acquired a
+// sentence would quietly invalidate them.
+func TestThePaceRuleIsAbsentFromAnOrdinaryOpening(t *testing.T) {
+	in := OpeningInput{CharacterName: "Aria", Canon: "- [tone] Grim"}
+	base := NewNarrator(nil).openingPrompt(in)
+
+	in.Pace = PaceEven
+	if got := NewNarrator(nil).openingPrompt(in); got != base {
+		t.Errorf("an even pace changed the opening prompt:\n%s", got)
+	}
+	// So does an unrecognised one, which is what makes migration 023's hardcoded default
+	// harmless if it ever drifts from the Go vocabulary.
+	in.Pace = "loud"
+	if got := NewNarrator(nil).openingPrompt(in); got != base {
+		t.Errorf("an unknown pace changed the opening prompt:\n%s", got)
+	}
+}
+
+// And the two that are not even each say their own thing, in the position that was measured to
+// matter: last of the content, under the prohibition it argues with.
+func TestAPressingOpeningNamesTheRuleItOverrides(t *testing.T) {
+	in := OpeningInput{CharacterName: "Aria", Pace: PacePressing}
+	got := NewNarrator(nil).openingPrompt(in)
+
+	// The clause it lifts is several paragraphs above it and is quoted rather than merely
+	// contradicted, so a model reading top to bottom meets the exception attached to the rule.
+	if !strings.Contains(got, "not springing a disaster") {
+		t.Errorf("the pressing arm does not name the line it overrides:\n%s", got)
+	}
+	// The three prohibitions that survive at every pace. An opening that resolves something,
+	// rolls, or decides what the player does is the defect openingSystem exists to prevent,
+	// and lifting one clause must not lift those.
+	for _, keep := range []string{"do not resolve it", "do not roll", "decision about it"} {
+		if !strings.Contains(got, keep) {
+			t.Errorf("the pressing arm dropped %q:\n%s", keep, got)
+		}
+	}
+	// It sits after the cast and before the format directive: the OutcomeBlock position.
+	if strings.Index(got, "opens in MOTION") < strings.Index(got, "## Others") {
+		t.Error("the pace rule was rendered above the situation blocks, not below them")
+	}
+
+	// Calm asks for something rather than forbidding something. openingSystem already bans
+	// disasters, so restating the ban would buy nothing — "nothing happens" is not a thing a
+	// model can write, which is the pressure block's finding one prompt over.
+	in.Pace = PaceCalm
+	calm := NewNarrator(nil).openingPrompt(in)
+	if !strings.Contains(calm, "BREATH") {
+		t.Errorf("the calm arm is missing:\n%s", calm)
+	}
+	if strings.Contains(calm, "not springing a disaster") {
+		t.Error("the calm arm quotes an override it does not make")
+	}
+}

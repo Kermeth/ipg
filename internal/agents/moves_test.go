@@ -11,7 +11,7 @@ import (
 // A miss is the one moment the fiction has already justified a cost. Everything the world may
 // do there should press; nothing soft belongs in the list.
 func TestAMissAllowsOnlyHardMoves(t *testing.T) {
-	allowed := AllowedMoves(bandMiss, nil)
+	allowed := AllowedMoves(bandMiss, nil, PaceEven)
 	if len(allowed) == 0 {
 		t.Fatal("a miss allows nothing at all")
 	}
@@ -25,7 +25,7 @@ func TestAMissAllowsOnlyHardMoves(t *testing.T) {
 // The reverse: a clean success must not be answered by taking something away. That is the
 // move a player reads as the game cheating.
 func TestAFullSuccessNeverCosts(t *testing.T) {
-	for _, slug := range AllowedMoves(bandFull, nil) {
+	for _, slug := range AllowedMoves(bandFull, nil, PaceEven) {
 		if moveCatalog[slug].Hard {
 			t.Errorf("%q is hard and was offered after a full success", slug)
 		}
@@ -36,7 +36,7 @@ func TestAFullSuccessNeverCosts(t *testing.T) {
 // must not become "everything always happens".
 func TestTwoHardBeatsBuyRelief(t *testing.T) {
 	recent := []string{"inflict-a-cost", "separate-them"}
-	for _, slug := range AllowedMoves(bandPartial, recent) {
+	for _, slug := range AllowedMoves(bandPartial, recent, PaceEven) {
 		if moveCatalog[slug].Hard {
 			t.Errorf("%q offered after two hard beats in a row", slug)
 		}
@@ -48,7 +48,7 @@ func TestTwoHardBeatsBuyRelief(t *testing.T) {
 // it — which is the failure the whole band system exists to prevent.
 func TestAMissStillCostsAfterTwoHardBeats(t *testing.T) {
 	recent := []string{"inflict-a-cost", "separate-them"}
-	allowed := AllowedMoves(bandMiss, recent)
+	allowed := AllowedMoves(bandMiss, recent, PaceEven)
 	if len(allowed) == 0 {
 		t.Fatal("a miss allows nothing")
 	}
@@ -63,7 +63,7 @@ func TestAMissStillCostsAfterTwoHardBeats(t *testing.T) {
 // which is the complaint this milestone answers.
 func TestQuietCannotRunThreeDeep(t *testing.T) {
 	recent := []string{QuietMove, QuietMove}
-	if slices.Contains(AllowedMoves(bandNone, recent), QuietMove) {
+	if slices.Contains(AllowedMoves(bandNone, recent, PaceEven), QuietMove) {
 		t.Error("a third quiet beat in a row was allowed")
 	}
 }
@@ -76,7 +76,7 @@ func TestPatienceUnlocksAHardMoveWithNoDice(t *testing.T) {
 		t.Fatalf("the test's run is %d beats, PatienceLimit is %d", len(soft), PatienceLimit)
 	}
 
-	patient := AllowedMoves(bandNone, soft)
+	patient := AllowedMoves(bandNone, soft, PaceEven)
 	hard := 0
 	for _, slug := range patient {
 		if moveCatalog[slug].Hard {
@@ -88,23 +88,31 @@ func TestPatienceUnlocksAHardMoveWithNoDice(t *testing.T) {
 	}
 
 	// One beat short of the limit, the world is still being patient.
-	if got := AllowedMoves(bandNone, soft[:PatienceLimit-1]); len(got) >= len(patient) {
+	if got := AllowedMoves(bandNone, soft[:PatienceLimit-1], PaceEven); len(got) >= len(patient) {
 		t.Errorf("patience unlocked early: %v", got)
 	}
 }
 
-// A turn with no move recorded — an NPC's reply, or anything written before the Director
-// existed — is not evidence of anything. It breaks a run rather than extending it.
-func TestAnUnrecordedBeatBreaksTheRun(t *testing.T) {
-	recent := []string{"", "inflict-a-cost", "separate-them"}
-	hard := 0
-	for _, slug := range AllowedMoves(bandMiss, recent) {
-		if moveCatalog[slug].Hard {
-			hard++
+// A slug this build does not recognise — a move retired from the catalog, or a row written
+// before the Director existed — is not evidence of anything, so it breaks a run rather than
+// extending it. It reaches here only defensively: store.RecentMoves returns beats, so an
+// empty slug is no longer among them. That filtering is the fix for a run that was ALWAYS
+// broken, at position zero, by the player's own line; this is the residue of the rule that
+// made it so, kept because a stale slug still must not be counted as pressure.
+func TestAnUnrecognisedSlugBreaksTheRun(t *testing.T) {
+	for _, recent := range [][]string{
+		{"", "inflict-a-cost", "separate-them"},
+		{"a-move-that-was-retired", "inflict-a-cost", "separate-them"},
+	} {
+		hard := 0
+		for _, slug := range AllowedMoves(bandMiss, recent, PaceEven) {
+			if moveCatalog[slug].Hard {
+				hard++
+			}
 		}
-	}
-	if hard == 0 {
-		t.Error("an empty slug was counted as a hard beat")
+		if hard == 0 {
+			t.Errorf("%q was counted as a hard beat", recent[0])
+		}
 	}
 }
 
@@ -118,7 +126,7 @@ func TestThereIsAlwaysSomethingToDo(t *testing.T) {
 			{QuietMove, QuietMove},
 			{"inflict-a-cost", "separate-them", QuietMove, QuietMove},
 		} {
-			if got := AllowedMoves(band, recent); len(got) == 0 {
+			if got := AllowedMoves(band, recent, PaceEven); len(got) == 0 {
 				t.Errorf("band %q after %v allows nothing", band, recent)
 			}
 		}
@@ -128,8 +136,8 @@ func TestThereIsAlwaysSomethingToDo(t *testing.T) {
 // The allowed set becomes a grammar, and a grammar that reorders between identical turns makes
 // two runs of the same campaign diverge in the prompt cache for no reason.
 func TestTheAllowedSetIsStable(t *testing.T) {
-	first := AllowedMoves(bandPartial, []string{QuietMove})
-	second := AllowedMoves(bandPartial, []string{QuietMove})
+	first := AllowedMoves(bandPartial, []string{QuietMove}, PaceEven)
+	second := AllowedMoves(bandPartial, []string{QuietMove}, PaceEven)
 	if !slices.Equal(first, second) {
 		t.Errorf("%v != %v", first, second)
 	}

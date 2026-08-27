@@ -195,3 +195,114 @@ func TestLiveLoremasterReadsFactions(t *testing.T) {
 		}
 	}
 }
+
+// Notes that describe organisations and name none of them.
+//
+// Taken from a real campaign, which is the point: "Four reigns try to accumulate most of the
+// relics" is four factions written down without a single name among them, and it is how people
+// actually write notes. Against the prompt this pass had for thirteen milestones — "Do not
+// invent laws, factions or history the author did not write" — the honest answer was an empty
+// list, and that is what it returned. The campaign then ran thirty-two turns with nothing in
+// `factions`, so `AdvanceWorld` had nobody off-screen to move and the four reigns racing for
+// the relics never did anything at all.
+const liveImpliedFactionNotes = `A medieval fantasy world where an ancient lost world is full of relics and many treasure
+hunters try to get ancient relics and trinkets in exchange for gold. Ignoring that there are
+powerful weapons that regular people do not know how to use. But wise secular people do. Now
+four reigns try to accumulate most of the relics hoping those will let them rule over the rest
+of the reigns.`
+
+// The factions pass must NAME what the notes only imply, and every one it names must want
+// something.
+//
+// The goals are the half with teeth. tickTargets skips a faction whose long-term and
+// short-term goals are both empty, so a faction composed without them is a row in a table that
+// can never act — indistinguishable, from the player's side, from not having composed it. The
+// grammar is what enforces it: the empty alternative that used to cover both fields is gone.
+func TestLiveLoremasterNamesImpliedFactions(t *testing.T) {
+	c := liveClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	start := time.Now()
+	got, err := NewLoremaster(c).ReadFactions(ctx, LoreInput{
+		NarrativeLang: "en",
+		Name:          "The Race for Ancient Relics",
+		Brief:         "Four reigns compete to accumulate ancient relics to secure dominance over one another.",
+		Notes:         liveImpliedFactionNotes,
+		RuleKinds:     testRuleKinds,
+		ActionKinds:   rules.ActionKinds(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("named %d factions in %v", len(got.Factions), time.Since(start).Round(time.Millisecond))
+	for _, f := range got.Factions {
+		t.Logf("   %s — %s", f.Name, f.Summary)
+		t.Logf("      ideology: %s", f.Ideology)
+		t.Logf("      wants:    %s / %s", f.LongTermGoal, f.ShortTermGoal)
+	}
+
+	if len(got.Factions) < 2 {
+		t.Errorf("named %d factions from notes describing four", len(got.Factions))
+	}
+	for _, f := range got.Factions {
+		// The tickTargets gate, asserted here because it is invisible everywhere else: a
+		// faction reaches AdvanceWorld only if it wants something.
+		if f.LongTermGoal == "" && f.ShortTermGoal == "" {
+			t.Errorf("%q wants nothing, so the world can never move it", f.Name)
+		}
+		if f.Ideology == "" {
+			t.Errorf("%q believes nothing", f.Name)
+		}
+	}
+}
+
+// The third pass: what a player could go and do about all this.
+//
+// Judged by hand from the log rather than by a ratio. What makes an objective good is that it
+// is finishable — "Become powerful" is a mood and "Recover the relic in the drowned temple" is
+// an objective — and no assertion counts that. What CAN be asserted is that every proposal
+// survived ProposedObjectiveTitle and carries a first move, since an objective with no next
+// step is the "what do I do now" that having objectives was supposed to answer.
+func TestLiveLoremasterProposesObjectives(t *testing.T) {
+	c := liveClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	start := time.Now()
+	got, err := NewLoremaster(c).ReadObjectives(ctx, LoreInput{
+		NarrativeLang: "en",
+		Name:          "The Race for Ancient Relics",
+		Brief:         "Four reigns compete to accumulate ancient relics to secure dominance over one another.",
+		Notes:         liveImpliedFactionNotes,
+		RuleKinds:     testRuleKinds,
+		ActionKinds:   rules.ActionKinds(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("proposed %d objectives in %v", len(got.Objectives), time.Since(start).Round(time.Millisecond))
+	for _, o := range got.Objectives {
+		t.Logf("   %s", o.Title)
+		t.Logf("      %s", o.Detail)
+		t.Logf("      first: %s", o.NextStep)
+	}
+	for _, why := range got.Rejected {
+		t.Logf("   dropped: %s", why)
+	}
+
+	if len(got.Objectives) < 2 {
+		t.Errorf("proposed %d objectives, and this premise leaves several lying around", len(got.Objectives))
+	}
+	if len(got.Objectives) > MaxObjectives {
+		t.Errorf("proposed %d, over the cap of %d", len(got.Objectives), MaxObjectives)
+	}
+	for _, o := range got.Objectives {
+		if o.NextStep == "" {
+			t.Errorf("%q has no first move", o.Title)
+		}
+		if o.Detail == "" {
+			t.Errorf("%q says nothing about why it matters", o.Title)
+		}
+	}
+}

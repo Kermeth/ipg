@@ -90,3 +90,29 @@ func TestAnAbsenceWithAWordAfterItIsStillAnAbsence(t *testing.T) {
 		}
 	}
 }
+
+// A whole-name test finds "Sera Vane" in the roster and never in the dialogue, because nobody
+// in a scene calls her that. A rule keyed on being named would then fire for one-word names and
+// for nobody else, which is a rule that looks like it works.
+func TestAPersonIsNamedByEitherHalfOfTheirName(t *testing.T) {
+	for _, tc := range []struct {
+		prose, name string
+		want        bool
+	}{
+		{`"Tell the truth, Sera, how much did they pay you?"`, "Sera Vane", true},
+		{`"Vane sold us out and you know it."`, "Sera Vane", true},
+		{"*He will not look at Sera Vane.*", "Sera Vane", true},
+		{"*He sets the tongs down and says nothing.*", "Sera Vane", false},
+		// Articles are stripped first, so the article itself is never the part that matches.
+		{"*He watches the warden's hands.*", "The Warden", true},
+		{"*The door is shut and the room is quiet.*", "The Warden", false},
+		// Too short to stand alone: a three-letter part is a word before it is a name.
+		{"*He taps the tin cup twice.*", "Tin Marrow", false},
+		// The bounded match still holds inside a part, so Kes does not find Kessler.
+		{"*Kessler leans back.*", "Kes Ardhu", false},
+	} {
+		if got := MentionsPerson(tc.prose, tc.name); got != tc.want {
+			t.Errorf("MentionsPerson(%q, %q) = %v, want %v", tc.prose, tc.name, got, tc.want)
+		}
+	}
+}

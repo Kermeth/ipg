@@ -68,6 +68,11 @@ const (
 	MaxFactions    = 6
 	MaxTenets      = 4
 	MaxRiderEffect = 3
+	// MaxObjectives is the smallest of the three caps on purpose. Rules and factions describe
+	// a world and a world can hold a lot of both; objectives are what ONE person is working on,
+	// and `ObjectiveBlock` renders every open one into the Narrator's prompt on every turn. Six
+	// wants is not a character with direction, it is a character with none.
+	MaxObjectives = 4
 )
 
 // loreMaxTokens bounds each pass.
@@ -98,10 +103,25 @@ type ProposedFaction struct {
 	Tenets        []string `json:"tenets"`
 }
 
+// ProposedObjective is something for the player to be working on.
+//
+// No progress, no status and no place. Progress and status are where an objective IS, and a
+// proposal is one that has not been accepted yet, let alone worked on — `CreateObjective`
+// starts every objective active and at nothing, which is the only honest answer. A place would
+// have to resolve against the map, and this agent is never shown one: the cartographer's pass
+// and this one do not see each other, so a place name here would be free text pointing at a
+// row that may not exist.
+type ProposedObjective struct {
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
+	NextStep string `json:"next_step"`
+}
+
 // Lore is what a pass made of the notes, after validation.
 type Lore struct {
-	Rules    []ProposedRule    `json:"rules"`
-	Factions []ProposedFaction `json:"factions"`
+	Rules      []ProposedRule      `json:"rules"`
+	Factions   []ProposedFaction   `json:"factions"`
+	Objectives []ProposedObjective `json:"objectives"`
 	// Raw is the model's unmodified reply and Rejected records what was thrown away, for the
 	// reason Chronicle carries both: a pass that produced nothing is the one worth diagnosing.
 	Raw      string   `json:"-"`
@@ -122,8 +142,24 @@ func NewLoremaster(client *kobold.Client) *Loremaster { return &Loremaster{clien
 // the store and the action kinds to the engine, and a copy here would be a second list to keep
 // in step. `rider` can be null, which matters — a premise or a tone is pure flavour, and a
 // grammar that forced a rider onto one would get an invented modifier every time.
+//
+// The SECOND grammar in this app allowed whitespace, and the plot checker's reason exactly:
+// straight after `[` the cheapest continuation is `]`, and compact, this pass answered
+// `{"rules":[]}` — a full page of world notes producing no canon at all. Measured on a 26B Q4,
+// three runs per arm: **compact 0, 0, 0 rules** (and 392ms, 407ms once the prompt was cached,
+// which is what an instant refusal looks like from behind a stopwatch) against **8, 8, 8 with
+// `ws` at the array boundary**. Two things about the shape are load-bearing. It is the ARRAY
+// boundary only — spacing every field of every rule as well measured 8, 7, 8 and no faster, so
+// it buys nothing for tokens that are not free. And a grammar is still needed: dropped
+// entirely, three runs out of three came back unparseable, `apply` as a string and
+// `on_partial` as an object, which is the invisible failure the enumerated vocabularies exist
+// to prevent.
+//
+// The other two passes stay compact and are fine on the same model, which is what says this is
+// about the SIZE of the shape after the bracket rather than about the bracket: a faction is six
+// flat fields, a rule is four nested lists with a rider hanging off it.
 func BuildRulesGrammar(ruleKinds, actionKinds []string) string {
-	return `root  ::= "{\"rules\":[" (rule ("," rule)*)? "]}"
+	return `root  ::= "{" ws "\"rules\":" ws "[" ws (rule (ws "," ws rule)*)? ws "]" ws "}"
 rule  ::= "{\"kind\":" kind ",\"text\":" prose ",\"weight\":" weight ",\"rider\":" rider "}"
 kind  ::= ` + quotedAlt(ruleKinds) + `
 weight::= "1" | "2" | "3" | "4" | "5"
@@ -140,15 +176,43 @@ slugs ::= "[" (slug ("," slug)*)? "]"
 bool  ::= "true" | "false"
 pol   ::= "-1" | "1"
 slug  ::= "\"" [a-z0-9-]+ "\""
-prose ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""`
+prose ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""
+ws    ::= [ 	
+]*`
 }
 
 // FactionsGrammar constrains the second pass. No standing and no goal status: standing is
 // AUTHORED and reaches the dice verbatim rather than banded like a disposition, so its size is
 // a statement the player makes, not one a model guesses at.
+//
+// No empty alternative on any field, and the GOALS are the reason. `g ::= "\"\"" | prose`
+// used to cover ideology and both goals, and `""` is the cheapest continuation straight after
+// a key — the bias premise.go measured eating whichever field came first 3/3, and that
+// composer.go removed from its grammar rather than arguing with in words. Here it is worse
+// than a thin card: `tickTargets` SKIPS a faction whose goals are both empty, so an empty goal
+// is a faction that can never act, in a world whose only off-screen motion is AdvanceWorld
+// walking exactly this list. The prompt line inviting "" went with it, for the other half of
+// premise.go's finding — telling a model it may leave a field empty empties everything.
 const FactionsGrammar = `root ::= "{\"factions\":[" (f ("," f)*)? "]}"
-f    ::= "{\"name\":" prose ",\"summary\":" prose ",\"ideology\":" g ",\"long_term_goal\":" g ",\"short_term_goal\":" g ",\"tenets\":[" (prose ("," prose)*)? "]}"
-g    ::= "\"\"" | prose
+f    ::= "{\"name\":" prose ",\"summary\":" prose ",\"ideology\":" prose ",\"long_term_goal\":" prose ",\"short_term_goal\":" prose ",\"tenets\":[" (prose ("," prose)*)? "]}"
+prose ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""`
+
+// ObjectivesGrammar constrains the third pass.
+//
+// "title" has a class of its own, narrower than prose, and it is the grammar doing what a
+// grammar is for here rather than a stylistic choice: every title goes through
+// ProposedObjectiveTitle, which REFUSES commas, colons, quotes, brackets and slashes on the
+// reasoning that a model using them wrote around the answer instead of writing it. Letting
+// prose through would mean proposing titles the validator then throws away — a pass that
+// silently returns fewer objectives than it generated. The class here is a strict subset of
+// what that function accepts, so what the grammar can emit, the validator can keep.
+//
+// No empty alternative anywhere, for FactionsGrammar's reason. An objective with no title is
+// not an objective, and one with no next step is the "what do I do now" that having objectives
+// at all was supposed to answer.
+const ObjectivesGrammar = `root  ::= "{\"objectives\":[" (o ("," o)*)? "]}"
+o     ::= "{\"title\":" title ",\"detail\":" prose ",\"next_step\":" prose "}"
+title ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 'áéíóúüñÁÉÍÓÚÜÑ-]* "\""
 prose ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""`
 
 // quotedAlt renders a vocabulary as a GBNF alternation of quoted literals.
@@ -172,10 +236,8 @@ Canon is a short list of standing truths, not a retelling. Each entry is one sen
 will be reminded of on every single turn, so it has to earn its place.
 
 Rules for the entries:
-- Write what the notes SAY. Do not invent laws, factions or history the author did not write.
-- One sentence each, stated as fact about the world. Not advice, not "the GM should".
+- Stated as fact about the world. Not advice, not "the GM should".
 - Do not restate canon that already exists.
-- Four or five good entries beat a dozen thin ones. An empty list is a fine answer.
 
 Reply with JSON only.`
 
@@ -203,19 +265,50 @@ Inside a rider:
   "actor", on their "target", or on the "scene". They should differ — that is what makes them
   consequences of the roll rather than of the action.
 - Keep it small. One factor and one consequence is a rule; six is a subsystem.
+
+- Write what the notes SAY. Do not invent laws or history the author did not write. That
+  licence belongs to the factions pass, where a wrong guess is a sentence the author retypes
+  rather than a modifier on every roll for the rest of the campaign.
+- One sentence each. Four or five good entries beat a dozen thin ones. An empty list is a fine
+  answer.
 - The action kinds are a fixed list and they mean what they say. A rule about money, debts or
   reputation is not a rule about attacking.`
 
-const loreFactionsTask = `Produce "factions": the organisations the notes describe.
+const loreFactionsTask = `Produce "factions": the organisations of this world.
+
+Name the ones the notes name, and NAME THE ONES THE NOTES IMPLY. Notes saying "four reigns
+compete for the relics" describe four organisations without naming one of them; give each a
+name, a creed, and something it is doing about what it wants. Inventing is the job here, and
+it is not the job in the rules pass: a faction carries no mechanics, so a wrong guess is a
+sentence the author retypes, while a wrong law is a modifier on every roll for the rest of the
+campaign. A faction left unnamed is nobody — it wants nothing and does nothing while the story
+runs.
 
 - "name" is what people call them.
 - "summary" is one line on who they are.
 - "ideology" is what they believe, in their own terms.
 - "long_term_goal" is what they are ultimately after, and "short_term_goal" what they are
-  doing about it now. Use "" for either if the notes do not say.
+  doing about it now. Every faction is after something; say what, even where the notes only
+  imply it.
 - "tenets" are the few short articles of their code — the lines a member would quote.
 
 Only organisations. A place is not a faction, and neither is one person.`
+
+const loreObjectivesTask = `Produce "objectives": the things a player character could set out to do in this world.
+
+These are not the world's plans — those are the factions'. These are handholds INTO the world:
+the errands, debts, hunts and rivalries the notes leave lying around for somebody to pick up.
+Read what the notes make possible and say what a person could go and do about it. Inventing is
+the job, as it is for factions.
+
+- "title" is the objective in a short phrase, as the player would say it: "Recover the drowned
+  ledger", "Buy back the family forge". No punctuation beyond an apostrophe or a hyphen.
+- "detail" is one line on why it matters and what stands in the way.
+- "next_step" is the concrete thing to do FIRST — somewhere to go, somebody to ask. Not the
+  whole plan, the first move in it.
+
+Each one must be something a person could finish. "Become powerful" is a mood; "Recover the
+relic in the drowned temple" is an objective. Three or four is plenty.`
 
 // ReadRules proposes the world's standing truths, with mechanics where the notes imply them.
 func (l *Loremaster) ReadRules(ctx context.Context, in LoreInput) (Lore, error) {
@@ -228,6 +321,17 @@ func (l *Loremaster) ReadRules(ctx context.Context, in LoreInput) (Lore, error) 
 // ReadFactions proposes the organisations in the notes.
 func (l *Loremaster) ReadFactions(ctx context.Context, in LoreInput) (Lore, error) {
 	return l.pass(ctx, in, loreFactionsTask, FactionsGrammar, ParseLoreFactions)
+}
+
+// ReadObjectives proposes what a player could go and do about this world.
+//
+// A third pass rather than a third array on the second one, for the reason there are two
+// already: the chronicler's arrays are last in its root rule and a truncated answer loses them
+// whole, and two list-shaped things in one grammar means whichever came second is the one that
+// vanishes. Three passes is three generations in the one queue slot, which is what the button
+// costs.
+func (l *Loremaster) ReadObjectives(ctx context.Context, in LoreInput) (Lore, error) {
+	return l.pass(ctx, in, loreObjectivesTask, ObjectivesGrammar, ParseLoreObjectives)
 }
 
 // pass runs one generation, with the reader's retry: show the model its own bad output once,
@@ -517,6 +621,51 @@ func signed(n int) string {
 		return "+1"
 	}
 	return "-1"
+}
+
+// ParseLoreObjectives decodes and validates the objectives pass.
+//
+// The title is the gate, and it is the same gate the objective form uses: a title
+// ProposedObjectiveTitle refuses is one ObjectiveService.Save would refuse too, so accepting
+// it here would put a row in the review that cannot be created. Deduplicated on the title for
+// the factions pass's reason — a model asked for four handholds into one premise will offer
+// the same one twice under two phrasings.
+func ParseLoreObjectives(out string) (Lore, error) {
+	var raw Lore
+	text := extractJSON(out)
+	if err := json.Unmarshal([]byte(text), &raw); err != nil {
+		repaired := closeJSON(text)
+		if repaired == text {
+			return Lore{}, fmt.Errorf("decoding: %w", err)
+		}
+		if err := json.Unmarshal([]byte(repaired), &raw); err != nil {
+			return Lore{}, fmt.Errorf("decoding: %w", err)
+		}
+	}
+
+	lore := Lore{Raw: out}
+	seen := map[string]bool{}
+	for _, o := range raw.Objectives {
+		title := ProposedObjectiveTitle(o.Title)
+		if title == "" {
+			lore.Rejected = append(lore.Rejected, "not an objective: "+o.Title)
+			continue
+		}
+		if seen[strings.ToLower(title)] {
+			continue
+		}
+		seen[strings.ToLower(title)] = true
+
+		lore.Objectives = append(lore.Objectives, ProposedObjective{
+			Title:    title,
+			Detail:   collapseLines(o.Detail),
+			NextStep: collapseLines(o.NextStep),
+		})
+		if len(lore.Objectives) == MaxObjectives {
+			break
+		}
+	}
+	return lore, nil
 }
 
 // ParseLoreFactions decodes and validates the factions pass.

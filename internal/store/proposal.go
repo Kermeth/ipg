@@ -12,6 +12,11 @@ const (
 	ProposalPlace     = "place"
 	ProposalItem      = "item"
 	ProposalObjective = "objective"
+	// A threat the chronicler noticed the story circling. Added by migration 026, which had to
+	// REBUILD this table because SQLite cannot alter a CHECK — the cost 006_walk_ons.sql chose
+	// a boolean column to avoid, paid here because a threat genuinely is a fourth kind of
+	// proposal rather than a flag on an existing one.
+	ProposalThreat = "threat"
 	// Migration 011's CHECK also permits "fight", from when a fight was a board the engine
 	// laid out and resolved. Nothing proposes one now and nothing can accept one, so it is
 	// absent here — the CHECK is a superset of what Go will write, which is the safe
@@ -66,7 +71,7 @@ type NewProposal struct {
 
 // ValidProposalKinds lists the kinds, in the order a review should group them.
 func ValidProposalKinds() []string {
-	return []string{ProposalPlace, ProposalItem, ProposalObjective}
+	return []string{ProposalPlace, ProposalItem, ProposalObjective, ProposalThreat}
 }
 
 func validProposalKind(kind string) bool {

@@ -65,6 +65,19 @@ type Move struct {
 	// The slug is the catalog's, checked at load, so the model chooses the move and never the
 	// consequence — the same split as AllowedMoves, one level down.
 	Condition string
+	// Winds marks a move that turns the screw on something already coming: it advances the
+	// nearest threat's clock by a segment. See store.Threat.
+	//
+	// Only a SOFT move may carry it, which is Condition's rule inverted and for the
+	// mirror-image reason. A hard move has already taken something; a hard move that also
+	// wound a clock would charge twice for one beat. Foreshadowing is what winding IS, and
+	// foreshadowing is soft by definition.
+	//
+	// Two of eleven carry it, the same proportion Condition does, and they are the two the
+	// reported complaint was literally about: a world that could show a sign of an
+	// approaching threat forever and never land it, because nothing recorded that the sign
+	// had been shown. This is what records it.
+	Winds bool
 }
 
 type moveEntry struct {
@@ -74,6 +87,7 @@ type moveEntry struct {
 	Voice     string   `json:"voice"`
 	Bands     []string `json:"bands"`
 	Condition string   `json:"condition,omitempty"`
+	Winds     bool     `json:"winds,omitempty"`
 }
 
 var moveCatalog = loadMoves()
@@ -121,10 +135,17 @@ func loadMoves() map[string]Move {
 				panic(fmt.Sprintf("moves: %s names condition %q, which is not a cost", slug, e.Condition))
 			}
 		}
+		// The inverse of the condition rule above, and an eighth panic site. A hard move has
+		// already taken something; one that also wound a clock would charge twice for the same
+		// beat. A silently dropped flag here would be a world that foreshadows and quietly
+		// never gets closer, which is the defect this system exists to fix, one layer down.
+		if e.Winds && e.Hardness != "soft" {
+			panic(fmt.Sprintf("moves: %s is not soft and winds a clock", slug))
+		}
 		out[slug] = Move{
 			Slug: slug, Label: e.Label, Gloss: e.Gloss,
 			Hard: e.Hardness == "hard", Voiced: e.Voice == "person", Bands: e.Bands,
-			Condition: rules.NormalizeSlug(e.Condition),
+			Condition: rules.NormalizeSlug(e.Condition), Winds: e.Winds,
 		}
 	}
 	return out
@@ -185,16 +206,21 @@ const PatienceLimit = 3
 // the list allows. The returned slugs are sorted, so the grammar built from them — and
 // therefore the prompt — is stable between identical turns.
 //
-// recent is the moves already made in this scene, most recent first. Empty slugs (turns from
-// before the Director existed, and NPC turns, which get no move) count as neither hard nor
-// quiet and simply break a run.
-func AllowedMoves(band string, recent []string) []string {
+// recent is the moves already made, most recent first, and it crosses scene boundaries: see
+// store.PacingMoves. Empty slugs (turns from before the Director existed, and NPC turns, which
+// get no move) count as neither hard nor quiet and simply break a run.
+//
+// pace is the scene's own setting — see pace.go. It moves two thresholds and touches nothing
+// else, which is what keeps a bad roll costly at every pace: both of the rules it moves are
+// already gated away from a miss.
+func AllowedMoves(band string, recent []string, pace string) []string {
 	if !validBand(band) {
 		band = bandNone
 	}
+	pace = NormalizePace(pace)
 
-	patient := runOfSoft(recent) >= PatienceLimit
-	twoHard := runOf(recent, func(m Move) bool { return m.Hard }) >= 2
+	patient := runOfSoft(recent) >= patienceFor(pace)
+	twoHard := runOf(recent, func(m Move) bool { return m.Hard }) >= reliefAfter(pace)
 	twoQuiet := runOf(recent, func(m Move) bool { return m.Slug == QuietMove }) >= 2
 
 	var out []string
@@ -350,6 +376,16 @@ func localizedMove(slug, lang string) (Move, bool) {
 		}
 	}
 	return m, true
+}
+
+// MoveWinds reports whether a move turns the screw on something already coming.
+//
+// A lookup, matching MoveCondition and VoicedMove: the caller stores a slug on the turn and
+// asks the catalog what it means, so there is one authority rather than a copy travelling
+// beside it. An unknown or empty slug does not wind.
+func MoveWinds(slug string) bool {
+	m, ok := moveCatalog[strings.TrimSpace(slug)]
+	return ok && m.Winds
 }
 
 // MoveCondition is the condition a move puts on the player, empty for a move with no

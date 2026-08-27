@@ -227,3 +227,75 @@ func TestAcceptCanonRefusesAnUnknownCampaign(t *testing.T) {
 		t.Errorf("AcceptCanon on a missing campaign = %v, want ERR_NOT_FOUND", err)
 	}
 }
+
+// An objective is the one thing this pass proposes that is not canon: it is written to
+// objectives, owned by the player, active and at nothing — whatever the notes it came from say
+// about the world.
+func TestAcceptCanonCreatesObjectivesOwnedByThePlayer(t *testing.T) {
+	s, st, ctx := newCanonService(t)
+	c, pc, err := st.CreateCampaign(ctx, store.NewCampaign{Name: "C", CharacterName: "Kyros"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.AcceptCanon(ctx, AcceptCanonInput{
+		CampaignID: c.ID,
+		Objectives: []ObjectiveProposal{
+			{Title: "Recover the drowned ledger", Detail: "The audit lands at midwinter.",
+				NextStep: "Ask the harbourmaster who dived last"},
+			// Re-validated here rather than trusted from the panel: a title that reached a
+			// checkbox is not thereby a title that may be written.
+			{Title: "a thing that somebody, somewhere, might conceivably want to do", Detail: "x"},
+			{Title: "   ", Detail: "y"},
+		},
+	}); err != nil {
+		t.Fatalf("AcceptCanon: %v", err)
+	}
+
+	got, err := st.Objectives(ctx, c.ID, pc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("objectives = %+v, want the description and the blank refused", got)
+	}
+	o := got[0]
+	if o.Title != "Recover the drowned ledger" {
+		t.Errorf("title = %q", o.Title)
+	}
+	if o.NextStep != "Ask the harbourmaster who dived last" {
+		t.Errorf("next step = %q", o.NextStep)
+	}
+	if o.Progress != store.ProgressMin {
+		t.Errorf("progress = %d, want a fresh objective at nothing", o.Progress)
+	}
+	if !o.Open() {
+		t.Errorf("status = %q, want open", o.Status)
+	}
+	if o.OwnerID != pc.ID {
+		t.Errorf("owner = %q, want the player character", o.OwnerID)
+	}
+}
+
+// Ticking no objectives must not cost a lookup of a player character that may not be there,
+// and must not fail the rules and factions that were ticked.
+func TestAcceptCanonWithNoObjectivesTouchesNothing(t *testing.T) {
+	s, st, ctx := newCanonService(t)
+	c, pc, err := st.CreateCampaign(ctx, store.NewCampaign{Name: "C", CharacterName: "Kyros"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AcceptCanon(ctx, AcceptCanonInput{
+		CampaignID: c.ID,
+		Rules:      []RuleProposal{{Kind: "premise", Text: "The crown is absent.", Weight: 5}},
+	}); err != nil {
+		t.Fatalf("AcceptCanon: %v", err)
+	}
+	got, err := st.Objectives(ctx, c.ID, pc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Errorf("objectives = %+v, want none", got)
+	}
+}

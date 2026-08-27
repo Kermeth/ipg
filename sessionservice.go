@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -19,11 +20,44 @@ import (
 	"ipg/internal/store"
 )
 
-// HistoryTurns is how much verbatim transcript enters a prompt.
+// HistoryTurns is how much verbatim transcript enters a prompt, counted in ROWS.
 //
-// Deliberately small: the window is 8–16k and canon plus tags already claim part of it.
-// Anything older is the chronicler's job to summarise from M7, not the prompt's to carry.
-const HistoryTurns = 12
+// It was 12 for thirteen milestones on the reasoning that the window is 8–16k and canon plus
+// tags already claim part of it. True, and never checked against anything: nothing in this app
+// measures a prompt, so the number was a guess that then had to stand in for a measurement.
+//
+// MEASURED against a real campaign's turns and the loaded model's own tokeniser. A turn is
+// **58 tokens** on average — p50 62, p90 93, longest 112 — so the whole 12-row window was
+// spending about 700 of them. Everything ELSE in the Narrator's prompt, with canon at its full
+// CanonBudget, the story pyramid full, four pressures, a card, a place, gear and objectives,
+// measures **2722**; the NPC's, with a 700-token digest, **2190**. Against the 12288 the
+// reference server reports, and after the 320-token reply cap, that leaves roughly **9200
+// tokens of headroom** the transcript was not using. A row count of 12 is not a small window,
+// it is a rounding error — and one row is not one beat, so a narrated turn somebody answered
+// costs three of them and the player saw four or five exchanges' worth reach the model.
+//
+// **40 is chosen against the SCENE, which is the unit this window is scoped to.** A scene in
+// that campaign ran to 25 turns and one in three was already longer than the old window, so
+// the thing the player is looking at was being clipped in the middle rather than at some far
+// horizon — and a scene is not summarised until it ENDS, so what fell off the end was not
+// summarised, it was gone. 40 rows covers a whole scene of that length with room over.
+//
+// The cost is bounded by the worst case rather than the mean: 40 p90 turns is ~3700 tokens, so
+// a fat Narrator prompt lands near 6800 all in. That fits **8192** with room to spare, which is
+// the real safety argument — this is a compile-time constant and the server it meets may not
+// be the one it was measured against. See the note in CLAUDE.md's Known and unfixed: nothing
+// here reads Info.MaxContext, and until something does, this number has to be safe on the
+// smallest context anyone plausibly runs rather than merely on the measured one.
+//
+// A second effect, deliberate: presentAmong scans this same slice, so "who is in the room" now
+// means whoever this SCENE has been about rather than whoever the last 12 rows held — which is
+// what its doc always claimed. It walks newest-first and stops at its limit, so the extra reach
+// fills the remaining slots with people the scene really did involve rather than displacing
+// anyone recent.
+//
+// Anything older than the scene is still the chronicler's job to summarise, not the prompt's
+// to carry.
+const HistoryTurns = 40
 
 // Events emitted to the frontend during a turn.
 const (
@@ -77,8 +111,12 @@ const (
 	// StageMoving is the wayfinder reading the beat that was just written to see whether it
 	// left the player somewhere else. It runs only on the beats that name another place, so
 	// unlike the stages above it is absent from most turns entirely.
-	StageMoving  = "moving"
-	StageOpening = "opening"
+	StageMoving = "moving"
+	// StageAdvancing is the world moving on its own, on one scene close in TickEvery.
+	// StageSummarising's reason: another generation the player is waiting through on a
+	// close that is already long, and an unexplained few seconds reads as a hang.
+	StageAdvancing = "advancing"
+	StageOpening   = "opening"
 )
 
 // PlayView is the play screen's state.
@@ -109,6 +147,38 @@ type PlayView struct {
 	KnownPlaces []store.Place `json:"knownPlaces"`
 	// Review is what agents have left for the player to rule on.
 	Review ReviewCounts `json:"review"`
+	// Coming is what is on its way, nearest first — the play screen's read-only view of the
+	// clocks the World tab authors.
+	//
+	// Situation rather than authoring, so it belongs beside where the player is and what is
+	// true of the room. There is no control on the rail: winding is authoring, and a button
+	// here would be the player turning their own screw next to prose that has not earned it.
+	Coming []ThreatBadge `json:"coming"`
+	// Paces is the pace vocabulary, in the order a picker should offer it.
+	//
+	// From Go so the screen keeps no copy of it — ObjectiveView.Statuses' reason. A second
+	// list in a Svelte file is a list that disagrees with agents.ValidPaces the first time
+	// either of them moves, and the one that would be wrong is the one the player clicks.
+	Paces []string `json:"paces"`
+}
+
+// ThreatBadge is one clock as the rail draws it.
+//
+// A trimmed struct rather than the store row, CastEntry's rule: this travels on every turn, and
+// a rail carrying a threat's detail and its audit trail would be shipping an authoring panel
+// down a wire that only needs a name and a distance.
+//
+// It carries both the WORD and the count, which is deliberate and is the one place they appear
+// together. Every prompt gets the word alone, for the reason dispositions are words — "almost
+// here" drives prose and "4 of 6" invites arithmetic on a story. A player reading their own
+// engine is a different audience, and is what Roll.svelte exists for.
+type ThreatBadge struct {
+	Name         string `json:"name"`
+	NearnessWord string `json:"nearnessWord"`
+	Filled       int    `json:"filled"`
+	Segments     int    `json:"segments"`
+	// Arrived marks the one that has landed and is waiting on an opening to say so.
+	Arrived bool `json:"arrived"`
 }
 
 // ReviewCounts is what the scene-end passes left behind, waiting on the player.
@@ -338,8 +408,41 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 		State: string(s.queueFor(campaignID).State()), Status: status,
 		Cast:  s.castOf(ctx, campaignID, scene.ID, turns),
 		Place: placeEntry(ctx, s.st, campaignID, place, names), KnownPlaces: known,
-		Review: s.reviewCounts(ctx, campaignID),
+		Review: s.reviewCounts(ctx, campaignID), Paces: agents.ValidPaces(),
+		Coming: s.comingThreats(ctx, campaignID),
 	}, nil
+}
+
+// comingThreats is what the rail shows about what is on its way.
+//
+// Best-effort like the cast and the place: a read that fails costs a block on the rail and must
+// never cost the transcript. Capped at RailLimit for the cast list's reason — the rail is a
+// column, and a campaign with a dozen slow-burning threats would push everything else off it.
+//
+// Settled threats are left out. A threat that was averted or abandoned is not coming, and one
+// that ARRIVED and has been announced is now simply what happened — it belongs in the transcript
+// the player just read, not in a list of things approaching. The one exception is an arrival
+// waiting on an opening, which is why Arrived is on the badge at all.
+func (s *SessionService) comingThreats(ctx context.Context, campaignID string) []ThreatBadge {
+	all, err := s.st.Threats(ctx, campaignID)
+	if err != nil {
+		return nil
+	}
+	out := make([]ThreatBadge, 0, len(all))
+	for _, t := range all {
+		if len(out) >= RailLimit {
+			break
+		}
+		waiting := t.Arrived() && t.AnnouncedTurn == nil
+		if !t.Looming() && !waiting {
+			continue
+		}
+		out = append(out, ThreatBadge{
+			Name: t.Name, NearnessWord: agents.NearnessWord(t.Filled, t.Segments),
+			Filled: t.Filled, Segments: t.Segments, Arrived: t.Arrived(),
+		})
+	}
+	return out
 }
 
 // reviewCounts says how much is waiting on the player.
@@ -567,7 +670,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		var plan beatPlan
 		if npcIn == nil {
 			s.stage(campaignID, StageDirecting)
-			plan = s.direct(runCtx, client, &in, tc, band, rolled, mayVoice(tc.Turns))
+			plan = s.direct(runCtx, client, &in, tc, band, rolled, voiceSlots(tc.Turns) > 0)
 		}
 		// The move is stored on the turn that ENACTS it. A voiced move is made by the
 		// character, so putting its slug on the narration would tell the pacing rule the world
@@ -622,23 +725,46 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 			}
 		}
 
+		// A beat that showed the edge of something coming turns the screw on it.
+		//
+		// NOT inside the `!rolled` guard above, and the difference matters. That guard exists
+		// because on a check the referee has already pre-committed a cost against the player
+		// and charging again would make one missed roll cost twice for a reason nothing on
+		// screen explains. A clock is not a charge on the player: a partial success that
+		// still let the thing outside get closer is a perfectly honest beat, and refusing it
+		// would mean a scene full of dice was a scene in which nothing approached.
+		if agents.MoveWinds(move) {
+			s.windThreat(runCtx, campaignID, c.TurnCounter, 1, store.WoundByMove)
+		}
+
 		// The world has answered; now one of the people standing in it does, in their own
 		// turn, with their own name on it and their own digest behind it.
 		//
 		// This is the whole point of the split. The Narrator is denied every NPC's card,
 		// secrets, voice and memory on purpose, so a line it wrote for somebody was a line
 		// from the one agent that could not know what they know. That line now comes from the
-		// agent that does — and it costs a second generation, which is why mayVoice keeps it
-		// rare and why nothing here may sink the turn.
+		// agent that does — and it costs a second generation, which is why voiceSlots budgets
+		// it and why nothing here may sink the turn.
 		if plan.Speaker != "" && npcIn == nil {
 			// Keyed on the row landing rather than on the error: an aborted answer still
 			// persists what streamed before the player stopped it, exactly as the narration
 			// does, and that row is the last thing that happened.
-			if spoke, _ := s.voice(runCtx, campaignID, c, pc, plan, tc, text); spoke.ID != "" {
+			first := spokenLine{Name: plan.Speaker, Beat: plan.NPCBeat, Move: moveOf(plan), Happening: text}
+			if spoke, _ := s.voice(runCtx, campaignID, c, pc, first, tc); spoke.ID != "" {
 				narration = spoke
 			}
 		}
 
+		// And whoever that character named by name answers them back, while the budget lasts.
+		// This is the half that makes a room with three people in it sound like one — see
+		// SessionService.answerBack, and note that it costs no model call to decide.
+		if narration.Role == store.RoleNPC {
+			used := 0
+			if npcIn == nil {
+				used = 1 // the Director's speaker was itself unprompted
+			}
+			narration = s.answerBack(runCtx, campaignID, c, pc, tc, narration, text, used)
+		}
 		// Where the beat leaves them. Last, because it is a reading of prose that is already
 		// written and shown: nothing else in the turn waits on it, and the extra second lands
 		// after the player has everything to read.
@@ -668,6 +794,31 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 // Best-effort and deliberately silent. The beat has already been written and shown; failing
 // the turn now, over a condition the player has just read about in prose, would be the worst
 // possible moment to raise an error.
+// windThreat turns the screw on the nearest thing coming, and reports whether it arrived.
+//
+// Best-effort and silent: every caller is bookkeeping on a path whose prose the player has
+// already read, and a threat that failed to advance is one segment behind rather than a broken
+// turn. The audit trail is threat_log, written inside store.WindThreat, which is where a wind
+// that went wrong is diagnosed from — not from an error the player could do nothing with.
+//
+// The NEAREST one, chosen in the store. Nothing in a beat says which threat it was about, and
+// asking a model would be a second call on the commonest turn in the game; winding all of them
+// would leave four things three-quarters ready forever and none of them landing, which is the
+// reported complaint with more bookkeeping behind it. See store.NearestThreat.
+func (s *SessionService) windThreat(
+	ctx context.Context, campaignID string, at, by int, source string,
+) (store.Threat, bool) {
+	t, ok, err := s.st.NearestThreat(ctx, campaignID)
+	if err != nil || !ok {
+		return store.Threat{}, false
+	}
+	wound, err := s.st.WindThreat(ctx, campaignID, t.ID, by, at, source)
+	if err != nil {
+		return store.Threat{}, false
+	}
+	return wound, wound.Arrived()
+}
+
 func (s *SessionService) applyMoveCost(
 	ctx context.Context, campaignID string, c store.Campaign, pc store.Character, slug string,
 ) {
@@ -1031,11 +1182,13 @@ func lastBeat(recent []store.Turn) (retryBeat, bool) {
 	if beat.PlayerAt < 0 {
 		return retryBeat{}, false
 	}
+	// Everything between the player's line and the reply, in order — which since a beat may
+	// hold two voices is no longer only the narration. Retrying the SECOND answer used to
+	// hand it the paragraph and drop the line it was answering, so the rewrite argued with
+	// something nobody had said: answeredInto's defect on the way back out.
 	if beat.Reply.Role == store.RoleNPC {
 		for j := beat.PlayerAt + 1; j < len(recent)-1; j++ {
-			if recent[j].Role == store.RoleNarrator {
-				beat.Happening = recent[j].Content
-			}
+			beat.Happening = answeredInto(beat.Happening, recent[j])
 		}
 	}
 	return beat, true
@@ -1068,7 +1221,7 @@ type turnContext struct {
 	// Turns is this scene's recent transcript as rows, the same read the history and the
 	// present list are built from.
 	//
-	// Carried rather than re-read because mayVoice asks a question about ROLES — who answered
+	// Carried rather than re-read because voiceSlots asks a question about ROLES — who answered
 	// last — and agents.Exchange has flattened them into narrator-or-player by then. Reading
 	// the scene a second time inside the turn would also let the player's own line, appended
 	// moments earlier, change the answer.
@@ -1129,7 +1282,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 
 	exchanges := make([]agents.Exchange, 0, len(history))
 	for _, t := range history {
-		exchanges = append(exchanges, agents.Exchange{Role: t.Role, Content: t.Content})
+		exchanges = append(exchanges, agents.Exchange{Role: t.Role, Speaker: t.Speaker, Content: t.Content})
 	}
 
 	// One read of the player's corrections for the whole turn. presentIn would read them
@@ -1197,11 +1350,20 @@ const (
 	ScenesShown  = 6
 )
 
-// RecentBeats is how far back the pacing rule looks.
+// RecentBeats is how far back the pacing rule looks, counted in BEATS.
 //
-// Six turns is three or four beats once the player's own lines are counted, which is enough
-// to see a run of hard moves or a run of quiet ones and not so much that a scene can never
-// change its temperature.
+// It used to be counted in turns, on the reasoning that six turns is three or four beats once
+// the player's own lines are counted. Both halves of that were wrong. RecentMoves returned
+// those lines rather than skipping them, so the rule read blanks (see the comment there); and
+// six TURNS is not three or four beats in a scene carried by dialogue — measured on a real
+// campaign, the last six turns held exactly one, which is not enough to see a run of anything
+// even once the blanks are gone.
+//
+// Six beats is the smallest window that comfortably clears every rule reading it —
+// PatienceLimit wants three in a row, the two relief rules want two — with enough left over
+// for the Director's prompt to show some history. It spans however many turns of conversation
+// it has to, which is the point: patience is measured in how long the world has gone without
+// pressing, not in how much was said meanwhile.
 const RecentBeats = 6
 
 // beatPlan is one beat split between the two agents that can enact it.
@@ -1231,8 +1393,19 @@ func (s *SessionService) direct(
 	ctx context.Context, client *kobold.Client, in *agents.NarratorInput,
 	tc turnContext, band rules.Band, rolled bool, mayVoice bool,
 ) beatPlan {
+	// Two windows, one line apart, because two different things are asking.
+	//
+	// The pacing RULE reads across scene boundaries: patience is not a property of a scene, and
+	// a curtain is not a press. Scene-scoped, `patient` was false on the first beat of every
+	// scene in the game, which made the four moves that actually take something away
+	// unreachable there — see store.PacingMoves for the symptom that found it.
+	//
+	// The Director's PROMPT reads this scene only, because it says "already made in this scene"
+	// and means it. Handing it the campaign's beats would have it refusing to repeat a move
+	// made before a boundary the player has already been told is behind them.
 	recent, _ := s.st.RecentMoves(ctx, tc.Campaign.ID, tc.Scene.ID, RecentBeats)
-	allowed := agents.AllowedMoves(agents.BandKey(band, rolled), recent)
+	pacing, _ := s.st.PacingMoves(ctx, tc.Campaign.ID, RecentBeats)
+	allowed := agents.AllowedMoves(agents.BandKey(band, rolled), pacing, tc.Scene.Pace)
 
 	names := make([]string, 0, len(tc.Present))
 	for _, npc := range tc.Present {
@@ -1288,17 +1461,17 @@ func (s *SessionService) direct(
 // and that is the correct amount of ceremony for an optional line.
 func (s *SessionService) voice(
 	ctx context.Context, campaignID string, c store.Campaign, pc store.Character,
-	plan beatPlan, tc turnContext, narration string,
+	v spokenLine, tc turnContext,
 ) (store.Turn, error) {
 	npcs, err := s.st.NPCs(ctx, campaignID)
 	if err != nil {
 		return store.Turn{}, err
 	}
-	npc, ok := findByName(npcs, plan.Speaker)
+	npc, ok := findByName(npcs, v.Name)
 	if !ok {
-		// The Director validated the name against the present list, so this is a character
-		// deleted mid-turn. Nobody is invented to cover for them: unlike an npc_talk, the
-		// player never asked for this line.
+		// The name was validated against the present list before it got here, so this is a
+		// character deleted mid-turn. Nobody is invented to cover for them: unlike an npc_talk,
+		// the player never asked for this line.
 		return store.Turn{}, apperr.New(apperr.CodeNotFound, "the speaker is gone")
 	}
 
@@ -1309,8 +1482,8 @@ func (s *SessionService) voice(
 	// What they are answering INTO. The player's line is already the last message and their
 	// own digest is already in the system prompt; this is the part they would have watched
 	// happen while deciding to speak.
-	built.Happening = narration
-	built.Beat = plan.NPCBeat
+	built.Happening = v.Happening
+	built.Beat = v.Beat
 
 	s.stage(campaignID, StageSpeaking)
 	// Before generating, not after: the play screen closes off the narration it has been
@@ -1328,12 +1501,247 @@ func (s *SessionService) voice(
 	spoke, err := s.st.AppendTurn(ctx, store.TurnDraft{
 		CampaignID: campaignID, SceneID: tc.Scene.ID,
 		Role: store.RoleNPC, Speaker: npc.Name,
-		Content: text, Move: moveOf(plan),
+		Content: text, Move: v.Move,
 	})
 	if err != nil {
 		return store.Turn{}, err
 	}
 	return spoke, genErr
+}
+
+// answeredInto is what the next voice in a beat can see: the narration, and the line somebody
+// has already said into it.
+//
+// Composed here rather than left to History, which was assembled at the top of the turn and
+// therefore contains neither of these rows. Without it the second character answers the
+// Narrator's paragraph as though the first had never spoken, which reads as two people talking
+// past each other — the exact impression a second voice is meant to remove.
+//
+// The speaker is NAMED, matching how the transcript itself now reaches a prompt: the line is
+// somebody's, and a paragraph of unattributed dialogue in the "what just happened" block is the
+// anonymity transcriptMessages exists to remove, reintroduced one field over.
+func answeredInto(narration string, spoke store.Turn) string {
+	said := strings.TrimSpace(spoke.Content)
+	if said == "" {
+		return narration
+	}
+	if who := strings.TrimSpace(spoke.Speaker); who != "" {
+		said = who + ": " + said
+	}
+	if narration = strings.TrimSpace(narration); narration == "" {
+		return said
+	}
+	return narration + "\n\n" + said
+}
+
+// answerBack lets somebody else in the room answer, while the voice budget lasts.
+//
+// This is what makes a room with three people in it sound like a room with three people in it,
+// and it costs no model call to decide. Two separate things kept the cast down to one voice a
+// beat. On a narrated beat the Director could name exactly one speaker. On a DIALOGUE turn it
+// was worse than a limit: addressing somebody routes the turn straight to them and the Director
+// is deliberately skipped, so there was no agent in the loop that could ask whether anybody else
+// had something to say, and the answer was therefore always nobody. A player talking to one of
+// two characters could go a whole scene without hearing the other.
+//
+// The signal is a NAME in the line just written, read with agents.Mentions — the same whole-word
+// rule that decides who is in the room and which places a beat walked into. Somebody who was
+// just named by another character was talked to, talked about, accused or appealed to, and has
+// something to answer. Somebody who was not is a person standing there, which is not a reason to
+// speak. It is the cheap half of the split placesNamedIn makes: Go reads the text, and no model
+// is asked anything at all.
+//
+// THE MODEL WAS ASKED FIRST, and could not answer. The first version of this was an agent — one
+// grammar-constrained call, the router's price, handed the line and the wants and asked whether
+// anybody had a reason to speak into it. Measured on a 26B Q4 against a charged line (a
+// character refusing the very question the other one in the room wants answered) and a dull one
+// (turning a page), five runs each: the shipping prompt answered nobody 5/5 on the charged line
+// and somebody 4/5 on the dull one — INVERTED, which is what noise looks like when it is
+// wearing a judgement's clothes. Two looser phrasings answered somebody 5/5 on both. The
+// question the agent existed to answer was not one this model can answer at any prompt; it was
+// only ever reporting the prompt's own pressure back. The Director's speaker field came back
+// empty 6 times out of 6 on the same scene, which is the same finding from the other side.
+//
+// So the agent was deleted rather than tuned. What is left is two rules that read what is
+// actually there, and what they read — a name, a count of beats — is a fact rather than an
+// inference. namedIn is the cue and silentTooLong is the fuse, and BOTH are needed: names alone
+// measured 1 of 6 on one pass of the live fixture and 0 of 6 on the next, because prose does not
+// repeat proper nouns. With the fuse, on a scene shaped like the actual complaint — the player
+// addressing one of two characters six times running — the second character cut in on beat three
+// with "She's lying through her teeth. Just spit it out, Sera", and the reply after it named him
+// back. That is the cue taking over from the fuse, which is the shape this was aiming at: Go
+// starts the conversation and the fiction sustains it.
+//
+// The budget is enforced twice over and both are needed. `used` counts the unprompted lines
+// already spent from voiceSlots, which is what stops a quiet scene turning into a chorus; the
+// MaxVoices cap counts the ROWS in this beat, including the addressed reply that voiceSlots
+// deliberately does not budget for, which is what stops a beat running to three. Whoever has
+// already spoken in this beat cannot be named into speaking again, so two characters cannot
+// bounce a conversation off each other while the player watches.
+func (s *SessionService) answerBack(
+	ctx context.Context, campaignID string, c store.Campaign, pc store.Character,
+	tc turnContext, last store.Turn, narration string, used int,
+) store.Turn {
+	slots := voiceSlots(tc.Turns)
+	spoke := map[string]bool{strings.ToLower(last.Speaker): true}
+	rows := 1
+	happening := answeredInto(narration, last)
+
+	for used < slots && rows < MaxVoices {
+		next := namedIn(last.Content, tc.Present, spoke)
+		if next == "" {
+			// Nobody was named, so the other rule: somebody who has been standing in this
+			// scene without a word for SilenceLimit beats gets one.
+			next = silentTooLong(tc.Turns, tc.Present, spoke)
+		}
+		if next == "" {
+			return last
+		}
+		line, err := s.voice(ctx, campaignID, c, pc, spokenLine{Name: next, Happening: happening}, tc)
+		if err != nil || line.ID == "" {
+			// Best-effort to the point of silence, like every other enrichment on this path:
+			// the player has already read the reply this would have answered.
+			return last
+		}
+		spoke[strings.ToLower(next)] = true
+		happening = answeredInto(happening, line)
+		last, rows, used = line, rows+1, used+1
+	}
+	return last
+}
+
+// SilenceLimit is how many beats somebody may stand in a scene without saying anything.
+//
+// PatienceLimit's shape, one system over, and for the same argument: that rule exists because a
+// scene where nobody rolls is a scene where nothing can go wrong, and this one because a scene
+// where the player talks to one person is a scene where the other never speaks. Both are fuses
+// on a thing that would otherwise never happen, and both are lit by Go counting rather than by a
+// model judging.
+//
+// Three, matching PatienceLimit. Two would fire on the ordinary rhythm of a conversation between
+// three people, where somebody is quiet for a beat because it was not their turn; four is long
+// enough that the person is furniture by the time it goes off.
+//
+// Speaking RESETS it, so this cannot fire twice for the same person in a row: at most one beat in
+// three carries a patience voice, per character.
+const SilenceLimit = 3
+
+// silentTooLong returns the first person present who has not spoken in the last SilenceLimit
+// beats, skipping anyone who has already spoken in this one.
+//
+// The two rules answer different questions and both are needed. namedIn is about THIS moment —
+// somebody was just accused or appealed to, and has something to answer right now. This one is
+// about the scene: prose does not repeat proper nouns, so a rule keyed on names alone fires
+// rarely and unevenly, and it measured 0 of 6 on a scene where two characters argued through the
+// player for six turns without either using the other's name once. What it cannot do is fire
+// twice for the same person, which is what keeps a room from becoming a queue.
+//
+// Order is tc.Present's, which is newest-first: whoever the scene has most recently been about
+// speaks before somebody it has forgotten. That reads oddly at first and is right — the person
+// who dropped out one beat ago has more to say about what is happening than the one who has been
+// silent for ten.
+func silentTooLong(turns []store.Turn, present []store.Character, spoke map[string]bool) string {
+	recent, beats := spokenWithin(turns, SilenceLimit)
+	// A scene that has not yet RUN for SilenceLimit beats cannot have kept anybody quiet for
+	// them. Without this the fuse goes off on the second beat of every scene, because a window
+	// longer than the transcript reports everybody as silent throughout it — which is the
+	// opposite of the rule and would make the first thing that happens in every scene a
+	// spontaneous line from whoever has not spoken yet, which is everybody.
+	if beats < SilenceLimit {
+		return ""
+	}
+	for _, npc := range present {
+		key := strings.ToLower(npc.Name)
+		if !spoke[key] && !recent[key] {
+			return npc.Name
+		}
+	}
+	return ""
+}
+
+// spokenWithin returns who has spoken in the last n beats, and how many beats it actually found.
+//
+// Beats, not rows, counted by the player lines between them — the same unit voiceSlots uses and
+// for the same reason: a beat is what the player experiences as a turn, and a scene where one
+// beat happened to carry three rows is not a scene where more time passed.
+//
+// The count comes back because the window is only meaningful if the scene is at least that long,
+// and a shorter one reports everybody as silent throughout it. The trailing player line is
+// skipped, being the input to the beat now being built rather than part of any beat behind it —
+// that off-by-one is the one that made the pacing rule inert for a milestone, and it is worth
+// writing out twice.
+func spokenWithin(turns []store.Turn, n int) (map[string]bool, int) {
+	seen := map[string]bool{}
+	i := len(turns) - 1
+	for ; i >= 0 && turns[i].Role == store.RolePlayer; i-- {
+	}
+	beats, pending := 0, false
+	for ; i >= 0 && beats < n; i-- {
+		switch turns[i].Role {
+		case store.RolePlayer:
+			beats, pending = beats+1, false
+		case store.RoleNPC:
+			if turns[i].Speaker != "" {
+				seen[strings.ToLower(turns[i].Speaker)] = true
+			}
+			pending = true
+		default:
+			pending = true
+		}
+	}
+	// Rows with no player line behind them are the beat a scene opens on — the Narrator's
+	// establishing paragraph, which is a beat like any other and the only one with nothing in
+	// front of it.
+	if i < 0 && pending {
+		beats++
+	}
+	return seen, beats
+}
+
+// namedIn returns the first person in the room that a line names, skipping anyone who has
+// already spoken this beat.
+//
+// FIRST rather than best, and in the order the cast is given rather than the order of the
+// sentence: tc.Present is already newest-first — whoever the scene has been about most recently
+// — so a line naming two people answers with the one the scene is actually about. Picking by
+// position in the sentence would let a passing mention outrank the person being argued with.
+//
+// agents.MentionsPerson rather than strings.Contains or Mentions: the naive test finds "Kes"
+// inside "Kessler" and would put the wrong person in the room, and the whole-name test finds
+// "Sera Vane" in the roster and never in the dialogue, because nobody in a scene calls her that.
+// Any substantial part of a name stands in for it — see MinNameWord.
+func namedIn(line string, present []store.Character, spoke map[string]bool) string {
+	for _, npc := range present {
+		if spoke[strings.ToLower(npc.Name)] {
+			continue
+		}
+		if agents.MentionsPerson(line, npc.Name) {
+			return npc.Name
+		}
+	}
+	return ""
+}
+
+// spokenLine is one character's turn to speak inside a beat.
+//
+// A struct rather than four parameters because there are now up to three of these in a turn —
+// the addressed character, and up to MaxVoices unprompted ones — and the fields that differ
+// between them are exactly the ones worth naming at the call site. Happening in particular:
+// the second voice hears the first, and passing the wrong text there is how somebody answers a
+// paragraph nobody read out.
+type spokenLine struct {
+	// Name is who speaks. Validated against the people present before it reaches voice.
+	Name string
+	// Beat is the Director's move as a gloss, when the move was this character's to make.
+	Beat string
+	// Move is the slug to file against this row, set only when Beat is — the pacing rule reads
+	// moves back out of the transcript, and a beat filed against the wrong speaker tells it the
+	// world pressed in a paragraph where nothing pressed.
+	Move string
+	// Happening is what this character is answering into: the narration, and — for the second
+	// voice — the line the first one just said, which is not in History because History was
+	// assembled before either existed.
+	Happening string
 }
 
 // moveOf returns the slug to store against the character's line: the move, when the move was
@@ -1345,32 +1753,71 @@ func moveOf(plan beatPlan) string {
 	return plan.Move
 }
 
-// mayVoice reports whether someone is allowed to answer the player unprompted this beat.
+// voiceSlots is how many people may answer the player UNPROMPTED this beat: 0, 1 or 2.
 //
 // Go's decision, like every other question of whether rather than how, and it is about cost as
-// much as about pacing. A spontaneous answer is a second generation of about three and a half
-// seconds on a server that does one thing at a time, so a cast that replies to everything would
-// half again the length of every narrated turn in the game. It also stops being remarkable: the
-// whole value of somebody speaking up is that they chose to, and a character who speaks on every
-// beat has not chosen anything. If the player wants a conversation they can have one — addressing
-// someone routes to npc_talk, where the answer is the point of the turn and costs nothing extra.
+// much as about pacing. A spontaneous answer is a generation of about five seconds on a server
+// that does one thing at a time. It also stops being remarkable: the whole value of somebody
+// speaking up is that they chose to, and a character who speaks on every beat has not chosen
+// anything.
 //
-// There was a second rule here, suppressing answers during a fight, when a fight was a board the
-// engine resolved a round of every turn. Violence is prose and skill checks again, so a fight
-// turn is an ordinary turn and there is nothing left to except.
+// It replaced a boolean that allowed ONE line and only when the previous reply was not an NPC.
+// That rule was right about rationing and wrong about arithmetic: one is not a budget, it is a
+// queue. A scene with three people in it could only ever produce one voice per beat, so the
+// other two were furniture with wants written on them — and the player's next line arrived
+// before either had opened their mouth, which is not how a room works. Worse in the case that
+// provoked it: on a DIALOGUE turn the addressed character consumed the beat, the previous reply
+// was then an NPC, and the narrated beat after it was silent too. A player talking to one of
+// two characters could go a whole scene without hearing the other.
 //
-// The transcript is the state: whoever answered last is in it, so nothing new is stored and
-// nothing can drift out of step with what the player is reading.
-func mayVoice(turns []store.Turn) bool {
-	for i := len(turns) - 1; i >= 0; i-- {
-		switch turns[i].Role {
-		case store.RoleNPC:
-			return false
-		case store.RoleNarrator:
-			return true
+// The budget is now counted per BEAT rather than per row, and it is the previous beat that
+// pays for this one: two lines last beat buys silence, one buys one, none buys two. That gives
+// a room its rhythm without letting it become a chorus — a scene where everybody has just
+// spoken is a scene where the next thing said should be the player's.
+//
+// The ADDRESSED character is outside this budget entirely. When the player speaks to somebody
+// the answer is the point of the turn, and rationing it would mean a question that goes
+// unanswered because of what happened one beat ago. What is budgeted is the unprompted voice.
+//
+// The transcript is the state: whoever answered is in it, so nothing new is stored and nothing
+// can drift out of step with what the player is reading.
+func voiceSlots(turns []store.Turn) int {
+	spoke := npcLinesInLastBeat(turns)
+	if slots := MaxVoices - spoke; slots > 0 {
+		return slots
+	}
+	return 0
+}
+
+// MaxVoices is how many characters may answer one beat, counting the addressed one.
+//
+// Two. Three people all answering one line is a crowd scene, and it is also ~15 seconds of
+// generation before the player may type again, which is the harder limit of the two.
+const MaxVoices = 2
+
+// npcLinesInLastBeat counts the character lines in the beat BEFORE this one.
+//
+// A beat runs from one player line to the next, so the count is taken between the last two
+// player rows — skipping the trailing player line, which is the input to the beat now being
+// built rather than part of the one before it. That off-by-one is the whole reason this is a
+// function and not an inline loop: Submit appends the player's line BEFORE any of this runs,
+// which is exactly the mistake that made the pacing rule inert for a milestone.
+//
+// Rows with no player line behind them at all — a scene that opens on a narrated beat — count
+// as one beat, which is what they are.
+func npcLinesInLastBeat(turns []store.Turn) int {
+	i := len(turns) - 1
+	for ; i >= 0 && turns[i].Role == store.RolePlayer; i-- {
+		// The input to this beat, and any bare player lines behind it: a scene is a run of
+		// them and none of them says anything about whether anyone wants to speak.
+	}
+	spoke := 0
+	for ; i >= 0 && turns[i].Role != store.RolePlayer; i-- {
+		if turns[i].Role == store.RoleNPC {
+			spoke++
 		}
 	}
-	return true
+	return spoke
 }
 
 // MaxPressures caps how many characters' wants reach the Narrator.
@@ -1604,6 +2051,32 @@ func (s *SessionService) EditTurn(ctx context.Context, campaignID, turnID, conte
 	return s.turnByID(ctx, campaignID, turnID)
 }
 
+// SetScenePace overrides how hard the world may press in the scene on screen.
+//
+// Go picks a pace at every scene open from the rhythm of the ones behind it (see setNextPace),
+// which is right most of the time and cannot know what the player is in the mood for. This is
+// the override, and it is a real one: the value is read fresh on every beat, so it applies to
+// the next thing that happens rather than to the next scene.
+//
+// NO ERR_BUSY GUARD, unlike EditTurn and RemoveTurn and like SetPresence's `here` path. Those
+// refuse because a turn in flight is building a prompt out of the very thing being changed, and
+// a rewrite underneath it would leave the beat and the rail describing two different scenes.
+// The pace is read once, at the top of the Director's call, and a change that lands a moment
+// later costs one beat's allowed set — not correctness, and not a contradiction on screen.
+func (s *SessionService) SetScenePace(ctx context.Context, campaignID, pace string) error {
+	if !slices.Contains(agents.ValidPaces(), pace) {
+		return apperr.New(apperr.CodeInvalidInput, "no such pace")
+	}
+	scene, err := s.st.CurrentScene(ctx, campaignID)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeStorage, err)
+	}
+	if err := s.st.SetScenePace(ctx, campaignID, scene.ID, pace); err != nil {
+		return codedStorageErr(err)
+	}
+	return nil
+}
+
 // SetPresence corrects who the engine believes is in the current scene.
 //
 // Presence is APPROXIMATED — there is no presence model, and `presentAmong` reads the scene's
@@ -1787,6 +2260,42 @@ func (s *SessionService) EndScene(ctx context.Context, campaignID string) (Scene
 		return SceneReport{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
+	// A scene closing brings whatever is coming one step nearer, and a CALM one brings it
+	// two. That is what stops a breather being free: a quiet scene is safe now and paid
+	// for later, which is the interlock between the two halves of this milestone.
+	//
+	// The closing scene's own pace, read off the struct loaded before store.EndScene ran —
+	// the deliberate statement about that scene, and the one the player could have
+	// overruled, rather than a scan of what its beats turned out to be.
+	//
+	// NOT gated on report.ErrorCode, unlike ForgetWalkOns just above. That gate is right
+	// there because with no record written every walk-on looks forgettable; this is
+	// arithmetic over rows, and a failed chronicle means the scene was not remembered, not
+	// that it did not happen.
+	by, source := 1, store.WoundByScene
+	if scene.Pace == agents.PaceCalm {
+		by, source = 2, store.WoundByCalmScene
+	}
+	_, arrived := s.windThreat(ctx, campaignID, c.TurnCounter, by, source)
+
+	// The world moves on its own, on one close in TickEvery.
+	//
+	// AFTER ForgetWalkOns, which is the sharpest hazard on this path and easy to get wrong
+	// because that step runs BEFORE store.EndScene above. tickTargets reads store.NPCs, which
+	// includes ephemeral walk-ons — ticking one that is about to be deleted spends a model call
+	// and writes an episode onto an owner that stops existing seconds later.
+	//
+	// After store.EndScene because the events belong to the gap BETWEEN scenes, which is what
+	// "while you were elsewhere" means. And before the opening, because the opening is the
+	// curtain on a world that has already moved: run it after and the beat describes a world one
+	// tick stale while the rail beside it already shows the new goals.
+	s.tickWorldAtClose(ctx, campaignID, scene.ID, c.TurnCounter)
+
+	// Decide how hard the world may press in the scene about to open, and open its row. A
+	// threat that just filled its clock overrules the rhythm: the scene it lands in is a
+	// pressing one whatever the last few were.
+	s.setNextPace(ctx, campaignID, arrived)
+
 	// Raise the curtain on the next one. Ending a scene is a transition, not a stop: without
 	// this the player is handed a blank transcript and a cursor, which is the least inviting
 	// thing a game can do. Best-effort like the chronicle — an unreachable model leaves an
@@ -1816,6 +2325,41 @@ func (s *SessionService) EndScene(ctx context.Context, campaignID string) (Scene
 // opening land in the new scene rather than the one that just closed. The narration streams
 // over the same event as any other, so the player watches the next scene arrive instead of
 // waiting on a silent pause.
+// setNextPace opens the next scene's row and decides how hard the world may press in it.
+//
+// Here rather than inside openScene, and that placement is the load-bearing half. openScene
+// runs inside a queue slot and is skipped entirely when no model is reachable, so a pace
+// decided there would be silently lost on exactly the closes where the app is already
+// degraded — and the pace is the one thing on this path that needs no model at all. It is the
+// same argument that put place inheritance in store.CurrentScene rather than in EndScene: a
+// decision Go can make alone must not be downstream of one it cannot.
+//
+// Creating the row is a side effect of asking for the current scene, which is what openScene
+// used to do a moment later. openScene's own CurrentScene then finds it already there and
+// inherits place exactly as before.
+//
+// Best-effort throughout: every failure leaves the column's default, which is PaceEven, which
+// is defined to be the behaviour every scene before migration 023 was played under. There is
+// nothing here a player could act on and nothing about the close that changes.
+func (s *SessionService) setNextPace(ctx context.Context, campaignID string, forced bool) {
+	pace := agents.PacePressing
+	if !forced {
+		recent, err := s.st.RecentPaces(ctx, campaignID, agents.PaceWindow)
+		if err != nil {
+			return
+		}
+		pace = agents.NextPace(recent)
+	}
+	if pace == agents.PaceEven {
+		return // the column's default already says so
+	}
+	scene, err := s.st.CurrentScene(ctx, campaignID)
+	if err != nil {
+		return
+	}
+	_ = s.st.SetScenePace(ctx, campaignID, scene.ID, pace)
+}
+
 func (s *SessionService) openScene(ctx context.Context, campaignID string) error {
 	c, err := s.st.Campaign(ctx, campaignID)
 	if err != nil {
@@ -1899,6 +2443,16 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 
 	var sb strings.Builder
 	q := s.queueFor(campaignID)
+	// What landed at the close and has not been narrated yet. The gap between arrived_turn
+	// and announced_turn is what makes this retry itself: this whole function is best-effort
+	// and reports its own OpenErrorCode, so a threat that filled its clock on a close with no
+	// model reachable is picked up again at the next one rather than being lost silently.
+	arrival := agents.Arrival{}
+	pending, hasArrival, _ := s.st.ArrivedThreat(ctx, campaignID)
+	if hasArrival {
+		arrival = agents.Arrival{Name: pending.Name, Detail: pending.Detail}
+	}
+
 	err = agents.NewNarrator(client).Open(ctx, agents.OpeningInput{
 		NarrativeLang: c.NarrativeLang,
 		Canon:         block.Text,
@@ -1914,6 +2468,11 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 		Place:         placeBlock,
 		Gear:          s.gearBlock(ctx, campaignID, pc),
 		Objectives:    s.objectives(ctx, campaignID, pc),
+		// Read off the row rather than recomputed: setNextPace wrote it a moment ago,
+		// outside any queue slot, so it is already there whether or not a model was
+		// reachable to raise the curtain at all.
+		Pace:    scene.Pace,
+		Arrival: arrival,
 	}, func(chunk string) error {
 		if sb.Len() == 0 {
 			q.Streaming()
@@ -1943,6 +2502,13 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 		Role: store.RoleNarrator, Content: text,
 	}); err != nil {
 		return apperr.Wrap(apperr.CodeStorage, err)
+	}
+	// Only once the beat has LANDED in the transcript. Marked any earlier and a threat
+	// whose opening failed, or whose row would not write, would be recorded as announced
+	// having never been narrated — a clock that filled for nothing, with no second chance,
+	// which is precisely what announced_turn exists to prevent.
+	if hasArrival {
+		_ = s.st.MarkThreatAnnounced(ctx, campaignID, pending.ID, c.TurnCounter)
 	}
 	return nil
 }
@@ -2005,7 +2571,7 @@ func (s *SessionService) chronicle(ctx context.Context, campaignID string, c sto
 
 	transcript := make([]agents.Exchange, 0, len(turns))
 	for _, t := range turns {
-		transcript = append(transcript, agents.Exchange{Role: t.Role, Content: t.Content})
+		transcript = append(transcript, agents.Exchange{Role: t.Role, Speaker: t.Speaker, Content: t.Content})
 	}
 	if len(transcript) == 0 {
 		return nil, nil // nothing happened; nothing to remember
@@ -2020,6 +2586,18 @@ func (s *SessionService) chronicle(ctx context.Context, campaignID string, c sto
 		present = append(present, n.Name)
 		byName[strings.ToLower(n.Name)] = n.ID
 		isNPC[n.ID] = true
+	}
+
+	// What is already on a clock, by name. KnownPlaces' argument and more sharply: a threat is
+	// by definition still looming, so a model asked at every close whether anything is coming
+	// will answer with the same one every time.
+	comingNames := []string{}
+	if coming, err := s.st.Threats(ctx, campaignID); err == nil {
+		for _, t := range coming {
+			if t.Looming() {
+				comingNames = append(comingNames, t.Name)
+			}
+		}
 	}
 
 	// The map the campaign already holds, so the tavern is proposed once rather than at
@@ -2045,7 +2623,11 @@ func (s *SessionService) chronicle(ctx context.Context, campaignID string, c sto
 		Present:       present,
 		Transcript:    transcript,
 		KnownPlaces:   knownPlaces,
-		Objectives:    open,
+		// Names only, so the pass proposes a monster once rather than at every close from
+		// then on. How close each one is stays out deliberately: the question here is
+		// "is this already known", and a chronicler shown a clock would write towards it.
+		Coming:     comingNames,
+		Objectives: open,
 	})
 	if err != nil {
 		// A pass that produced nothing is exactly the one worth diagnosing, so it is logged
@@ -2248,6 +2830,18 @@ func (s *SessionService) proposeFromChronicle(
 		}
 		if propose(store.ProposalItem, string(payload), reason) {
 			applied = append(applied, "proposed item: "+item.Item)
+		}
+	}
+
+	for _, threat := range ch.Threats {
+		payload, err := json.Marshal(map[string]string{
+			"name": threat.Name, "detail": threat.Detail,
+		})
+		if err != nil {
+			continue
+		}
+		if propose(store.ProposalThreat, string(payload), "the scene pointed at this") {
+			applied = append(applied, "proposed threat: "+threat.Name)
 		}
 	}
 

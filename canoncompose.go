@@ -64,33 +64,57 @@ type FactionProposal struct {
 	Existing      bool     `json:"existing"`
 }
 
+// ObjectiveProposal is one thing to work on, as the review panel renders it.
+//
+// Existing marks a title the campaign already holds, greyed rather than hidden for the reason
+// a known rule is: a second pass over the same notes proposing the same objectives has not
+// changed its mind, and hiding them would make it look as though it had.
+type ObjectiveProposal struct {
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
+	NextStep string `json:"nextStep"`
+	Existing bool   `json:"existing"`
+}
+
 // WorldComposition is a reading of the notes, ready to review.
 type WorldComposition struct {
-	Rules    []RuleProposal    `json:"rules"`
-	Factions []FactionProposal `json:"factions"`
+	Rules      []RuleProposal      `json:"rules"`
+	Factions   []FactionProposal   `json:"factions"`
+	Objectives []ObjectiveProposal `json:"objectives"`
 	// Dropped is what validation threw away, in the author's face rather than in a log. A pass
 	// that produced less than expected is the one worth being able to diagnose.
 	Dropped []string `json:"dropped"`
-	// FactionsErrorCode is set when the rules pass succeeded and only the second one failed.
-	// The rules are still returned: two model calls is a long wait, and losing the half that
-	// worked because the half after it did not is the wrong trade.
-	FactionsErrorCode string `json:"factionsErrorCode"`
-	ErrorCode         string `json:"errorCode"`
+	// FactionsErrorCode and ObjectivesErrorCode are set when an earlier pass succeeded and only
+	// a later one failed. What came before is still returned: three model calls is a long wait,
+	// and losing the parts that worked because a part after them did not is the wrong trade.
+	FactionsErrorCode   string `json:"factionsErrorCode"`
+	ObjectivesErrorCode string `json:"objectivesErrorCode"`
+	ErrorCode           string `json:"errorCode"`
 }
 
 // AcceptCanonInput is what the author ticked.
 type AcceptCanonInput struct {
-	CampaignID string            `json:"campaignId"`
-	Rules      []RuleProposal    `json:"rules"`
-	Factions   []FactionProposal `json:"factions"`
+	CampaignID string              `json:"campaignId"`
+	Rules      []RuleProposal      `json:"rules"`
+	Factions   []FactionProposal   `json:"factions"`
+	Objectives []ObjectiveProposal `json:"objectives"`
 }
 
 // ComposeWorld files a world's notes into canon. It writes nothing.
 //
-// Two passes inside ONE queue slot: rules with their riders, then factions with their tenets.
-// Two slots would let a player's turn land between them, and one grammar emitting both arrays
-// is the chronicler's truncation failure with twice as much to lose — whichever array came
-// second would be the one that vanished.
+// THREE passes inside ONE queue slot: rules with their riders, factions with their tenets, and
+// the objectives a player could pursue in the world those two describe. Separate passes rather
+// than one grammar with three arrays, which is the chronicler's truncation failure with three
+// times as much to lose — whichever array came last would be the one that vanished. Separate
+// slots would let a player's turn land between the readings.
+//
+// Only the first pass is allowed to fail the whole call, because it is the only one with
+// nothing before it worth keeping.
+//
+// The objectives pass is the one that is not canon. It is here because it reads the same
+// document: an objective is a handhold into a world, and the notes that say what the world is
+// are the notes that say what there is to do in it. It is written to `objectives`, not to
+// `world_rules` — canon is authored and permanent, an objective is finished and closed.
 func (s *CanonService) ComposeWorld(ctx context.Context, in ComposeWorldInput) (WorldComposition, error) {
 	notes := store.TrimWorldNotes(in.Notes)
 	if notes == "" {
@@ -126,6 +150,20 @@ func (s *CanonService) ComposeWorld(ctx context.Context, in ComposeWorldInput) (
 		factionSeen[strings.ToLower(strings.TrimSpace(f.Name))] = true
 	}
 
+	// Objectives are NOT added to `held`. That block is the canon already written, offered so a
+	// pass adds rather than restates, and an objective is not canon — it is one person's
+	// errand, and a loremaster shown a list of them starts writing the world around them.
+	// Restating one is caught on the way out instead, by Existing.
+	objectiveSeen := map[string]bool{}
+	if pc, err := s.st.PlayerCharacter(ctx, in.CampaignID); err == nil {
+		existingObjectives, err := s.st.Objectives(ctx, in.CampaignID, pc.ID)
+		if err == nil {
+			for _, o := range existingObjectives {
+				objectiveSeen[strings.ToLower(strings.TrimSpace(o.Title))] = true
+			}
+		}
+	}
+
 	input := agents.LoreInput{
 		NarrativeLang: c.NarrativeLang,
 		Name:          c.Name,
@@ -140,32 +178,45 @@ func (s *CanonService) ComposeWorld(ctx context.Context, in ComposeWorldInput) (
 	}
 
 	var (
-		lore        agents.Lore
-		factionLore agents.Lore
-		factionErr  string
+		lore          agents.Lore
+		factionLore   agents.Lore
+		objectiveLore agents.Lore
+		factionErr    string
+		objectiveErr  string
 	)
+	// All three passes in ONE queue slot, as the character composer runs its two: a slot per
+	// pass would let a player's turn land between the readings, and half a world composed
+	// against canon that moved underneath it is worse than a longer wait.
 	if err := s.queues.For(in.CampaignID).Run(ctx, func(runCtx context.Context) error {
 		lm := agents.NewLoremaster(client)
 		var err error
 		if lore, err = lm.ReadRules(runCtx, input); err != nil {
 			return err
 		}
-		// The second pass may fail on its own without costing the first. Recorded, not
-		// returned: the rules are already in hand and worth keeping.
+		// A later pass may fail on its own without costing an earlier one. Recorded, not
+		// returned: what came before is already in hand and worth keeping.
 		if factionLore, err = lm.ReadFactions(runCtx, input); err != nil {
 			factionErr = apperr.CodeOf(err)
 			factionLore = agents.Lore{}
+		}
+		if objectiveLore, err = lm.ReadObjectives(runCtx, input); err != nil {
+			objectiveErr = apperr.CodeOf(err)
+			objectiveLore = agents.Lore{}
 		}
 		return nil
 	}); err != nil {
 		return WorldComposition{ErrorCode: apperr.CodeOf(err)}, nil
 	}
 
+	dropped := append(lore.Rejected, factionLore.Rejected...)
+	dropped = append(dropped, objectiveLore.Rejected...)
 	out := WorldComposition{
-		Rules:             []RuleProposal{},
-		Factions:          []FactionProposal{},
-		Dropped:           append(lore.Rejected, factionLore.Rejected...),
-		FactionsErrorCode: factionErr,
+		Rules:               []RuleProposal{},
+		Factions:            []FactionProposal{},
+		Objectives:          []ObjectiveProposal{},
+		Dropped:             dropped,
+		FactionsErrorCode:   factionErr,
+		ObjectivesErrorCode: objectiveErr,
 	}
 	if out.Dropped == nil {
 		out.Dropped = []string{}
@@ -185,6 +236,12 @@ func (s *CanonService) ComposeWorld(ctx context.Context, in ComposeWorldInput) (
 			LongTermGoal: f.LongTermGoal, ShortTermGoal: f.ShortTermGoal,
 			Tenets:   f.Tenets,
 			Existing: factionSeen[strings.ToLower(f.Name)],
+		})
+	}
+	for _, o := range objectiveLore.Objectives {
+		out.Objectives = append(out.Objectives, ObjectiveProposal{
+			Title: o.Title, Detail: o.Detail, NextStep: o.NextStep,
+			Existing: objectiveSeen[strings.ToLower(o.Title)],
 		})
 	}
 	return out, nil
@@ -254,6 +311,40 @@ func (s *CanonService) AcceptCanon(ctx context.Context, in AcceptCanonInput) (Ca
 				continue
 			}
 			if _, err := s.st.AddTenet(ctx, created.ID, text, 1); err != nil {
+				return CanonView{}, apperr.Wrap(apperr.CodeInvalidInput, err)
+			}
+		}
+	}
+
+	if len(in.Objectives) > 0 {
+		// Looked up once, and only when there is something to own. An objective belongs to the
+		// PLAYER — ObjectiveBlock renders "what <Name> is working on" and the chronicler offers
+		// open ones as handles — and store.CreateObjective refuses a row without an owner.
+		pc, err := s.st.PlayerCharacter(ctx, in.CampaignID)
+		if err != nil {
+			return CanonView{}, codedStorageErr(err)
+		}
+		c, err := s.st.Campaign(ctx, in.CampaignID)
+		if err != nil {
+			return CanonView{}, codedStorageErr(err)
+		}
+		for _, o := range in.Objectives {
+			// The same gate ObjectiveService.Save uses, for AcceptCanon's own reason: a title
+			// that reached a checkbox is not thereby a title that may be written.
+			title := agents.ProposedObjectiveTitle(o.Title)
+			if title == "" {
+				continue
+			}
+			// Created at the campaign's current turn, active and at nothing — CreateObjective's
+			// own defaults. A composed objective has not been worked on, whatever the notes say
+			// about the world it came from.
+			if _, err := s.st.CreateObjective(ctx, in.CampaignID, store.NewObjective{
+				OwnerID:     pc.ID,
+				Title:       title,
+				Detail:      strings.TrimSpace(o.Detail),
+				NextStep:    strings.TrimSpace(o.NextStep),
+				CreatedTurn: c.TurnCounter,
+			}); err != nil {
 				return CanonView{}, apperr.Wrap(apperr.CodeInvalidInput, err)
 			}
 		}

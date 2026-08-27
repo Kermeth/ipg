@@ -19,7 +19,8 @@
       "none",
       "partial",
       "full"
-    ]
+    ],
+    "winds": true
   },
   "announce-offscreen-badness": {
     "label": "announce offscreen badness",
@@ -29,7 +30,8 @@
     "bands": [
       "none",
       "full"
-    ]
+    ],
+    "winds": true
   },
   "offer-a-deal-with-a-price": {
     "label": "offer a deal with a price",

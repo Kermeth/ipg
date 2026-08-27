@@ -25,9 +25,13 @@ import (
 //
 // This is that number. Nothing here asserts a rate — the right one is a judgement, and the
 // prompt spends most of its words arguing for silence rather than for a quota. What is
-// asserted is the ceiling on a single turn, and the rule that rations it: mayVoice forbids two
-// answers running, so a transcript with two NPC rows back to back means the budget is not
-// being enforced and every turn in the game has just acquired a second generation.
+// asserted is the ceiling on a single turn, and the rule that rations it: voiceSlots caps a
+// beat at MaxVoices lines, so a beat holding more than that means the budget is not being
+// enforced and every turn in the game has just acquired another generation.
+//
+// That assertion used to be "never two NPC rows back to back", which was the old boolean rule
+// read off the transcript. Two in a beat is now the POINT — a scene with three people in it
+// sounded like a scene with one — so what is guarded is the cap rather than the adjacency.
 func TestLiveNarratedTurnCost(t *testing.T) {
 	url := os.Getenv("IPG_KOBOLD_URL")
 	if url == "" {
@@ -161,22 +165,24 @@ func TestLiveNarratedTurnCost(t *testing.T) {
 	t.Logf("MEAN: answered %v (n=%d), narration only %v (n=%d), overall %v",
 		mean(answered), len(answered), mean(narratedOnly), len(narratedOnly), mean(all))
 
-	// The rationing rule, read back off the transcript rather than off mayVoice's unit test:
-	// this is the only place it is exercised through the whole turn loop.
+	// The rationing rule, read back off the transcript rather than off voiceSlots' unit test:
+	// this is the only place it is exercised through the whole turn loop. A beat runs from one
+	// player line to the next, and no beat may hold more than MaxVoices character lines.
 	turns, err := st.RecentTurns(ctx, c.ID, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prevWasNPC := false
+	inBeat := 0
 	for _, turn := range turns {
 		switch turn.Role {
+		case store.RolePlayer:
+			inBeat = 0
 		case store.RoleNPC:
-			if prevWasNPC {
-				t.Errorf("two answers back to back, so mayVoice is not rationing anything: %q", turn.Content)
+			inBeat++
+			if inBeat > MaxVoices {
+				t.Errorf("a beat holds %d answers against a budget of %d, so voiceSlots is not "+
+					"rationing anything: %q", inBeat, MaxVoices, turn.Content)
 			}
-			prevWasNPC = true
-		case store.RoleNarrator:
-			prevWasNPC = false
 		}
 	}
 }
