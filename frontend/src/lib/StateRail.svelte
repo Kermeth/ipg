@@ -52,9 +52,10 @@
   const elsewhere = $derived(knownPlaces.filter((p) => p.id !== place?.id));
   let going = $state(false);
 
-  // A room's conditions are a rider on every roll made in it (rules.PlaceRiders, id
-  // `place:<slug>`), applied in Go whether or not any agent mentions them. Naming them here is
-  // what lets the roll box's `place:pitch-dark` mean something to the person reading it.
+  // A room's conditions are riders (rules.PlaceRiders), applied in Go whether or not any agent
+  // mentions them — and which of them fire depends on what is being attempted, so a fire
+  // hinders running and leaves the talking alone. Naming them here is what lets a modifier the
+  // roll box labels "the room" mean something to the person reading it.
   const placeConditions = $derived(place?.conditions ?? []);
 
   // The ways out that were actually authored, with somewhere real on the other end. A link

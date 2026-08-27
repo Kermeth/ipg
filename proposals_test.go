@@ -28,7 +28,7 @@ func TestTheChroniclerProposesAndOnlyAPlayerCreates(t *testing.T) {
 	}
 
 	raw := `{"title":"The hatch","summary":"They went down.","facts":[],"episodes":[],"updates":[],
-	 "places":["The Cellar"],
+	 "places":[{"name":"The Cellar","description":"Cold and low.","conditions":["pitch-dark"]}],
 	 "items":[{"holder":"Torvin","item":"a rusted iron key","lost":false}],
 	 "objectives":[]}`
 	ch, err := agents.ParseChronicle(raw, agents.ChronicleInput{
@@ -100,7 +100,7 @@ func TestAnEditedProposalIsStillValidated(t *testing.T) {
 
 	ch, err := agents.ParseChronicle(
 		`{"title":"x","summary":"x","facts":[],"episodes":[],"updates":[],
-		  "places":["The Celler"],"items":[],"objectives":[]}`,
+		  "places":[{"name":"The Celler","description":"","conditions":[]}],"items":[],"objectives":[]}`,
 		agents.ChronicleInput{PlayerName: pc.Name})
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestAProposalCannotBeAcceptedTwice(t *testing.T) {
 
 	ch, _ := agents.ParseChronicle(
 		`{"title":"x","summary":"x","facts":[],"episodes":[],"updates":[],
-		  "places":["The Cellar"],"items":[],"objectives":[]}`,
+		  "places":[{"name":"The Cellar","description":"Cold and low.","conditions":["pitch-dark"]}],"items":[],"objectives":[]}`,
 		agents.ChronicleInput{PlayerName: pc.Name})
 	play.proposeFromChronicle(ctx, c.ID, c, ch)
 

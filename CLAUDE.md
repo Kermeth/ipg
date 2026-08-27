@@ -256,6 +256,69 @@ end with a plot checker validating it against canon; and the world advances off-
   the aftermath block can say what changed — the Narrator already has the place by name from
   `PlaceBlock`, and a beat told "is now on fire" with nobody it is true of attaches the fire to
   a person.
+- **A room is good for one thing and bad for another, and for thirteen milestones it was a flat
+  tax.** `PlaceRiders` built every rider with `Predicate{Always: true}`, so a place condition was
+  ±1 on EVERY roll made there: a burning building made conversation exactly as hard as running
+  through it, and `defensible` helped you pick a lock. A room that taxes everything equally
+  cannot change what the player decides to try, which is the whole of what a room is for. The fix
+  was one line and no new machinery — `Predicate.ActionKind` has existed since M0 and the referee
+  has reported a real kind since that vocabulary stopped being dead. The catalog now carries
+  **`hinders` and `helps`**, and a condition naming either becomes up to TWO rules: the kinds it
+  hurts at its own polarity, and the kinds it helps at the opposite one. Both empty keeps the
+  always-true form, so an entry with no opinion — including a slug an author coined for their own
+  world, which has no catalog entry at all — behaves exactly as it always did. **`Always` must be
+  false on a kind-scoped rider**: `Predicate.Matches` returns true on its first line when it is
+  set and never reads `ActionKind`, the trap `loremaster.go` calls the single most dangerous
+  thing in that file. Here it would be silent and total — every room straight back to a flat tax,
+  with a kind list beside it in the catalog saying otherwise — so a test walks the whole catalog
+  and asserts it. The opposite sign rather than a second stored polarity: what a room is good for
+  is the other face of what it is bad for, and two numbers would drift apart with nothing saying
+  they were ever one thing.
+- **`hinders`/`helps` are the place catalog's alone, and `catalogEntry` is shared by all four.**
+  Conditions, traits and item states all decode the fields happily and nothing reads them, which
+  is exactly `suppresses`' situation one field over — so the loader panics on kinds outside
+  `places/`, and `TestOnlyPlacesNameActionKinds` says why in a place somebody reads. It also
+  panics on a kind that is not one, and on a kind in both lists, which would be an entry claiming
+  a room is simultaneously better and worse for the same thing. `KindOther` is unnamable: it is
+  the fallback box, and gating a room on "anything else" means nothing.
+- **A place condition says it came from the room now, which needed a fifth `Modifier.Source`.**
+  It rendered as `roll.from.rider` — "world rule" — indistinguishable from authored canon, and
+  two separate doc comments (`place.go`, `StateRail.svelte`) claimed `FiredRules` told the screen
+  otherwise when `rules.Detail` has never carried that field. `internal/rules/item.go` argues
+  against a fifth source because *"every source is somewhere a ±1 can hide"*; **the argument runs
+  the other way here**, because a place rider is a ±1 that was already hiding inside a label that
+  named the wrong thing. It matters more now than before: while every room was a flat tax a
+  player could learn the number once, and a modifier that appears when you run and not when you
+  talk has to say where it came from or it reads as the engine being inconsistent. `SourceRoom`
+  is keyed off `PlaceRiderID`'s existing prefix rather than a new flag, because a second field is
+  a thing that can disagree with the first.
+- **The place vocabulary doubled, and the collision surface is what shaped it.** Nine entries to
+  nineteen, in pairs at two intensities — the argument `internal/rules/items` records. The four
+  catalogs must stay disjoint: `NormalizePlaceCondition` refuses any slug the condition or trait
+  catalogs know, so a collision is refused at the door with the picker still offering it and
+  nothing on screen saying why. **`exposed`, `high-ground` and `in-cover` are already
+  conditions**, which rules out the obvious opposites for several pairs —
+  `sheltered`/`exposed` and `high-ground`/`low-ground` are both unavailable, and
+  `open-ground` is what `defensible`'s opposite had to become.
+  `TestNoSlugAppearsInTwoCatalogs` checks every pair, where the older
+  `TestTheFourCatalogsAreDisjoint` only checked item states against the rest.
+- **A proposed place arrives usable, which reverses a documented decision.** The chronicler
+  emitted a bare NAME and the comment said a description would be *"a paragraph in every future
+  prompt written by an agent nobody reviewed"*. That premise stopped being true: the
+  CARTOGRAPHER already emitted descriptions and conditions for an authored map and
+  `AcceptPlaces` wrote both, through a review with a checkbox per row — so neither path is
+  unreviewed, and what actually changed is that the two stopped disagreeing about what a
+  proposed place is worth. `places` is now `{name, description, conditions}` with the
+  conditions enumerated into the grammar from `PlaceConditionSlugs()`, so an off-catalog slug is
+  unemittable; `ChroniclerGrammar` became `BuildChroniclerGrammar` for that reason, since a
+  catalog lives in Go. **MEASURED, 26B Q4**: three usable places out of three on a scene set
+  somewhere new — *"A low-ceilinged room filled with ankle-deep water and the smell of mould"*,
+  carrying `pitch-dark`, `waterlogged` and `cramped` — and **zero of three** on a scene in a room
+  the map already held. Discrimination rather than a rate, the cartographer's argument: a scene
+  set somewhere new *should* propose every time, so a ratio measures nothing. **It costs +22% on
+  the close: ~18s to ~22s** (20.6, 23.6, 23.7 against 17.3–18.0), `MaxTokens` 900 → 980. That is
+  the same trade this file already took for the first three arrays and recorded the same way —
+  +22% for making everything the story invents usable does not buy dropping it.
 - **A place reaches the dice as a RIDER, never as tags on a participant.** `rules.PlaceRiders`
   builds one always-true `WorldRule` per condition, id `place:<slug>`, appended after the
   authored riders in `resolveCheck`. Put on the actor, a room's conditions are *optional* —
@@ -1560,7 +1623,7 @@ agent receives means changing this table.
 | Opening | the same, plus the closed scene's summary, **the scene's PACE** and **any threat that has just arrived** (`Arrival` — a name and a line of prose, never the clock's count) (`openingPaceRule` — the only prompt in the app told it, since the Director's grammar already enforces it), and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room. It gets the **gear block** too, for the reason it gets everyone's tags: the transcript has just been cleared, so nothing else here remembers the mail was split | the same three — but it KEEPS the licence to write other people's dialogue (`othersMaySpeak`), being the one prose beat with no responder behind it |
 | NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns **with everybody else named and their own lines bare**, plus **the beat they are answering into** when the Narrator just wrote one (`Happening`, in the system prompt: the transcript is a strict alternation ending in the player's line, so a second assistant message would leave the request ending on an assistant turn) and **the Director's move as a gloss** when it was a voiced one (`Beat`), plus **what they are wearing and carrying** with its states (`agents.WornBlock`) — the same data the Narrator's `GearBlock` carries under the opposite instruction, since this block exists so a character's own dress and state reach the prose | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did. It also may not narrate: `ProseFormatNPC` confines the asterisks to this one person, never the room, the weather or anybody else |
 | Skill check | the PLAYER's name and tags **as slugs** under the handle `actor` — they are the default actor and now also a possible target — the others present as short handles (`t1`) with their tags, the condition vocabulary, the room's conditions **as slugs**, labelled as already counted, and **the player's things as handles** (`i1`, at most `MaxItemHandles`, equipped first) with the item vocabulary | store ids, personas, digests, any **trait** slug — see the catalog split — a place's NAME or description (a referee offered a building will target it), **anyone else's gear** (walk-ons have no item rows, and a wider list means breaking the wrong person's sword), **the player's objectives** (a referee that knows the roll matters will decide it succeeds), and **canon** |
-| Chronicler | the scene's transcript **with each line attributed by name**, the cast's names **as a whitelist**, the places already known by name, the **names of what is already coming** (so it proposes a monster once rather than at every close), and the open objectives as handles (`o1`) with their progress in words | anything else, **canon most of all**, and **how close any threat is** — the question it is asked is "is this already known", and a chronicler shown a clock would write the scene towards it; every entity it names is checked against that list, and every handle against that list |
+| Chronicler | the scene's transcript **with each line attributed by name**, the cast's names **as a whitelist**, the places already known by name, the **PLACE condition catalog** (so somewhere it proposes arrives with what the scene showed, enumerated into the grammar so an invented slug is unemittable), the **names of what is already coming** (so it proposes a monster once rather than at every close), and the open objectives as handles (`o1`) with their progress in words | anything else, **canon most of all**, and **how close any threat is** — the question it is asked is "is this already known", and a chronicler shown a clock would write the scene towards it; every entity it names is checked against that list, and every handle against that list |
 | Historian | several summaries at one level, oldest first, plus the campaign's name, brief and the player's NAME | canon — a fold that could see the world's rules would tidy the account towards them, the chronicler's reason one level up; the transcript, the cast, and anything mechanical. It has no arrays and no entity list to validate against, because there is nowhere for a name it invents to land |
 | Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
 | Reader | one card rendered at `ReaderBudget`, the traits already held, the **trait** vocabulary | the condition vocabulary, which would invite a permanent `wounded` |
@@ -1637,6 +1700,12 @@ letting this become folklore.
   `IPG_BAND_RUNS` before believing any single run. What is left is structural rather than verbal:
   a validation pass that re-narrated a beat contradicting the roll would cost a second generation
   on the most common turn in the game, which is the trade nobody has taken yet.
+- **An authored rider cannot gate on a room's condition.** A place rider's slug never enters
+  `inPlay` (`resolve.go:105`, populated at `:114` and `:146`, with the rider loop at `:167`), so
+  `any_tag: ["pitch-dark"]` on a world rule matches nothing. Fixing it would mean riders keying
+  off other riders, which the engine forbids by design so a result cannot depend on evaluation
+  order — the same reason `Predicate` has no actor/target axis. Deliberate, and worth knowing
+  before somebody authors a rule that silently never fires.
 - **Nothing checks the total prompt against `Info.MaxContext`.** `CanonBudget` 600 and
   `memory.DefaultBudget` 700 are compile-time constants unrelated to what the server reports,
   and `HistoryTurns` and the summary count are limited by number, not by tokens. The estimator

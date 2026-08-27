@@ -25,13 +25,31 @@ type CanonicalTag struct {
 	// grant to suppress — and TestOnlyItemStatesSuppress pins that, so it cannot quietly
 	// acquire a second meaning by somebody copying an entry between files.
 	Suppresses bool `json:"suppresses,omitempty"`
+	// Hinders and Helps are read by the PLACE catalog alone: the action kinds a room's
+	// condition makes harder, and the ones it makes easier.
+	//
+	// They exist because a place condition used to be a flat ±1 on every roll made in the
+	// room — PlaceRiders emitted Predicate{Always: true} — so a burning building made
+	// conversation exactly as hard as running through it, and `defensible` helped you pick
+	// a lock. A room that taxes everything equally is not a decision; a room that is bad
+	// for fighting and good for slipping away is.
+	//
+	// Both empty keeps the old behaviour, so an entry with no opinion is exactly what it
+	// always was. Inert in the other three catalogs — a person is not somewhere you do
+	// things, and TestOnlyPlacesCarryActionKinds pins that, exactly as
+	// TestOnlyItemStatesSuppress pins the field above: the risk is somebody copying an
+	// entry between files and giving a flag a second meaning nothing implements.
+	Hinders []string `json:"hinders,omitempty"`
+	Helps   []string `json:"helps,omitempty"`
 }
 
 type catalogEntry struct {
-	Polarity   int    `json:"polarity"`
-	Scope      Scope  `json:"scope"`
-	Label      string `json:"label"`
-	Suppresses bool   `json:"suppresses,omitempty"`
+	Polarity   int      `json:"polarity"`
+	Scope      Scope    `json:"scope"`
+	Label      string   `json:"label"`
+	Suppresses bool     `json:"suppresses,omitempty"`
+	Hinders    []string `json:"hinders,omitempty"`
+	Helps      []string `json:"helps,omitempty"`
 }
 
 var catalog = loadCatalog("tags")
@@ -75,6 +93,38 @@ var placeCatalog = loadCatalog("places")
 // would be a second way to make a thing better, competing with the first and stacking with it.
 var itemCatalog = loadCatalog("items")
 
+// checkActionKinds refuses a malformed hinders/helps pair at load.
+//
+// loadMoves' seven panic sites are the precedent and the argument is theirs: the catalog is
+// embedded in the binary, so a typo here is a build mistake rather than a runtime surprise, and
+// the failure it prevents is invisible — a kind nothing recognises makes a rider that never
+// fires, which reads exactly like a room that has no opinion.
+//
+// Three rules. Only the PLACE catalog may carry them at all, because only a room is somewhere
+// an action happens. Every named kind must be a real one. And a kind may not appear in both
+// lists, which would be an entry saying a room is simultaneously better and worse for the same
+// thing — legal arithmetic that cancels to zero, and certainly not what anybody meant.
+func checkActionKinds(dir, slug string, e catalogEntry) {
+	if len(e.Hinders) == 0 && len(e.Helps) == 0 {
+		return
+	}
+	if dir != "places" {
+		panic(fmt.Sprintf("catalog: %s/%s names action kinds, which only a place may do", dir, slug))
+	}
+	seen := map[string]bool{}
+	for _, list := range [][]string{e.Hinders, e.Helps} {
+		for _, kind := range list {
+			if NormalizeKind(kind) != kind || kind == KindOther {
+				panic(fmt.Sprintf("catalog: %s names action kind %q, which is not one", slug, kind))
+			}
+			if seen[kind] {
+				panic(fmt.Sprintf("catalog: %s both hinders and helps %q", slug, kind))
+			}
+			seen[kind] = true
+		}
+	}
+}
+
 // loadCatalog reads <dir>/en.json for the mechanics and every other <dir>/*.json for labels.
 // English is the source of truth: other languages supply translations only, so a condition
 // cannot mean different things in different languages.
@@ -90,10 +140,17 @@ func loadCatalog(dir string) map[string]CanonicalTag {
 		if !e.Scope.Valid() {
 			panic(fmt.Sprintf("catalog: %s has scope %q", slug, e.Scope))
 		}
+		// The action kinds are checked here rather than where they are read, for the reason
+		// loadMoves checks its own catalog at init: the file is embedded in the binary, so a
+		// bad entry is a build mistake — and a silently dropped kind would be a room that
+		// reads as though it mattered and quietly does not.
+		checkActionKinds(dir, slug, e)
 		out[slug] = CanonicalTag{
 			Polarity:   e.Polarity,
 			Scope:      e.Scope,
 			Suppresses: e.Suppresses,
+			Hinders:    e.Hinders,
+			Helps:      e.Helps,
 			Labels:     map[string]string{"en": e.Label},
 		}
 	}

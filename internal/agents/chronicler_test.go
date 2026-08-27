@@ -3,6 +3,8 @@ package agents
 import (
 	"strings"
 	"testing"
+
+	"ipg/internal/rules"
 )
 
 // The cast the chronicler is allowed to name. Built as a ChronicleInput rather than a bare
@@ -218,6 +220,9 @@ func proposalCast() ChronicleInput {
 		PlayerName:  "Aria",
 		Present:     []string{"Torvin", "Barkeep"},
 		KnownPlaces: []string{"The Drowned Crow"},
+		// The real catalog rather than a hand-picked list, so a slug that leaves it takes
+		// this test with it rather than passing against a copy that no longer exists.
+		PlaceVocabulary: rules.PlaceConditionSlugs(),
 		Objectives: []OpenObjective{
 			{ID: "obj_ledger", Title: "Recover the harbour ledger", Progress: 1},
 			{ID: "obj_forge", Title: "Buy back the forge", Progress: 0},
@@ -229,15 +234,31 @@ func proposalCast() ChronicleInput {
 // happens in it, and a character is not a room.
 func TestOnlyGenuinelyNewPlacesAreProposed(t *testing.T) {
 	raw := `{"summary":"x","facts":[],"episodes":[],"updates":[],
-	 "places":["the drowned crow","The Harbour Steps","Torvin","none",""],
+	 "places":[{"name":"the drowned crow","description":"","conditions":[]},
+	           {"name":"The Harbour Steps","description":"Wet stone down to the water.",
+	            "conditions":["slippery","wounded","slippery","dim","crowded","packed"]},
+	           {"name":"Torvin","description":"","conditions":[]},
+	           {"name":"none","description":"","conditions":[]},
+	           {"name":"","description":"","conditions":[]}],
 	 "items":[],"objectives":[]}`
 
 	ch, err := parseChronicle(raw, proposalCast())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ch.Places) != 1 || ch.Places[0] != "The Harbour Steps" {
+	if len(ch.Places) != 1 || ch.Places[0].Name != "The Harbour Steps" {
 		t.Fatalf("places = %+v", ch.Places)
+	}
+	// A place arrives usable now: a description, and whatever the scene showed. The condition
+	// list is filtered hard — `wounded` is a CONDITION and never a room's, a repeat is dropped,
+	// and MaxProposedConditions caps what is left, because each one is a rider on every roll
+	// made there.
+	if ch.Places[0].Description != "Wet stone down to the water." {
+		t.Errorf("description = %q", ch.Places[0].Description)
+	}
+	got := strings.Join(ch.Places[0].Conditions, ",")
+	if got != "slippery,dim,crowded" {
+		t.Errorf("conditions = %q, want the first three the catalog knows and no repeats", got)
 	}
 	// The already-known one is skipped quietly; the other two are rejections worth recording.
 	if len(ch.Rejected) != 3 {

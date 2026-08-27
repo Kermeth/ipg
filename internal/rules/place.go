@@ -164,36 +164,88 @@ func NormalizePlaceOp(op TagOp, lang string) (TagOp, bool) {
 
 // PlaceRiderID is the world-rule id a place condition fires under.
 //
-// Prefixed rather than bare, so FiredRules tells the UI "place:pitch-dark" and the roll box
-// can say where a modifier came from — and so a place condition can never collide with an
-// authored rule's id, which is a `rul_…`.
-func PlaceRiderID(slug string) string { return "place:" + NormalizeSlug(slug) }
+// Prefixed rather than bare, so FiredRules tells the UI "place:pitch-dark" and a place
+// condition can never collide with an authored rule's id, which is a `rul_…`.
+// placeRiderPrefix is what marks a rider as the ROOM's rather than an author's. Resolve
+// keys the modifier source off it, so a player reading their own roll can tell the two apart.
+const placeRiderPrefix = "place:"
 
-// PlaceRiders turns a place's conditions into world rules that always fire.
+func PlaceRiderID(slug string) string { return placeRiderPrefix + NormalizeSlug(slug) }
+
+// PlaceHelpRiderID is the id of the half of a condition that HELPS.
 //
-// Riders rather than tags on a participant, and this is the least obvious decision in the
-// milestone. Injecting a room's conditions into Actor.Tags makes them OPTIONAL — the referee
-// has to notice them and name them in its answer, and a small model asked to list its own
-// modifiers will drop half of them. Injecting them into both sides cancels them out exactly,
-// because a target's tags invert: pitch-dark(-1) on the actor is -1 and the same on the
-// target is +1, summing to nothing.
+// A condition that hinders some kinds and helps others becomes two rules, and FiredRules is a
+// list of ids, so the two need distinct ones or a roll that fired both would report the same id
+// twice with no way to tell which half did what.
+func PlaceHelpRiderID(slug string) string { return PlaceRiderID(slug) + ":helps" }
+
+// PlaceRiders turns a place's conditions into world rules.
 //
-// As a rider with an always-true predicate, the modifier is applied by Go whether or not any
-// agent mentions it, once, to the roll as a whole. Nothing in this package needed changing to
-// support it, which is the argument that it is the right shape.
+// Riders rather than tags on a participant, and this is the least obvious decision here.
+// Injecting a room's conditions into Actor.Tags makes them OPTIONAL — the referee has to notice
+// them and name them in its answer, and a small model asked to list its own modifiers will drop
+// half of them. Injecting them into both sides cancels them out exactly, because a target's
+// tags invert: pitch-dark(-1) on the actor is -1 and the same on the target is +1, summing to
+// nothing. As a rider the modifier is applied by Go whether or not any agent mentions it.
+//
+// WHAT KIND OF ACTION IT IS now decides whether it fires, and for a long time it did not. Every
+// rider built here carried Predicate{Always: true}, so a room was a flat ±1 on every roll made
+// in it: a burning building made conversation exactly as hard as running through it, and
+// `defensible` helped you pick a lock. A room that taxes everything equally cannot change what
+// the player decides to try, which is the whole of what a room is for.
+//
+// So a condition naming action kinds becomes up to TWO rules — the kinds it hinders at its own
+// polarity, and the kinds it helps at the opposite one. A condition naming neither keeps the
+// always-true form, so an entry with no opinion behaves exactly as it always did.
+//
+// ALWAYS MUST BE FALSE ON A KIND-SCOPED RIDER, and that is not a style note. Predicate.Matches
+// returns true on its first line when Always is set and never looks at ActionKind at all — the
+// trap loremaster.go calls the single most dangerous thing in that file, measured as the
+// model's commonest mistake by a distance. Here it would be worse than a model's mistake,
+// because nothing would ever look at it again: every room would silently go back to being a
+// flat tax with a kind list beside it saying otherwise.
 func PlaceRiders(conditions []Tag) []WorldRule {
 	out := make([]WorldRule, 0, len(conditions))
 	for _, c := range conditions {
 		if c.Slug == "" || (c.Polarity != 1 && c.Polarity != -1) {
 			continue
 		}
-		out = append(out, WorldRule{
-			ID: PlaceRiderID(c.Slug), Active: true,
-			Rider: &Rider{
-				When:  Predicate{Always: true},
-				Apply: []Tag{{Slug: c.Slug, Label: c.Label, Polarity: c.Polarity}},
-			},
-		})
+		// The catalog carries the judgement, exactly as it carries polarity. A condition the
+		// catalog does not know is one an author coined for their own world — allowed, and with
+		// no opinion about action kinds, so it keeps the flat form.
+		known, _ := CanonicalPlaceCondition(c.Slug)
+		if len(known.Hinders) == 0 && len(known.Helps) == 0 {
+			out = append(out, WorldRule{
+				ID: PlaceRiderID(c.Slug), Active: true,
+				Rider: &Rider{
+					When:  Predicate{Always: true},
+					Apply: []Tag{{Slug: c.Slug, Label: c.Label, Polarity: c.Polarity}},
+				},
+			})
+			continue
+		}
+		if len(known.Hinders) > 0 {
+			out = append(out, WorldRule{
+				ID: PlaceRiderID(c.Slug), Active: true,
+				Rider: &Rider{
+					When:  Predicate{ActionKind: known.Hinders},
+					Apply: []Tag{{Slug: c.Slug, Label: c.Label, Polarity: c.Polarity}},
+				},
+			})
+		}
+		if len(known.Helps) > 0 {
+			// The opposite sign, not a second stored polarity. What a room is good for is the
+			// other face of what it is bad for — a crowd you cannot swing through is a crowd you
+			// can vanish into — and a separate number would let the two drift apart with nothing
+			// saying they were ever one thing.
+			out = append(out, WorldRule{
+				ID: PlaceHelpRiderID(c.Slug), Active: true,
+				Rider: &Rider{
+					When:  Predicate{ActionKind: known.Helps},
+					Apply: []Tag{{Slug: c.Slug, Label: c.Label, Polarity: -c.Polarity}},
+				},
+			})
+		}
 	}
 	return out
 }

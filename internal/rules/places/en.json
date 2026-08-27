@@ -1,11 +1,47 @@
 {
-  "pitch-dark":          { "polarity": -1, "scope": "campaign", "label": "pitch dark" },
-  "cramped":             { "polarity": -1, "scope": "campaign", "label": "cramped" },
-  "treacherous-footing": { "polarity": -1, "scope": "campaign", "label": "treacherous footing" },
-  "crowded":             { "polarity": -1, "scope": "campaign", "label": "crowded" },
-  "on-fire":             { "polarity": -1, "scope": "campaign", "label": "on fire" },
-  "defensible":          { "polarity":  1, "scope": "campaign", "label": "defensible" },
-  "sacred-ground":       { "polarity":  1, "scope": "campaign", "label": "sacred ground" },
-  "familiar-ground":     { "polarity":  1, "scope": "campaign", "label": "familiar ground" },
-  "well-lit":            { "polarity":  1, "scope": "campaign", "label": "well lit" }
+  "pitch-dark":          { "polarity": -1, "scope": "campaign", "label": "pitch dark",
+                           "hinders": ["perceive", "attack", "move", "craft"], "helps": ["sneak"] },
+  "dim":                 { "polarity": -1, "scope": "campaign", "label": "dim",
+                           "hinders": ["perceive", "craft"], "helps": ["sneak"] },
+  "well-lit":            { "polarity":  1, "scope": "campaign", "label": "well lit",
+                           "hinders": ["sneak"], "helps": ["perceive", "craft"] },
+
+  "crowded":             { "polarity": -1, "scope": "campaign", "label": "crowded",
+                           "hinders": ["attack", "move"], "helps": ["sneak"] },
+  "packed":              { "polarity": -1, "scope": "campaign", "label": "packed",
+                           "hinders": ["attack", "move", "cast"], "helps": ["sneak"] },
+
+  "slippery":            { "polarity": -1, "scope": "campaign", "label": "slippery",
+                           "hinders": ["move"] },
+  "treacherous-footing": { "polarity": -1, "scope": "campaign", "label": "treacherous footing",
+                           "hinders": ["move", "attack"] },
+
+  "cramped":             { "polarity": -1, "scope": "campaign", "label": "cramped",
+                           "hinders": ["move", "attack", "cast"] },
+  "maze-like":           { "polarity": -1, "scope": "campaign", "label": "maze-like",
+                           "hinders": ["move", "perceive"], "helps": ["sneak"] },
+
+  "on-fire":             { "polarity": -1, "scope": "campaign", "label": "on fire",
+                           "hinders": ["move", "craft", "mend", "endure"] },
+  "sweltering":          { "polarity": -1, "scope": "campaign", "label": "sweltering",
+                           "hinders": ["endure", "craft"] },
+  "freezing":            { "polarity": -1, "scope": "campaign", "label": "freezing",
+                           "hinders": ["endure", "craft", "mend"] },
+  "waterlogged":         { "polarity": -1, "scope": "campaign", "label": "waterlogged",
+                           "hinders": ["move", "craft", "cast"] },
+
+  "deafening":           { "polarity": -1, "scope": "campaign", "label": "deafening",
+                           "hinders": ["persuade", "perceive"], "helps": ["sneak"] },
+  "hushed":              { "polarity": -1, "scope": "campaign", "label": "hushed",
+                           "hinders": ["sneak"], "helps": ["perceive"] },
+
+  "defensible":          { "polarity":  1, "scope": "campaign", "label": "defensible",
+                           "hinders": ["sneak", "move"], "helps": ["attack", "endure"] },
+  "open-ground":         { "polarity": -1, "scope": "campaign", "label": "open ground",
+                           "hinders": ["sneak", "endure"], "helps": ["move", "perceive"] },
+
+  "familiar-ground":     { "polarity":  1, "scope": "campaign", "label": "familiar ground",
+                           "helps": ["move", "sneak", "perceive"] },
+  "sacred-ground":       { "polarity":  1, "scope": "campaign", "label": "sacred ground",
+                           "helps": ["endure", "persuade"] }
 }

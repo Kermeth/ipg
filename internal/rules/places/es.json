@@ -1,11 +1,28 @@
 {
   "pitch-dark":          { "label": "oscuridad total" },
-  "cramped":             { "label": "angosto" },
-  "treacherous-footing": { "label": "suelo traicionero" },
+  "dim":                 { "label": "penumbra" },
+  "well-lit":            { "label": "bien iluminado" },
+
   "crowded":             { "label": "abarrotado" },
+  "packed":              { "label": "atestado" },
+
+  "slippery":            { "label": "resbaladizo" },
+  "treacherous-footing": { "label": "suelo traicionero" },
+
+  "cramped":             { "label": "angosto" },
+  "maze-like":           { "label": "laberíntico" },
+
   "on-fire":             { "label": "en llamas" },
+  "sweltering":          { "label": "sofocante" },
+  "freezing":            { "label": "gélido" },
+  "waterlogged":         { "label": "anegado" },
+
+  "deafening":           { "label": "ensordecedor" },
+  "hushed":              { "label": "en silencio" },
+
   "defensible":          { "label": "defendible" },
-  "sacred-ground":       { "label": "tierra sagrada" },
+  "open-ground":         { "label": "campo abierto" },
+
   "familiar-ground":     { "label": "terreno conocido" },
-  "well-lit":            { "label": "bien iluminado" }
+  "sacred-ground":       { "label": "tierra sagrada" }
 }

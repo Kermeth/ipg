@@ -114,6 +114,22 @@ const (
 	SourceTargetTag = "target-tag"
 	SourceRider     = "rider"
 	SourceStanding  = "standing"
+	// SourceRoom is a place's own condition, which reaches the dice as a rider but is not
+	// one an author wrote — see PlaceRiders.
+	//
+	// A FIFTH source, and internal/rules/item.go argues against exactly that: item states
+	// were deliberately not made one because "every source is somewhere a ±1 can hide".
+	// The argument runs the other way here. A place rider is a ±1 that is ALREADY hiding —
+	// it renders on the roll box as "world rule", which says it came from authored canon,
+	// and two separate doc comments in this repo claimed FiredRules told the screen
+	// otherwise when Detail has never carried that field. So this removes a hiding place
+	// rather than adding one.
+	//
+	// It matters more now than it did. While every room was a flat tax on every roll, a
+	// player could learn the number once; now that a room helps one kind of attempt and
+	// hurts another, a modifier that appears when you run and not when you talk needs to
+	// say where it came from or it reads as the engine being inconsistent.
+	SourceRoom = "room"
 	// SourceDisposition is how the target feels about the actor, banded to ±1. Without it a
 	// stranger and someone who hates you were the same roll, and the whole disposition system
 	// reached the dice not at all — it only ever reached the NPC's own prompt.

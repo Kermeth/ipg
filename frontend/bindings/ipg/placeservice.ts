@@ -29,7 +29,9 @@ import * as $models from "./models.js";
  * has nowhere to land and is simply skipped.
  * 
  * Everything is re-validated here rather than trusted from the panel: the frontend is ours,
- * but a place condition is an always-true rider on every roll made in that place.
+ * but a place condition is a rider on every roll made in that place whose KIND it speaks to —
+ * see rules.PlaceRiders, which stopped emitting always-true riders when a room became something
+ * that could be good for one thing and bad for another.
  */
 export function AcceptPlaces($in: $models.AcceptPlacesInput): $CancellablePromise<$models.PlaceView> {
     return $Call.ByID(607975790, $in);

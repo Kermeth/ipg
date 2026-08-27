@@ -10,7 +10,7 @@ import (
 	"ipg/internal/kobold"
 )
 
-// ChroniclerGrammar constrains the scene-end extraction.
+// BuildChroniclerGrammar constrains the scene-end extraction.
 //
 // Positive classes and no whitespace rule, for the reasons set out in grammar.go. This is the
 // longest generation in the app, so compactness matters most here. Prose allows ordinary
@@ -23,7 +23,14 @@ import (
 // `places` reuses `names`, which means a place name is limited to the same class a character
 // name is: no accents. That is a pre-existing limit on this grammar rather than a new one, and
 // sharing the rule is worth more than a fourth prose class.
-const ChroniclerGrammar = `root ::= "{\"title\":" prose ",\"summary\":" prose ",\"facts\":" facts ",\"episodes\":" episodes ",\"updates\":" updates ",\"places\":" names ",\"items\":" items ",\"objectives\":" objs ",\"threats\":" threats "}"
+// A builder rather than a constant, and only since `places` grew from a bare name to an
+// object: the conditions a proposed place may carry are the PLACE catalog's, and a catalog
+// lives in Go. Enumerating them into the grammar is the discipline AllowedMoves, StayHandle and
+// BystanderGrammar all landed on — a slug outside the catalog is unemittable rather than
+// validated away afterwards, which matters here because a place condition is a rider on every
+// roll made in that room.
+func BuildChroniclerGrammar(conditions []string) string {
+	return `root ::= "{\"title\":" prose ",\"summary\":" prose ",\"facts\":" facts ",\"episodes\":" episodes ",\"updates\":" updates ",\"places\":" places ",\"items\":" items ",\"objectives\":" objs ",\"threats\":" threats "}"
 facts    ::= "[" (fact ("," fact)*)? "]"
 fact     ::= "{\"text\":" prose ",\"witnesses\":" names ",\"salience\":" sal "}"
 episodes ::= "[" (episode ("," episode)*)? "]"
@@ -33,6 +40,8 @@ update   ::= "{\"entity\":" name ",\"disposition_delta\":" delta ",\"reason\":" 
 items    ::= "[" (item ("," item)*)? "]"
 item     ::= "{\"holder\":" name ",\"item\":" prose ",\"lost\":" bool "}"
 objs     ::= "[" (obj ("," obj)*)? "]"
+places   ::= "[" (place ("," place)*)? "]"
+place    ::= "{\"name\":" prose ",\"description\":" prose ",\"conditions\":" conds "}"
 threats  ::= "[" (threat ("," threat)*)? "]"
 threat   ::= "{\"name\":" prose ",\"detail\":" prose "}"
 obj      ::= "{\"id\":" name ",\"move\":" mv ",\"status\":" status ",\"note\":" prose "}"
@@ -43,7 +52,10 @@ status   ::= "\"active\"" | "\"blocked\"" | "\"achieved\"" | "\"abandoned\""
 delta    ::= "-2" | "-1" | "0" | "1" | "2"
 sal      ::= "1" | "2" | "3" | "4" | "5"
 name     ::= "\"" [a-zA-Z0-9 '-]* "\""
-prose    ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""`
+prose    ::= "\"" [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* "\""
+conds    ::= "[" (cond ("," cond)*)? "]"
+cond     ::= ` + quotedAlt(conditions)
+}
 
 // ChronicleInput is one scene handed to the chronicler.
 type ChronicleInput struct {
@@ -65,6 +77,13 @@ type ChronicleInput struct {
 	// KnownPlaces are the places the campaign already holds, so the chronicler proposes the
 	// tavern once rather than at every scene end that happens in it.
 	KnownPlaces []string
+	// PlaceVocabulary is the PLACE catalog — what a proposed place may be like.
+	//
+	// The third catalog and never the condition one, for its own stated reason: a `wounded`
+	// tavern would carry an until-healed tag no healing path can ever reach. Enumerated into
+	// the grammar rather than merely listed in the prompt, so an invented slug is
+	// unemittable — a place condition is a rider on every roll made in that room.
+	PlaceVocabulary []string
 	// Coming names what the campaign already has on a clock, for KnownPlaces' reason and more
 	// sharply. A model asked at every scene end whether anything is looming will answer with
 	// the same monster every time — it is still looming, which is what a threat IS — and four
@@ -127,6 +146,24 @@ type ChronicleItem struct {
 	Lost   bool   `json:"lost"`
 }
 
+// MaxProposedConditions caps how many conditions one proposed place may carry.
+//
+// Three, matching the cartographer's MaxPlaceConditions. A room with four things true of it is
+// a room the model is describing rather than characterising, and each one is a rider on every
+// roll made there.
+const MaxProposedConditions = 3
+
+// ChroniclePlace is somewhere the scene happened that the map does not have yet.
+//
+// Proposed, never created — like every other array here. Conditions come from the PLACE catalog
+// and are enumerated into the grammar, so this cannot invent one; the review is where a player
+// corrects the description or drops a condition before anything is written.
+type ChroniclePlace struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Conditions  []string `json:"conditions"`
+}
+
 // MaxProposedThreats caps how many one scene may propose.
 //
 // Two. A scene that genuinely started two things is a busy scene; one that started three is a
@@ -183,10 +220,18 @@ type Chronicle struct {
 	// only nudges progress or marks something stuck is applied, because both are reversible
 	// in a click and neither is the payload of the system.
 	//
-	// Places are NAMES and nothing else. A description would be the model deciding what a
-	// place is like, which is a paragraph in every future prompt written by an agent nobody
-	// reviewed — the player writes that when they accept it.
-	Places     []string                 `json:"places"`
+	// A place arrives with a description and whatever conditions the scene showed, and for
+	// twelve milestones it arrived as a bare name.
+	//
+	// The old comment here said a description would be "a paragraph in every future prompt
+	// written by an agent nobody reviewed". That premise stopped being true: the
+	// CARTOGRAPHER already emits descriptions and conditions for an authored map and
+	// AcceptPlaces writes both, through a review panel with a checkbox per row. Neither path
+	// is unreviewed — a proposal lands in `proposals` and nothing is written until a player
+	// says so, which is what that table is for. What changes is that the two paths stop
+	// disagreeing about what a proposed place is worth, and that everything the story
+	// invents stops arriving blank for somebody to fill in by hand.
+	Places     []ChroniclePlace         `json:"places"`
 	Items      []ChronicleItem          `json:"items"`
 	Objectives []ChronicleObjectiveMove `json:"objectives"`
 	// Threats are dangers the scene showed circling: something the story has been building
@@ -229,7 +274,10 @@ not everything that happened.
 - "episodes": what a specific character will personally remember, in their own terms.
 - "updates": how a character's feelings or goals changed, if they did.
 - "places": somewhere the scene happened that is not already on the list of known places.
-  The name only, as it would be written on a sign. Leave it empty if nowhere new was named.
+  "name" is what would be written on a sign. "description" is one sentence on what it is like
+  to stand there. "conditions" are chosen from the fixed list below and ONLY when the scene
+  actually showed it — a cellar nobody could see in is "pitch-dark"; a room that was merely
+  described has none, and most have none. Leave the whole list empty if nowhere new was named.
 - "items": things that changed hands or were lost. "holder" is who has it now, from the
   character list; "lost" is true when it was destroyed, spent or left behind. Name the thing
   as it would be said — "a rusted iron key" — and never its worth, its quantity or what it
@@ -261,16 +309,17 @@ func (c *Chronicler) Extract(ctx context.Context, in ChronicleInput) (Chronicle,
 			{Role: kobold.RoleUser, Content: renderTranscript(in.Transcript)},
 		},
 		// 700 for five keys, 820 when the three proposal arrays were added, 900 for the
-		// fourth. The failure mode of overrunning it is the worst one this agent has: the
+		// fourth, 980 when `places` grew from a bare name to an object with a description and
+		// conditions. The failure mode of overrunning it is the worst one this agent has: the
 		// arrays are LAST in the root rule, so a truncated answer has already emitted the
 		// title, the summary and the facts — and then loses all of them, because unterminated
 		// JSON does not parse. closeJSON is the second half of that defence, and `threats`
 		// being last in the root rule is the third: of the four arrays it is the one that can
 		// afford to be lost, because the thing it is about is still circling at the next close.
-		MaxTokens: 900,
+		MaxTokens: 980,
 		// Low: this is bookkeeping, not storytelling.
 		Temperature: 0.2,
-		Grammar:     ChroniclerGrammar,
+		Grammar:     BuildChroniclerGrammar(in.PlaceVocabulary),
 	})
 	if err != nil {
 		return Chronicle{}, err
@@ -407,10 +456,19 @@ func parseProposals(ch *Chronicle, raw Chronicle, known map[string]string, in Ch
 		heldPlace[strings.ToLower(strings.TrimSpace(p))] = true
 	}
 
-	for _, name := range raw.Places {
-		place := ProposedPlaceName(name)
+	// The place vocabulary, as a set, so a condition outside it is dropped rather than written.
+	// The grammar already makes one unemittable; this is what holds when KoboldCpp discards a
+	// grammar it cannot parse, which it does silently.
+	allowed := make(map[string]bool, len(in.PlaceVocabulary))
+	for _, slug := range in.PlaceVocabulary {
+		allowed[slug] = true
+	}
+
+	for _, proposed := range raw.Places {
+		place := ProposedPlaceName(proposed.Name)
 		if place == "" {
-			ch.Rejected = append(ch.Rejected, fmt.Sprintf("not a place name: %q", truncate(name)))
+			ch.Rejected = append(ch.Rejected,
+				fmt.Sprintf("not a place name: %q", truncate(proposed.Name)))
 			continue
 		}
 		if heldPlace[strings.ToLower(place)] {
@@ -423,7 +481,21 @@ func parseProposals(ch *Chronicle, raw Chronicle, known map[string]string, in Ch
 			continue
 		}
 		heldPlace[strings.ToLower(place)] = true
-		ch.Places = append(ch.Places, place)
+
+		conditions := make([]string, 0, MaxProposedConditions)
+		seen := map[string]bool{}
+		for _, slug := range proposed.Conditions {
+			slug = strings.ToLower(strings.TrimSpace(slug))
+			if !allowed[slug] || seen[slug] || len(conditions) >= MaxProposedConditions {
+				continue
+			}
+			seen[slug] = true
+			conditions = append(conditions, slug)
+		}
+		ch.Places = append(ch.Places, ChroniclePlace{
+			Name: place, Description: strings.TrimSpace(proposed.Description),
+			Conditions: conditions,
+		})
 	}
 
 	for _, item := range raw.Items {
@@ -529,6 +601,7 @@ func (c *Chronicler) systemPrompt(in ChronicleInput) string {
 		chroniclerSystem,
 		section("Characters", strings.Join(names, ", ")),
 		section("Places already known", strings.Join(in.KnownPlaces, ", ")),
+		section("The only conditions a place may have", strings.Join(in.PlaceVocabulary, ", ")),
 		section("Already coming", strings.Join(in.Coming, ", ")),
 		section("What the player is working on", strings.Join(objectives, "\n")),
 		// The record is written in the campaign's language because everything downstream —

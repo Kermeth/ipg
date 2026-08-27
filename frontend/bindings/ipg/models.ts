@@ -64,6 +64,21 @@ export interface AcceptProposal {
      * Name is the corrected name or title. Empty keeps what was proposed.
      */
     "name": string;
+
+    /**
+     * Description is a proposed PLACE's, corrected. Empty keeps what was proposed, which is
+     * the same rule Name follows — a player who did not touch the field has not asked for it
+     * to be blank.
+     */
+    "description": string;
+
+    /**
+     * Conditions is what the player left ticked on a proposed place. Nil keeps what was
+     * proposed; an EMPTY non-nil slice is the player having removed all of them, which has
+     * to be tellable from not having touched it — a condition is a rider on every roll made
+     * in that room, so "I do not want any" must be expressible.
+     */
+    "conditions": string[] | null;
 }
 
 /**
@@ -904,6 +919,14 @@ export interface ProposalEntry {
      * Detail is what happens when a threat arrives. Empty for the other kinds.
      */
     "detail": string;
+
+    /**
+     * Description and Conditions are a proposed place's, and both are editable in the
+     * review — which is the whole difference between this and letting a model write to the
+     * world. A condition here is a rider on every roll made in that room.
+     */
+    "description": string;
+    "conditions": string[] | null;
 }
 
 /**

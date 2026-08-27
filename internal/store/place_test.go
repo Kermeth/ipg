@@ -108,8 +108,9 @@ func TestEndingASceneElsewhereDoesNotEmptyTheTavern(t *testing.T) {
 	}
 }
 
-// A place's conditions reach the dice as riders. Read from the store here, so the wiring
-// between the tag rows and rules.PlaceRiders is covered and not just the pure function.
+// A place's conditions reach the dice as riders, and WHAT IS BEING ATTEMPTED decides which of
+// them fire. Read from the store here, so the wiring between the tag rows and
+// rules.PlaceRiders is covered and not just the pure function.
 func TestAPlacesConditionsBecomeRiders(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
@@ -130,15 +131,35 @@ func TestAPlacesConditionsBecomeRiders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(riders) != 2 {
+	// Three: the dark hinders four kinds and helps one, and cramped hinders three.
+	if len(riders) != 3 {
 		t.Fatalf("riders = %+v", riders)
 	}
-	res := rules.Resolve(rules.Request{
-		Kind: rules.KindSneak, Seed: 1, Turn: 1,
-		Actor: rules.Participant{ID: "chr_1"}, Rules: riders,
-	})
-	if res.Outcome.Net != -2 {
-		t.Errorf("net %d, want -2", res.Outcome.Net)
+
+	net := func(kind string) int {
+		return rules.Resolve(rules.Request{
+			Kind: kind, Seed: 1, Turn: 1,
+			Actor: rules.Participant{ID: "chr_1"}, Rules: riders,
+		}).Outcome.Net
+	}
+
+	// THE SAME ROOM, TWO ATTEMPTS, TWO ANSWERS — read out of the tag rows rather than off a
+	// hand-built slice, so the wiring between what the store holds and what the dice see is
+	// covered and not just the pure function.
+	//
+	// Crossing a dark cramped cellar is worth -2: the dark hinders moving and so does the
+	// cramp. Hiding in the same cellar is worth +1, because the dark is the best thing that
+	// could happen to somebody hiding and the cramp has no opinion about it. Before this, both
+	// were -2 — the room taxed the attempt whatever the attempt was.
+	if got := net(rules.KindMove); got != -2 {
+		t.Errorf("crossing the cellar: net %d, want -2", got)
+	}
+	if got := net(rules.KindSneak); got != 1 {
+		t.Errorf("hiding in the cellar: net %d, want +1", got)
+	}
+	// And a conversation in it is untouched by either, which is what stops a room being a tax.
+	if got := net(rules.KindPersuade); got != 0 {
+		t.Errorf("talking in the cellar: net %d, want 0", got)
 	}
 
 	// Nowhere named is not an error, it is the ordinary state of every campaign that does not

@@ -152,3 +152,92 @@ func TestUnknownSlugGetsDefaultScope(t *testing.T) {
 		t.Errorf("explicit scope overridden: %q", explicit.Scope)
 	}
 }
+
+// Only a PLACE may name action kinds, and TestOnlyItemStatesSuppress is the discipline: pin
+// that a per-entry flag is set where it is meant to be and nowhere else.
+//
+// The four catalogs share one decode struct, so conditions, traits and item states all parse
+// `hinders` and `helps` happily and nothing would ever read them. The risk is somebody copying
+// an entry between files and giving a field a second meaning nothing implements — a `wounded`
+// that claims to hinder running would look like it worked and do nothing at all.
+//
+// The loader panics on this too. Both exist because the panic is what stops it reaching a
+// build, and this is what says why in a place somebody reads.
+func TestOnlyPlacesNameActionKinds(t *testing.T) {
+	for _, slug := range CatalogSlugs() {
+		if c, _ := Canonical(slug); len(c.Hinders) > 0 || len(c.Helps) > 0 {
+			t.Errorf("condition %s names action kinds, which nothing reads", slug)
+		}
+	}
+	for _, slug := range TraitSlugs() {
+		if c, _ := CanonicalTrait(slug); len(c.Hinders) > 0 || len(c.Helps) > 0 {
+			t.Errorf("trait %s names action kinds, which nothing reads", slug)
+		}
+	}
+	for _, slug := range ItemStateSlugs() {
+		if c, _ := CanonicalItemState(slug); len(c.Hinders) > 0 || len(c.Helps) > 0 {
+			t.Errorf("item state %s names action kinds, which nothing reads", slug)
+		}
+	}
+}
+
+// Every kind a place names has to be a real one, and no kind may appear in both lists.
+//
+// The loader panics on both, so this is the readable statement of the same rule — and it also
+// covers the thing the panic cannot: that the vocabulary is worth having at all. A catalog
+// where nothing names a kind would pass every panic and leave every room a flat tax.
+func TestPlaceActionKindsAreRealAndNeverBothWays(t *testing.T) {
+	opinionated := 0
+	for _, slug := range PlaceConditionSlugs() {
+		c, ok := CanonicalPlaceCondition(slug)
+		if !ok {
+			t.Fatalf("%s is listed and unknown", slug)
+		}
+		if len(c.Hinders) == 0 && len(c.Helps) == 0 {
+			continue
+		}
+		opinionated++
+		seen := map[string]bool{}
+		for _, kind := range append(append([]string{}, c.Hinders...), c.Helps...) {
+			if NormalizeKind(kind) != kind || kind == KindOther {
+				t.Errorf("%s names %q, which is not an action kind", slug, kind)
+			}
+			if seen[kind] {
+				t.Errorf("%s both hinders and helps %q, which cancels to nothing", slug, kind)
+			}
+			seen[kind] = true
+		}
+	}
+	if opinionated == 0 {
+		t.Error("no place condition names any action kind, so every room is still a flat tax")
+	}
+}
+
+// No slug may appear in two catalogs, in any direction.
+//
+// TestTheFourCatalogsAreDisjoint next door checks the item catalog against the other three,
+// which was the whole risk when it was written; this is the same rule stated over every pair,
+// and it is what catches a PLACE colliding with a condition. That mattered while doubling the
+// place vocabulary: the collision surface is tighter than it looks, because `exposed`,
+// `high-ground` and `in-cover` are already conditions — which rules out the obvious opposites
+// for several of the pairs a place catalog wants.
+//
+// The failure is silent rather than loud. NormalizePlaceCondition refuses any slug the
+// condition or trait catalogs know, so a colliding place slug is rejected at the door with
+// nothing on screen saying why: the picker offers it and adding it does nothing.
+func TestNoSlugAppearsInTwoCatalogs(t *testing.T) {
+	seen := map[string]string{}
+	for name, slugs := range map[string][]string{
+		"condition":  CatalogSlugs(),
+		"trait":      TraitSlugs(),
+		"place":      PlaceConditionSlugs(),
+		"item state": ItemStateSlugs(),
+	} {
+		for _, slug := range slugs {
+			if other, clash := seen[slug]; clash {
+				t.Errorf("%q is both a %s and a %s", slug, other, name)
+			}
+			seen[slug] = name
+		}
+	}
+}

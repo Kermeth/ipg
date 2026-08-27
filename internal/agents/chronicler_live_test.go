@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"ipg/internal/kobold"
+	"ipg/internal/rules"
 )
 
 // Live extraction. Skipped unless IPG_KOBOLD_URL is set.
@@ -240,7 +241,7 @@ func TestLiveChroniclerArrayCost(t *testing.T) {
 		before += d
 		t.Logf("before  run %d  %8v  %4d chars", i, d.Round(time.Millisecond), len(out))
 
-		d, out = run(afterSystem, ChroniclerGrammar, 820)
+		d, out = run(afterSystem, BuildChroniclerGrammar(rules.PlaceConditionSlugs()), 980)
 		after += d
 		ch, err := parseChronicle(out, in)
 		if err != nil {

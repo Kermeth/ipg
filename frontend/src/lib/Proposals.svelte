@@ -19,6 +19,22 @@
   let errorCode = $state('');
   let busy = $state(false);
 
+  // A proposed place's description and its conditions, by proposal id, once the player has
+  // touched them. Held apart from `edits` because the fallback differs: an untouched
+  // description keeps what was proposed, and an untouched condition list does too — but a list
+  // the player has emptied has to be tellable from one they never opened, since a condition is
+  // a rider on every roll made in that room.
+  let descs = $state<Record<string, string>>({});
+  let conds = $state<Record<string, string[]>>({});
+
+  function condsOf(p: ProposalEntry): string[] {
+    return conds[p.id] ?? p.conditions ?? [];
+  }
+
+  function dropCondition(p: ProposalEntry, slug: string) {
+    conds[p.id] = condsOf(p).filter((c) => c !== slug);
+  }
+
   // What the player has corrected, by proposal id. An EDITABLE review rather than yes/no is
   // the whole difference: it is also the manual fix for a name the model got slightly wrong,
   // which would otherwise have to be dismissed and typed in from scratch elsewhere.
@@ -50,8 +66,18 @@
     busy = true;
     errorCode = '';
     try {
-      await ProposalService.Accept({ campaignId, id: p.id, name: nameOf(p) });
+      await ProposalService.Accept({
+        campaignId,
+        id: p.id,
+        name: nameOf(p),
+        description: descs[p.id] ?? '',
+        // Null when untouched so the backend keeps what was proposed; an empty ARRAY is the
+        // player having removed every condition, which has to be tellable from not looking.
+        conditions: conds[p.id] ?? null,
+      });
       delete edits[p.id];
+      delete descs[p.id];
+      delete conds[p.id];
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
@@ -124,6 +150,34 @@
             {/if}
           </div>
 
+          {#if p.kind === 'place'}
+            <!-- A place arrives usable now rather than as a bare name. Both halves are shown
+                 because both are mechanical: the description reaches the Narrator's prompt on
+                 every turn, and each condition is a rider on every roll made in that room. -->
+            <textarea
+              class="desc"
+              rows="2"
+              placeholder={t('proposals.description')}
+              value={descs[p.id] ?? p.description ?? ''}
+              oninput={(e) => (descs[p.id] = (e.currentTarget as HTMLTextAreaElement).value)}
+            ></textarea>
+            {#if condsOf(p).length > 0}
+              <ul class="conds">
+                {#each condsOf(p) as slug (slug)}
+                  <li>
+                    <button
+                      type="button"
+                      onclick={() => dropCondition(p, slug)}
+                      title={t('proposals.dropCondition')}
+                    >
+                      {slug} ×
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          {/if}
+
           <p class="why">
             {#if p.reason}{p.reason} · {/if}{t('rail.turn', { n: p.atTurn })}
           </p>
@@ -144,6 +198,32 @@
 {/if}
 
 <style>
+  .desc {
+    width: 100%;
+    font: inherit;
+    font-size: 0.82rem;
+    margin: 0.3rem 0 0.2rem;
+  }
+
+  .conds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    list-style: none;
+    margin: 0 0 0.3rem;
+    padding: 0;
+  }
+
+  /* Each condition is removable, because each one is a rider on every roll made in that room. */
+  .conds button {
+    font-size: 0.72rem;
+    padding: 0.05rem 0.35rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: none;
+    cursor: pointer;
+  }
+
   .proposals { display: flex; flex-direction: column; gap: 0.6rem; }
 
   h3 { margin: 0; font-size: 1rem; }

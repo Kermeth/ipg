@@ -7,6 +7,7 @@ import (
 
 	"ipg/internal/agents"
 	"ipg/internal/apperr"
+	"ipg/internal/rules"
 	"ipg/internal/store"
 )
 
@@ -39,6 +40,11 @@ type ProposalEntry struct {
 	Status      string `json:"status"`
 	// Detail is what happens when a threat arrives. Empty for the other kinds.
 	Detail string `json:"detail"`
+	// Description and Conditions are a proposed place's, and both are editable in the
+	// review — which is the whole difference between this and letting a model write to the
+	// world. A condition here is a rider on every roll made in that room.
+	Description string   `json:"description"`
+	Conditions  []string `json:"conditions"`
 }
 
 // AcceptProposal turns a proposal into a real row, with whatever the player corrected.
@@ -50,6 +56,15 @@ type AcceptProposal struct {
 	ID         string `json:"id"`
 	// Name is the corrected name or title. Empty keeps what was proposed.
 	Name string `json:"name"`
+	// Description is a proposed PLACE's, corrected. Empty keeps what was proposed, which is
+	// the same rule Name follows — a player who did not touch the field has not asked for it
+	// to be blank.
+	Description string `json:"description"`
+	// Conditions is what the player left ticked on a proposed place. Nil keeps what was
+	// proposed; an EMPTY non-nil slice is the player having removed all of them, which has
+	// to be tellable from not having touched it — a condition is a rider on every roll made
+	// in that room, so "I do not want any" must be expressible.
+	Conditions []string `json:"conditions"`
 }
 
 // ProposalService is the review: what agents suggested, and what the player did about it.
@@ -116,15 +131,45 @@ func (s *ProposalService) Accept(ctx context.Context, in AcceptProposal) error {
 	switch p.Kind {
 	case store.ProposalPlace:
 		place := agents.ProposedPlaceName(name)
+		// The player's corrections win, and an untouched field keeps what was proposed —
+		// Name's rule. Conditions are nil-versus-empty rather than length-checked, because
+		// removing every one of them is a thing a player must be able to say.
+		description := strings.TrimSpace(entry.Description)
+		if d := strings.TrimSpace(in.Description); d != "" {
+			description = d
+		}
+		conditions := entry.Conditions
+		if in.Conditions != nil {
+			conditions = in.Conditions
+		}
 		if place == "" {
 			return apperr.New(apperr.CodeInvalidInput, "that is not a place name")
 		}
-		if _, err := s.st.CreatePlace(ctx, in.CampaignID, store.NewPlace{
+		created, err := s.st.CreatePlace(ctx, in.CampaignID, store.NewPlace{
 			// Ephemeral: the story invented it, and nothing has committed to keeping it yet.
 			// Editing it in the Places tab is what promotes it, exactly as with a walk-on.
-			Name: place, Ephemeral: true, CreatedTurn: c.TurnCounter,
-		}); err != nil {
+			Name: place, Description: description,
+			Ephemeral: true, CreatedTurn: c.TurnCounter,
+		})
+		if err != nil {
 			return apperr.Wrap(apperr.CodeInvalidInput, err)
+		}
+		// Re-validated here rather than trusted from the panel, exactly as AcceptPlaces does
+		// and for its reason: the frontend is ours, and a place condition is a rider on every
+		// roll made in that room. NormalizePlaceCondition is the authored path — campaign
+		// scope, and the catalog overruling the polarity — because accepting a proposal is
+		// the player authoring it.
+		for _, slug := range conditions {
+			tag, ok := rules.NormalizePlaceCondition(rules.Tag{
+				Slug: slug, OwnerID: created.ID,
+			}, c.NarrativeLang)
+			if !ok {
+				continue
+			}
+			tag.CreatedTurn = c.TurnCounter
+			if _, err := s.st.AddTag(ctx, in.CampaignID, tag); err != nil {
+				return apperr.Wrap(apperr.CodeStorage, err)
+			}
 		}
 
 	case store.ProposalItem:
@@ -229,13 +274,15 @@ func entryForProposal(p store.Proposal) ProposalEntry {
 		ID: p.ID, Kind: p.Kind, Source: p.Source, AtTurn: p.AtTurn, Reason: p.Reason,
 	}
 	var payload struct {
-		Name        string `json:"name"`
-		Title       string `json:"title"`
-		Holder      string `json:"holder"`
-		Lost        bool   `json:"lost"`
-		ObjectiveID string `json:"objectiveId"`
-		Status      string `json:"status"`
-		Detail      string `json:"detail"`
+		Name        string   `json:"name"`
+		Title       string   `json:"title"`
+		Holder      string   `json:"holder"`
+		Lost        bool     `json:"lost"`
+		ObjectiveID string   `json:"objectiveId"`
+		Status      string   `json:"status"`
+		Detail      string   `json:"detail"`
+		Description string   `json:"description"`
+		Conditions  []string `json:"conditions"`
 	}
 	if err := json.Unmarshal([]byte(p.Payload), &payload); err != nil {
 		return entry
@@ -247,5 +294,6 @@ func entryForProposal(p store.Proposal) ProposalEntry {
 	entry.Holder, entry.Lost = payload.Holder, payload.Lost
 	entry.ObjectiveID, entry.Status = payload.ObjectiveID, payload.Status
 	entry.Detail = payload.Detail
+	entry.Description, entry.Conditions = payload.Description, payload.Conditions
 	return entry
 }

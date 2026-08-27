@@ -2623,6 +2623,10 @@ func (s *SessionService) chronicle(ctx context.Context, campaignID string, c sto
 		Present:       present,
 		Transcript:    transcript,
 		KnownPlaces:   knownPlaces,
+		// The PLACE catalog, so a proposed room can carry what the scene showed. Never the
+		// condition one: a `wounded` tavern would hold an until-healed tag no healing path
+		// reaches. Enumerated into the grammar, so an invented slug is unemittable.
+		PlaceVocabulary: rules.PlaceConditionSlugs(),
 		// Names only, so the pass proposes a monster once rather than at every close from
 		// then on. How close each one is stays out deliberately: the question here is
 		// "is this already known", and a chronicler shown a clock would write towards it.
@@ -2807,13 +2811,16 @@ func (s *SessionService) proposeFromChronicle(
 		return err == nil
 	}
 
-	for _, name := range ch.Places {
-		payload, err := json.Marshal(map[string]string{"name": name})
+	for _, place := range ch.Places {
+		payload, err := json.Marshal(map[string]any{
+			"name": place.Name, "description": place.Description,
+			"conditions": place.Conditions,
+		})
 		if err != nil {
 			continue
 		}
 		if propose(store.ProposalPlace, string(payload), "the scene happened here") {
-			applied = append(applied, "proposed place: "+name)
+			applied = append(applied, "proposed place: "+place.Name)
 		}
 	}
 
@@ -3072,10 +3079,13 @@ func (s *SessionService) resolveCheck(
 	if err != nil {
 		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	// The room's conditions ride along as always-true world rules rather than as tags on
-	// either participant. On the actor they would be optional — the referee has to notice and
-	// name them — and on both sides they cancel exactly, because a target's tags invert.
-	// Appended after the authored riders so a place can never displace one.
+	// The room's conditions ride along as world rules rather than as tags on either
+	// participant. On the actor they would be optional — the referee has to notice and name
+	// them — and on both sides they cancel exactly, because a target's tags invert. Appended
+	// after the authored riders so a place can never displace one.
+	//
+	// Which of them fire depends on plan.Kind, which the referee has just decided: a fire
+	// hinders running and leaves the talking alone. See rules.PlaceRiders.
 	riders = append(riders, rules.PlaceRiders(placeConditions)...)
 
 	// How the target feels about the person acting on them. Skipped when the target IS the

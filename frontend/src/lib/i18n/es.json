@@ -597,5 +597,8 @@
   "rail.coming": "Se acerca",
   "rail.nothingComing": "Nada en camino.",
   "play.stage.advancing": "El mundo sigue su curso…",
-  "proposalKind.threat": "Amenaza"
+  "proposalKind.threat": "Amenaza",
+  "roll.from.room": "el lugar",
+  "proposals.description": "Cómo es estar allí",
+  "proposals.dropCondition": "Quitar esta condición"
 }

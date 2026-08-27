@@ -1,5 +1,7 @@
 package rules
 
+import "strings"
+
 // Participant is one side of an action, with the tags currently on it.
 type Participant struct {
 	ID   string `json:"id"`
@@ -174,12 +176,21 @@ func Resolve(req Request) Result {
 		}
 		fired = append(fired, rule)
 		res.FiredRules = append(res.FiredRules, rule.ID)
+		// A place's condition is a rider too, but not one an author wrote, and saying "world
+		// rule" about the room the player is standing in is the difference between an
+		// explanation and a shrug. Keyed on the id rather than on a flag, because PlaceRiderID
+		// already prefixes them for exactly this and a second field would be a thing that can
+		// disagree with the first.
+		source := SourceRider
+		if strings.HasPrefix(rule.ID, placeRiderPrefix) {
+			source = SourceRoom
+		}
 		for _, t := range rule.Rider.Apply {
 			if t.Polarity != 1 && t.Polarity != -1 {
 				continue // a malformed rider must not skew the roll
 			}
 			res.Modifiers = append(res.Modifiers, Modifier{
-				Source: SourceRider, Slug: NormalizeSlug(t.Slug), Label: t.Label, Value: t.Polarity,
+				Source: source, Slug: NormalizeSlug(t.Slug), Label: t.Label, Value: t.Polarity,
 			})
 		}
 	}
