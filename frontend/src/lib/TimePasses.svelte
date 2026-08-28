@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { SessionService } from '../../bindings/ipg';
-  import type { TickReport } from '../../bindings/ipg/models';
+  import { SessionService } from '../../bindings/ipg/internal/app';
+  import type { TickReport } from '../../bindings/ipg/internal/app/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 

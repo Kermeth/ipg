@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { CharacterService } from '../../bindings/ipg';
-  import type { AcceptInput, Accepted } from '../../bindings/ipg/models';
+  import { CharacterService } from '../../bindings/ipg/internal/app';
+  import type { AcceptInput, Accepted } from '../../bindings/ipg/internal/app/models';
   import type { Card, Faction } from '../../bindings/ipg/internal/store/models';
   import type { Tag } from '../../bindings/ipg/internal/rules/models';
   import { Scope } from '../../bindings/ipg/internal/rules/models';

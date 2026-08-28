@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { CampaignService, CharacterService } from '../../bindings/ipg';
-  import type { Sheet } from '../../bindings/ipg/models';
+  import { CampaignService, CharacterService } from '../../bindings/ipg/internal/app';
+  import type { Sheet } from '../../bindings/ipg/internal/app/models';
   import type { Card } from '../../bindings/ipg/internal/store/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';

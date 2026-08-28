@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { ThreatService } from '../../bindings/ipg';
-  import type { ThreatView, ThreatEntry } from '../../bindings/ipg/models';
+  import { ThreatService } from '../../bindings/ipg/internal/app';
+  import type { ThreatView, ThreatEntry } from '../../bindings/ipg/internal/app/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 

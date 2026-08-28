@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { CampaignService, CanonService } from '../../bindings/ipg';
-  import type { CanonView, WorldComposition } from '../../bindings/ipg/models';
+  import { CampaignService, CanonService } from '../../bindings/ipg/internal/app';
+  import type { CanonView, WorldComposition } from '../../bindings/ipg/internal/app/models';
   import type { Campaign, WorldRule } from '../../bindings/ipg/internal/store/models';
   import RuleEditor from './RuleEditor.svelte';
   import CampaignFields from './CampaignFields.svelte';

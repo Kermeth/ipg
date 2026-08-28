@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { CanonService } from '../../bindings/ipg';
-  import type { CanonView } from '../../bindings/ipg/models';
+  import { CanonService } from '../../bindings/ipg/internal/app';
+  import type { CanonView } from '../../bindings/ipg/internal/app/models';
   import type { Faction } from '../../bindings/ipg/internal/store/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';

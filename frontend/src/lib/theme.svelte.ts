@@ -5,7 +5,7 @@
 // bookkeeping. The colours themselves are applied to the document element rather than passed
 // down as props, so a run anywhere in the app is coloured by one stylesheet rule.
 
-import { ThemeService } from '../../bindings/ipg';
+import { ThemeService } from '../../bindings/ipg/internal/app';
 import type { Palette } from '../../bindings/ipg/internal/theme/models';
 
 let all = $state<Palette[]>([]);

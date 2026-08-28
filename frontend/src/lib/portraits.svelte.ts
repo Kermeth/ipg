@@ -8,7 +8,7 @@
 // can never be served from a stale entry — the new version is simply a key that has not been
 // fetched yet. Old entries are dropped when their character is re-fetched at a new version.
 
-import { PortraitService } from '../../bindings/ipg';
+import { PortraitService } from '../../bindings/ipg/internal/app';
 
 // Rune-backed so a component reading a portrait re-renders when the fetch lands, with no
 // subscription bookkeeping — the same approach as the locale in i18n.

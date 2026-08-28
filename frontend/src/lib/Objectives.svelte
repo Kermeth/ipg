@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { ObjectiveService } from '../../bindings/ipg';
-  import type { ObjectiveView, ObjectiveEntry } from '../../bindings/ipg/models';
+  import { ObjectiveService } from '../../bindings/ipg/internal/app';
+  import type { ObjectiveView, ObjectiveEntry } from '../../bindings/ipg/internal/app/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 

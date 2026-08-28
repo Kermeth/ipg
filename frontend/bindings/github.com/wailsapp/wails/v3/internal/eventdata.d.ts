@@ -7,7 +7,7 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as main$0 from "../../../../../ipg/models.js";
+import type * as app$0 from "../../../../../ipg/internal/app/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
@@ -15,8 +15,8 @@ declare module "@wailsio/runtime" {
             "narration.delta": string;
             "turn.roll": string;
             "turn.speaker": string;
-            "turn.stage": main$0.TurnStage;
-            "turn.state": main$0.TurnState;
+            "turn.stage": app$0.TurnStage;
+            "turn.state": app$0.TurnState;
         }
     }
 }

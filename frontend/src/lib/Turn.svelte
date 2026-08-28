@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CastEntry } from '../../bindings/ipg/models';
+  import type { CastEntry } from '../../bindings/ipg/internal/app/models';
   import type { Detail } from '../../bindings/ipg/internal/rules/models';
   import { t } from './i18n/index.svelte';
   import Avatar from './Avatar.svelte';

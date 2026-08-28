@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Events } from '@wailsio/runtime';
-  import { PlaceService, SessionService } from '../../bindings/ipg';
-  import type { PlayView, SceneReport } from '../../bindings/ipg/models';
+  import { PlaceService, SessionService } from '../../bindings/ipg/internal/app';
+  import type { PlayView, SceneReport } from '../../bindings/ipg/internal/app/models';
   // Aliased: the transcript row and the component that draws it would otherwise share a
   // name, and the markup is where the plain one reads best.
   import type { Turn as TurnRow } from '../../bindings/ipg/internal/store/models';

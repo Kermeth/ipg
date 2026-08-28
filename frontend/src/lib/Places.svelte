@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { PlaceService } from '../../bindings/ipg';
-  import type { PlaceView, PlaceEntry, PlaceComposition } from '../../bindings/ipg/models';
+  import { PlaceService } from '../../bindings/ipg/internal/app';
+  import type { PlaceView, PlaceEntry, PlaceComposition } from '../../bindings/ipg/internal/app/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 

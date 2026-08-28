@@ -1515,21 +1515,22 @@ npm run dev         # vite alone; normally you want `wails3 dev` instead
 Tests:
 
 ```
-go test . ./internal/...          # all Go tests
+go test ./internal/...            # all Go tests
 go test -run TestName ./internal/kobold/
-IPG_KOBOLD_URL=http://localhost:5001 go test . ./internal/agents/ -run Live -v
+IPG_KOBOLD_URL=http://localhost:5001 go test ./internal/agents/ -run Live -v
 ```
 
-**The root package has tests too** — the bound services are where a service, the store and an
-agent meet, so `accept_test.go`, `characterservice_test.go`, `rank_test.go`, `import_test.go`
-and the `*_live_test.go` files live beside them. `go test ./internal/...` alone silently skips
-every one of them. Live tests are gated on `IPG_KOBOLD_URL` and skip when it is unset, so the
-default run stays hermetic and offline.
+**`./internal/...` really is all of them now.** The root package is `main.go` alone and has no
+tests; the services and their 45 test files are `internal/app`. This inverts what this file used
+to warn about — while the services lived at the root, `go test ./internal/...` silently skipped
+every one of them and the command had to be `go test . ./internal/...`. Live tests are gated on
+`IPG_KOBOLD_URL` and skip when it is unset, so the default run stays hermetic and offline.
 
 **Do not run `go build ./...` or `go test ./...`** — they fail on `build/ios`, which is stock
 Wails scaffolding whose `main()` sits behind `//go:build ios`, leaving the package without an
-entry point on every other platform. Use `go build .` and `./internal/...` instead. Likewise
-`gofmt -l .` always flags three untouched `build/ios` files.
+entry point on every other platform. Use `go build .` and `go test ./internal/...` instead.
+Likewise `gofmt -l .` always flags three untouched `build/ios` files; format `main.go` and
+`internal/` explicitly.
 
 ## Architecture
 
@@ -1559,18 +1560,32 @@ put "Thinking…" on a play screen that was not waiting for anything. The play s
 anything not addressed to it, and clears its stage when the state reaches `idle` — which the
 queue always reports, whatever the job did.
 
-**Bound services are thin adapters.** They live in `package main` at the repo root
-(`settingsservice.go`), which keeps bindings generating into `frontend/bindings/ipg/`; all logic
-lives under `internal/`. Two root files belong to no service and exist so a shared helper has a
-name a reader can guess: `card.go` (the `store.Card` ↔ `memory.Card` conversion) and
-`errors.go` (`codedStorageErr`, called from fourteen of the root's files and for a long time
-declared at the bottom of `campaignservice.go`, which owned it in no sense). Wails binds *every exported method*, so a helper meant for sibling
-services must be unexported — they are all in `package main` and can still reach it. Services
+**Bound services are thin adapters, and they are all ONE package: `internal/app`.** The repo
+root is `main.go` and nothing else — main owns the store, constructs the services in order and
+registers them, and it stays at the root because `//go:embed all:frontend/dist` cannot climb out
+of its own directory. Everything else moved down.
+
+**The single package is a constraint, not a preference, and two things enforce it.** Go will not
+split one package across directories, so "a folder per domain" means a package per domain — and
+`SettingsService.koboldClient()` is an *unexported method* called from six services. Across a
+package boundary it would have to become `KoboldClient()`, and Wails binds **every exported
+method** on a registered service, so the model client would become frontend API. Same for
+`castOf`, `member`, `probe` and the queue helpers. The service layer reaches into itself
+constantly and the unexported half is exactly what must not be published, so it is one package
+by construction. Bindings land at `frontend/bindings/ipg/internal/app/`, mirroring the Go import
+path the way `internal/store`'s models already did.
+
+Two files in `internal/app` belong to no service and exist so a shared helper has a name a reader
+can guess: `card.go` (the `store.Card` ↔ `memory.Card` conversion) and `errors.go`
+(`codedStorageErr`, called from fourteen files and long declared at the bottom of
+`campaignservice.go`, which owned it in no sense). `NewModelQueues` is exported for one caller
+only — `main.go`, which is now outside the package. Services
 implement Wails' optional `ServiceStartup(ctx, ServiceOptions) error` / `ServiceShutdown() error`
 (see `pkg/application/services.go:98,118`): startup runs in registration order with a context
 live for the app's lifetime, shutdown in reverse.
 
-Thirteen are registered, in this order — and the order is load-bearing twice over:
+Thirteen are registered, in this order — and the order is load-bearing twice over. Every file
+named below is in `internal/app/`:
 
 | Service | File | Owns |
 |---|---|---|
@@ -1644,6 +1659,10 @@ in a migration, because `journal_mode` cannot run inside the transaction each mi
 **Package map.**
 
 ```
+internal/app       the thirteen bound services and the 45 tests that cover them — the ONLY
+                   package that may import every other one, and the only one Wails looks at.
+                   Adapters: it owns no rules, no prompts and no SQL, and every method here
+                   should read as "load some rows, call something under internal/, return".
 internal/rules     THE game engine: dice, tags, riders. Pure — no I/O, no clock, no
                    global randomness. Nothing else may compute dice or tag arithmetic.
                    FOUR disjoint catalogs live here: tags/ (conditions, reachable from a
@@ -1733,7 +1752,7 @@ identical key sets to `en.json`, an `err.<CODE>` entry for each `apperr` code, a
 values. Adding a UI string therefore means adding it to `en.json` **and** `es.json`, and adding
 a language means one JSON file plus a line in `LOCALES`.
 
-**`frontend/bindings/` is generated but committed.** Twenty tracked files, so a change to a
+**`frontend/bindings/` is generated but committed.** Two dozen tracked files, so a change to a
 service signature lands in the diff and gets reviewed like anything else — but it also means a
 regeneration you forget shows up as an unrelated dirty tree for whoever runs the build next.
 **And one file is NOT DETERMINISTIC, which is worse than a forgotten regeneration.**

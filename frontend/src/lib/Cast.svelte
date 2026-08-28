@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { CastService, CharacterService, PortraitService } from '../../bindings/ipg';
-  import type { AcceptInput, CastView, CastMember, NPCInput } from '../../bindings/ipg/models';
+  import { CastService, CharacterService, PortraitService } from '../../bindings/ipg/internal/app';
+  import type { AcceptInput, CastView, CastMember, NPCInput } from '../../bindings/ipg/internal/app/models';
   import type { Card } from '../../bindings/ipg/internal/store/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';

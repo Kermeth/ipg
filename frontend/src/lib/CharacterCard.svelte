@@ -5,7 +5,7 @@
   // placeholders are identical for a player character and an NPC, and two copies of an
   // eight-field form drift within a week.
   import { untrack } from 'svelte';
-  import { CharacterService } from '../../bindings/ipg';
+  import { CharacterService } from '../../bindings/ipg/internal/app';
   import type { Card } from '../../bindings/ipg/internal/store/models';
   import type {
     AcceptInput,
@@ -13,7 +13,7 @@
     Proposals,
     TraitProposal,
     Accepted,
-  } from '../../bindings/ipg/models';
+  } from '../../bindings/ipg/internal/app/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 

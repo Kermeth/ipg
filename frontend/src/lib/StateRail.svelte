@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CastEntry, PlaceEntry, ThreatBadge } from '../../bindings/ipg/models';
+  import type { CastEntry, PlaceEntry, ThreatBadge } from '../../bindings/ipg/internal/app/models';
   import type { Scene, Place } from '../../bindings/ipg/internal/store/models';
   import { Scope, type Tag } from '../../bindings/ipg/internal/rules/models';
   import { t } from './i18n/index.svelte';

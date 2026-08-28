@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CampaignService } from '../../bindings/ipg';
+  import { CampaignService } from '../../bindings/ipg/internal/app';
   import type { Campaign, NewCampaign } from '../../bindings/ipg/internal/store/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';

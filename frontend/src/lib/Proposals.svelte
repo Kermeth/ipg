@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { ProposalService } from '../../bindings/ipg';
-  import type { ProposalView, ProposalEntry } from '../../bindings/ipg/models';
+  import { ProposalService } from '../../bindings/ipg/internal/app';
+  import type { ProposalView, ProposalEntry } from '../../bindings/ipg/internal/app/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 

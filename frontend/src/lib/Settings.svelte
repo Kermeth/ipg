@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { SettingsService } from '../../bindings/ipg';
-  import type { ConnectionStatus } from '../../bindings/ipg/models';
+  import { SettingsService } from '../../bindings/ipg/internal/app';
+  import type { ConnectionStatus } from '../../bindings/ipg/internal/app/models';
   import { LOCALES, t, tError, locale, setLocale, isLocale } from './i18n/index.svelte';
   import Palettes from './Palettes.svelte';
 

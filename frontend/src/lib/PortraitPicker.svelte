@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { PortraitService } from '../../bindings/ipg';
+  import { PortraitService } from '../../bindings/ipg/internal/app';
   import Avatar from './Avatar.svelte';
   import { forgetPortrait } from './portraits.svelte';
   import { t, tError } from './i18n/index.svelte';

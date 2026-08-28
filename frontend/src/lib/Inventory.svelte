@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { ItemService } from '../../bindings/ipg';
-  import type { InventoryView, ItemEntry } from '../../bindings/ipg/models';
+  import { ItemService } from '../../bindings/ipg/internal/app';
+  import type { InventoryView, ItemEntry } from '../../bindings/ipg/internal/app/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
