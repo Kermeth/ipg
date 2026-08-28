@@ -83,17 +83,41 @@ func (s *Store) AllActiveTags(ctx context.Context, campaignID string) ([]rules.T
 		 ORDER BY owner_id, created_turn, id`, campaignID)
 }
 
-// TagVocabulary lists the distinct slugs seen in a campaign, active or retired.
+// TagVocabulary lists the distinct CONDITION slugs seen in a campaign, active or retired.
 //
-// Intended to be passed to agents so they reuse existing slugs instead of coining synonyms —
-// the primary defence against a model inventing "hurt" when "wounded" already exists. NOTHING
-// CALLS IT TODAY, and anything that starts to must filter first: this table holds every kind
-// of tag there is, so the raw list mixes conditions with place conditions, traits and item
-// states. Handed whole to a referee it offers `on-fire` and `cowardly` for a person and
-// `rusted` for anyone at all, which is precisely what four disjoint catalogs exist to prevent.
+// Passed to agents so they reuse existing slugs instead of coining synonyms — the primary
+// defence against a model inventing "hurt" when "wounded" already exists. Its one caller is
+// SessionService.vocabulary, which merges it with rules.CatalogSlugs() and hands the result
+// to the referee as "Known tag slugs".
+//
+// THE FILTER IS THE WHOLE FUNCTION. This table is where all four catalogs are written: a
+// place's conditions are rows owned by the room, an item's states are rows owned by the
+// thing, and a character's traits are rows owned by them. Unfiltered, a campaign that has
+// ever had a dark cellar or a snapped strap offered the referee `pitch-dark` and `rusted`
+// for a PERSON — and NormalizeOp keeps a slug the condition catalog does not know rather
+// than dropping it, taking the model's own polarity and DefaultScope, so reaching for one
+// wrote a scene-scoped ±1 with a sign nobody agreed on.
+//
+// Two clauses, because the owner alone is not enough:
+//
+//   - The JOIN keeps only tags owned by a character, which is what removes place conditions
+//     and item states. A join rather than a `chr_` prefix test: the prefix is a convention
+//     for reading logs, and a row whose owner no longer exists should not be vocabulary
+//     either.
+//   - `scope != permanent` removes TRAITS, which a character owns exactly as they own their
+//     conditions, so the owner cannot separate them. Scope can, and cleanly: NormalizeTrait
+//     forces ScopePermanent and no condition-catalog entry carries it, which is the same
+//     disjointness that stops a missed roll writing a permanent `cowardly`.
+//
+// What survives is what the function is for: catalog conditions, plus the ones a referee
+// coined for a person in this campaign, which is the half no catalog can supply.
 func (s *Store) TagVocabulary(ctx context.Context, campaignID string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT slug FROM tags WHERE campaign_id = ? ORDER BY slug`, campaignID)
+		`SELECT DISTINCT t.slug
+		 FROM tags t
+		 JOIN characters c ON c.id = t.owner_id AND c.campaign_id = t.campaign_id
+		 WHERE t.campaign_id = ? AND t.scope <> ?
+		 ORDER BY t.slug`, campaignID, string(rules.ScopePermanent))
 	if err != nil {
 		return nil, fmt.Errorf("listing tag vocabulary: %w", err)
 	}

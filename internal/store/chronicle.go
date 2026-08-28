@@ -141,17 +141,6 @@ func (s *Store) FactsKnownBy(ctx context.Context, campaignID, entityID, query st
 	return s.queryFacts(ctx, sql, args...)
 }
 
-// AllFacts returns every fact in the campaign, for the plot checker and for debugging.
-func (s *Store) AllFacts(ctx context.Context, campaignID string, limit int) ([]Fact, error) {
-	if limit <= 0 {
-		limit = 100
-	}
-	return s.queryFacts(ctx,
-		`SELECT id, campaign_id, text, COALESCE(scene_id, ''), created_turn, salience
-		 FROM facts WHERE campaign_id = ?
-		 ORDER BY created_turn DESC LIMIT ?`, campaignID, limit)
-}
-
 func (s *Store) queryFacts(ctx context.Context, sql string, args ...any) ([]Fact, error) {
 	rows, err := s.db.QueryContext(ctx, sql, args...)
 	if err != nil {

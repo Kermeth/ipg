@@ -47,7 +47,7 @@
   //
   // Propose, then accept. A place condition is an always-true rider on every roll made there,
   // so it is shown with its sign beside the place it belongs to — but unlike a world rule's
-  // rider it can only ever be one of nine catalog entries, so it rides with the place rather
+  // rider it can only ever be an entry from a closed catalog, so it rides with the place rather
   // than needing a tick of its own.
 
   const MAX_NOTES = 8000;

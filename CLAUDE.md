@@ -648,6 +648,26 @@ end with a plot checker validating it against canon; and the world advances off-
   to someone an hour ago, and a permanent one could never be healed. The split went on to four:
   `places/` and `items/` are the other two, each disjoint from these and from each other, and
   `normalizeOps` picks between all four by the op's OWNER.
+- **The four catalogs are disjoint in Go and share ONE table in SQLite, so the referee's
+  vocabulary is a QUERY and not a list.** A place's conditions are rows in `tags` owned by the
+  room, an item's states are rows owned by the thing, and a character's traits are rows owned
+  by them exactly as their conditions are — the whole argument `internal/rules/item.go` makes
+  for why a state is written and a grant is derived. `store.TagVocabulary` is the one read that
+  crosses all four, and for thirteen milestones its own doc said in capitals that nothing called
+  it and that anything which did must filter first. Something did: `SessionService.vocabulary`
+  merged the raw list with `rules.CatalogSlugs()` and handed it to the referee as "Known tag
+  slugs", so a campaign that had ever had a dark cellar or a snapped strap offered `pitch-dark`
+  and `rusted` **for a person**. Not a wasted proposal either — `NormalizeOp` KEEPS a slug the
+  condition catalog does not know, taking the model's own polarity and `DefaultScope`, so
+  reaching for one wrote a scene-scoped ±1 with a sign nobody agreed on. It takes **two** clauses
+  and the second is the one that is not guessable: the JOIN onto `characters` removes places and
+  items, but a trait has the same owner as a condition, so only `scope <> 'permanent'` can tell
+  those apart — sound precisely because `NormalizeTrait` forces `ScopePermanent` and no
+  condition-catalog entry carries it, which is the same disjointness that stops a missed roll
+  writing a permanent `cowardly`. A join rather than a `chr_` prefix test: the prefix is a
+  convention for reading logs, and a row whose owner no longer exists is not vocabulary either.
+  What survives is what the function is for — catalog conditions plus the ones a referee coined
+  for a person in this campaign, which is the half no catalog can supply.
 - **The card is skipped per field, never truncated, under a sub-budget.** `memory.CardBudget`
   (220) sits inside `DefaultBudget` (700) so a rich card and a long memory cannot starve each
   other, and a field that does not fit is skipped while the scan continues — canon's rule and
@@ -1622,7 +1642,7 @@ agent receives means changing this table.
 | Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns **with every other speaker named** (`agents.transcriptMessages`; its own beats stay bare), **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), **what the player is working on** (open objectives, progress as words, `agents.ObjectiveBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`), **what they have to hand** (item names and their states, `agents.GearBlock`, beside the tags), the roll's **verdict in words** and who it was aimed at (`agents.OutcomeBlock`) AND **what that roll changed** (`agents.AftermathBlock`) — those two last, in that order | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit. It also may not WRITE any of them: no dialogue for anyone ever, and no deciding what a named character **wants, feels or sets out to do** — see `castRule`. It MAY write how somebody answers what just happened, in deeds; that half opened up when fights stopped supplying enemy actions |
 | Opening | the same, plus the closed scene's summary, **the scene's PACE** and **any threat that has just arrived** (`Arrival` — a name and a line of prose, never the clock's count) (`openingPaceRule` — the only prompt in the app told it, since the Director's grammar already enforces it), and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room. It gets the **gear block** too, for the reason it gets everyone's tags: the transcript has just been cleared, so nothing else here remembers the mail was split | the same three — but it KEEPS the licence to write other people's dialogue (`othersMaySpeak`), being the one prose beat with no responder behind it |
 | NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns **with everybody else named and their own lines bare**, plus **the beat they are answering into** when the Narrator just wrote one (`Happening`, in the system prompt: the transcript is a strict alternation ending in the player's line, so a second assistant message would leave the request ending on an assistant turn) and **the Director's move as a gloss** when it was a voiced one (`Beat`), plus **what they are wearing and carrying** with its states (`agents.WornBlock`) — the same data the Narrator's `GearBlock` carries under the opposite instruction, since this block exists so a character's own dress and state reach the prose | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did. It also may not narrate: `ProseFormatNPC` confines the asterisks to this one person, never the room, the weather or anybody else |
-| Skill check | the PLAYER's name and tags **as slugs** under the handle `actor` — they are the default actor and now also a possible target — the others present as short handles (`t1`) with their tags, the condition vocabulary, the room's conditions **as slugs**, labelled as already counted, and **the player's things as handles** (`i1`, at most `MaxItemHandles`, equipped first) with the item vocabulary | store ids, personas, digests, any **trait** slug — see the catalog split — a place's NAME or description (a referee offered a building will target it), **anyone else's gear** (walk-ons have no item rows, and a wider list means breaking the wrong person's sword), **the player's objectives** (a referee that knows the roll matters will decide it succeeds), and **canon** |
+| Skill check | the PLAYER's name and tags **as slugs** under the handle `actor` — they are the default actor and now also a possible target — the others present as short handles (`t1`) with their tags, the condition vocabulary — the catalog plus the CONDITION slugs this campaign has used, narrowed in `store.TagVocabulary`'s own query — the room's conditions **as slugs**, labelled as already counted, and **the player's things as handles** (`i1`, at most `MaxItemHandles`, equipped first) with the item vocabulary | store ids, personas, digests, any **trait** slug, **place condition** or **item state** — all four catalogs are written into one `tags` table, so the vocabulary query is what keeps them apart — a place's NAME or description (a referee offered a building will target it), **anyone else's gear** (walk-ons have no item rows, and a wider list means breaking the wrong person's sword), **the player's objectives** (a referee that knows the roll matters will decide it succeeds), and **canon** |
 | Chronicler | the scene's transcript **with each line attributed by name**, the cast's names **as a whitelist**, the places already known by name, the **PLACE condition catalog** (so somewhere it proposes arrives with what the scene showed, enumerated into the grammar so an invented slug is unemittable), the **names of what is already coming** (so it proposes a monster once rather than at every close), and the open objectives as handles (`o1`) with their progress in words | anything else, **canon most of all**, and **how close any threat is** — the question it is asked is "is this already known", and a chronicler shown a clock would write the scene towards it; every entity it names is checked against that list, and every handle against that list |
 | Historian | several summaries at one level, oldest first, plus the campaign's name, brief and the player's NAME | canon — a fold that could see the world's rules would tidy the account towards them, the chronicler's reason one level up; the transcript, the cast, and anything mechanical. It has no arrays and no entity list to validate against, because there is nowhere for a name it invents to land |
 | Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
@@ -1726,13 +1746,6 @@ letting this become folklore.
   and the prompt says so, but **which one the model reaches for has not been measured**. The
   failure is quiet rather than wrong: a proposal that lands nowhere, on a turn where the prose
   is free to describe a coat being ruined that the sheet still calls clean.
-- **`store.TagVocabulary` has no callers and would leak every catalog at once if it got one.**
-  Its doc says it is "passed to agents so they reuse existing slugs", and nothing has ever
-  passed it. That table holds every kind of tag there is, so the raw list mixes conditions with
-  place conditions, traits and item states — handed whole to a referee it offers `on-fire` and
-  `cowardly` for a person and `rusted` for anyone at all, which is precisely what four disjoint
-  catalogs exist to prevent. The comment on the function says this; anything that starts using
-  it must filter first.
 - The app icon (`build/appicon.png`) is still the Wails logo.
 
 ## Gotchas

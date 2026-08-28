@@ -3393,8 +3393,13 @@ func (s *SessionService) walkOn(ctx context.Context, campaignID, name string) (s
 	return walkOn, nil
 }
 
-// vocabulary is the campaign's slugs plus the built-in catalog, deduplicated.
+// vocabulary is the campaign's condition slugs plus the built-in catalog, deduplicated.
 // Passed to the agent so it reuses an existing slug rather than coining a synonym.
+//
+// The narrowing is store.TagVocabulary's, not this function's: all four catalogs are written
+// into one `tags` table, and a referee offered `pitch-dark` for a person will eventually put
+// it there. Nothing here may widen it back — a slug this list carries is one the referee can
+// write onto a character, and NormalizeOp keeps an off-catalog slug rather than dropping it.
 func (s *SessionService) vocabulary(ctx context.Context, campaignID string) []string {
 	seen := map[string]bool{}
 	out := []string{}
@@ -3418,8 +3423,6 @@ func (s *SessionService) vocabulary(ctx context.Context, campaignID string) []st
 	return out
 }
 
-// findByName resolves the router's target to a character, matching case-insensitively
-// because the model echoes the name as it appeared in the player's sentence.
 // findByID resolves a store id against the cast. Separate from findByName because ids are
 // exact and names are not: matching a name forgives case and articles, and forgiving anything
 // about an id would only mean matching the wrong character.
@@ -3435,6 +3438,8 @@ func findByID(npcs []store.Character, id string) (store.Character, bool) {
 	return store.Character{}, false
 }
 
+// findByName resolves the router's target to a character, matching case-insensitively
+// because the model echoes the name as it appeared in the player's sentence.
 func findByName(npcs []store.Character, name string) (store.Character, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" {

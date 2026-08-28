@@ -222,22 +222,6 @@ func (c *Client) Abort(ctx context.Context, genkey string) error {
 	return c.postJSON(ctx, "/api/extra/abort", payload, &out)
 }
 
-// JSONToGrammar converts a JSON schema to GBNF using the server. Availability varies by
-// KoboldCpp version, so callers must be ready to fall back to a static grammar.
-func (c *Client) JSONToGrammar(ctx context.Context, schema string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	var out struct {
-		Result string `json:"result"`
-	}
-	if err := c.postJSON(ctx, "/api/extra/json_to_grammar",
-		map[string]any{"schema": json.RawMessage(schema)}, &out); err != nil {
-		return "", err
-	}
-	return out.Result, nil
-}
-
 // ---------------------------------------------------------------- transport
 
 func (c *Client) getJSON(ctx context.Context, path string, out any) error {

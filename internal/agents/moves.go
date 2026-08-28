@@ -325,15 +325,6 @@ func MoveGloss(slug, lang string) string {
 	return m.Gloss
 }
 
-// MoveLabel renders one move's name, for the UI and for logs.
-func MoveLabel(slug, lang string) string {
-	m, ok := localizedMove(slug, lang)
-	if !ok {
-		return ""
-	}
-	return m.Label
-}
-
 // KnownMove reports whether a slug is in the catalog. Everything the model returns goes
 // through this: a grammar KoboldCpp cannot parse is discarded silently, so a move slug is
 // untrusted text like every other agent output.

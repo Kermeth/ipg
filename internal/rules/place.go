@@ -24,7 +24,7 @@ import "sort"
 // A referee CAN now change the room, and the scope split is what makes that safe. See
 // NormalizePlaceConditionInPlay: a condition a roll creates is ScopeScene, so the scene that
 // created it is the scene that ends it, and a knocked-over brazier cannot leave a tavern
-// burning for the rest of the campaign. The nine catalog entries are the whole of what a roll
+// burning for the rest of the campaign. The nineteen catalog entries are the whole of what a roll
 // may do to a room — an invented slug is refused there, though an author may still coin one.
 //
 // CatalogSlugs() remains the referee's vocabulary for PEOPLE and still does not include these:

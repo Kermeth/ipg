@@ -15,7 +15,7 @@ import (
 //
 // The safest of the three composers, and the reason is the catalog. A character's fields are
 // free prose and a world rule's rider can name a slug nobody has ever heard of, but a place's
-// mechanical surface is exactly `rules.PlaceConditionSlugs()` — nine entries, every one of them
+// mechanical surface is exactly `rules.PlaceConditionSlugs()` — a closed list, every one of them
 // campaign-scoped by catalog rule, with polarity fixed in the JSON. Enumerated into the grammar
 // they become the only things a place can be, so the failure the loremaster needed guarding
 // against — a model inventing arithmetic — is structurally unavailable here.

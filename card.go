@@ -22,17 +22,3 @@ func memoryCard(c store.Card) memory.Card {
 		Speech:        c.Speech,
 	}
 }
-
-// storeCard is the reverse, for the authoring path.
-func storeCard(c memory.Card) store.Card {
-	return store.Card{
-		Appearance:    c.Appearance,
-		Manner:        c.Manner,
-		Background:    c.Background,
-		Beliefs:       c.Beliefs,
-		Fears:         c.Fears,
-		Relationships: c.Relationships,
-		Secrets:       c.Secrets,
-		Speech:        c.Speech,
-	}
-}

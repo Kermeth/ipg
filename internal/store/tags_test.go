@@ -220,6 +220,53 @@ func TestTagVocabularyIncludesRetiredSlugs(t *testing.T) {
 	}
 }
 
+// The referee's vocabulary is CONDITIONS, and all four catalogs are written into this one
+// table — so separating them is the query's whole job. A place's conditions are rows owned by
+// the room and an item's states are rows owned by the thing, which the join removes; a
+// character's traits are rows owned by the character exactly as their conditions are, which
+// only the scope can tell apart.
+func TestTagVocabularyIsConditionsOnly(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	c, pc := newCampaign(t, s)
+
+	npc, err := s.CreateNPC(ctx, c.ID, "Sera", "A ledger clerk.", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// What must survive: a condition on the player, and one on somebody else.
+	if _, err := s.AddTag(ctx, c.ID, tag("wounded", "herido", -1, rules.ScopeUntilHealed, pc.ID, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddTag(ctx, c.ID, tag("rattled", "alterado", -1, rules.ScopeScene, npc.ID, 1)); err != nil {
+		t.Fatal(err)
+	}
+
+	// What must not: a trait, a room's condition, a thing's state, and a row whose owner is
+	// gone. Each is a slug the referee would otherwise be invited to put on a person.
+	if _, err := s.AddTag(ctx, c.ID, tag("cowardly", "cobarde", -1, rules.ScopePermanent, pc.ID, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddTag(ctx, c.ID, tag("pitch-dark", "oscuridad total", -1, rules.ScopeCampaign, "plc_deadbeef", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddTag(ctx, c.ID, tag("rusted", "oxidado", -1, rules.ScopeCampaign, "itm_deadbeef", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddTag(ctx, c.ID, tag("orphaned", "huérfano", -1, rules.ScopeScene, "chr_deadbeef", 1)); err != nil {
+		t.Fatal(err)
+	}
+
+	vocab, err := s.TagVocabulary(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vocab) != 2 || vocab[0] != "rattled" || vocab[1] != "wounded" {
+		t.Fatalf("vocabulary %v — want exactly the two conditions on real characters", vocab)
+	}
+}
+
 // The engine's Effects must land atomically; a turn cannot be half-applied.
 func TestApplyEffects(t *testing.T) {
 	s := openTest(t)
