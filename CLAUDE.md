@@ -1578,7 +1578,7 @@ Thirteen are registered, in this order — and the order is load-bearing twice o
 | CampaignService | `campaignservice.go` | creating, listing and opening campaigns, and drafting a new one from its notes |
 | CanonService | `canonservice.go`, `canoncompose.go` | world rules, factions, tenets, the budgeted canon block, and composing all three from a world's notes |
 | CastService | `castservice.go` | NPCs, their state, factions and the digest inspector |
-| CharacterService | `characterservice.go` | the player and NPC sheets, cards, traits, and the reader's propose-then-accept |
+| CharacterService | `characterservice.go`, `characterread.go`, `charactercompose.go`, `cardimport.go`, `charactertraits.go` | the player and NPC sheets, cards, traits, and the reader's propose-then-accept |
 | PortraitService | `portraitservice.go` | portrait upload and normalisation |
 | ThemeService | `themeservice.go` | transcript palettes, validated again on the way out of storage |
 | PlaceService | `placeservice.go`, `placecompose.go` | places, their conditions and links, travel, and composing a map from notes |
@@ -1610,6 +1610,13 @@ Thirteen are registered, in this order — and the order is load-bearing twice o
 | `transcript.go` | editing the record after the fact |
 | `worldtick.go` | the world moving off-screen |
 | `rollup.go` | the summary pyramid |
+
+`CharacterService` is split the same way and for the same reason — 769 lines holding four
+jobs with nothing in common but the receiver: `characterread.go` (the reader's one call and its
+accept path), `charactercompose.go` (notes into the eight card fields, plus the notes column
+itself), `cardimport.go` (the hostile-input path, where a SillyTavern card's
+`system_prompt` and `post_history_instructions` are dropped) and `charactertraits.go`. What is
+left in `characterservice.go` is the struct and the plain sheet reads and writes.
 
 The boundaries are the ones the TEST files already drew — `follow_test.go`, `voice_test.go`,
 `presence_test.go`, `rail_test.go` — which is the evidence they are real rather than tidy. Two
@@ -1729,12 +1736,17 @@ a language means one JSON file plus a line in `LOCALES`.
 **`frontend/bindings/` is generated but committed.** Twenty tracked files, so a change to a
 service signature lands in the diff and gets reviewed like anything else — but it also means a
 regeneration you forget shows up as an unrelated dirty tree for whoever runs the build next.
-**That has already happened once**: with `internal/` byte-identical to its commit, regenerating
-reordered `DefaultScope` inside the `Scope` enum in `internal/rules/models.ts`, so the committed
-file had been stale for some time. Cosmetic — same members, same values — but it means a clean
-regeneration is not proof your change was binding-neutral. Check
-`git diff frontend/bindings/ipg/*.ts` (the service files) for that, and read any `models.ts`
-hunk before assuming it is yours.
+**And one file is NOT DETERMINISTIC, which is worse than a forgotten regeneration.**
+`internal/rules/models.ts` comes back in one of two forms at random: `DefaultScope` sits either
+above `ScopeExchange` or below `ScopePermanent` in the `Scope` enum. Measured — four consecutive
+regenerations with `internal/` byte-identical to its commit gave the first form twice and the
+second form twice. `DefaultScope` is declared in `catalog.go` and the five `Scope*` values in
+`tag.go`, so this is almost certainly map iteration order over the two files, and the generator
+is beta software. It is cosmetic (same members, same values, and TypeScript enum order means
+nothing) but it has a real consequence: **a dirty `models.ts` after a regeneration is not
+evidence of anything**, in either direction. Check `git diff frontend/bindings/ipg/*.ts` — the
+service files — to know whether a change was binding-neutral, and just `git checkout` a lone
+`models.ts` hunk rather than committing the coin-flip.
 
 **Asset embedding.** `//go:embed all:frontend/dist` in `main.go` bakes the built frontend into the
 binary. A stale or missing `frontend/dist` means a stale UI in the built exe — the Taskfile builds
