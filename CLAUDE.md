@@ -1561,7 +1561,10 @@ queue always reports, whatever the job did.
 
 **Bound services are thin adapters.** They live in `package main` at the repo root
 (`settingsservice.go`), which keeps bindings generating into `frontend/bindings/ipg/`; all logic
-lives under `internal/`. Wails binds *every exported method*, so a helper meant for sibling
+lives under `internal/`. Two root files belong to no service and exist so a shared helper has a
+name a reader can guess: `card.go` (the `store.Card` ↔ `memory.Card` conversion) and
+`errors.go` (`codedStorageErr`, called from fourteen of the root's files and for a long time
+declared at the bottom of `campaignservice.go`, which owned it in no sense). Wails binds *every exported method*, so a helper meant for sibling
 services must be unexported — they are all in `package main` and can still reach it. Services
 implement Wails' optional `ServiceStartup(ctx, ServiceOptions) error` / `ServiceShutdown() error`
 (see `pkg/application/services.go:98,118`): startup runs in registration order with a context
@@ -1583,7 +1586,43 @@ Thirteen are registered, in this order — and the order is load-bearing twice o
 | ObjectiveService | `objectiveservice.go` | what the player is working on, and the log of what moved it |
 | ThreatService | `threatservice.go` | what is coming for the player, its clock, and the log of what wound it |
 | ProposalService | `proposalservice.go` | the shared review: what an agent suggested, and what a player accepted |
-| SessionService | `sessionservice.go` | the turn loop, retry, scene end, the journal |
+| SessionService | fourteen files, below | the turn loop, retry, scene end, the journal |
+
+**A service is a struct, not a file, and three of them are spread over several.** Wails binds
+`(service struct, exported method name)` and is entirely file-agnostic — proven by
+`canoncompose.go`, whose methods land in `canonservice.ts`, and by `worldtick.go`, whose
+`AdvanceWorld` lands in `sessionservice.ts`. So splitting a service across files is free, and
+`SessionService` is split across **fourteen**, because one file had reached 3547 lines:
+
+| File | Holds |
+|---|---|
+| `sessionservice.go` | the struct, the queue, and the events it emits |
+| `playview.go` | `View`, the rail, `Journal` — what the play screen reads |
+| `turnloop.go` | `Submit` and everything one turn does |
+| `wayfind.go` | following the prose when it walks the player somewhere else |
+| `retry.go` | rewriting the last reply without re-running the turn behind it |
+| `prompts.go` | `buildInput`, `npcInput` and the situation blocks they assemble |
+| `beats.go` | the Director's move, and who answers out loud |
+| `presence.go` | who is in the room, and cast lookup by name or id |
+| `sceneclose.go` | `EndScene`, `openScene`, the pace of the next one |
+| `chronicling.go` | the scene-end passes and what they change |
+| `checkturn.go` | `resolveCheck` and what a roll makes true |
+| `transcript.go` | editing the record after the fact |
+| `worldtick.go` | the world moving off-screen |
+| `rollup.go` | the summary pyramid |
+
+The boundaries are the ones the TEST files already drew — `follow_test.go`, `voice_test.go`,
+`presence_test.go`, `rail_test.go` — which is the evidence they are real rather than tidy. Two
+are worth knowing because position had disguised them: `findByID`/`findByName` sat among the
+skill check and are generic cast lookup used from four places, and
+`gearBlock`/`wornBlock`/`carriedBy` sat there too while serving `buildInput`, `openScene` and
+`npcInput`. Only `itemHandles` was ever the check's.
+
+**The length had a measurable cost, and it was doc comments.** FIVE times, a helper was
+inserted between a doc block and the function it described, leaving the doc on the wrong
+function and the right one undocumented — `applyMoveCost`, `openScene`, `resolveCheck`,
+`pressures` and `findByName`. Nobody scrolling 3500 lines noticed. That is the argument for
+keeping these files at a few hundred lines each, and it is why the split is worth its diff.
 
 `CanonService` borrows `SettingsService` so token counts use the loaded model's own tokeniser,
 which is why settings must start first; and `CanonService`, `CharacterService`,
@@ -1690,6 +1729,12 @@ a language means one JSON file plus a line in `LOCALES`.
 **`frontend/bindings/` is generated but committed.** Twenty tracked files, so a change to a
 service signature lands in the diff and gets reviewed like anything else — but it also means a
 regeneration you forget shows up as an unrelated dirty tree for whoever runs the build next.
+**That has already happened once**: with `internal/` byte-identical to its commit, regenerating
+reordered `DefaultScope` inside the `Scope` enum in `internal/rules/models.ts`, so the committed
+file had been stale for some time. Cosmetic — same members, same values — but it means a clean
+regeneration is not proof your change was binding-neutral. Check
+`git diff frontend/bindings/ipg/*.ts` (the service files) for that, and read any `models.ts`
+hunk before assuming it is yours.
 
 **Asset embedding.** `//go:embed all:frontend/dist` in `main.go` bakes the built frontend into the
 binary. A stale or missing `frontend/dist` means a stale UI in the built exe — the Taskfile builds

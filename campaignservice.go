@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"ipg/internal/agents"
@@ -236,13 +235,4 @@ func validNarrativeLang(lang string) bool {
 		}
 	}
 	return false
-}
-
-// codedStorageErr maps a missing row to ERR_NOT_FOUND and everything else to ERR_STORAGE,
-// so the frontend can tell "you deleted this in another window" from a real failure.
-func codedStorageErr(err error) error {
-	if errors.Is(err, store.ErrNotFound) {
-		return apperr.Wrap(apperr.CodeNotFound, err)
-	}
-	return apperr.Wrap(apperr.CodeStorage, err)
 }

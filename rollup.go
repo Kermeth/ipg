@@ -20,6 +20,31 @@ import (
 // scenes; three arcs, three chapters and six scenes is up to eighty-one, in about the same
 // number of tokens, because each level up is a compression of the one below it.
 
+// How many summaries make one of the next size up.
+//
+// The pyramid exists because a campaign had no memory of its own shape: the Narrator got the
+// last six SCENE summaries and nothing else, so scene thirty could not know what scene three
+// was about. store.LevelSession and store.LevelArc were declared in M0, accepted by the
+// store's validator, and written by nothing.
+//
+// Five and four, which is one fold per five scene closes and one per twenty. The numbers are a
+// budget as much as a shape: a fold is a generation on a close that already costs ~18s, so the
+// cost is one extra call on one close in five rather than on all of them. Small enough that a
+// campaign reaches its first fold in an evening; large enough that folding is never most of
+// what the pass is doing.
+const (
+	SessionEvery = 5
+	ArcEvery     = 4
+)
+
+// How much of each level reaches a prompt. Together these bound the story block: at most three
+// arcs, three chapters and six scenes, whatever the campaign's length.
+const (
+	ArcsShown    = 3
+	SessionShown = 3
+	ScenesShown  = 6
+)
+
 // lastCovered is the turn the newest summary at a level reaches, or -1 when there is none.
 //
 // -1 rather than 0, because turn zero is a real turn and `covers_from > 0` would silently skip
