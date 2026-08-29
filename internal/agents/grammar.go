@@ -48,7 +48,7 @@ name ::= [a-zA-Z0-9- ]*`
 // answer with one. It stays permissive because resolveTarget also accepts a character's name.
 // SkillCheckGrammar is the shape when nobody is carrying anything a roll could ruin. The
 // items case is built per call, because the handles differ every turn.
-var SkillCheckGrammar = buildSkillCheckGrammar(nil)
+var SkillCheckGrammar = buildSkillCheckGrammar(nil, nil)
 
 // buildSkillCheckGrammar enumerates the action kinds from rules, rather than repeating them.
 //
@@ -65,7 +65,22 @@ var SkillCheckGrammar = buildSkillCheckGrammar(nil)
 // so the referee cannot break a sword that is not there. With nothing carried the rule is
 // exactly what it has always been, and a turn where the player owns no items costs no tokens
 // and no behaviour change at all.
-func buildSkillCheckGrammar(itemHandles []string) string {
+// removable enumerates the slugs a `remove` may name, for the same reason and by the same rule.
+//
+// SPLITTING `op` INTO TWO ALTERNATIVES IS THE RISK, and it was measured rather than assumed.
+// This file already records that a choice at an array boundary can bias a small model into
+// answering nothing — straight after `[` the cheapest continuation is `]`, which is why the plot
+// checker and the loremaster's RULES pass carry a whitespace rule. What was at risk here is
+// therefore not removal but ADDITION: whether the referee still fills the bands at all.
+// TestLiveRemovableArm runs the frozen single-alternative rule beside this one over the same
+// attack, ten runs each, on a 26B Q4: **0 of 10 empty answers on both arms.** The bias does not
+// appear here, and the difference between this shape and the ones that provoked it is that both
+// alternatives begin with the same forced literal.
+// A granted tag has no row to clear, so a removal aimed at one is a silent no-op — the grammar
+// is where that is made impossible rather than merely unlikely. With nothing removable the arm
+// is dropped and the referee can only add, which is what a turn with no written tags in play
+// actually affords.
+func buildSkillCheckGrammar(itemHandles, removable []string) string {
 	kinds := rules.ActionKinds()
 	quoted := make([]string, 0, len(kinds))
 	for _, k := range kinds {
@@ -75,12 +90,27 @@ func buildSkillCheckGrammar(itemHandles []string) string {
 	for _, h := range itemHandles {
 		owners = append(owners, `"\"`+h+`\""`)
 	}
+	// The op splits in two so the slug class can differ by op kind. An `add` may coin a slug
+	// the campaign has never seen — that is how a referee names a new condition — while a
+	// `remove` may only name something that has a row to clear.
+	op := `op    ::= addop
+addop ::= "{\"op\":\"add\",\"owner\":" owner ",\"slug\":" slug ",\"polarity\":" pol "}"`
+	if len(removable) > 0 {
+		quotedSlugs := make([]string, 0, len(removable))
+		for _, sl := range removable {
+			quotedSlugs = append(quotedSlugs, `"\"`+sl+`\""`)
+		}
+		op = `op    ::= addop | remop
+addop ::= "{\"op\":\"add\",\"owner\":" owner ",\"slug\":" slug ",\"polarity\":" pol "}"
+remop ::= "{\"op\":\"remove\",\"owner\":" owner ",\"slug\":" gone ",\"polarity\":" pol "}"
+gone  ::= ` + strings.Join(quotedSlugs, " | ")
+	}
+
 	return `root  ::= "{\"kind\":" kind ",\"actor\":" name ",\"target\":" name ",\"actor_tags\":" slugs ",\"target_tags\":" slugs ",\"on_miss\":" ops ",\"on_partial\":" ops ",\"on_full\":" ops "}"
 kind  ::= ` + strings.Join(quoted, " | ") + `
 slugs ::= "[" (slug ("," slug)*)? "]"
 ops   ::= "[" (op ("," op)*)? "]"
-op    ::= "{\"op\":" opkind ",\"owner\":" owner ",\"slug\":" slug ",\"polarity\":" pol "}"
-opkind ::= "\"add\"" | "\"remove\""
+` + op + `
 owner ::= ` + strings.Join(owners, " | ") + `
 pol   ::= "-1" | "1"
 slug  ::= "\"" [a-z0-9-]+ "\""

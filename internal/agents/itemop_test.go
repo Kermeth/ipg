@@ -121,7 +121,7 @@ func TestIsItemHandleDoesNotMatchStoreIDs(t *testing.T) {
 // AllowedMoves established. And a turn with nothing carried gets the grammar this agent has
 // always had, so the common case costs nothing.
 func TestItemHandlesAreEnumeratedIntoTheGrammar(t *testing.T) {
-	bare := buildSkillCheckGrammar(nil)
+	bare := buildSkillCheckGrammar(nil, nil)
 	if strings.Contains(bare, `\"i1\"`) {
 		t.Errorf("an empty item list still offered a handle:\n%s", bare)
 	}
@@ -129,7 +129,7 @@ func TestItemHandlesAreEnumeratedIntoTheGrammar(t *testing.T) {
 		t.Error("the no-items grammar drifted from the package var")
 	}
 
-	withItems := buildSkillCheckGrammar([]string{"i1", "i2"})
+	withItems := buildSkillCheckGrammar([]string{"i1", "i2"}, nil)
 	for _, want := range []string{`\"actor\"`, `\"target\"`, `\"scene\"`, `\"i1\"`, `\"i2\"`} {
 		if !strings.Contains(withItems, want) {
 			t.Errorf("owner rule is missing %s:\n%s", want, withItems)

@@ -27,6 +27,20 @@ func sampleInput() NarratorInput {
 	}
 }
 
+// promptText is everything that actually reaches the model, in order.
+//
+// The assertions below used to read systemPrompt, which stopped being the whole prompt when the
+// per-beat blocks moved onto the player's message (see beatTrailer). Reading the assembled
+// messages is what they meant all along: a block that reaches the model is a block that reaches
+// the model, and a test that cannot tell "moved" from "dropped" is not guarding anything.
+func promptText(msgs []kobold.Message) string {
+	parts := make([]string, 0, len(msgs))
+	for _, m := range msgs {
+		parts = append(parts, m.Content)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
 // Roles must map to real chat roles rather than one flattened blob, because that is what
 // lets KoboldCpp apply the model's own chat template — the difference between a usable
 // reply and an empty string on an instruct model.
@@ -125,7 +139,7 @@ func TestResolvedOutcomeIsIncludedWhenPresent(t *testing.T) {
 	in.Outcome = "2d6=8 +sword-training = 9 -> PARTIAL"
 	in.Band = "PARTIAL"
 
-	sys := NewNarrator(nil).systemPrompt(in)
+	sys := promptText(NewNarrator(nil).messages(in))
 	if !strings.Contains(sys, "2d6=8 +sword-training = 9") {
 		t.Errorf("the arithmetic was not carried into the prompt:\n%s", sys)
 	}

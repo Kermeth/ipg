@@ -357,6 +357,54 @@ export interface DraftInput {
 }
 
 /**
+ * Embodiment is a threat's body, either on its way to a review panel or on its way to a row.
+ * 
+ * ErrorCode is returned as DATA, following Proposals and ConnectionStatus: an unreachable model
+ * and a turn already running are states the Threats panel renders inline.
+ */
+export interface Embodiment {
+    /**
+     * CampaignID rides along so the review panel can send one object straight back to
+     * AcceptBody rather than reassembling it from three sources.
+     */
+    "campaignId": string;
+    "threatId": string;
+    "threatName": string;
+
+    /**
+     * Name is what the character would be called, which is the threat's name put through the
+     * name validators rather than copied. See adversaryName.
+     */
+    "name": string;
+    "persona": string;
+
+    /**
+     * Traits carry Why so the panel can show what produced each one, exactly as a reading does.
+     * Their SIGN is the whole feature and the panel says so: positives make it hard, negatives
+     * are the ways in.
+     */
+    "traits": TraitProposal[] | null;
+
+    /**
+     * Weakness is the slug of the trait that is the best way in. Always one of Traits, or empty
+     * when nothing usable came back.
+     */
+    "weakness": string;
+
+    /**
+     * How is what exploiting the weakness looks like, in the campaign's language.
+     */
+    "how": string;
+
+    /**
+     * CharacterID is set only by the paths that WROTE the body, so a caller can tell a proposal
+     * from a commitment without inspecting the store.
+     */
+    "characterId": string;
+    "errorCode": string;
+}
+
+/**
  * FactionProposal is one organisation, as the review panel renders it.
  */
 export interface FactionProposal {

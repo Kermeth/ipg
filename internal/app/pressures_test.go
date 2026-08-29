@@ -59,7 +59,7 @@ func TestOnlyThePeopleThisSceneKnowsAboutExertPressure(t *testing.T) {
 		{Role: store.RoleNPC, Speaker: "Torvin", Content: `"You are late."`},
 	}
 
-	got := s.pressures(ctx, "Kess", s.presentIn(ctx, c.ID, "", turns, MaxPressures))
+	got := s.pressures(ctx, c.ID, "Kess", s.presentIn(ctx, c.ID, "", turns, MaxPressures))
 
 	if !strings.Contains(got, "Torvin — wants get the forge back") {
 		t.Errorf("the character who spoke is absent:\n%s", got)
@@ -94,7 +94,7 @@ func TestPressureIsCappedByTheNumberOfPeopleInAScene(t *testing.T) {
 		mentioned = append(mentioned, name)
 	}
 
-	got := s.pressures(ctx, "Kess", s.presentIn(ctx, c.ID, "", []store.Turn{
+	got := s.pressures(ctx, c.ID, "Kess", s.presentIn(ctx, c.ID, "", []store.Turn{
 		{Role: store.RoleNarrator, Content: strings.Join(mentioned, ", ") + " are all here."},
 	}, MaxPressures))
 
@@ -126,7 +126,7 @@ func TestAFinishedGoalFallsBackToTheLongTermOne(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := s.pressures(ctx, "Kess", s.presentIn(ctx, c.ID, "", []store.Turn{
+	got := s.pressures(ctx, c.ID, "Kess", s.presentIn(ctx, c.ID, "", []store.Turn{
 		{Role: store.RoleNPC, Speaker: "Torvin", Content: `"It is done."`},
 	}, MaxPressures))
 

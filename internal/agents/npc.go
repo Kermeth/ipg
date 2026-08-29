@@ -94,12 +94,29 @@ func (n *NPC) systemPrompt(in NPCInput) string {
 		section("World", in.Canon),
 		section("Who you are", in.Digest),
 		addressing,
-		section("What just happened in front of you", happeningBlock(in.Happening, in.PlayerName)),
-		section("What you do this beat", beatBlock(in.Beat)),
 		section(wornHeading(in.Name), in.Gear),
 		transcriptRule("yours", true),
 		ProseFormatNPC(in.Name),
 		languageDirective(in.NarrativeLang),
+	)
+}
+
+// beatTrailer carries the two blocks that change every beat, and it rides on the player's line
+// beside personReminder.
+//
+// The Narrator's beatTrailer holds the argument; this is the same move in the agent that first
+// measured it. What just happened is the beat the Narrator wrote SECONDS ago, and it was sitting
+// in front of the whole scene transcript rather than after it — so the freshest thing in the
+// prompt arrived as the oldest, behind every line of the scene it belongs to.
+//
+// personReminder's own doc gave the reason Happening travelled in the system prompt: a trailing
+// assistant or system message is a shape the chat template is not built for. True, and it is not
+// a reason to keep it out of the USER message, which is where personReminder itself lives and
+// where the request still ends on a user turn.
+func (n *NPC) beatTrailer(in NPCInput) string {
+	return join(
+		section("What just happened in front of you", happeningBlock(in.Happening, in.PlayerName)),
+		section("What you do this beat", beatBlock(in.Beat)),
 	)
 }
 
@@ -139,14 +156,28 @@ func beatBlock(gloss string) string {
 	return gloss + "\nDo this in what you say and do, without naming it or explaining it."
 }
 
+// PromptMessages renders exactly what Speak would send, without sending it.
+//
+// Exported for measurement: nothing in this app has ever checked an assembled prompt against
+// the context window the server actually reports, and a budget nobody can measure is a guess
+// with a constant's name on it. Safe to export — Wails binds exported methods on registered
+// SERVICES, and this is an agent.
+func (n *NPC) PromptMessages(in NPCInput) []kobold.Message {
+	return n.messages(in)
+}
+
 func (n *NPC) messages(in NPCInput) []kobold.Message {
 	msgs := make([]kobold.Message, 0, len(in.History)+2)
 	msgs = append(msgs, kobold.Message{Role: kobold.RoleSystem, Content: n.systemPrompt(in)})
 	// Everyone in this scene except this character is named. Their own past lines stay
 	// bare, so the shape they are continuing is the shape they should write in.
 	msgs = append(msgs, transcriptMessages(in.History, "npc", in.Name)...)
+	// The beat's blocks land here for beatTrailer's reason, and personReminder stays LAST of
+	// all: it is the rule the transcript argues hardest against, so nothing may come between
+	// it and the point of generation.
 	msgs = append(msgs, kobold.Message{
-		Role: kobold.RoleUser, Content: in.PlayerInput + personReminder(in.Name),
+		Role:    kobold.RoleUser,
+		Content: join(in.PlayerInput, n.beatTrailer(in)) + personReminder(in.Name),
 	})
 	return msgs
 }
@@ -166,8 +197,13 @@ func (n *NPC) messages(in NPCInput) []kobold.Message {
 // same move as StayHandle and AllowedMoves, one layer up: remove the cheap alternative rather
 // than out-argue it. It rides on the player's own message because the request must end on a
 // user turn; the transcript is a strict alternation and a trailing assistant or system message
-// is a shape the chat template is not built for, which is the same reason Happening travels in
-// the system prompt.
+// is a shape the chat template is not built for.
+//
+// That last clause used to end "...which is the same reason Happening travels in the system
+// prompt", and it was doing two jobs it could not both do. Not being its own message is not the
+// same as not being after the transcript: this reminder is proof, since it is neither. Happening
+// and the beat now ride here too (NPC.beatTrailer). This one stays LAST of everything, because
+// it is the rule the transcript argues hardest against.
 //
 // Parenthesised and named as an instruction so it reads as stage direction rather than as
 // something the player said out loud. Empty without a name, which is the walk-on case, where

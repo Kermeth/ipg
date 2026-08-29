@@ -19,5 +19,21 @@
   "cowardly":       { "polarity": -1, "scope": "permanent", "label": "cowardly" },
   "superstitious":  { "polarity": -1, "scope": "permanent", "label": "superstitious" },
   "outsider":       { "polarity": -1, "scope": "permanent", "label": "outsider" },
-  "notorious":      { "polarity": -1, "scope": "permanent", "label": "notorious" }
+  "notorious":      { "polarity": -1, "scope": "permanent", "label": "notorious" },
+
+  "thick-hided":    { "polarity":  1, "scope": "permanent", "label": "thick-hided", "adversary": true },
+  "venomous":       { "polarity":  1, "scope": "permanent", "label": "venomous", "adversary": true },
+  "ancient":        { "polarity":  1, "scope": "permanent", "label": "ancient", "adversary": true },
+  "huge":           { "polarity":  1, "scope": "permanent", "label": "huge", "adversary": true },
+  "tireless":       { "polarity":  1, "scope": "permanent", "label": "tireless", "adversary": true },
+  "terrifying":     { "polarity":  1, "scope": "permanent", "label": "terrifying", "adversary": true },
+  "well-guarded":   { "polarity":  1, "scope": "permanent", "label": "well guarded", "adversary": true },
+  "cold-blooded":   { "polarity": -1, "scope": "permanent", "label": "cold-blooded", "adversary": true },
+  "light-blind":    { "polarity": -1, "scope": "permanent", "label": "light-blind", "adversary": true },
+  "unwieldy":       { "polarity": -1, "scope": "permanent", "label": "unwieldy", "adversary": true },
+  "bound-by-oath":  { "polarity": -1, "scope": "permanent", "label": "bound by an oath", "adversary": true },
+  "overconfident":  { "polarity": -1, "scope": "permanent", "label": "overconfident", "adversary": true },
+  "lair-bound":     { "polarity": -1, "scope": "permanent", "label": "lair-bound", "adversary": true },
+  "soft-bellied":   { "polarity": -1, "scope": "permanent", "label": "soft-bellied", "adversary": true },
+  "predictable":    { "polarity": -1, "scope": "permanent", "label": "predictable", "adversary": true }
 }

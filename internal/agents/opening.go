@@ -78,7 +78,32 @@ type OpeningInput struct {
 }
 
 // Arrival is a threat that has landed, as the opening beat needs it.
-type Arrival struct{ Name, Detail string }
+//
+// It began as two strings, and for as long as it was two strings a landed threat had no other
+// description ANYWHERE in the app — no character row, so no tags, so nothing for rules.Resolve
+// to invert. app/embody.go is what changed that, and the other three fields are what a body
+// looks like from here.
+//
+// Strengths and Weakness are BOTH sent and they are not used the same way, which is the whole
+// care in this struct. Strengths are what a person in the room would see and openingPaceRule
+// asks for them plainly. The weakness is sent under an instruction to show it and never name
+// it: a beat that introduces a monster by listing how to kill it is a GM narrating the answer,
+// and this prompt already proves it can keep that discipline — "a bleeding man favours the arm"
+// is the same rule, held for conditions, three paragraphs above.
+type Arrival struct {
+	Name, Detail string
+	// Persona is what the thing is, from characters.persona. Empty for a threat with no body:
+	// a flood and a deadline are threats and neither is in the cast.
+	Persona string
+	// Strengths are its positive permanent tags — what makes it formidable. Because a target's
+	// tags invert, each of these is also a -1 on every roll aimed at it.
+	Strengths []rules.Tag
+	// Weakness is its negative permanent tags, the ways in.
+	Weakness []rules.Tag
+}
+
+// HasBody reports whether this arrival is somebody rather than two strings.
+func (a Arrival) HasBody() bool { return strings.TrimSpace(a.Persona) != "" }
 
 // Presence is one character a new scene may open with, and the state they are in.
 //
@@ -188,11 +213,12 @@ func openingPaceRule(pace, playerName string, arrival Arrival) string {
 		if detail != "" && !strings.HasSuffix(detail, ".") {
 			detail += "."
 		}
-		return "The line above about not springing a disaster does not apply to this scene. " +
+		rule := "The line above about not springing a disaster does not apply to this scene. " +
 			name + " has ARRIVED. " + detail + " Open with it already here — here, not " +
 			"approaching, not a sign of it — in one or two concrete things a person could see " +
 			"or hear. Still do not resolve it, still do not roll, and still do not give " +
 			playerName + " a line, an action or a decision about it."
+		return rule + arrivalBody(arrival)
 	}
 	switch NormalizePace(pace) {
 	case PacePressing:
@@ -251,4 +277,59 @@ func (n *Narrator) openingPrompt(in OpeningInput) string {
 		ProseFormat,
 		languageDirective(in.NarrativeLang),
 	)
+}
+
+// arrivalBody adds what a threat with a body brings to its own entrance, and renders to nothing
+// for a threat without one — so a flood, a deadline and a fever open exactly as they always did.
+//
+// The three parts go in deliberately in this order, because the end of the prompt is where a
+// small model weights hardest and the last thing said here is the thing most easily got wrong.
+//
+// The persona is plain description and needs no rule around it. The strengths get the ban that
+// openingSystem already applies to conditions — show it, do not name it — because a beat that
+// says "it is thick-hided and huge" has written a stat block, and the slugs are English while
+// the beat is not.
+//
+// The WEAKNESS carries the strongest instruction in this function, and it is a prohibition
+// rather than a request. It is here at all because a good entrance foreshadows: the sluggishness
+// of a cold-blooded thing in a cold hall is exactly the kind of concrete detail this prompt
+// asks for everywhere else, and a player who notices it has found the way in by playing rather
+// than by reading a sheet. It is fenced because the failure is total and one-way — a beat that
+// says which blow will kill the thing has spent the discovery permanently, and no later turn
+// can put it back. The precedent that says this is keepable is three paragraphs up in
+// openingSystem: "a bleeding man favours the arm, a tired one is slow to rise" is this same
+// instruction, held for conditions, since M0.
+func arrivalBody(a Arrival) string {
+	if !a.HasBody() {
+		return ""
+	}
+	out := " What it is: " + strings.TrimSpace(a.Persona)
+	if !strings.HasSuffix(out, ".") {
+		out += "."
+	}
+	if list := slugList(a.Strengths); list != "" {
+		out += " What makes it hard to stop, to SHOW and never to name: " + list + "."
+	}
+	if list := slugList(a.Weakness); list != "" {
+		out += " It is also " + list + ". Let that show in ONE small physical detail and " +
+			"nothing more. Do NOT say it is a weakness, do not name it, and do not have " +
+			"anyone notice, mention or reason about it — that is for the player to find."
+	}
+	return out
+}
+
+// slugList renders tags as bare slugs for a prompt that must not print game terms.
+//
+// renderTags' signs are deliberately absent, unlike everywhere else in this package. The
+// referee is doing arithmetic and needs them; the Narrator is writing a paragraph, and a "(+1)"
+// in front of it is an invitation to put the number in the prose.
+func slugList(tags []rules.Tag) string {
+	if len(tags) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(tags))
+	for _, t := range tags {
+		parts = append(parts, t.Slug)
+	}
+	return strings.Join(parts, ", ")
 }

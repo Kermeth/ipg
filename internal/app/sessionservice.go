@@ -75,6 +75,12 @@ const (
 	// StageSummarising's reason: another generation the player is waiting through on a
 	// close that is already long, and an unexplained few seconds reads as a hang.
 	StageAdvancing = "advancing"
+	// StageEmbodying is a threat that just filled its clock being given a body: a description,
+	// what makes it formidable, and the way in. StageSummarising's and StageAdvancing's reason
+	// once more — another generation on a close that is already long — and it is the rarest of
+	// the three, since it fires only on the closes where something actually landed AND that
+	// something was not already somebody in the cast.
+	StageEmbodying = "embodying"
 	StageOpening   = "opening"
 )
 

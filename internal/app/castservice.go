@@ -89,9 +89,22 @@ func (s *CastService) View(ctx context.Context, campaignID string) (CastView, er
 		return CastView{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
+	// The three campaign-wide reads, made ONCE for the whole cast rather than once per member.
+	//
+	// member() did all three per NPC, and EffectiveTags is not one query but five — ActiveTags,
+	// then GrantedTags, which reads the owner's items, their states, and the campaign row for
+	// its language. On a one-connection pool that is a serialized chain per character, so a
+	// campaign with a large cast opened its own Cast tab in hundreds of round trips. This is the
+	// pattern AllEffectiveTags was written for and documents: everybody at once, or a loop turns
+	// one read into sixty.
+	shared, err := s.castReads(ctx, campaignID)
+	if err != nil {
+		return CastView{}, err
+	}
+
 	members := make([]CastMember, 0, len(npcs))
 	for _, npc := range npcs {
-		m, err := s.member(ctx, campaignID, pc.Name, c, npc)
+		m, err := s.member(ctx, campaignID, pc.Name, c, npc, shared)
 		if err != nil {
 			return CastView{}, err
 		}
@@ -102,23 +115,46 @@ func (s *CastService) View(ctx context.Context, campaignID string) (CastView, er
 	}, nil
 }
 
-func (s *CastService) member(ctx context.Context, campaignID, playerName string, c store.Campaign, npc store.Character) (CastMember, error) {
-	state, err := s.st.NPCState(ctx, npc.ID)
+// castReads is the part of a cast member that is the same query for everybody, made once.
+//
+// Written and effective tags are kept apart here exactly as member kept them apart: the sheet
+// renders what is WRITTEN, because a granted tag has no row to clear and a "clear this
+// condition" button beside one offers an action that cannot work, while the digest gets the
+// EFFECTIVE set because that is what npcInput hands a character when they speak.
+type castReads struct {
+	states    map[string]store.NPCState
+	written   map[string][]rules.Tag
+	effective map[string][]rules.Tag
+}
+
+func (s *CastService) castReads(ctx context.Context, campaignID string) (castReads, error) {
+	states, err := s.st.AllNPCStates(ctx, campaignID)
 	if err != nil {
-		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)
+		return castReads{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	// Two lists, deliberately. `tags` is what is WRITTEN on this NPC and is what the sheet
-	// renders, because a granted tag has no row to clear and a "clear this condition" button
-	// beside one offers an action that cannot work. The digest gets the EFFECTIVE set, gear
-	// included, because that is what npcInput hands them when they speak.
-	tags, err := s.st.ActiveTags(ctx, campaignID, npc.ID)
+	all, err := s.st.AllActiveTags(ctx, campaignID)
 	if err != nil {
-		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)
+		return castReads{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	effective, err := s.st.EffectiveTags(ctx, campaignID, npc.ID)
+	written := map[string][]rules.Tag{}
+	for _, t := range all {
+		written[t.OwnerID] = append(written[t.OwnerID], t)
+	}
+	effective, err := s.st.AllEffectiveTags(ctx, campaignID)
 	if err != nil {
-		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)
+		return castReads{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
+	return castReads{states: states, written: written, effective: effective}, nil
+}
+
+func (s *CastService) member(
+	ctx context.Context, campaignID, playerName string,
+	c store.Campaign, npc store.Character, shared castReads,
+) (CastMember, error) {
+	state := store.StateOf(shared.states, npc.ID)
+	tags := shared.written[npc.ID]
+	effective := shared.effective[npc.ID]
+
 	factions, err := s.st.FactionsOf(ctx, campaignID, npc.ID)
 	if err != nil {
 		return CastMember{}, apperr.Wrap(apperr.CodeStorage, err)

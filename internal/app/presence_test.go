@@ -122,3 +122,37 @@ func TestSendingSomebodyOutFreesTheirSlot(t *testing.T) {
 		t.Errorf("present = %v, want three people none of them Ana", got)
 	}
 }
+
+// buildInput scans the transcript ONCE at RailLimit and takes the pressure list as a prefix of
+// the result. That is only sound if a narrower scan really is a prefix of a wider one — which
+// it is, because presentAmong walks newest-first and stops when it has `limit` people, so the
+// limit does not change the ORDER anyone is found in, only where the walk gives up.
+//
+// Pinned here because the saving is one scan and the cost of being wrong is the Narrator's
+// pressure block quietly describing different people from the ones on the rail.
+func TestANarrowScanIsAPrefixOfAWiderOne(t *testing.T) {
+	cast := []store.Character{}
+	for _, name := range []string{"Bran", "Sera Vane", "Orwin", "Torvin", "Bram", "Kessler"} {
+		cast = append(cast, store.Character{ID: "chr_" + name, Name: name})
+	}
+	turns := []store.Turn{
+		{Role: store.RoleNarrator, Content: "Kessler counts coins behind the bar."},
+		{Role: store.RoleNarrator, Content: "Bram is asleep by the fire and Torvin is not."},
+		{Role: store.RoleNPC, Speaker: "Orwin", Content: `"Nobody asked you."`},
+		{Role: store.RoleNarrator, Content: "Sera Vane sets her cup down."},
+		{Role: store.RolePlayer, Content: "I look at Bran."},
+	}
+
+	wide := presentAmong(cast, turns, nil, RailLimit)
+	narrow := presentAmong(cast, turns, nil, MaxPressures)
+	if len(narrow) > len(wide) {
+		t.Fatalf("the narrow scan found more people (%d) than the wide one (%d)", len(narrow), len(wide))
+	}
+	for i, npc := range narrow {
+		if wide[i].ID != npc.ID {
+			t.Fatalf("at %d the narrow scan has %q and the wide one %q: the prefix does not hold, "+
+				"and buildInput's single scan is now giving the pressure block the wrong people",
+				i, npc.Name, wide[i].Name)
+		}
+	}
+}

@@ -191,10 +191,13 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 		return PlayView{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
+	// Cached, with a TTL — see SettingsService.healthTTL. This is read on every refresh the
+	// play screen does, which is after every turn, retry, edit, delete, travel, presence
+	// toggle and pace change, and Health is three HTTP round trips behind a 5s deadline. It
+	// used to be paid in full every time, after the last token, where a pause reads as the
+	// app still thinking.
 	status := ConnectionState{}
-	if client := s.settings.koboldClient(); client == nil {
-		status.ErrorCode = apperr.CodeInvalidEndpoint
-	} else if info, err := client.Health(ctx); err != nil {
+	if info, err := s.settings.serverInfo(ctx); err != nil {
 		status.ErrorCode = apperr.CodeOf(err)
 	} else {
 		status.Connected, status.Model = true, info.Model
@@ -317,17 +320,21 @@ func (s *SessionService) castOf(
 	if err != nil {
 		return out
 	}
+	// One read for the whole cast, not one per character. This loop ran a query per NPC on
+	// every View — after every turn, retry, edit, delete, travel, presence toggle and pace
+	// change — serialized behind SetMaxOpenConns(1). Best-effort like the tags above it: a
+	// failed read costs the rail its dispositions and must not cost the transcript.
+	states, _ := s.st.AllNPCStates(ctx, campaignID)
 	for _, npc := range npcs {
 		entry := entryFor(npc)
 		entry.Tags = byOwner[npc.ID]
 		entry.Present = here[npc.ID]
 		entry.SentOut = sentOut[npc.ID]
-		if state, err := s.st.NPCState(ctx, npc.ID); err == nil {
-			entry.Disposition = state.Disposition
-			entry.DispositionReason = state.DispositionReason
-			entry.ShortTermGoal = state.ShortTermGoal
-			entry.NextStep = state.NextStep
-		}
+		state := store.StateOf(states, npc.ID)
+		entry.Disposition = state.Disposition
+		entry.DispositionReason = state.DispositionReason
+		entry.ShortTermGoal = state.ShortTermGoal
+		entry.NextStep = state.NextStep
 		out = append(out, entry)
 	}
 	return out

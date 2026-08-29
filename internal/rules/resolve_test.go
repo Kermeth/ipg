@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -332,5 +333,95 @@ func TestAMendDoesNotInvertTheTargetsTags(t *testing.T) {
 	})
 	if attack.Outcome.Net != 2 {
 		t.Errorf("attack net = %+d, want +2 — a wounded target is still easier to hit", attack.Outcome.Net)
+	}
+}
+
+// An authored world rule can gate on the room, which for thirteen milestones it could not.
+//
+// A place's conditions reach the dice as synthesized riders, so their slugs never entered
+// `inPlay` and `any_tag: ["pitch-dark"]` matched nothing — silently, while RuleEditor.svelte
+// went on inviting authors to write exactly that.
+func TestAWorldRuleCanGateOnTheRoom(t *testing.T) {
+	dark := PlaceRiders([]Tag{{Slug: "pitch-dark", Label: "pitch dark", Polarity: -1}})
+
+	authored := WorldRule{
+		ID: "wr1", Active: true,
+		Rider: &Rider{
+			When:  Predicate{AnyTag: []string{"pitch-dark"}},
+			Apply: []Tag{{Slug: "lost", Label: "lost", Polarity: -1}},
+		},
+	}
+
+	req := Request{
+		Kind: KindOther, Seed: 7, Turn: 1,
+		Actor: Participant{ID: "c1"},
+		Rules: append(append([]WorldRule{}, dark...), authored),
+	}
+	res := Resolve(req)
+	if !slices.Contains(res.FiredRules, "wr1") {
+		t.Fatalf("the rule did not fire in a dark room: %v", res.FiredRules)
+	}
+
+	// And it does NOT fire in a room that is not dark, which is the half that says the slug is
+	// being read rather than the rule being unconditionally on.
+	lit := PlaceRiders([]Tag{{Slug: "well-lit", Label: "well lit", Polarity: 1}})
+	req.Rules = append(append([]WorldRule{}, lit...), authored)
+	if res := Resolve(req); slices.Contains(res.FiredRules, "wr1") {
+		t.Errorf("the rule fired in a lit room: %v", res.FiredRules)
+	}
+}
+
+// The room counts whether or not its OWN rider fires, and this is the case that separates
+// "a fact about the room" from "a modifier that happened to apply".
+//
+// `crowded` hinders some action kinds and helps others, so on a kind it has no opinion about
+// neither half of it fires — and the room is still crowded. A rule gating on it must see that.
+func TestTheRoomIsInPlayEvenWhenItsOwnRiderDoesNot(t *testing.T) {
+	var opinionated string
+	for _, slug := range PlaceConditionSlugs() {
+		c, _ := CanonicalPlaceCondition(slug)
+		if len(c.Hinders) > 0 || len(c.Helps) > 0 {
+			opinionated = slug
+			break
+		}
+	}
+	if opinionated == "" {
+		t.Skip("no place condition names action kinds, so there is nothing to test")
+	}
+	c, _ := CanonicalPlaceCondition(opinionated)
+
+	// An action kind the condition has no opinion about, so neither of its riders can fire.
+	var quiet string
+	for _, kind := range ActionKinds() {
+		if !slices.Contains(c.Hinders, kind) && !slices.Contains(c.Helps, kind) {
+			quiet = kind
+			break
+		}
+	}
+	if quiet == "" {
+		t.Skipf("%s names every action kind", opinionated)
+	}
+
+	riders := PlaceRiders([]Tag{{Slug: opinionated, Label: opinionated, Polarity: c.Polarity}})
+	authored := WorldRule{
+		ID: "wr1", Active: true,
+		Rider: &Rider{
+			When:  Predicate{AnyTag: []string{opinionated}},
+			Apply: []Tag{{Slug: "noticed", Label: "noticed", Polarity: -1}},
+		},
+	}
+	res := Resolve(Request{
+		Kind: quiet, Seed: 7, Turn: 1,
+		Actor: Participant{ID: "c1"},
+		Rules: append(append([]WorldRule{}, riders...), authored),
+	})
+	for _, id := range res.FiredRules {
+		if strings.HasPrefix(id, "place:") {
+			t.Fatalf("%s fired on kind %q, so this test proves nothing", id, quiet)
+		}
+	}
+	if !slices.Contains(res.FiredRules, "wr1") {
+		t.Errorf("a rule gating on %q did not fire in a room that is %s: %v",
+			opinionated, opinionated, res.FiredRules)
 	}
 }

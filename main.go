@@ -69,7 +69,7 @@ func main() {
 	// Threats are authored like canon and move in play like a fact, which is why they are
 	// not behind CanonService: that service's defining property is that what it owns never
 	// decays. No model and no queue, like objectives and items.
-	threats := app.NewThreatService(st)
+	threats := app.NewThreatService(st, settings, queues)
 	// The review: what the chronicler suggested, and what the player did about it. No model
 	// call of its own — it only ever turns an existing proposal into a row.
 	proposals := app.NewProposalService(st)

@@ -32,12 +32,46 @@ func TraitLabel(slug, lang string) string {
 
 // TraitSlugs lists every known trait, sorted.
 //
-// Handed to the reader agent as the vocabulary to reuse, exactly as CatalogSlugs is handed to
+// Handed to the ADVERSARY agent as the vocabulary to reuse, exactly as CatalogSlugs is handed to
 // the skill check — and kept out of CatalogSlugs so the referee is never offered one.
+//
+// Every trait, monsters' included, because a warlord is an adversary who is also `strong` and
+// `notorious`: the wide list is the one that has to contain both halves. The reader gets
+// PersonTraitSlugs instead. This is also the set the disjointness tests walk, since a slug that
+// collides with a condition is a collision whoever is offered it.
 func TraitSlugs() []string {
+	return traitSlugs(func(CanonicalTag) bool { return true })
+}
+
+// PersonTraitSlugs lists the traits an ordinary person can have: every trait NOT marked
+// adversary, sorted.
+//
+// The reader's vocabulary, and the narrower of the two on purpose. Widening the catalog for
+// monsters measurably degraded it: over three runs on the same smith's card, "two fingers short
+// on the left hand" produced `lame` once and **`unwieldy`** once — a slug meaning "cannot pivot
+// once committed", reached for because it was suddenly in the list. The reader only ever
+// proposes and the `why` travels beside the slug, so nothing wrong reached a sheet; it was still
+// a worse reading than the one before the catalog grew.
+//
+// It narrows a PROMPT and nothing else. NormalizeTrait is untouched, so a player who wants
+// `venomous` on their own character still types it and it still resolves through the catalog
+// with the catalog's polarity. The split decides what a model is offered, never what is legal.
+func PersonTraitSlugs() []string {
+	return traitSlugs(func(c CanonicalTag) bool { return !c.Adversary })
+}
+
+// AdversaryTraitSlugs lists the traits marked as a monster's, sorted. Reported by the tests
+// rather than handed to any prompt — the adversary agent gets the whole catalog.
+func AdversaryTraitSlugs() []string {
+	return traitSlugs(func(c CanonicalTag) bool { return c.Adversary })
+}
+
+func traitSlugs(keep func(CanonicalTag) bool) []string {
 	out := make([]string, 0, len(traitCatalog))
-	for slug := range traitCatalog {
-		out = append(out, slug)
+	for slug, c := range traitCatalog {
+		if keep(c) {
+			out = append(out, slug)
+		}
 	}
 	sort.Strings(out)
 	return out

@@ -609,5 +609,18 @@
   "proposalKind.threat": "Amenaza",
   "roll.from.room": "el lugar",
   "proposals.description": "Cómo es estar allí",
-  "proposals.dropCondition": "Quitar esta condición"
+  "proposals.dropCondition": "Quitar esta condición",
+  "threat.embody": "Darle cuerpo",
+  "threat.embodying": "Averiguando qué es…",
+  "threat.body.title": "Qué es {name}",
+  "threat.body.hint": "Una amenaza con cuerpo es un personaje al que llegan los dados. Lo que la hace temible cuenta en tu contra cada vez que intentas algo; aquello en lo que flojea cuenta a tu favor. Dale al menos una vía de entrada: nada más en el juego lo hará.",
+  "threat.body.name": "Se llama",
+  "threat.body.persona": "Qué es",
+  "threat.body.strengths": "Lo que la hace difícil de detener",
+  "threat.body.waysIn": "Vías de entrada",
+  "threat.body.how": "Lo que costaría",
+  "threat.body.noWayIn": "Sin ninguna vía marcada, nada de lo que se intente será más fácil. Puedes tenerlo así; rara vez es lo que quieres.",
+  "threat.body.accept": "Hacerlo real",
+  "threat.body.discard": "Descartar",
+  "play.stage.embodying": "Averiguando qué ha llegado…"
 }

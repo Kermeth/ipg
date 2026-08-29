@@ -41,12 +41,18 @@ import (
 // horizon — and a scene is not summarised until it ENDS, so what fell off the end was not
 // summarised, it was gone. 40 rows covers a whole scene of that length with room over.
 //
-// The cost is bounded by the worst case rather than the mean: 40 p90 turns is ~3700 tokens, so
-// a fat Narrator prompt lands near 6800 all in. That fits **8192** with room to spare, which is
-// the real safety argument — this is a compile-time constant and the server it meets may not
-// be the one it was measured against. See the note in CLAUDE.md's Known and unfixed: nothing
-// here reads Info.MaxContext, and until something does, this number has to be safe on the
-// smallest context anyone plausibly runs rather than merely on the measured one.
+// The cost is bounded by the worst case rather than the mean, and it is now MEASURED rather
+// than estimated. TestLivePromptBudget assembles this prompt with every block at its budget and
+// 40 rows at the p90, counts it with the loaded model's own tokeniser, and reports it against
+// what the server says it can hold: **4433 tokens plus the 320-token reply cap, against 12288 —
+// 39% of the window, with 7535 to spare.** The NPC's is 4535 all in. The old arithmetic here
+// guessed 6800 and guessed high, because it was adding up numbers the estimator had already
+// inflated by a quarter.
+//
+// So the window is not the constraint and has never been close to it, which is the thing nobody
+// could say before. This stays a compile-time constant and the server it meets may not be the
+// one it was measured against, so the test is the guard: it fails when the sum stops fitting,
+// whatever grew.
 //
 // A second effect, deliberate: presentAmong scans this same slice, so "who is in the room" now
 // means whoever this SCENE has been about rather than whoever the last 12 rows held — which is
@@ -82,6 +88,22 @@ type turnContext struct {
 	// pressure block must not be able to disagree about who is in the room, and re-reading
 	// mid-turn is how they would.
 	Absent map[string]bool
+	// Cast is every NPC in the campaign, read ONCE for the turn.
+	//
+	// store.NPCs was read five and six times inside a single Submit — here, again in the turn
+	// loop for the router's list, again in resolveCheck, again in walkOn, and again per voiced
+	// line. Cheap queries, but they are also five chances for the router, the referee and the
+	// rail to be looking at casts read at different instants, which is the disagreement this
+	// whole struct exists to prevent.
+	Cast []store.Character
+	// Rail is who is present at RailLimit width: what the router may route into, what the
+	// referee may aim at, and what the rail shows. Present above is the same scan at
+	// MaxPressures, which is a prompt budget for what four people WANT; this one decides what
+	// may be acted upon at all and must never be narrower than the faces the player can click.
+	//
+	// Carried because the turn loop and resolveCheck computed it separately and identically,
+	// off two separate reads of the cast.
+	Rail []store.Character
 	// Turns is this scene's recent transcript as rows, the same read the history and the
 	// present list are built from.
 	//
@@ -153,7 +175,17 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 	// again on its own; passing the set it already has keeps the router, the referee and the
 	// pressure block looking at the same room.
 	absent, _ := s.st.AbsentIn(ctx, scene.ID)
-	present := presentAmong(npcsOf(ctx, s.st, campaignID), history, absent, MaxPressures)
+	cast := npcsOf(ctx, s.st, campaignID)
+	// Scanned ONCE at the wider limit, and the narrower list is its prefix. presentAmong walks
+	// the transcript newest-first and stops when it has `limit` people, so the first
+	// MaxPressures of a RailLimit scan are exactly what a MaxPressures scan would have
+	// returned — the same people in the same order. Two scans could only ever differ by being
+	// run against different inputs, which is the failure this struct exists to prevent.
+	rail := presentAmong(cast, history, absent, RailLimit)
+	present := rail
+	if len(present) > MaxPressures {
+		present = present[:MaxPressures]
+	}
 
 	// Where this is happening. Best-effort, like every other enrichment on this path: a
 	// storage hiccup costs the Narrator its sense of place for one turn and must not cost the
@@ -177,7 +209,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 			CardBlock:     card,
 			LongTermGoal:  goal,
 			Tags:          tags,
-			Pressures:     s.pressures(ctx, pc.Name, present),
+			Pressures:     s.pressures(ctx, campaignID, pc.Name, present),
 			Place:         placeBlock,
 			Gear:          s.gearBlock(ctx, campaignID, pc),
 			Objectives:    s.objectives(ctx, campaignID, pc),
@@ -185,7 +217,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 			PlayerInput:   input,
 		},
 		Scene: scene, Campaign: c, PC: pc, Present: present, Absent: absent,
-		Place: place, Turns: history,
+		Place: place, Turns: history, Cast: cast, Rail: rail,
 	}, nil
 }
 
@@ -198,14 +230,18 @@ const MaxPressures = 4
 
 // pressures renders what the other people in this scene want.
 func (s *SessionService) pressures(
-	ctx context.Context, playerName string, present []store.Character,
+	ctx context.Context, campaignID, playerName string, present []store.Character,
 ) string {
+	// One read for everyone in the room. Bounded at MaxPressures (4) so this was never the
+	// expensive N+1 castOf was, but the two build the same thing from the same rows and a
+	// second query shape here is how the rail and the prompt start disagreeing.
+	states, err := s.st.AllNPCStates(ctx, campaignID)
+	if err != nil {
+		return ""
+	}
 	ps := make([]memory.Pressure, 0, len(present))
 	for _, npc := range present {
-		state, err := s.st.NPCState(ctx, npc.ID)
-		if err != nil {
-			continue
-		}
+		state := store.StateOf(states, npc.ID)
 		p := memory.Pressure{
 			Name:        npc.Name,
 			Wants:       state.ShortTermGoal,

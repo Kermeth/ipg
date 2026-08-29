@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -47,7 +48,33 @@ type SettingsService struct {
 
 	mu     sync.RWMutex
 	client *kobold.Client
+
+	// The last Health answer, and which client gave it. Health is THREE sequential HTTP
+	// round trips (kobold.Client.Health) behind a 5s deadline, and PlayView.View called it
+	// uncached — so every turn, retry, edit, delete, travel, presence toggle and pace change
+	// paid for it, on the tail of the request, after the last token, which is exactly where
+	// the player reads a pause as the app still working. With an endpoint that is wrong
+	// rather than merely quiet it was worse than three round trips: it was up to five seconds
+	// of timeout on the end of every one of those actions.
+	//
+	// Keyed on the client pointer as well as the clock so a SetEndpoint cannot be answered
+	// from the previous server's cache, which is the one staleness a user would actually be
+	// looking at when it mattered.
+	info     kobold.Info
+	infoErr  error
+	infoAt   time.Time
+	infoFrom *kobold.Client
 }
+
+// healthTTL is how long a Health answer stands before it is asked again.
+//
+// Sized against a turn rather than against a clock: a turn is ~10s, so this is a handful of
+// them, and the cost of being wrong is small in both directions. A server that has died reports
+// connected for up to a minute — but the player learns it died from their own turn failing,
+// which is immediate and specific, not from a status pill going grey. A server that has come
+// back reports unreachable for up to a minute, and the settings screen's own button is a forced
+// refresh for exactly that.
+const healthTTL = 60 * time.Second
 
 // NewSettingsService builds the service over an open store.
 func NewSettingsService(st *store.Store) *SettingsService {
@@ -77,6 +104,40 @@ func (s *SettingsService) koboldClient() *kobold.Client {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.client
+}
+
+// serverInfo answers what the server is serving, from cache when it is fresh.
+//
+// The read path for anything that wants the model name, the context window or simply whether
+// KoboldCpp is up, on a schedule it does not control — PlayView.View above all. Callers that
+// need the truth right now (SetEndpoint, CheckConnection) call probe directly, which refreshes
+// this on the way past.
+func (s *SettingsService) serverInfo(ctx context.Context) (kobold.Info, error) {
+	c := s.koboldClient()
+	if c == nil {
+		return kobold.Info{}, apperr.New(apperr.CodeInvalidEndpoint, "no endpoint configured")
+	}
+
+	s.mu.RLock()
+	fresh := s.infoFrom == c && time.Since(s.infoAt) < healthTTL
+	info, infoErr := s.info, s.infoErr
+	s.mu.RUnlock()
+	if fresh {
+		return info, infoErr
+	}
+
+	info, infoErr = c.Health(ctx)
+	s.rememberHealth(c, info, infoErr)
+	return info, infoErr
+}
+
+// rememberHealth stores an answer, successful or not. A failure is cached like a success on
+// purpose: a wrong endpoint is the case where the uncached probe hurt most, since every call
+// spent the full 5s deadline before reporting what the last one already knew.
+func (s *SettingsService) rememberHealth(c *kobold.Client, info kobold.Info, err error) {
+	s.mu.Lock()
+	s.info, s.infoErr, s.infoAt, s.infoFrom = info, err, time.Now(), c
+	s.mu.Unlock()
 }
 
 // GetSettings returns the persisted configuration.
@@ -133,8 +194,11 @@ func (s *SettingsService) CheckConnection(ctx context.Context) (ConnectionStatus
 	return s.probe(ctx, c), nil
 }
 
+// probe asks the server directly and refreshes the cache with what it says. This is the
+// forced-refresh path: the settings screen's button, and saving a new endpoint.
 func (s *SettingsService) probe(ctx context.Context, c *kobold.Client) ConnectionStatus {
 	info, err := c.Health(ctx)
+	s.rememberHealth(c, info, err)
 	if err != nil {
 		return ConnectionStatus{Endpoint: c.Endpoint(), ErrorCode: apperr.CodeOf(err)}
 	}

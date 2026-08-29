@@ -79,13 +79,21 @@ type ThreatInput struct {
 // table with the same status vocabulary, a clamped ladder, an audit log, and CRUD plus Wind and
 // Close and Reopen. A threat is an objective the world holds.
 //
-// No model and no queue, exactly like ObjectiveService and ItemService.
+// It DOES hold a model and a queue, which is the one place it parts from ObjectiveService, and
+// Embody is why: giving a threat a body is a generation, and every generation in this app goes
+// through the per-campaign queue so it cannot overlap a turn. The alternative was putting the
+// button on SessionService, where it would sit beside the turn loop having nothing to do with
+// it — a threat's body belongs to the service that owns threats.
 type ThreatService struct {
-	st *store.Store
+	st       *store.Store
+	settings *SettingsService
+	queues   *modelQueues
 }
 
 // NewThreatService builds the service.
-func NewThreatService(st *store.Store) *ThreatService { return &ThreatService{st: st} }
+func NewThreatService(st *store.Store, settings *SettingsService, queues *modelQueues) *ThreatService {
+	return &ThreatService{st: st, settings: settings, queues: queues}
+}
 
 // View loads the threats panel.
 func (s *ThreatService) View(ctx context.Context, campaignID string) (ThreatView, error) {

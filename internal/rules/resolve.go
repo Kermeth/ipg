@@ -163,9 +163,41 @@ func Resolve(req Request) Result {
 		})
 	}
 
-	// Riders are evaluated against the participants' applied tags only, never against
-	// modifiers other riders added. Without that rule, riders could cascade and the result
-	// would depend on evaluation order.
+	// The ROOM is in play too, and for thirteen milestones it was not.
+	//
+	// A place's conditions reach the dice as synthesized riders (PlaceRiders), so their slugs
+	// never entered inPlay and `any_tag: ["pitch-dark"]` on an authored world rule matched
+	// nothing — silently, while the rule editor went on inviting people to write exactly that.
+	//
+	// THIS IS NOT RIDERS KEYING OFF RIDERS, which the engine forbids so a result cannot depend
+	// on evaluation order. A room's conditions are an INPUT: they are rows read from the
+	// database before Resolve was called, exactly like the actor's tags, and nothing any rider
+	// does can change them mid-resolution. They are collected in a pass of their own, BEFORE
+	// any predicate is evaluated, so every rule sees the same room whatever order they are in.
+	//
+	// Read off the rider ids rather than from a new Request field, which is the argument
+	// SourceRoom already makes ten lines down: PlaceRiderID prefixes them for exactly this, and
+	// a second field carrying the same conditions is a thing that can disagree with the first.
+	// PlaceHelpRiderID shares the prefix and applies the same slug, so the two halves of a
+	// condition that hinders some kinds and helps others collapse to one entry here.
+	//
+	// Every condition counts, whether or not its own rider goes on to fire. A room is dark
+	// while you are talking in it, even though darkness does not make talking harder — so
+	// `pitch-dark` is a fact a rule may gate on, not a modifier that happened to apply.
+	for _, rule := range req.Rules {
+		if !rule.Active || rule.Rider == nil || !strings.HasPrefix(rule.ID, placeRiderPrefix) {
+			continue
+		}
+		for _, t := range rule.Rider.Apply {
+			if slug := NormalizeSlug(t.Slug); slug != "" {
+				inPlay[slug] = true
+			}
+		}
+	}
+
+	// Riders are evaluated against the participants' applied tags and the room's conditions,
+	// never against modifiers other riders added. Without that rule, riders could cascade and
+	// the result would depend on evaluation order.
 	var fired []WorldRule
 	for _, rule := range req.Rules {
 		if !rule.Active || rule.Rider == nil {

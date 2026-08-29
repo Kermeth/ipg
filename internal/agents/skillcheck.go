@@ -75,7 +75,17 @@ type SkillCheckInput struct {
 	// owners: a prompt inviting an answer that Resolve then rejects teaches the model to waste
 	// tokens.
 	ItemVocabulary []string
-	PlayerInput    string
+
+	// Removable is every slug a `remove` op could actually clear: the WRITTEN tags of the
+	// actor, everyone present, the room and the things carried.
+	//
+	// A granted tag has no row in `tags`, so store.ApplyEffects' remove matches nothing, never
+	// reaches `landed`, and the aftermath says nothing — a silent no-op. These are enumerated
+	// into the grammar for this one call, so a removal that could not land is unemittable. An
+	// empty list drops the `remove` arm outright, which is the honest reading of a turn where
+	// nothing written is in play.
+	Removable   []string
+	PlayerInput string
 }
 
 // MaxItemHandles caps how many things are offered to the referee at once.
@@ -245,7 +255,9 @@ Consequence rules:
   anything is ever healed, cured, calmed, freed or repaired: without one the condition stays
   on that character for the rest of the campaign. If the attempt is meant to fix something,
   the success bands remove it by its exact slug.
-- Only remove a condition somebody actually has. Removing one they do not have does nothing.
+- Only remove a condition listed under "Conditions that can be taken away". Anything else is
+  either not there or not the kind of thing a roll can lift, and removing it does nothing. To
+  ruin a thing somebody is wearing or carrying, add a state to the ITEM instead.
 - On a "mend", the one being helped is the TARGET and the one attempting it is the "actor". A
   failed mend leaves the target no better, or worse; it does not injure the person doing the
   mending. Do not give the actor the condition they were trying to remove.
@@ -291,16 +303,17 @@ func (s *SkillCheck) Plan(ctx context.Context, in SkillCheckInput) (CheckPlan, e
 		{Role: kobold.RoleUser, Content: in.PlayerInput},
 	}
 
-	// The owner rule carries this turn's item handles, so a thing nobody is carrying is
-	// unemittable rather than merely unlikely. Nothing carried means the grammar the package
-	// var already holds, unchanged from every milestone before this one.
+	// The owner rule carries this turn's item handles and the remove arm carries this turn's
+	// written slugs, so a thing nobody is carrying and a condition nobody has are both
+	// unemittable rather than merely unlikely. With neither, the grammar is the package var,
+	// unchanged from every milestone before items existed.
 	grammar := SkillCheckGrammar
-	if len(in.Items) > 0 {
+	if len(in.Items) > 0 || len(in.Removable) > 0 {
 		handles := make([]string, 0, len(in.Items))
 		for i := range in.Items {
 			handles = append(handles, handleForItem(i))
 		}
-		grammar = buildSkillCheckGrammar(handles)
+		grammar = buildSkillCheckGrammar(handles, in.Removable)
 	}
 
 	var lastErr error
@@ -569,6 +582,12 @@ func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
 		// kind of owner rather than as more slugs for a person. Each is absent entirely when
 		// there is nothing it could apply to — no room named, nothing carried.
 		section("Known tag slugs", strings.Join(in.Vocabulary, ", ")),
+		// What a removal may name, and it is a SHORTER list than the one above on purpose: a
+		// condition somebody was granted by what they are wearing has no row to clear, so
+		// removing it is a no-op that reads on screen as nothing happening. The grammar makes
+		// naming anything else unemittable; this says so in words, because a model that cannot
+		// emit a thing it is reaching for produces worse answers than one that was not reaching.
+		section("Conditions that can be taken away", strings.Join(in.Removable, ", ")),
 		section("What a roll may make true of the room", strings.Join(in.PlaceVocabulary, ", ")),
 		section("What may happen to a thing", strings.Join(in.ItemVocabulary, ", ")),
 		section("Kinds of attempt", strings.Join(rules.ActionKinds(), ", ")),

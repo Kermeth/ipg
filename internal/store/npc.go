@@ -138,6 +138,54 @@ func (s *Store) NPCState(ctx context.Context, entityID string) (NPCState, error)
 	return st, nil
 }
 
+// AllNPCStates loads every character's state for a campaign, keyed by entity.
+//
+// ONE query for the whole cast rather than one per character, which is AllEffectiveTags'
+// pattern and AllEffectiveTags' reason: the two callers that want this want everyone at once —
+// the play screen's rail, on every refresh, and the pressure block — and a per-owner loop turns
+// one read into sixty on a pool that is deliberately one connection wide.
+//
+// A character with no row is ABSENT from the map rather than present as a default, so the
+// caller decides. NPCState answers a neutral default for a missing row because its caller asked
+// about one specific person; here a missing key is the honest shape, and StateOf is the helper
+// that applies the same default over it.
+//
+// Joined onto characters because npc_state is keyed by entity alone and carries no campaign of
+// its own — the same reason AllEffectiveTags cannot simply filter.
+func (s *Store) AllNPCStates(ctx context.Context, campaignID string) (map[string]NPCState, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT n.entity_id, n.long_term_goal, n.short_term_goal, n.goal_status, n.next_step,
+		        n.disposition, n.disposition_reason
+		 FROM npc_state n
+		 JOIN characters c ON c.id = n.entity_id
+		 WHERE c.campaign_id = ?`, campaignID)
+	if err != nil {
+		return nil, fmt.Errorf("loading npc states: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string]NPCState{}
+	for rows.Next() {
+		var st NPCState
+		if err := rows.Scan(&st.EntityID, &st.LongTermGoal, &st.ShortTermGoal, &st.GoalStatus,
+			&st.NextStep, &st.Disposition, &st.DispositionReason); err != nil {
+			return nil, fmt.Errorf("scanning npc state: %w", err)
+		}
+		out[st.EntityID] = st
+	}
+	return out, rows.Err()
+}
+
+// StateOf reads one entity out of an AllNPCStates map, applying NPCState's own default for a
+// character nobody has decided anything about yet. One definition of that default, so a batched
+// read and a single read cannot drift apart on what "no row" means.
+func StateOf(states map[string]NPCState, entityID string) NPCState {
+	if st, ok := states[entityID]; ok {
+		return st
+	}
+	return NPCState{EntityID: entityID, GoalStatus: GoalActive}
+}
+
 // SetNPCState saves goals and disposition, clamping the disposition.
 //
 // Clamped rather than rejected because the chronicler will move it unattended from M7: a

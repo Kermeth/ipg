@@ -74,8 +74,12 @@ func presentAmong(
 				add(npc)
 			}
 		}
+		// Prepared ONCE per turn and asked once per character. agents.Mentions lowercases the
+		// passage and converts it to runes on every call, and this loop asks it |cast| times
+		// about the same text — and runs twice a turn, for the rail and for the prompt.
+		hay := agents.NewHaystack(t.Content)
 		for _, npc := range npcs {
-			if agents.Mentions(t.Content, npc.Name) {
+			if hay.Mentions(npc.Name) {
 				add(npc)
 			}
 		}

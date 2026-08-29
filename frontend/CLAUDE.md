@@ -1,0 +1,37 @@
+# frontend
+
+Svelte 5 + TypeScript + Vite, with no libraries and no router. `npm run check` type-checks and
+`npm run test` runs the prose parser's tests under node's own runner.
+
+`frontend/bindings/` is generated from the Go services — never hand-edit it; the root
+`CLAUDE.md` has the regeneration rules and the one generated file that is not deterministic.
+
+## Load-bearing constraints
+
+- **Palette colours are hex-only, and that is a boundary not a preference.** The three values
+  are written into CSS custom properties on the document element, so a string that is not a
+  colour is markup handed to the browser. `internal/theme` accepts `#rgb`/`#rrggbb` and
+  nothing else — not named colours, not `rgb()`, not `var()` — and `ThemeService` validates
+  again on the way *out* of storage, because a palette written before a rule existed must not
+  reach `style.setProperty`. Built-ins cannot be edited or deleted, only duplicated: a palette
+  named Ink that is not Ink would make every description of the app's own defaults wrong.
+
+## Architecture
+
+**The frontend has no libraries and no router.** Svelte 5 runes only: `App.svelte` switches on
+a `view` string and a `campaignTab` string, and three module-level runes — the palette in
+`lib/theme.svelte.ts`, the cache in `lib/portraits.svelte.ts` and the locale inside
+`lib/i18n/index.svelte.ts` — are the whole of the app's shared state. `.svelte.ts` is what makes
+a rune legal outside a component — renaming one to `.ts` breaks it silently at build time.
+
+The play screen is four components, not one: `Play.svelte` owns the campaign's state and the
+events, `Turn.svelte` draws one entry in the transcript, `Roll.svelte` takes a roll apart and
+`StateRail.svelte` shows the engine beside the prose. `Turn.svelte` takes flat props rather
+than a `store.Turn`, because the line currently streaming is not a `Turn` yet — it has a role,
+a speaker and text — and a second copy of that markup for the live case is how the two drift.
+
+**Every visible string goes through `t()`**, and the catalogs are `frontend/src/lib/i18n/*.json`.
+`internal/i18n/catalog_test.go` enforces three things across *every* file in that directory:
+identical key sets to `en.json`, an `err.<CODE>` entry for each `apperr` code, and no empty
+values. Adding a UI string therefore means adding it to `en.json` **and** `es.json`, and adding
+a language means one JSON file plus a line in `LOCALES`.

@@ -82,7 +82,16 @@ func (s *CanonService) View(ctx context.Context, campaignID string) (CanonView, 
 		return CanonView{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
-	block, err := canon.Build(entriesFor(worldRules, factions), CanonBudget, s.counter(ctx))
+	// canon.Estimate, NOT the model's own tokeniser, and the reversal is the point. This block
+	// is a PREVIEW of what play will send, and play sends what canon.Build produces under
+	// canon.Estimate (prompts.go, sceneclose.go, worldtick.go all pass it explicitly, because
+	// a round trip per entry inside a turn is not a cost worth paying for an accounting
+	// nicety). Counting here with the real tokeniser made the preview more accurate about
+	// tokens and WRONG about the only question it is asked: whether this canon will fit.
+	// Estimate errs high at ~3.5 chars a token against a real ~4, so the preview said eight
+	// rules fit and the turn quietly sent six, with the omitted count on screen saying nothing
+	// was dropped. Same counter both sides; the preview is now exact by construction.
+	block, err := canon.Build(entriesFor(worldRules, factions), CanonBudget, canon.Estimate)
 	if err != nil {
 		return CanonView{}, apperr.Wrap(apperr.CodeInternal, err)
 	}
@@ -112,23 +121,6 @@ func (s *CanonService) DismissContradiction(ctx context.Context, campaignID, id 
 		return CanonView{}, codedStorageErr(err)
 	}
 	return s.View(ctx, campaignID)
-}
-
-// counter measures tokens with the loaded model when KoboldCpp is reachable, falling back
-// to an estimate. The estimate errs high, so falling back never lets canon overrun the real
-// budget unnoticed.
-func (s *CanonService) counter(ctx context.Context) canon.Counter {
-	client := s.settings.koboldClient()
-	if client == nil {
-		return canon.Estimate
-	}
-	return func(text string) (int, error) {
-		n, err := client.TokenCount(ctx, text)
-		if err != nil {
-			return canon.Estimate(text)
-		}
-		return n, nil
-	}
 }
 
 // entriesFor flattens active rules and every faction's tenets into one weighted list.

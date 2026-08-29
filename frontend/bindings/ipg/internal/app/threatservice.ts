@@ -15,7 +15,11 @@
  * table with the same status vocabulary, a clamped ladder, an audit log, and CRUD plus Wind and
  * Close and Reopen. A threat is an objective the world holds.
  * 
- * No model and no queue, exactly like ObjectiveService and ItemService.
+ * It DOES hold a model and a queue, which is the one place it parts from ObjectiveService, and
+ * Embody is why: giving a threat a body is a generation, and every generation in this app goes
+ * through the per-campaign queue so it cannot overlap a turn. The alternative was putting the
+ * button on SessionService, where it would sit beside the turn loop having nothing to do with
+ * it — a threat's body belongs to the service that owns threats.
  * @module
  */
 
@@ -32,6 +36,18 @@ import * as store$0 from "../store/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AcceptBody writes what the player ticked.
+ * 
+ * No model and no queue: everything here is already decided, and the generation that decided it
+ * was paid for by Embody. The name and every trait are revalidated because the review lets the
+ * player edit them, and an editable review whose edits skip validation is a validator with a
+ * hole in it — Accept's rule, verbatim.
+ */
+export function AcceptBody($in: $models.Embodiment): $CancellablePromise<store$0.Character> {
+    return $Call.ByID(3834887968, $in);
+}
+
+/**
  * Close settles a threat: blocked, averted, or landed by hand.
  */
 export function Close(campaignID: string, threatID: string, status: string): $CancellablePromise<void> {
@@ -44,6 +60,22 @@ export function Close(campaignID: string, threatID: string, status: string): $Ca
  */
 export function Drop(campaignID: string, threatID: string): $CancellablePromise<void> {
     return $Call.ByID(4096188745, campaignID, threatID);
+}
+
+/**
+ * Embody proposes a body for a threat and writes nothing.
+ * 
+ * The reviewed half of the feature. ThreatService's method rather than SessionService's for the
+ * reason the type's own comment gives, and it holds the queue slot for exactly one generation,
+ * so a body cannot be composed while a turn is running — that comes back as ErrorCode
+ * ERR_BUSY, as data, not as an exception.
+ * 
+ * A threat that already HAS a body is refused rather than given a second one. entity_id is one
+ * column, so the second write would silently orphan the first character: a Serpent Lord left in
+ * the cast, permanent, carrying five traits, belonging to nothing.
+ */
+export function Embody(campaignID: string, threatID: string): $CancellablePromise<$models.Embodiment> {
+    return $Call.ByID(297309846, campaignID, threatID);
 }
 
 /**

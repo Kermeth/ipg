@@ -378,11 +378,15 @@ func spokenWithin(turns []store.Turn, n int) (map[string]bool, int) {
 // "Sera Vane" in the roster and never in the dialogue, because nobody in a scene calls her that.
 // Any substantial part of a name stands in for it — see MinNameWord.
 func namedIn(line string, present []store.Character, spoke map[string]bool) string {
+	// One preparation of the line, asked once per candidate. MentionsPerson tries the whole
+	// name and then every part of it, so the passage would otherwise be converted several
+	// times over for each character in the room.
+	hay := agents.NewHaystack(line)
 	for _, npc := range present {
 		if spoke[strings.ToLower(npc.Name)] {
 			continue
 		}
-		if agents.MentionsPerson(line, npc.Name) {
+		if hay.MentionsPerson(npc.Name) {
 			return npc.Name
 		}
 	}

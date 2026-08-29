@@ -48,6 +48,7 @@ export type {
     ConnectionStatus,
     Draft,
     DraftInput,
+    Embodiment,
     FactionProposal,
     FieldProposal,
     GrantOption,

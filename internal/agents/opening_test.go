@@ -185,3 +185,89 @@ func TestAPressingOpeningNamesTheRuleItOverrides(t *testing.T) {
 		t.Error("the calm arm quotes an override it does not make")
 	}
 }
+
+// A threat with no body opens exactly as every threat opened before app/embody.go existed: a
+// name and a line of prose. The negative assertion is the point — a flood and a deadline are
+// threats and neither is in the cast, so nothing may be added for them.
+func TestABodilessArrivalOpensAsItAlwaysDid(t *testing.T) {
+	arrival := Arrival{Name: "The Rising Flood", Detail: "The lower levels are gone."}
+	if arrival.HasBody() {
+		t.Fatal("an arrival with no persona reported a body")
+	}
+	if got := arrivalBody(arrival); got != "" {
+		t.Errorf("arrivalBody added %q to a threat that is not a person", got)
+	}
+	rule := openingPaceRule(PaceEven, "Kyros", arrival)
+	if !strings.Contains(rule, "The Rising Flood") || !strings.Contains(rule, "lower levels") {
+		t.Errorf("the standing arrival clause changed: %q", rule)
+	}
+}
+
+// What an arriving BODY adds to the opening, and — the half that matters — what it fences.
+//
+// The strengths go in plainly, because they are what a person in the room would see. The
+// weakness goes in under a prohibition, because a beat that introduces a monster by saying
+// which blow will kill it has spent the discovery permanently and no later turn can put it
+// back. Both are named as slugs and both carry openingSystem's standing ban on game terms.
+func TestAnArrivingBodyShowsItsStrengthsAndFencesItsWeakness(t *testing.T) {
+	arrival := Arrival{
+		Name:    "Serpent Lord",
+		Detail:  "It takes the delta villages one by one.",
+		Persona: "A coiled thing the length of a barge, scales black with river silt",
+		Strengths: []rules.Tag{
+			{Slug: "huge", Polarity: 1},
+			{Slug: "thick-hided", Polarity: 1},
+		},
+		Weakness: []rules.Tag{{Slug: "cold-blooded", Polarity: -1}},
+	}
+	if !arrival.HasBody() {
+		t.Fatal("a persona did not read as a body")
+	}
+	rule := openingPaceRule(PacePressing, "Kyros", arrival)
+
+	for _, want := range []string{
+		"Serpent Lord", "delta villages", "A coiled thing", "huge", "thick-hided",
+		"cold-blooded",
+	} {
+		if !strings.Contains(rule, want) {
+			t.Errorf("the opening prompt is missing %q", want)
+		}
+	}
+	// The strengths are shown, never named.
+	if !strings.Contains(rule, "SHOW and never to name") {
+		t.Error("the strengths reached the prompt with no ban on naming them")
+	}
+	// And the weakness is fenced three ways, because one clause is not enough for a model that
+	// has just been handed the answer.
+	for _, want := range []string{
+		"Do NOT say it is a weakness", "do not name it", "for the player to find",
+	} {
+		if !strings.Contains(rule, want) {
+			t.Errorf("the weakness is missing its fence: %q", want)
+		}
+	}
+
+	// No signs. renderTags puts "(+1)" on everything everywhere else, and a number in front of
+	// a paragraph is an invitation to put the number in the paragraph.
+	if strings.Contains(rule, "(+1)") || strings.Contains(rule, "(-1)") {
+		t.Error("a polarity reached the Narrator's prompt")
+	}
+}
+
+// The body rides on the ARRIVAL arm, which outranks the pace, so a calm or even pace cannot
+// silently drop it. A clock that filled and was not narrated is a clock that filled for nothing.
+func TestAnArrivingBodySurvivesEveryPace(t *testing.T) {
+	arrival := Arrival{
+		Name: "Serpent Lord", Persona: "A coiled thing.",
+		Weakness: []rules.Tag{{Slug: "cold-blooded", Polarity: -1}},
+	}
+	for _, pace := range ValidPaces() {
+		rule := openingPaceRule(pace, "Kyros", arrival)
+		if !strings.Contains(rule, "A coiled thing.") {
+			t.Errorf("pace %q dropped the body", pace)
+		}
+		if !strings.Contains(rule, "has ARRIVED") {
+			t.Errorf("pace %q dropped the arrival itself", pace)
+		}
+	}
+}

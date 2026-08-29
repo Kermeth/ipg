@@ -166,7 +166,7 @@ func (s *CharacterService) read(ctx context.Context, req readRequest) (Proposals
 			Name:          req.name,
 			Card:          block.Text,
 			Existing:      existing,
-			Vocabulary:    rules.TraitSlugs(),
+			Vocabulary:    rules.PersonTraitSlugs(),
 			// The player has a long-term drive and nothing else: a short-term objective is
 			// the current scene's business, and the player's is theirs to decide.
 			WantShortTerm: req.kind != store.KindPC,

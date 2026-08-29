@@ -55,12 +55,12 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		// Route first so only the agents that are needed run. A sequential server makes
 		// every avoidable call seconds of dead time.
 		s.stage(campaignID, StageRouting)
-		npcs, _ := s.st.NPCs(runCtx, campaignID)
-		// The router is told who is in the room, not who the campaign has ever held. Its
-		// prompt calls this list "Characters present" and answers npc_talk against it, so the
-		// whole cast in there means every name the player has ever met is somebody they can
-		// be routed into talking to — including the one they just mentioned in the past tense.
-		present := presentAmong(npcs, tc.Turns, tc.Absent, RailLimit)
+		// Both read off turnContext rather than queried again. The router is told who is in
+		// the room, not who the campaign has ever held: its prompt calls this list
+		// "Characters present" and answers npc_talk against it, so the whole cast in there
+		// means every name the player has ever met is somebody they can be routed into
+		// talking to — including the one they just mentioned in the past tense.
+		npcs, present := tc.Cast, tc.Rail
 		names := make([]string, 0, len(present))
 		for _, n := range present {
 			names = append(names, n.Name)
@@ -102,7 +102,7 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		var roll *rules.Detail
 		if decision.Kind == agents.KindSkillCheck {
 			s.stage(campaignID, StageChecking)
-			res, err := s.resolveCheck(runCtx, campaignID, c, pc, tc.Place, tc.Turns, tc.Absent, input)
+			res, err := s.resolveCheck(runCtx, campaignID, c, pc, tc.Place, tc.Cast, tc.Rail, input)
 			if err != nil {
 				// A failed check must not sink the turn: fall through and narrate, so the
 				// player gets prose rather than an error for an ordinary action.

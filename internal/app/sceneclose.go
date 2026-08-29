@@ -155,6 +155,18 @@ func (s *SessionService) EndScene(ctx context.Context, campaignID string) (Scene
 	// pressing one whatever the last few were.
 	s.setNextPace(ctx, campaignID, arrived)
 
+	// Give whatever just landed a body, if it has none yet.
+	//
+	// BEFORE the opening, and that order is the whole point: openScene builds agents.Arrival,
+	// and until this ran the only thing it had to build one from was a name and a line of prose.
+	// Run after, the beat would introduce a monster the app knows nothing about and the
+	// character would appear in the cast a scene late, having missed its own entrance.
+	//
+	// Its own queue slot rather than sharing the opening's, following tickWorldAtClose: the two
+	// are separate generations with separate failure modes, and a body that could not be made
+	// must still leave a scene that opens.
+	s.embodyArrivalAtClose(ctx, campaignID, c)
+
 	// Raise the curtain on the next one. Ending a scene is a transition, not a stop: without
 	// this the player is handed a blank transcript and a cursor, which is the least inviting
 	// thing a game can do. Best-effort like the chronicle — an unreachable model leaves an
@@ -335,7 +347,7 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 	arrival := agents.Arrival{}
 	pending, hasArrival, _ := s.st.ArrivedThreat(ctx, campaignID)
 	if hasArrival {
-		arrival = agents.Arrival{Name: pending.Name, Detail: pending.Detail}
+		arrival = s.arrivalOf(ctx, campaignID, pending)
 	}
 
 	err = agents.NewNarrator(client).Open(ctx, agents.OpeningInput{

@@ -609,5 +609,18 @@
   "proposalKind.threat": "Threat",
   "roll.from.room": "the room",
   "proposals.description": "What it is like to stand there",
-  "proposals.dropCondition": "Remove this condition"
+  "proposals.dropCondition": "Remove this condition",
+  "threat.embody": "Give it a body",
+  "threat.embodying": "Working out what it is…",
+  "threat.body.title": "What {name} is",
+  "threat.body.hint": "A threat with a body is a character the dice can reach. What makes it formidable counts against you every time you try something; what it is bad at counts for you. Give it at least one way in — nothing else in the game will.",
+  "threat.body.name": "Called",
+  "threat.body.persona": "What it is",
+  "threat.body.strengths": "What makes it hard to stop",
+  "threat.body.waysIn": "Ways in",
+  "threat.body.how": "What that would take",
+  "threat.body.noWayIn": "With no way in ticked, nothing anyone tries will be any easier. That is a thing you can have; it is rarely a thing you want.",
+  "threat.body.accept": "Make it real",
+  "threat.body.discard": "Discard",
+  "play.stage.embodying": "Working out what arrived…"
 }

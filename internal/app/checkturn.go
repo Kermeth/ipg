@@ -68,7 +68,7 @@ type checkResult struct {
 // states the stakes without knowing the result. Go owns the arithmetic and the state change.
 func (s *SessionService) resolveCheck(
 	ctx context.Context, campaignID string, c store.Campaign, pc store.Character,
-	place store.Place, turns []store.Turn, absent map[string]bool, input string,
+	place store.Place, cast, present []store.Character, input string,
 ) (checkResult, error) {
 	client := s.settings.koboldClient()
 	if client == nil {
@@ -91,10 +91,12 @@ func (s *SessionService) resolveCheck(
 	// yet never appeared as a possible target — and an op owned by "target" is rejected when
 	// there is no target, so a bandit could never take their FIRST wound. Every attack on
 	// anyone unmarked silently did nothing.
-	npcs, err := s.st.NPCs(ctx, campaignID)
-	if err != nil {
-		return checkResult{}, apperr.Wrap(apperr.CodeStorage, err)
-	}
+	//
+	// Read off turnContext rather than queried again. This was a third read of store.NPCs
+	// inside one Submit, and the presentAmong below it was byte-identical to the one the turn
+	// loop had already run — two lists that had to agree about who may be acted upon, computed
+	// twice off two separate reads.
+	npcs := cast
 	// Who is in THIS scene, not who the campaign has ever held. The prompt's heading has said
 	// "Others present" since M0 and the list under it was the whole cast, so a guard the
 	// player robbed three scenes ago was offered as a target every turn — and a line merely
@@ -104,7 +106,6 @@ func (s *SessionService) resolveCheck(
 	// RailLimit rather than MaxPressures: the pressure block is a prompt budget for what four
 	// people want, but this list decides what may be acted upon at all, and it must not be
 	// narrower than the cast the rail is showing the player next to the text box.
-	present := presentAmong(npcs, turns, absent, RailLimit)
 	scene := make([]agents.SceneEntity, 0, len(present))
 	for _, npc := range present {
 		scene = append(scene, agents.SceneEntity{ID: npc.ID, Name: npc.Name, Tags: byOwner[npc.ID]})
@@ -140,6 +141,25 @@ func (s *SessionService) resolveCheck(
 		itemVocabulary = rules.ItemStateSlugs()
 	}
 
+	// What a roll may take AWAY, which is a narrower thing than what is true.
+	//
+	// `remove` UPDATEs the tags table (store.ApplyEffects), and a GRANTED tag has no row there
+	// — an item's mechanical arm is composed at read time and never written. So a removal aimed
+	// at one matches zero rows, never reaches `landed`, and the aftermath block stays honest and
+	// says nothing: a silent no-op on a turn whose prose is then free to describe a coat being
+	// ruined that the sheet still calls clean. The outfit conditions made it reachable, because
+	// the referee is shown EFFECTIVE tags and will reach for `remove armoured` on a miss.
+	//
+	// The fix is this codebase's own discipline three times over — AllowedMoves, StayHandle,
+	// the item handles above — remove the cheap wrong alternative rather than argue with it in
+	// words. Only these slugs may be named by a `remove`, enumerated into the grammar for this
+	// one call, so a removal that could never land is UNEMITTABLE rather than merely discarded.
+	//
+	// Gathered across every owner the referee can aim at: the actor, everyone present, the room
+	// and the things carried. One query, the AllEffectiveTags pattern, and its written half —
+	// AllActiveTags is exactly "what has a row", which is exactly what remove can reach.
+	removable := s.removableSlugs(ctx, campaignID, pc.ID, place.ID, present, carried)
+
 	plan, err := agents.NewSkillCheck(client).Plan(ctx, agents.SkillCheckInput{
 		NarrativeLang:   c.NarrativeLang,
 		ActorName:       pc.Name,
@@ -151,6 +171,7 @@ func (s *SessionService) resolveCheck(
 		PlaceVocabulary: placeVocabulary,
 		Items:           handles,
 		ItemVocabulary:  itemVocabulary,
+		Removable:       removable,
 		PlayerInput:     input,
 	})
 	if err != nil {
@@ -312,6 +333,52 @@ func (s *SessionService) resolveCheck(
 //
 // Best-effort: a failed read costs the referee the chance to break something this turn, which
 // is not worth failing a player's turn over.
+// removableSlugs is every slug a `remove` op could actually clear this turn.
+//
+// WRITTEN tags only, and that is the whole point — see the call site. A granted tag has no row
+// in `tags`, so removing one affects nothing; offering it is offering an op that cannot work.
+//
+// Scoped to the owners the referee may aim at rather than to the campaign, because the union is
+// enumerated into the grammar and a campaign's whole history of conditions would be a long rule
+// full of slugs belonging to people who are not in the room. Deduplicated and sorted, so the
+// grammar is stable between turns with the same state — an unstable prompt prefix is one
+// KoboldCpp cannot fast-forward.
+//
+// Best-effort: a failed read costs the referee the ability to take anything away this turn, and
+// the empty case is already handled — buildSkillCheckGrammar drops the `remove` arm entirely,
+// which is correct, since with nothing written there is nothing any removal could have reached.
+func (s *SessionService) removableSlugs(
+	ctx context.Context, campaignID, actorID, placeID string,
+	present []store.Character, carried []store.Item,
+) []string {
+	all, err := s.st.AllActiveTags(ctx, campaignID)
+	if err != nil {
+		return nil
+	}
+	owners := map[string]bool{actorID: true}
+	if placeID != "" {
+		owners[placeID] = true
+	}
+	for _, npc := range present {
+		owners[npc.ID] = true
+	}
+	for _, it := range carried {
+		owners[it.ID] = true
+	}
+
+	seen := map[string]bool{}
+	out := []string{}
+	for _, t := range all {
+		if !owners[t.OwnerID] || seen[t.Slug] {
+			continue
+		}
+		seen[t.Slug] = true
+		out = append(out, t.Slug)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func (s *SessionService) itemHandles(
 	ctx context.Context, campaignID, ownerID string,
 ) ([]store.Item, []agents.ItemHandle) {

@@ -205,15 +205,32 @@
     });
   }
 
+  let scrollQueued = false;
+
   function scrollToEnd() {
     // Follow the stream, but only when already near the bottom, so scrolling back to reread
     // is not yanked away mid-sentence.
-    if (!transcriptEl) return;
-    const nearBottom =
-      transcriptEl.scrollHeight - transcriptEl.scrollTop - transcriptEl.clientHeight < 120;
-    if (nearBottom) {
-      queueMicrotask(() => transcriptEl?.scrollTo({ top: transcriptEl.scrollHeight }));
-    }
+    //
+    // Coalesced to ONE measurement per frame. This is called on every narration.delta, and
+    // reading scrollHeight/scrollTop/clientHeight forces the browser to flush layout on a
+    // container holding the whole scene — so at token rate it was laying out the transcript
+    // tens of times a second to answer a question that can only change once per frame.
+    // queueMicrotask did not help: the measurement above it had already forced the layout.
+    //
+    // Measuring inside the frame instead of before it means the chunk that triggered this is
+    // already in the DOM, so scrollHeight includes it. That moves the reading by one chunk's
+    // height against a 120px threshold, and in the direction of what the player can actually
+    // see; only a single frame adding more than 120px at once would read differently, which is
+    // a chunk far larger than this stream produces.
+    if (!transcriptEl || scrollQueued) return;
+    scrollQueued = true;
+    requestAnimationFrame(() => {
+      scrollQueued = false;
+      if (!transcriptEl) return;
+      const nearBottom =
+        transcriptEl.scrollHeight - transcriptEl.scrollTop - transcriptEl.clientHeight < 120;
+      if (nearBottom) transcriptEl.scrollTo({ top: transcriptEl.scrollHeight });
+    });
   }
 
   async function submit(event: Event) {

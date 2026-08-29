@@ -148,14 +148,18 @@ func placesNamedIn(beat string, places []store.Place, hereID string, limit int) 
 			eligible = append(eligible, pl)
 		}
 	}
+	// One preparation of the beat for both sweeps: whole names first, then single words, which
+	// is why the loops are separate and why the passage would otherwise be converted once per
+	// place and then once per word of every place.
+	hay := agents.NewHaystack(beat)
 	for _, pl := range eligible {
-		if agents.Mentions(beat, pl.Name) {
+		if hay.Mentions(pl.Name) {
 			add(pl)
 		}
 	}
 	for _, pl := range eligible {
 		for _, word := range strings.Fields(pl.Name) {
-			if len([]rune(word)) >= MinPlaceWord && agents.Mentions(beat, word) {
+			if len([]rune(word)) >= MinPlaceWord && hay.Mentions(word) {
 				add(pl)
 				break
 			}

@@ -205,7 +205,7 @@ func TestPointingAThreatAtAWalkOnKeepsThem(t *testing.T) {
 		t.Fatal("a walk-on was not created ephemeral, so this test proves nothing")
 	}
 
-	threats := NewThreatService(st)
+	threats := NewThreatService(st, NewSettingsService(st), NewModelQueues())
 	if _, err := threats.Save(ctx, ThreatInput{
 		CampaignID: c.ID, Name: "the thing in the flooded levels", EntityID: walkOn.ID,
 	}); err != nil {
@@ -252,7 +252,7 @@ func TestTheRailAndThePromptAgreeAboutHowCloseItIs(t *testing.T) {
 
 	// A settled threat is not coming, so it leaves the rail. One that ARRIVED and has not been
 	// narrated yet stays, which is what the Arrived flag on the badge is for.
-	if err := NewThreatService(st).Close(ctx, campaignID, th.ID, store.GoalAbandoned); err != nil {
+	if err := NewThreatService(st, NewSettingsService(st), NewModelQueues()).Close(ctx, campaignID, th.ID, store.GoalAbandoned); err != nil {
 		t.Fatal(err)
 	}
 	view, _ = s.View(ctx, campaignID)

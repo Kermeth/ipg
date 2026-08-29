@@ -136,11 +136,15 @@ func NewNarrator(client *kobold.Client) *Narrator {
 	return &Narrator{client: client, MaxTokens: 320, Temperature: 0.8}
 }
 
-// systemPrompt builds the Narrator's instructions.
+// systemPrompt builds the Narrator's STANDING instructions.
 //
-// The order is deliberate: role, then canon, then the specific situation, then the language
-// directive last. Canon leads because it is the part that must never be contradicted, and
-// the directive trails because a small model weights the end of a system prompt most.
+// The order is deliberate: role, then canon, then the situation, then the format and language
+// directives last. Canon leads because it is the part that must never be contradicted, and the
+// directives trail because a small model weights the end of a system prompt most.
+//
+// Everything here holds still from one turn to the next. What changes every beat — the move,
+// the verdict, the aftermath — is NOT here; it travels in beatTrailer, on the far side of the
+// transcript, and that comment is where the reasoning lives.
 func (n *Narrator) systemPrompt(in NarratorInput) string {
 	role := strings.Join([]string{
 		"You are the Narrator of a tabletop roleplaying game.",
@@ -167,31 +171,82 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		section("What "+in.CharacterName+" is working on", in.Objectives),
 		section("Currently affecting them", renderLabels(in.Tags)),
 		// Beside the tags rather than at the end, because it is situation and not instruction:
-		// what is to hand, like where they are and what is true of them. The two blocks that
-		// have to survive the competition for two to four sentences are the verdict and the
-		// aftermath, and those stay where they were measured — at the bottom.
+		// what is to hand, like where they are and what is true of them.
 		section("What "+in.CharacterName+" has to hand", in.Gear),
 		section("What the people here want", pressureBlock(in.CharacterName, in.Pressures)),
-		section("Your move this beat", moveBlock(in.Move, in.MoveTarget, in.CharacterName)),
-		// The verdict and the consequences sit together at the end, in that order, and the
-		// order is the sentence: what the dice decided, then what it changed. This block used
-		// to sit further up, above the move, back when it was arithmetic and its position
-		// hardly mattered because nothing was reading it. Now that it carries the one fact
-		// that decides what happens in the beat, it gets the same treatment the aftermath was
-		// given for the same reason — the end of the prompt is where a small model weights
-		// hardest.
-		section("What the dice already decided",
-			OutcomeBlock(in.Band, in.Outcome, outcomeActor(in), in.Target)),
-		// Last of the situation blocks, immediately before the format and language directives.
-		// Measured: sitting beside the readout, one consequence of two was reliably shown and
-		// the other dropped — the beat has a move and a roll competing for two to four
-		// sentences, and this is the block that must survive that competition, because it is
-		// the only one describing something already written to the database. The end of the
-		// prompt is where a small model weights hardest, which is why the directives live there.
-		section("What the dice changed", in.Aftermath),
 		transcriptRule("your own narration", false),
 		ProseFormatNarration,
 		languageDirective(in.NarrativeLang),
+	)
+}
+
+// beatTrailer carries the three blocks that change every beat, and it rides on the player's
+// line instead of on the system prompt.
+//
+// These three sat at the bottom of systemPrompt for two milestones, under comments saying three
+// times over that the end of the prompt is where a small model weights hardest. They were at the
+// end of the SYSTEM PROMPT. They were never at the end of the prompt: messages() appends the
+// whole scene transcript after it and then the player's line, so the block carrying the one fact
+// that decides what happens in the beat sat some two to four THOUSAND tokens from the point of
+// generation, behind every word of the scene.
+//
+// personReminder measured exactly this, one agent over, and wrote it down: a rule that holds
+// 10/10 in front of a clean transcript holds 0/10 in front of one arguing the other way, and
+// adding a clause telling the model to ignore the transcript changed nothing at all. What fixed
+// it was speaking last. This is that finding applied to the block it was never applied to, and
+// the residual defect it is aimed at is the first entry under Known and unfixed — a miss read as
+// a hit about one beat in seven, which CLAUDE.md concluded would need a second generation to fix.
+// It needs a different position instead.
+//
+// Only the per-BEAT blocks move. The standing situation — canon, place, card, objectives, tags,
+// gear, pressures — stays in the system prompt, and so do the three static directives:
+// transcriptRule opens with "In what follows" and has to precede the thing it describes. That
+// split has a second effect worth having. What is left in front of the transcript is stable from
+// turn to turn, and the transcript itself only ever grows, so everything up to the player's line
+// is an append-only prefix that KoboldCpp can fast-forward rather than reprocess cold.
+//
+// MEASURED, 26B Q4, and it needed a fixture built for the question. Against a 24-row transcript
+// whose every line argues the blow lands -- the guard slipped, his shield is gone into the yard,
+// he is on one knee and the player is above him -- with the dice saying MISS, the frozen
+// system-prompt arrangement narrated the target wounded in 4 of 12 and 3 of 12 on two
+// independent passes, and this one in 0 of 12 and 0 of 12. Seven of 24 against nothing of 24.
+// See TestLiveBlockPosition, which freezes the old arrangement beside this one and runs both.
+//
+// The FIRST fixture measured 0/12 against 0/12 and proved nothing, which is recorded on
+// deepSceneInput because it is the more useful half: its transcript had the guard setting a
+// shield on a narrow stair, so the scene already said the blow would be stopped and neither arm
+// ever had to read the verdict. A fixture that cannot fail proves nothing about the arm it
+// passes.
+//
+// WHAT IT COSTS, measured on the same instrument over two further passes of 8: per-beat time is
+// a wash (7.97s before, 7.67s after) while the beat itself is about 8% LONGER (316 chars before,
+// 342 after) — the paragraph now says what the dice did, which is the thing it was not saying.
+// Across every pass, fidelity is 13 wrong of 40 before and 0 of 40 after.
+//
+// That extra length compounds end to end, and TestLiveNarratedTurnCost sees it: a six-turn scene
+// measured 10.6s a narrated turn before and 12.0s after, three runs each, because longer beats
+// make a longer transcript and the next turn carries it. So this is not free — it is one beat's
+// worth of extra prose per turn, bought with the defect that made the prose disagree with the
+// engine. Anything that wants the time back should shorten what the beat is asked for, not move
+// these blocks again.
+//
+// TestLiveBandFidelity is UNCHANGED at 2/10, and that is the prediction rather than a
+// disappointment: its fixture carries a one-line transcript, so there is no distance between the
+// verdict and the generation for a move to close. The defect was never in the words; it was in
+// how far away they were, which is why nothing about the wording moved.
+//
+// Ordered as they were: what you are doing, what the dice decided, what it changed.
+func beatTrailer(in NarratorInput) string {
+	return join(
+		section("Your move this beat", moveBlock(in.Move, in.MoveTarget, in.CharacterName)),
+		// The verdict and the consequences sit together, in that order, because the order is
+		// the sentence: what the dice decided, then what it changed.
+		section("What the dice already decided",
+			OutcomeBlock(in.Band, in.Outcome, outcomeActor(in), in.Target)),
+		// Measured beside the readout, one consequence of two was reliably shown and the other
+		// dropped — a beat has a move and a roll competing for two to four sentences, and this
+		// is the one describing something already written to the database.
+		section("What the dice changed", in.Aftermath),
 	)
 }
 
@@ -672,6 +727,16 @@ func renderLabels(tags []rules.Tag) string {
 // player's input. Using real roles rather than one flattened blob lets KoboldCpp apply the
 // model's own chat template, which is what makes a small instruct model follow instructions
 // at all.
+// PromptMessages renders exactly what Narrate would send, without sending it.
+//
+// Exported for measurement: nothing in this app has ever checked an assembled prompt against
+// the context window the server actually reports, and a budget nobody can measure is a guess
+// with a constant's name on it. Safe to export — Wails binds exported methods on registered
+// SERVICES, and this is an agent.
+func (n *Narrator) PromptMessages(in NarratorInput) []kobold.Message {
+	return n.messages(in)
+}
+
 func (n *Narrator) messages(in NarratorInput) []kobold.Message {
 	msgs := make([]kobold.Message, 0, len(in.History)+2)
 	msgs = append(msgs, kobold.Message{Role: kobold.RoleSystem, Content: n.systemPrompt(in)})
@@ -681,7 +746,12 @@ func (n *Narrator) messages(in NarratorInput) []kobold.Message {
 	// transcript and a wall of assistant messages.
 	msgs = append(msgs, transcriptMessages(in.History, "narrator", "")...)
 
-	msgs = append(msgs, kobold.Message{Role: kobold.RoleUser, Content: in.PlayerInput})
+	// The beat's own blocks ride here, after the transcript, for beatTrailer's reason. They
+	// follow the player's line rather than preceding it so the line stays the thing being
+	// answered, which is the shape personReminder already established.
+	msgs = append(msgs, kobold.Message{
+		Role: kobold.RoleUser, Content: join(in.PlayerInput, beatTrailer(in)),
+	})
 	return msgs
 }
 

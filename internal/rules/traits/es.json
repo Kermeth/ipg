@@ -19,5 +19,21 @@
   "cowardly":       { "label": "cobarde" },
   "superstitious":  { "label": "supersticioso" },
   "outsider":       { "label": "forastero" },
-  "notorious":      { "label": "de mala fama" }
+  "notorious":      { "label": "de mala fama" },
+
+  "thick-hided":    { "label": "de piel gruesa" },
+  "venomous":       { "label": "venenoso" },
+  "ancient":        { "label": "ancestral" },
+  "huge":           { "label": "descomunal" },
+  "tireless":       { "label": "incansable" },
+  "terrifying":     { "label": "aterrador" },
+  "well-guarded":   { "label": "bien guardado" },
+  "cold-blooded":   { "label": "de sangre fría" },
+  "light-blind":    { "label": "cegado por la luz" },
+  "unwieldy":       { "label": "torpe de maniobra" },
+  "bound-by-oath":  { "label": "atado por un juramento" },
+  "overconfident":  { "label": "confiado en exceso" },
+  "lair-bound":     { "label": "atado a su guarida" },
+  "soft-bellied":   { "label": "de vientre blando" },
+  "predictable":    { "label": "predecible" }
 }

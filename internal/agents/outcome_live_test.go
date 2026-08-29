@@ -98,13 +98,32 @@ func TestLiveBandFidelity(t *testing.T) {
 		runs = n
 	}
 	for _, tc := range cases {
-		// Two arms: the band named in words, and the band as a bare token in the arithmetic.
-		for _, arm := range []string{"band", "bare"} {
+		// THREE arms, and the third one is the one that measures play.
+		//
+		// `bare` is what every beat looked like before OutcomeBlock existed: the band as one
+		// token at the end of a sum. `band` names the verdict in words. `move` adds the
+		// Director's gloss on top, and it is here because the first two do not describe any
+		// turn this app actually takes — `SessionService.direct` sets NarratorInput.Move on
+		// EVERY narrated beat, and on a miss AllowedMoves permits only hard moves, so a real
+		// missed check always arrives with a concrete instruction that the world presses.
+		//
+		// Measuring without it was the same mistake this package has now made twice and
+		// documented both times: the position fixture that measured 0/12 against 0/12 because
+		// its transcript was too thin, and the gear fixture whose history already contained the
+		// break. A fixture that omits half the prompt measures a prompt nobody sends.
+		for _, arm := range []string{"band", "bare", "move"} {
 			t.Run(tc.band+"/"+arm, func(t *testing.T) {
 				in := base
 				in.Outcome, in.Aftermath = tc.outcome, tc.aftermath
-				if arm == "band" {
+				if arm != "bare" {
 					in.Band = tc.band
+				}
+				if arm == "move" {
+					// A hard move, which is all AllowedMoves permits on a miss. Taken from the
+					// catalog rather than written here, so the arm cannot drift from what the
+					// Director would really hand over.
+					in.Move = MoveGloss("inflict-a-cost", "en")
+					in.MoveTarget = "Kess"
 				}
 
 				var harmedWrong, costWrong int
@@ -144,9 +163,11 @@ func TestLiveBandFidelity(t *testing.T) {
 				t.Logf("%-7s %-4s: target wrong %d/%d, cost wrong %d/%d",
 					tc.band, arm, harmedWrong, runs, costWrong, runs)
 
-				// The one that matters, and only on the arm that is shipping. The bare arm is
-				// here to show what it is being compared against, not to be held to a standard.
-				if tc.band == "MISS" && arm == "band" && harmedWrong*5 > runs*2 {
+				// The one that matters, and only on the arm that describes a real turn. `bare`
+				// and `band` are here to show what `move` is being compared against, not to be
+				// held to a standard — `band` in particular is a prompt shape this app has never
+				// sent, since every narrated beat carries a move.
+				if tc.band == "MISS" && arm == "move" && harmedWrong*5 > runs*2 {
 					t.Errorf("a MISS wounded the target in %d of %d beats: the band is not reaching "+
 						"the prose, and the player is being shown a hit the engine did not record",
 						harmedWrong, runs)

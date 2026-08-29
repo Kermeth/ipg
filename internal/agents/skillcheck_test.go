@@ -344,17 +344,37 @@ func TestThePlayerResolvesAsAnEntity(t *testing.T) {
 // The referee's grammar has to be able to say all of it: who acted, and that something was
 // taken away. A silently discarded grammar is the failure this codebase documents most, so the
 // shape is pinned rather than trusted.
+//
+// Removal is now enumerated rather than open -- a `remove` may only name a slug that has a row
+// to clear, because removing a GRANTED tag matches nothing and is a silent no-op. So this makes
+// its claim in two halves, and the second is the one that would otherwise rot back into "the
+// referee can only ever add", which is the exact defect it was written for.
 func TestTheGrammarCanNameAnActorAndRemoveATag(t *testing.T) {
-	g := SkillCheckGrammar
+	withRemovable := buildSkillCheckGrammar(nil, []string{"wounded", "cornered"})
 	for _, want := range []string{
-		`\"actor\":`, // who is attempting it
-		`\"op\":`,    // add or remove
-		`opkind ::= "\"add\"" | "\"remove\""`,
-		`"\"mend\""`, // the kind a heal classifies as
+		`\"actor\":`,     // who is attempting it
+		`\"op\":\"add\"`, // the add arm
+		`remop ::=`,      // and the remove arm exists at all
+		`\"wounded\"`,    // naming something that actually has a row
+		`"\"mend\""`,     // the kind a heal classifies as
 	} {
-		if !strings.Contains(g, want) {
-			t.Errorf("the grammar cannot express %q:\n%s", want, g)
+		if !strings.Contains(withRemovable, want) {
+			t.Errorf("the grammar cannot express %q:\n%s", want, withRemovable)
 		}
+	}
+	// A slug nobody holds must be unemittable, which is the point of enumerating them at all.
+	if strings.Contains(withRemovable, `\"armoured\"`) {
+		t.Errorf("a slug that was never written reached the remove arm:\n%s", withRemovable)
+	}
+
+	// With nothing written in play there is nothing a removal could reach, so the arm is dropped
+	// outright rather than left open over an empty set.
+	bare := buildSkillCheckGrammar(nil, nil)
+	if strings.Contains(bare, "remop") {
+		t.Errorf("the remove arm survived with nothing removable:\n%s", bare)
+	}
+	if !strings.Contains(bare, `\"op\":\"add\"`) {
+		t.Errorf("the add arm did not survive:\n%s", bare)
 	}
 }
 

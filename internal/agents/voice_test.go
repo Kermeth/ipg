@@ -89,16 +89,17 @@ func TestTheOpeningMayStillLetPeopleSpeak(t *testing.T) {
 	}
 }
 
-// What a character sees as they open their mouth. It reaches them through the system prompt
-// rather than as another message, because the transcript is a strict alternation ending in the
-// player's line and the narration belongs after it — appended as a second assistant message it
-// would leave the request ending on an assistant turn.
+// What a character sees as they open their mouth. It travels on the END of the player's message
+// rather than as another message of its own, because the transcript is a strict alternation and
+// a trailing assistant or system turn is a shape the chat template is not built for. It used to
+// travel in the system prompt for that same reason, which confused "not its own message" with
+// "not after the transcript" — see NPC.beatTrailer.
 func TestTheAnsweringCharacterIsToldWhatJustHappened(t *testing.T) {
-	sys := (&NPC{}).systemPrompt(NPCInput{
+	sys := promptText((&NPC{}).messages(NPCInput{
 		PlayerName: "Aria",
 		Digest:     "You are Torvin, a smith.",
 		Happening:  "The lantern gutters and the door bangs shut in the wind.",
-	})
+	}))
 
 	if !strings.Contains(sys, "The lantern gutters") {
 		t.Fatalf("the beat did not reach them:\n%s", sys)
@@ -117,7 +118,7 @@ func TestTheAnsweringCharacterIsToldWhatJustHappened(t *testing.T) {
 // Most turns have no beat and no narration behind them — an npc_talk is the player speaking
 // directly to somebody — and an empty section is an invitation to invent content to fill it.
 func TestNoBeatMeansNoSections(t *testing.T) {
-	sys := (&NPC{}).systemPrompt(NPCInput{PlayerName: "Aria", Digest: "You are Torvin."})
+	sys := promptText((&NPC{}).messages(NPCInput{PlayerName: "Aria", Digest: "You are Torvin."}))
 
 	for _, unwanted := range []string{"What just happened", "What you do this beat"} {
 		if strings.Contains(sys, unwanted) {
@@ -130,7 +131,7 @@ func TestNoBeatMeansNoSections(t *testing.T) {
 // its own: the gloss, never the slug, and never named aloud.
 func TestAVoicedMoveReachesTheCharacterAsAnInstruction(t *testing.T) {
 	gloss := MoveGloss("offer-a-deal-with-a-price", "en")
-	sys := (&NPC{}).systemPrompt(NPCInput{PlayerName: "Aria", Digest: "You are Torvin.", Beat: gloss})
+	sys := promptText((&NPC{}).messages(NPCInput{PlayerName: "Aria", Digest: "You are Torvin.", Beat: gloss}))
 
 	if !strings.Contains(sys, gloss) {
 		t.Fatalf("the move did not reach them:\n%s", sys)
@@ -155,7 +156,7 @@ func TestTheNarratorIsToldWhatTheDiceChanged(t *testing.T) {
 		{Who: "Aria", Label: "wounded"},
 		{Who: "the Guard", Label: "armed", Good: true},
 	})
-	sys := (&Narrator{}).systemPrompt(in)
+	sys := promptText((&Narrator{}).messages(in))
 
 	if !strings.Contains(sys, "## What the dice changed") {
 		t.Fatalf("no aftermath section:\n%s", sys)

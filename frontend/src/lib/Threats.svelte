@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ThreatService } from '../../bindings/ipg/internal/app';
-  import type { ThreatView, ThreatEntry } from '../../bindings/ipg/internal/app/models';
+  import type { ThreatView, ThreatEntry, Embodiment } from '../../bindings/ipg/internal/app/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -16,6 +16,25 @@
   // The draft. Held apart from the row so an abandoned edit changes nothing — the same shape
   // the rule editor uses, and the reason nothing here writes until Save.
   let draft = $state({ id: '', name: '', detail: '', entityId: '', status: 'active', filled: 0, segments: 6 });
+
+  // The body under review, and which of its traits are ticked.
+  //
+  // Held apart from the row exactly as `draft` is, and for the same reason: nothing here is
+  // written until the player presses the button. Embody itself writes nothing at all — the
+  // generation happens, the answer comes back, and AcceptBody is the only thing that makes a
+  // character out of it.
+  let body = $state<Embodiment | null>(null);
+  let takeTrait = $state<Record<string, boolean>>({});
+  // Its own busy flag, because this one is a model call of some seconds and the panel has to
+  // say so rather than merely disabling a button.
+  let embodying = $state('');
+
+  // Positives and negatives are the same list read twice, which is the whole shape of this
+  // feature: a target's tags invert, so what makes the thing hard and what makes it beatable
+  // are one vocabulary with two signs.
+  const strengths = $derived((body?.traits ?? []).filter((t) => t.polarity > 0));
+  const waysIn = $derived((body?.traits ?? []).filter((t) => t.polarity < 0));
+  const takenWaysIn = $derived(waysIn.filter((t) => takeTrait[t.slug]).length);
 
   $effect(() => {
     void campaignId;
@@ -66,6 +85,42 @@
   async function save() {
     await run(() => ThreatService.Save({ campaignId, ...draft }));
     editing = '';
+  }
+
+  // Ask what the thing actually is. One generation on the shared queue, so it cannot overlap a
+  // turn — a turn in progress comes back as ErrorCode ERR_BUSY rather than as an exception.
+  async function embody(th: ThreatEntry) {
+    if (embodying || busy) return;
+    embodying = th.id;
+    errorCode = '';
+    try {
+      const got = await ThreatService.Embody(campaignId, th.id);
+      if (got.errorCode) {
+        errorCode = got.errorCode;
+        return;
+      }
+      body = got;
+      // Every trait ticked by default, unlike the character reader's proposals. Nothing here is
+      // being added to somebody the author already wrote: the whole character is this one
+      // answer, and an untangled subset of it is a monster missing the half that made it one.
+      takeTrait = Object.fromEntries((got.traits ?? []).map((t) => [t.slug, true]));
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      embodying = '';
+    }
+  }
+
+  async function acceptBody() {
+    if (!body) return;
+    const taking = body;
+    await run(() =>
+      ThreatService.AcceptBody({
+        ...taking,
+        traits: (taking.traits ?? []).filter((t) => takeTrait[t.slug]),
+      }),
+    );
+    body = null;
   }
 
   // Pips rather than a bar: a clock is counted, and six of eight filled is a thing the player
@@ -163,6 +218,15 @@
             <button class="ghost small" disabled={busy} onclick={() => open(th)}>
               {t('threat.edit')}
             </button>
+            <!-- Offered only to a threat that is not already somebody. entity_id is one column,
+                 so a second body would silently orphan the first character — and the backend
+                 refuses it either way. -->
+            {#if !th.entityId}
+              <button class="ghost small" disabled={busy || embodying !== ''}
+                      onclick={() => embody(th)}>
+                {embodying === th.id ? t('threat.embodying') : t('threat.embody')}
+              </button>
+            {/if}
           </div>
         </article>
       {/if}
@@ -203,6 +267,80 @@
       </article>
     {:else}
       <button class="ghost small" disabled={busy} onclick={() => open(null)}>{t('threat.add')}</button>
+    {/if}
+
+    <!-- The body under review. Below the list rather than inside the card it came from,
+         because it is a page of reading and a threat card is four lines — and because the
+         list reloads underneath it while it is open. -->
+    {#if body}
+      <article class="card body">
+        <div class="head">
+          <h4>{t('threat.body.title', { name: body.threatName })}</h4>
+        </div>
+        <p class="hint">{t('threat.body.hint')}</p>
+
+        <label>
+          <span>{t('threat.body.name')}</span>
+          <input bind:value={body.name} />
+        </label>
+        <label>
+          <span>{t('threat.body.persona')}</span>
+          <textarea bind:value={body.persona} rows="3"></textarea>
+        </label>
+
+        {#if strengths.length > 0}
+          <p class="legend">{t('threat.body.strengths')}</p>
+          <ul class="traits">
+            {#each strengths as tr (tr.slug)}
+              <li>
+                <label class="tick">
+                  <input type="checkbox" bind:checked={takeTrait[tr.slug]} />
+                  <span class="slug hard">{tr.label || tr.slug}</span>
+                  {#if tr.why}<span class="why">{tr.why}</span>{/if}
+                </label>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+
+        {#if waysIn.length > 0}
+          <p class="legend">{t('threat.body.waysIn')}</p>
+          <ul class="traits">
+            {#each waysIn as tr (tr.slug)}
+              <li>
+                <label class="tick">
+                  <input type="checkbox" bind:checked={takeTrait[tr.slug]} />
+                  <span class="slug soft" class:key={tr.slug === body.weakness}>
+                    {tr.label || tr.slug}
+                  </span>
+                  {#if tr.why}<span class="why">{tr.why}</span>{/if}
+                </label>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+
+        {#if body.how}
+          <p class="legend">{t('threat.body.how')}</p>
+          <p class="text how">{body.how}</p>
+        {/if}
+
+        <!-- Untick every way in and the thing becomes unbeatable, because a target's tags
+             invert: what is left is nothing but modifiers against whoever tries. Said plainly
+             rather than refused, since a player who wants an unstoppable thing may have one. -->
+        {#if takenWaysIn === 0}
+          <p class="warn">{t('threat.body.noWayIn')}</p>
+        {/if}
+
+        <div class="row">
+          <button class="primary small" disabled={busy} onclick={acceptBody}>
+            {t('threat.body.accept')}
+          </button>
+          <button class="ghost small" disabled={busy} onclick={() => (body = null)}>
+            {t('threat.body.discard')}
+          </button>
+        </div>
+      </article>
     {/if}
 
     <!-- The log is this panel's whole justification: it is the answer to "why did that scene
@@ -356,5 +494,72 @@
 
   .empty {
     font-style: italic;
+  }
+
+  /* The body under review. Marked like an arrival, because that is usually what produced it. */
+  .card.body {
+    border-color: var(--danger, #b4544a);
+  }
+
+  .legend {
+    margin: 0.6rem 0 0.2rem;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    opacity: 0.6;
+  }
+
+  .traits {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .traits li {
+    padding: 0.1rem 0;
+  }
+
+  .tick {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    margin: 0;
+  }
+
+  .tick input {
+    width: auto;
+    flex: none;
+  }
+
+  /* The sign carries the meaning, so it is shown as a colour rather than as a number: these
+     are the same list read twice, and a player has to be able to tell at a glance which half
+     of it is working against them. */
+  .slug.hard {
+    font-weight: 600;
+  }
+
+  .slug.soft {
+    font-weight: 600;
+    opacity: 0.85;
+  }
+
+  .slug.soft.key {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+
+  .why {
+    font-size: 0.78rem;
+    opacity: 0.7;
+  }
+
+  .how {
+    font-style: italic;
+  }
+
+  .warn {
+    margin: 0.4rem 0 0;
+    font-size: 0.78rem;
+    color: var(--danger, #b4544a);
   }
 </style>

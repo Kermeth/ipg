@@ -41,6 +41,25 @@ type CanonicalTag struct {
 	// entry between files and giving a flag a second meaning nothing implements.
 	Hinders []string `json:"hinders,omitempty"`
 	Helps   []string `json:"helps,omitempty"`
+	// Adversary is read by the TRAIT catalog alone: a trait that belongs to a monster, a
+	// warlord or a flood rather than to an ordinary person.
+	//
+	// It splits one catalog into two VOCABULARIES and changes no mechanics — polarity, scope
+	// and NormalizeTrait are untouched, and a player may still put `venomous` on anybody by
+	// hand. All it decides is which slugs a given PROMPT is offered: PersonTraitSlugs for the
+	// reader, TraitSlugs (all of them) for the adversary agent.
+	//
+	// It exists because the two prompts were measured failing in opposite directions off one
+	// shared list. The reader, handed the widened catalog, read "two fingers short on the left
+	// hand" as `unwieldy` — a monster's slug meaning "cannot pivot once committed" — where
+	// `lame` was right, 1 run in 3. The adversary, handed a list with no word for a force that
+	// can only follow terrain, called a rising flood `bound-by-oath`, 2 runs in 4. One list
+	// cannot be both narrow enough for a smith and wide enough for a flood.
+	//
+	// Inert in the other three catalogs, like Suppresses and the action kinds above, and
+	// TestOnlyTraitsAreAdversarial pins that: the risk is somebody copying an entry between
+	// files and giving the flag a second meaning nothing implements.
+	Adversary bool `json:"adversary,omitempty"`
 }
 
 type catalogEntry struct {
@@ -50,6 +69,7 @@ type catalogEntry struct {
 	Suppresses bool     `json:"suppresses,omitempty"`
 	Hinders    []string `json:"hinders,omitempty"`
 	Helps      []string `json:"helps,omitempty"`
+	Adversary  bool     `json:"adversary,omitempty"`
 }
 
 var catalog = loadCatalog("tags")
@@ -145,12 +165,20 @@ func loadCatalog(dir string) map[string]CanonicalTag {
 		// bad entry is a build mistake — and a silently dropped kind would be a room that
 		// reads as though it mattered and quietly does not.
 		checkActionKinds(dir, slug, e)
+		// The same guard checkActionKinds applies one field over, and for its reason: the
+		// catalog is embedded in the binary, so a flag on the wrong file is a build mistake
+		// rather than a runtime surprise — and a silently ignored one would be a slug that
+		// looks filed and is not.
+		if e.Adversary && dir != "traits" {
+			panic(fmt.Sprintf("catalog: %s/%s is marked adversary, which only a trait may be", dir, slug))
+		}
 		out[slug] = CanonicalTag{
 			Polarity:   e.Polarity,
 			Scope:      e.Scope,
 			Suppresses: e.Suppresses,
 			Hinders:    e.Hinders,
 			Helps:      e.Helps,
+			Adversary:  e.Adversary,
 			Labels:     map[string]string{"en": e.Label},
 		}
 	}
