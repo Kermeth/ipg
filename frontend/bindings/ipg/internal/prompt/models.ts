@@ -9,3 +9,30 @@ export interface BlockCost {
     "name": string;
     "tokens": number;
 }
+
+/**
+ * CharDelta is one person's changes.
+ */
+export interface CharDelta {
+    "name": string;
+    "outfit": string | null;
+    "gained": string[] | null;
+    "lost": string[] | null;
+    "mood": string | null;
+    "relation": string | null;
+
+    /**
+     * Closeness is a change, -2 to 2.
+     */
+    "closeness": number;
+}
+
+/**
+ * TrackerDelta is what changed. Nil pointers and empty lists mean "unchanged".
+ */
+export interface TrackerDelta {
+    "minutes": number;
+    "characters": CharDelta[] | null;
+    "arrived": string[] | null;
+    "left": string[] | null;
+}

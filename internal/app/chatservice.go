@@ -89,7 +89,7 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 		Messages:     msgs,
 		Cast:         cast,
 		PlayerID:     player.ID,
-		Busy:         s.queue.q.Busy(),
+		Busy:         s.queue.foregroundBusy(),
 		Clock:        world.At(w.Clock, w.CalendarStart),
 		Destinations: destinations(sc.LocationID, locs, conns),
 	}
@@ -131,12 +131,8 @@ func castOf(ctx context.Context, st *store.Store, worldID, sceneID string) ([]Ca
 }
 
 // refuseWhileBusy guards every write to the transcript: a generation in flight is reading it.
-func (s *ChatService) refuseWhileBusy() error {
-	if s.queue.q.Busy() {
-		return apperr.New(apperr.CodeBusy, "a generation is running")
-	}
-	return nil
-}
+// Background work (the tracker pass) is stopped instead.
+func (s *ChatService) refuseWhileBusy() error { return s.queue.clear() }
 
 // SetPresent brings a character into the scene or sends them out (offstage, when the scene
 // has a location). The first character to arrive in a world with an empty transcript greets
@@ -209,9 +205,13 @@ func (s *ChatService) Swipe(ctx context.Context, worldID, messageID string, inde
 	if index < 0 || index >= len(m.Swipes) {
 		return ChatView{}, apperr.New(apperr.CodeInvalidInput, "no swipe %d", index)
 	}
+	if err := s.retrack(ctx, worldID, m); err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
 	if _, err := s.st.SetSwipes(ctx, m.ID, m.Swipes, index); err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
+	s.scheduleTracking(worldID)
 	return s.View(ctx, worldID)
 }
 
@@ -227,11 +227,15 @@ func (s *ChatService) Edit(ctx context.Context, worldID, messageID, text string)
 	if err != nil {
 		return ChatView{}, err
 	}
+	if err := s.retrack(ctx, worldID, m); err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
 	swipes := append([]string(nil), m.Swipes...)
 	swipes[m.ActiveSwipe] = strings.TrimSpace(text)
 	if _, err := s.st.SetSwipes(ctx, m.ID, swipes, m.ActiveSwipe); err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
+	s.scheduleTracking(worldID)
 	return s.View(ctx, worldID)
 }
 
@@ -240,8 +244,12 @@ func (s *ChatService) Delete(ctx context.Context, worldID, messageID string) (Ch
 	if err := s.refuseWhileBusy(); err != nil {
 		return ChatView{}, err
 	}
-	if _, err := s.messageIn(ctx, worldID, messageID); err != nil {
+	m, err := s.messageIn(ctx, worldID, messageID)
+	if err != nil {
 		return ChatView{}, err
+	}
+	if err := s.retrack(ctx, worldID, m); err != nil {
+		return ChatView{}, codedStorageErr(err)
 	}
 	if err := s.st.DeleteMessage(ctx, messageID); err != nil {
 		return ChatView{}, codedStorageErr(err)

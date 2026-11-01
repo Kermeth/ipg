@@ -7,6 +7,7 @@
   import DraftCast from './DraftCast.svelte';
   import PromptPreview from './PromptPreview.svelte';
   import SceneBar from './SceneBar.svelte';
+  import Trackers from './Trackers.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -21,6 +22,9 @@
   // True while the model writes the player's turn into the composer.
   let impersonating = $state(false);
   let previewing = $state(false);
+  let showTrackers = $state(false);
+  // True while the background tracker pass runs; it never locks the composer.
+  let tracking = $state(false);
   let text = $state('');
   // Who the next message is addressed to: a character id, NARRATOR, or '' to let the app pick.
   let addressee = $state('');
@@ -42,6 +46,10 @@
     const offState = Events.On('chat.state', (e: any) => {
       const d = e.data;
       if (!d || d.worldId !== id) return;
+      if (d.background) {
+        tracking = d.state !== 'idle';
+        return;
+      }
       qstate = d.state ?? 'idle';
       if (d.stage) stage = d.stage;
       if (qstate === 'idle') {
@@ -65,9 +73,14 @@
       }
       scrollToEnd();
     });
+    // Trackers move the clock and who is present, so the scene bar and rail reload.
+    const offTrackers = Events.On('trackers.updated', (e: any) => {
+      if (e.data?.worldId === id && qstate === 'idle') void refresh(id);
+    });
     return () => {
       offState();
       offStream();
+      offTrackers();
     };
   });
 
@@ -142,6 +155,7 @@
   function stageLabel(): string {
     if (stage === 'picking') return t('chat.picking');
     if (stage === 'drafting') return t('draft.drafting');
+    if (stage === 'tracking') return t('trackers.running');
     if (impersonating) return t('chat.impersonating');
     if (qstate === 'narrating' || live?.text) return t('chat.writing', { name: live?.speakerName || t('portrait.narrator') });
     return t('chat.thinking');
@@ -235,6 +249,8 @@
             {t('chat.to', { name: addresseeName() })}
             <button class="icon-btn" onclick={() => (addressee = '')} aria-label={t('chat.clearAddressee')}>×</button>
           </span>
+        {:else if tracking}
+          <span class="hint">{t('trackers.running')}</span>
         {:else}
           <span class="hint">{t('chat.autoHint')}</span>
         {/if}
@@ -264,11 +280,18 @@
     </div>
   </div>
 
+  {#if showTrackers}
+    <Trackers {worldId} {busy} onclose={() => (showTrackers = false)} onchange={() => refresh()} />
+  {/if}
+
   {#if previewing}
     <PromptPreview {worldId} addressee={addressee} onclose={() => (previewing = false)} />
   {/if}
 
   <aside class="rail">
+    <button class="btn small ghost trackers-btn" class:on={showTrackers} onclick={() => (showTrackers = !showTrackers)}>
+      {t('trackers.title')}{#if tracking}<span class="dot"></span>{/if}
+    </button>
     <h3>{t('chat.scene')}</h3>
     <button class="who" class:selected={addressee === NARRATOR} onclick={() => address(NARRATOR)}>
       <Avatar narrator name={t('portrait.narrator')} size="sm" />
@@ -430,6 +453,24 @@
 
   .away {
     opacity: 0.6;
+  }
+
+  .trackers-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+  }
+
+  .trackers-btn.on {
+    border-color: var(--accent);
+  }
+
+  .dot {
+    inline-size: 0.4rem;
+    block-size: 0.4rem;
+    border-radius: 50%;
+    background: var(--accent);
   }
 
   .who-text {

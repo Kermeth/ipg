@@ -36,6 +36,8 @@ type scene struct {
 	location *store.Location
 	exits    []prompt.Exit
 	clock    world.Clock
+	// states holds tracked state by character id.
+	states map[string]store.CharacterState
 }
 
 func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
@@ -80,6 +82,9 @@ func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
 		if c, ok := sc.find(id); ok && !c.IsPlayer {
 			sc.present = append(sc.present, c)
 		}
+	}
+	if sc.states, err = s.st.States(ctx, worldID); err != nil {
+		return sc, codedStorageErr(err)
 	}
 	// History spans scenes: until memory (M5) summarises the past, a journey must not wipe it.
 	if sc.msgs, err = s.st.WorldMessages(ctx, worldID); err != nil {
@@ -157,6 +162,7 @@ func (s *ChatService) Send(ctx context.Context, worldID, text, addressee string)
 	if err != nil {
 		return ChatView{}, err
 	}
+	s.scheduleTracking(worldID)
 	return s.View(ctx, worldID)
 }
 
@@ -276,6 +282,9 @@ func (s *ChatService) Regenerate(ctx context.Context, worldID string) (ChatView,
 			}
 			return s.reply(ctx, worldID, sp)
 		}
+		if err := s.retrack(ctx, worldID, last); err != nil {
+			return codedStorageErr(err)
+		}
 		sp := s.speakerOf(sc, last)
 		res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs[:len(sc.msgs)-1]})
 		if res.text == "" {
@@ -293,6 +302,7 @@ func (s *ChatService) Regenerate(ctx context.Context, worldID string) (ChatView,
 	if err != nil {
 		return ChatView{}, err
 	}
+	s.scheduleTracking(worldID)
 	return s.View(ctx, worldID)
 }
 
@@ -310,6 +320,9 @@ func (s *ChatService) Continue(ctx context.Context, worldID string) (ChatView, e
 		if last.Role != store.RoleCharacter && last.Role != store.RoleNarrator {
 			return apperr.New(apperr.CodeNothingToRetry, "last message is not a reply")
 		}
+		if err := s.retrack(ctx, worldID, last); err != nil {
+			return codedStorageErr(err)
+		}
 		sp := s.speakerOf(sc, last)
 		res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs, mode: genContinue})
 		if res.text == "" {
@@ -325,6 +338,7 @@ func (s *ChatService) Continue(ctx context.Context, worldID string) (ChatView, e
 	if err != nil {
 		return ChatView{}, err
 	}
+	s.scheduleTracking(worldID)
 	return s.View(ctx, worldID)
 }
 
@@ -409,6 +423,11 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		MaxTokens:        maxTokens,
 		Now:              req.sc.clock.String(),
 	}
+	tracked := []prompt.TrackedChar{trackedChar(req.sc.player, req.sc.states)}
+	for _, c := range req.sc.present {
+		tracked = append(tracked, trackedChar(c, req.sc.states))
+	}
+	in.Trackers = prompt.TrackerBlock(tracked, req.sc.player.Name)
 	if l := req.sc.location; l != nil {
 		in.Location = l.Name
 		in.LocationDescription = l.Description

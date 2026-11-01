@@ -67,6 +67,12 @@ export interface ChatState {
      */
     "state": string;
     "stage": string;
+
+    /**
+     * Background marks work the user did not wait for (the tracker pass). The UI must not
+     * lock the composer for it: anything the user does pre-empts it.
+     */
+    "background": boolean;
 }
 
 /**
@@ -265,4 +271,111 @@ export interface Settings {
     "chatModel": string;
     "embedModel": string;
     "uiLang": string;
+}
+
+/**
+ * StateInput is a hand edit of one character's trackers.
+ */
+export interface StateInput {
+    "outfit": string;
+    "inventory": string[] | null;
+    "mood": string;
+    "relation": string;
+    "closeness": number;
+}
+
+/**
+ * TrackedCharacter is one person in the trackers panel.
+ */
+export interface TrackedCharacter {
+    "id": string;
+    "worldId": string;
+    "name": string;
+    "description": string;
+    "personality": string;
+    "scenario": string;
+    "firstMes": string;
+    "alternateGreetings": string[] | null;
+    "mesExample": string;
+    "systemPrompt": string;
+    "postHistory": string;
+    "honourCardPrompts": boolean;
+    "hasCharacterBook": boolean;
+    "isPlayer": boolean;
+
+    /**
+     * LocationID is where the character is on the map, or "" when offstage.
+     */
+    "locationId": string;
+    "hasPortrait": boolean;
+    "portraitVersion": number;
+    "createdAt": number;
+    "updatedAt": number;
+    "present": boolean;
+
+    /**
+     * LocationName names LocationID, or is "" when offstage.
+     */
+    "locationName": string;
+    "state": store$0.CharacterState;
+}
+
+/**
+ * TrackerChange is one recorded pass that changed something.
+ */
+export interface TrackerChange {
+    "id": string;
+    "messageId": string;
+    "delta": prompt$0.TrackerDelta;
+}
+
+/**
+ * TrackerOptions says whether the pass runs after each reply and what it may change.
+ */
+export interface TrackerOptions {
+    "auto": boolean;
+    "time": boolean;
+    "wardrobe": boolean;
+    "relations": boolean;
+    "presence": boolean;
+}
+
+/**
+ * TrackerView is everything the trackers panel draws.
+ */
+export interface TrackerView {
+    "options": TrackerOptions;
+
+    /**
+     * Characters is the player, then everyone present, then the rest of the cast.
+     */
+    "characters": TrackedCharacter[] | null;
+
+    /**
+     * Changes are the latest passes that changed something, newest first.
+     */
+    "changes": TrackerChange[] | null;
+
+    /**
+     * CanUndo is true when there is a pass to undo.
+     */
+    "canUndo": boolean;
+
+    /**
+     * Unread counts messages the pass has not read yet.
+     */
+    "unread": number;
+
+    /**
+     * Running is true while a background pass works on this world.
+     */
+    "running": boolean;
+}
+
+/**
+ * TrackersUpdated says a world's trackers changed in the background, so screens showing them
+ * (and the clock and presence, which trackers move) should reload.
+ */
+export interface TrackersUpdated {
+    "worldId": string;
 }

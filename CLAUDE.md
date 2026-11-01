@@ -33,7 +33,7 @@ it before non-trivial work. In short:
 - **Presets are SillyTavern chat-completion preset JSON.**
 
 Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat (**done**), M3
-native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass, M5 memory, M5b dice,
+native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory, M5b dice,
 M6 meanwhile and lore, M7 polish.
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
@@ -66,6 +66,25 @@ recent events ~700, lore ~600, history ~9k.
 - **The API key is write-only from the UI.** `GetSettings` returns `hasApiKey`, never the key,
   and a blank field on save keeps the stored one. It is stored in plain text in the local
   SQLite settings table.
+- **Background work gives way; it is never refused and never waited on.**
+  `modelQueue.runBackground` starts a job only when the queue is free and nothing foreground is
+  on its way in. Every foreground `run` and every transcript write (`queue.clear`, behind
+  `refuseWhileBusy`) cancels the background job and waits for it to stop. `ChatState.Background`
+  marks its events so the UI never locks the composer for it, and `ChatView.Busy` counts
+  foreground work only. Tests that queue fake model answers turn automatic tracking off (the
+  chat fixture does) or the background pass eats them.
+- **Trackers are deltas applied by Go, and the latest pass is undoable.** After Send,
+  Regenerate, Continue, Swipe and Edit, `scheduleTracking` runs one grammar-constrained call
+  over the messages after `worlds.tracked_idx` (at most `prompt.TrackerNewLines`, journeys
+  skipped). `prompt.ParseTracker` drops names that cannot be in each list, clamps every value
+  and discards disabled kinds; `applyPass` writes `character_state`, the clock and presence,
+  and records a `tracker_updates` row with a snapshot of what it overwrote. **Every pass
+  records a row, even an empty one**, so `retrack` (called before a reply is regenerated,
+  continued, swiped, edited or deleted) can undo exactly the pass that read it. Time and
+  presence are undone from the delta, states from the snapshot. Hand edits (`SaveState`) are
+  not passes and are never undone. A pre-empted pass applies nothing and the next one rereads
+  what it missed. The prompt gets the state through the `trackers` marker under
+  `prompt.StoryStateHeader`.
 - **One model queue for the whole app** (`app.modelQueue`, built once in `main.go`), not one
   per world: the server generates one reply at a time, so a second world's job would only
   wait inside the server. Every transcript write refuses with `ERR_BUSY` while it runs,
@@ -131,7 +150,8 @@ internal/app       bound services: thin adapters, one package (unexported helper
                    every exported method). Settings, Theme, World, Character,
                    Portrait, Preset, Chat (chatservice.go: view and edits; chatturn.go:
                    send, regenerate, continue, impersonate, preview, pick, generate;
-                   scene.go: presence/position, travel, clock), Map (locations,
+                   scene.go: presence/position, travel, clock; trackers.go: the
+                   tracker pass, undo, options, hand edits), Map (locations,
                    connections, placing characters).
 internal/store     SQLite (modernc.org/sqlite, pure Go, FTS5 included); migrations/*.sql
                    embedded and applied in order. Never edit a migration a DB has run.
@@ -143,7 +163,8 @@ internal/preset    preset model (sections, pick-one groups), the built-in module
                    Pure.
 internal/prompt    preset + cards + cast + history -> messages; macros (card macros,
                    comments, trim); speaker pick; character drafting; think splitting;
-                   reply cleanup. Pure.
+                   reply cleanup; the tracker pass (BuildTracker, ParseTracker,
+                   ApplyItems, TrackerBlock). Pure.
 internal/session   the single work queue
 internal/cards     SillyTavern V2/V3 card parsing (the hostile-input surface; see its CLAUDE.md)
 internal/world     story clock (At, Duration, calendar dates) and the map graph (Distances

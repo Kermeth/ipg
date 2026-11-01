@@ -1,0 +1,127 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+// CharacterState is a character's tracked state. A character with no row has the zero state.
+type CharacterState struct {
+	CharacterID string   `json:"characterId"`
+	Outfit      string   `json:"outfit"`
+	Inventory   []string `json:"inventory"`
+	Mood        string   `json:"mood"`
+	Relation    string   `json:"relation"`
+	Closeness   int      `json:"closeness"`
+}
+
+// States returns the tracked state of every character in a world that has one, by id.
+func (s *Store) States(ctx context.Context, worldID string) (map[string]CharacterState, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT cs.character_id, cs.outfit, cs.inventory, cs.mood, cs.relation, cs.closeness
+		 FROM character_state cs JOIN characters c ON c.id = cs.character_id
+		 WHERE c.world_id = ?`, worldID)
+	if err != nil {
+		return nil, fmt.Errorf("listing states: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]CharacterState{}
+	for rows.Next() {
+		var st CharacterState
+		var inv string
+		if err := rows.Scan(&st.CharacterID, &st.Outfit, &inv, &st.Mood, &st.Relation, &st.Closeness); err != nil {
+			return nil, err
+		}
+		if json.Unmarshal([]byte(inv), &st.Inventory) != nil || st.Inventory == nil {
+			st.Inventory = []string{}
+		}
+		out[st.CharacterID] = st
+	}
+	return out, rows.Err()
+}
+
+// SetState writes a character's tracked state whole.
+func (s *Store) SetState(ctx context.Context, st CharacterState) error {
+	if st.Inventory == nil {
+		st.Inventory = []string{}
+	}
+	inv, _ := json.Marshal(st.Inventory)
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO character_state (character_id, outfit, inventory, mood, relation, closeness, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT (character_id) DO UPDATE SET outfit = excluded.outfit, inventory = excluded.inventory,
+		     mood = excluded.mood, relation = excluded.relation, closeness = excluded.closeness,
+		     updated_at = excluded.updated_at`,
+		st.CharacterID, st.Outfit, string(inv), st.Mood, st.Relation, st.Closeness, time.Now().Unix())
+	if err != nil {
+		return fmt.Errorf("writing state: %w", err)
+	}
+	return nil
+}
+
+// TrackedIdx is the last message index the tracker pass has read (-1 for none).
+func (s *Store) TrackedIdx(ctx context.Context, worldID string) (int, error) {
+	var idx int
+	err := s.db.QueryRowContext(ctx, `SELECT tracked_idx FROM worlds WHERE id = ?`, worldID).Scan(&idx)
+	if isNoRows(err) {
+		return 0, ErrNotFound
+	}
+	return idx, err
+}
+
+// SetTrackedIdx moves the tracker's read position.
+func (s *Store) SetTrackedIdx(ctx context.Context, worldID string, idx int) error {
+	return s.affectOne(ctx, "setting tracked index", `UPDATE worlds SET tracked_idx = ? WHERE id = ?`, idx, worldID)
+}
+
+// TrackerUpdate is one recorded tracker pass.
+type TrackerUpdate struct {
+	ID        string `json:"id"`
+	WorldID   string `json:"worldId"`
+	MessageID string `json:"messageId"`
+	Delta     string `json:"delta"`
+	Before    string `json:"-"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+// AddTrackerUpdate records a pass.
+func (s *Store) AddTrackerUpdate(ctx context.Context, worldID, messageID, delta, before string) (TrackerUpdate, error) {
+	id, err := newID(prefixTracker)
+	if err != nil {
+		return TrackerUpdate{}, err
+	}
+	u := TrackerUpdate{ID: id, WorldID: worldID, MessageID: messageID, Delta: delta, Before: before, CreatedAt: time.Now().UnixNano()}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO tracker_updates (id, world_id, message_id, delta, before, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		u.ID, u.WorldID, u.MessageID, u.Delta, u.Before, u.CreatedAt); err != nil {
+		return TrackerUpdate{}, fmt.Errorf("recording tracker update: %w", err)
+	}
+	return u, nil
+}
+
+// TrackerUpdates lists a world's most recent passes, newest first.
+func (s *Store) TrackerUpdates(ctx context.Context, worldID string, limit int) ([]TrackerUpdate, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, world_id, message_id, delta, before, created_at FROM tracker_updates
+		 WHERE world_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`, worldID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("listing tracker updates: %w", err)
+	}
+	defer rows.Close()
+	out := []TrackerUpdate{}
+	for rows.Next() {
+		var u TrackerUpdate
+		if err := rows.Scan(&u.ID, &u.WorldID, &u.MessageID, &u.Delta, &u.Before, &u.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// DeleteTrackerUpdate forgets a pass (after undoing it).
+func (s *Store) DeleteTrackerUpdate(ctx context.Context, id string) error {
+	return s.affectOne(ctx, "deleting tracker update", `DELETE FROM tracker_updates WHERE id = ?`, id)
+}

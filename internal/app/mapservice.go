@@ -181,12 +181,7 @@ func (s *MapService) PlaceCharacter(ctx context.Context, worldID, characterID, l
 	return s.View(ctx, worldID)
 }
 
-func (s *MapService) refuseWhileBusy() error {
-	if s.queue.q.Busy() {
-		return apperr.New(apperr.CodeBusy, "a generation is running")
-	}
-	return nil
-}
+func (s *MapService) refuseWhileBusy() error { return s.queue.clear() }
 
 // locationIn checks a location exists in the world.
 func (s *MapService) locationIn(ctx context.Context, worldID, id string) error {

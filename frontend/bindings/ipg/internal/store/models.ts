@@ -49,6 +49,18 @@ export interface CharacterFields {
 }
 
 /**
+ * CharacterState is a character's tracked state. A character with no row has the zero state.
+ */
+export interface CharacterState {
+    "characterId": string;
+    "outfit": string;
+    "inventory": string[] | null;
+    "mood": string;
+    "relation": string;
+    "closeness": number;
+}
+
+/**
  * Connection is an undirected way between two locations, stored with A < B.
  */
 export interface Connection {

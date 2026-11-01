@@ -1,0 +1,31 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { describeDelta, parseItems } from './trackers.ts';
+
+const t = (key: string, p?: Record<string, string | number>) =>
+  key + (p ? ' ' + Object.values(p).join('|') : '');
+
+test('describeDelta lists time, people, arrivals', () => {
+  const lines = describeDelta(
+    {
+      minutes: 30,
+      characters: [
+        { name: 'Mira', outfit: null, gained: ['coin'], lost: null, mood: 'cross', relation: null, closeness: -1 },
+        { name: 'Odo', outfit: null, gained: [], lost: [], mood: null, relation: null, closeness: 0 },
+      ],
+      arrived: ['Odo'],
+      left: null,
+    },
+    t,
+    (m) => `${m}m`,
+  );
+  assert.deepEqual(lines, [
+    'trackers.timePassed 30m',
+    'Mira: trackers.moodNow cross; trackers.closenessChange -1; trackers.gained coin',
+    'trackers.arrived Odo',
+  ]);
+});
+
+test('parseItems splits, trims and dedupes', () => {
+  assert.deepEqual(parseItems('rope\n  iron   key, Rope\n\n'), ['rope', 'iron key']);
+});

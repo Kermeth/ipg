@@ -4,6 +4,7 @@
 export type {
     Character,
     CharacterFields,
+    CharacterState,
     Connection,
     Location,
     Message,

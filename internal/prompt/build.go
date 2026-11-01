@@ -382,6 +382,10 @@ func (in Input) locationBlock(ex func(string) string) string {
 	return s
 }
 
+// StoryStateHeader opens the tracker block. It says who owns the facts, because the built-in
+// preset has no separate rule about them.
+const StoryStateHeader = "[Story state, kept by the app. Stay consistent with it.]"
+
 // trackerBlock is the app's compact story state: time, place and who is here, then whatever
 // else the trackers hold. The app owns these facts; the model only reads them.
 func (in Input) trackerBlock() string {
@@ -410,7 +414,7 @@ func (in Input) trackerBlock() string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return "[Story state]\n" + strings.Join(lines, "\n")
+	return StoryStateHeader + "\n" + strings.Join(lines, "\n")
 }
 
 // presentCast lists who else is in the scene, one line each.

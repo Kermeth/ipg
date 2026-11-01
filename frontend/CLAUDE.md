@@ -29,7 +29,11 @@ though the tab sits in a world). `Map.svelte` draws locations in a fixed 1000×6
 (positions are stored in it) with drag to move and a side panel for editing, ways and who is
 where. `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
 opens the clock. `clock.ts` only formats and does arithmetic; Go owns the breakdown.
-`system` messages (journeys) render as dividers in `Chat.svelte`, not as `Message`s. `tokens.ts` mirrors `llm.Estimate` so the preset meter agrees with Go. `Chat.svelte` owns the transcript, the
+`system` messages (journeys) render as dividers in `Chat.svelte`, not as `Message`s.
+`Trackers.svelte` is a drawer opened from the rail; it listens to `trackers.updated` and
+reloads, and `Chat.svelte` reloads its view on the same event (trackers move the clock and
+presence). `chat.state` events with `background: true` are the tracker pass: they set a
+"tracking" hint and must never set the composer busy. `trackers.ts` formats a pass's delta. `tokens.ts` mirrors `llm.Estimate` so the preset meter agrees with Go. `Chat.svelte` owns the transcript, the
 composer and the presence rail, and listens to `chat.state` / `chat.stream`, dropping events
 for other worlds. `Message.svelte` draws one entry with flat props, because the reply being
 streamed is not a stored message yet. `Prose.svelte`/`prose.ts`, `Avatar`, `PortraitPicker`

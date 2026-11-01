@@ -14,6 +14,7 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "chat.state": app$0.ChatState;
             "chat.stream": app$0.ChatStream;
+            "trackers.updated": app$0.TrackersUpdated;
         }
     }
 }

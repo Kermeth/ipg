@@ -87,6 +87,14 @@ export function Regenerate(worldID: string): $CancellablePromise<$models.ChatVie
 }
 
 /**
+ * SaveState sets a character's trackers by hand. Hand edits are not tracker passes: they are
+ * never undone by one.
+ */
+export function SaveState(worldID: string, characterID: string, $in: $models.StateInput): $CancellablePromise<$models.TrackerView> {
+    return $Call.ByID(2442635008, worldID, characterID, $in);
+}
+
+/**
  * Send posts the player's message (if any) and generates the reply.
  * 
  * addressee picks who answers: a character id, NarratorID, or "" to let the app decide.
@@ -116,10 +124,24 @@ export function SetPresent(worldID: string, characterID: string, present: boolea
 }
 
 /**
+ * SetTrackerOptions saves which trackers update after each reply. Options are app-wide.
+ */
+export function SetTrackerOptions(worldID: string, o: $models.TrackerOptions): $CancellablePromise<$models.TrackerView> {
+    return $Call.ByID(2242962260, worldID, o);
+}
+
+/**
  * Swipe shows another of a message's swipes. Going past the last one is Regenerate's job.
  */
 export function Swipe(worldID: string, messageID: string, index: number): $CancellablePromise<$models.ChatView> {
     return $Call.ByID(1353911512, worldID, messageID, index);
+}
+
+/**
+ * Trackers returns the trackers panel's state.
+ */
+export function Trackers(worldID: string): $CancellablePromise<$models.TrackerView> {
+    return $Call.ByID(1623350843, worldID);
 }
 
 /**
@@ -133,6 +155,21 @@ export function Swipe(worldID: string, messageID: string, index: number): $Cance
  */
 export function Travel(worldID: string, locationID: string, companions: string[] | null): $CancellablePromise<$models.ChatView> {
     return $Call.ByID(647332086, worldID, locationID, companions);
+}
+
+/**
+ * UndoTrackers undoes the latest tracker pass.
+ */
+export function UndoTrackers(worldID: string): $CancellablePromise<$models.TrackerView> {
+    return $Call.ByID(496944397, worldID);
+}
+
+/**
+ * UpdateTrackers runs the tracker pass now, over whatever it has not read, while the user
+ * waits. Unlike the automatic pass it runs even when automatic updates are off.
+ */
+export function UpdateTrackers(worldID: string): $CancellablePromise<$models.TrackerView> {
+    return $Call.ByID(2080898074, worldID);
 }
 
 /**

@@ -17,6 +17,7 @@ func init() {
 	// Registering events gives the binding generator their payload types.
 	application.RegisterEvent[app.ChatState](app.EventChatState)
 	application.RegisterEvent[app.ChatStream](app.EventChatStream)
+	application.RegisterEvent[app.TrackersUpdated](app.EventTrackers)
 }
 
 func main() {
