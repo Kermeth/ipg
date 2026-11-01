@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -79,5 +80,31 @@ func TestRender(t *testing.T) {
 	}
 	if block, _ := RenderRecall("Memories:", nil, 1000, count); block != "" {
 		t.Errorf("empty recall = %q", block)
+	}
+}
+
+// BenchmarkNearest measures the brute-force dense search at the embedding size of
+// Qwen3-Embedding-0.6B (1024), over worlds of 1k, 10k and 50k events.
+func BenchmarkNearest(b *testing.B) {
+	for _, n := range []int{1_000, 10_000, 50_000} {
+		vecs := make(map[string][]float32, n)
+		allowed := make(map[string]Candidate, n)
+		seed := uint32(1)
+		next := func() float32 { seed = seed*1664525 + 1013904223; return float32(seed>>8)/(1<<24) - 0.5 }
+		for i := 0; i < n; i++ {
+			v := make([]float32, 1024)
+			for j := range v {
+				v[j] = next()
+			}
+			id := fmt.Sprintf("evt_%d", i)
+			vecs[id] = v
+			allowed[id] = Candidate{ID: id}
+		}
+		q := vecs["evt_0"]
+		b.Run(fmt.Sprintf("%dk", n/1000), func(b *testing.B) {
+			for range b.N {
+				Nearest(q, vecs, allowed, 32)
+			}
+		})
 	}
 }
