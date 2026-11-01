@@ -99,6 +99,13 @@ func Default() Preset {
 			{Identifier: MarkerWorldInfoAfter, Name: "World info (after)", Role: "system", Marker: true, Enabled: true},
 			{Identifier: MarkerDialogueExamples, Name: "Example dialogue", Role: "system", Marker: true, Enabled: true},
 			{Identifier: MarkerChatHistory, Name: "Chat history", Role: "system", Marker: true, Enabled: true},
+			// Last in the prompt on purpose: small models follow a format rule far more reliably
+			// when it is the final thing they read (measured on main's narrator).
+			{Identifier: "formatting", Name: "Formatting", Role: "system", Enabled: true,
+				Position: PositionInChat, Depth: 0, Content: "" +
+					"[Format: narration and actions in *asterisks*, spoken dialogue in \"double quotes\". " +
+					"Example: *She sets the cup down, not looking up.* \"You're late.\" " +
+					"Never use asterisks for emphasis or around a single word.]"},
 			{Identifier: "postHistory", Name: "Post-history reminder", Role: "system", Enabled: true,
 				Position: PositionInChat, Depth: 0, Content: "" +
 					"[Reply as {{char}} only. Do not speak or act for {{user}}.]"},

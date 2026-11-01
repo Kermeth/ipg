@@ -225,3 +225,12 @@ func TestPickGrammarAndParse(t *testing.T) {
 		t.Errorf("literal = %s", gbnfLiteral(`a "b" \c`))
 	}
 }
+
+// The format rule rides at the very end with the reminder, where small models weight it most.
+func TestFormatRuleIsLast(t *testing.T) {
+	out := Build(baseInput())
+	last := out.Messages[len(out.Messages)-1]
+	if !strings.Contains(last.Content, "*asterisks*") || !strings.Contains(last.Content, "Reply as Torvin only") {
+		t.Errorf("last message = %q", last.Content)
+	}
+}

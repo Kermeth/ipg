@@ -1,0 +1,117 @@
+package prompt
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"ipg/internal/llm"
+)
+
+// DraftInput asks for a character card for somebody the story introduced without one.
+type DraftInput struct {
+	WorldName        string
+	WorldDescription string
+	PlayerName       string
+	// Who is the user's own words for the person: "the farmer", "the woman at the bar".
+	Who string
+	// Recent is the transcript up to and including the message they appeared in.
+	Recent []Line
+}
+
+// Draft is the model's proposal. Nothing is stored until the user saves it.
+type Draft struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Personality string `json:"personality"`
+	Example     string `json:"example"`
+}
+
+// DraftMaxTokens bounds the answer: a card, not a story.
+const DraftMaxTokens = 600
+
+// draftRecent is how many lines of transcript the drafter sees.
+const draftRecent = 12
+
+// draftGrammar keeps the answer to the four fields on servers that honour GBNF. A grammar the
+// server cannot parse is dropped silently, which is why ParseDraft does not rely on it.
+const draftGrammar = `root ::= "{" ws "\"name\":" ws str "," ws "\"description\":" ws str "," ws "\"personality\":" ws str "," ws "\"example\":" ws str ws "}"
+str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""
+ws ::= [ \t\n]*`
+
+// BuildDraft assembles the drafting call.
+func BuildDraft(in DraftInput) ([]llm.Message, string) {
+	lines := in.Recent
+	if len(lines) > draftRecent {
+		lines = lines[len(lines)-draftRecent:]
+	}
+	var t strings.Builder
+	for _, l := range lines {
+		name := l.Name
+		if name == "" && l.Role == LineNarrator {
+			name = NarratorName
+		}
+		t.WriteString(name)
+		t.WriteString(": ")
+		t.WriteString(strings.TrimSpace(l.Content))
+		t.WriteString("\n\n")
+	}
+	system := "You write character cards for a roleplay. From the transcript, describe the person the " +
+		"user names, using only what the story has shown about them and filling gaps so they fit the " +
+		"world. Answer with JSON only, with these keys:\n" +
+		"- name: their name if the story gave one, otherwise a fitting proper name for them.\n" +
+		"- description: two to four sentences in third person: appearance, role, situation, what they want.\n" +
+		"- personality: a short comma-separated list of traits.\n" +
+		"- example: one line they might say, in their own voice, without their name in front."
+	world := in.WorldName
+	if d := strings.TrimSpace(in.WorldDescription); d != "" {
+		world += ": " + d
+	}
+	user := "World: " + world + "\n\nTranscript:\n" + t.String() +
+		"Write the card for: " + strings.TrimSpace(in.Who) + "\n" +
+		"(" + in.PlayerName + " is the user's character; do not describe them.)"
+	return []llm.Message{
+		{Role: llm.RoleSystem, Content: system},
+		{Role: llm.RoleUser, Content: user},
+	}, draftGrammar
+}
+
+// ErrNoDraft means the answer held no usable card.
+var ErrNoDraft = errors.New("no usable character in the answer")
+
+// ParseDraft reads the model's answer as untrusted text: it finds the JSON object, repairs a
+// truncated one, and requires at least a name and a description.
+func ParseDraft(answer string) (Draft, error) {
+	s := strings.TrimSpace(answer)
+	s = strings.TrimPrefix(s, "```json")
+	s = strings.TrimPrefix(s, "```")
+	s = strings.TrimSuffix(strings.TrimSpace(s), "```")
+	if i := strings.Index(s, "{"); i >= 0 {
+		s = s[i:]
+	} else {
+		return Draft{}, ErrNoDraft
+	}
+	var d Draft
+	if err := json.Unmarshal([]byte(s), &d); err != nil {
+		// Trailing prose after the object, or an object cut off by the token limit.
+		if j := strings.LastIndex(s, "}"); j >= 0 && json.Unmarshal([]byte(s[:j+1]), &d) == nil {
+			err = nil
+		} else if json.Unmarshal([]byte(llm.CloseJSON(s)), &d) == nil {
+			err = nil
+		}
+		if err != nil {
+			return Draft{}, ErrNoDraft
+		}
+	}
+	d.Name = strings.Trim(strings.TrimSpace(d.Name), `"*`)
+	d.Description = strings.TrimSpace(d.Description)
+	d.Personality = strings.TrimSpace(d.Personality)
+	d.Example = strings.Trim(strings.TrimSpace(d.Example), `"`)
+	if r := []rune(d.Name); len(r) > 60 {
+		d.Name = string(r[:60])
+	}
+	if d.Name == "" || d.Description == "" {
+		return Draft{}, ErrNoDraft
+	}
+	return d, nil
+}

@@ -347,3 +347,34 @@ func TestJoinContinuation(t *testing.T) {
 		}
 	}
 }
+
+func TestDraftCharacterProposesWithoutStoring(t *testing.T) {
+	f := newChatFixture(t)
+	f.model.replies = []string{"*A weathered farmer leans on his pitchfork.* \"Dragons are restless.\""}
+	v, _ := f.chat.Send(f.ctx, f.world.ID, "Where am I?", NarratorID)
+	f.model.picks = []string{`{"name":"Edric Moss","description":"A weathered farmer.","personality":"gruff","example":"Dragons."}`}
+
+	d, err := f.chat.DraftCharacter(f.ctx, f.world.ID, v.Messages[1].ID, "the farmer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Name != "Edric Moss" || d.MesExample != "<START>\n{{char}}: Dragons." {
+		t.Errorf("draft = %+v", d)
+	}
+	req, _ := json.Marshal(f.model.lastRequest()["messages"])
+	if !strings.Contains(string(req), "pitchfork") || !strings.Contains(string(req), "the farmer") {
+		t.Errorf("draft prompt = %s", req)
+	}
+	cast, _ := f.chars.List(f.ctx, f.world.ID)
+	if len(cast) != 1 {
+		t.Errorf("drafting stored a character: %+v", cast)
+	}
+
+	f.model.picks = []string{"I would rather not."}
+	if _, err := f.chat.DraftCharacter(f.ctx, f.world.ID, v.Messages[1].ID, "the farmer"); apperr.CodeOf(err) != apperr.CodeLLMBadResponse {
+		t.Errorf("unusable answer: %v", err)
+	}
+	if _, err := f.chat.DraftCharacter(f.ctx, f.world.ID, v.Messages[1].ID, " "); apperr.CodeOf(err) != apperr.CodeInvalidInput {
+		t.Errorf("blank who: %v", err)
+	}
+}

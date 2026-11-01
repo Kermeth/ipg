@@ -20,6 +20,7 @@
     onregenerate,
     onedit,
     ondelete,
+    oncast,
   }: {
     role: string;
     speakerId?: string;
@@ -35,6 +36,8 @@
     onregenerate?: () => void;
     onedit?: (text: string) => void;
     ondelete?: () => void;
+    // Offered on replies: draft a card for somebody this message introduced.
+    oncast?: () => void;
   } = $props();
 
   let editing = $state(false);
@@ -79,6 +82,9 @@
             <span class="count">{swipeIndex + 1}/{swipeCount}</span>
             <button class="icon-btn" disabled={busy || (!isLast && swipeIndex >= swipeCount - 1)} onclick={next}
               aria-label={t('chat.swipeNext')}>›</button>
+          {/if}
+          {#if isReply && oncast}
+            <button class="icon-btn" disabled={busy} onclick={() => oncast?.()}>{t('chat.addToCast')}</button>
           {/if}
           <button class="icon-btn" disabled={busy} onclick={startEdit}>{t('chat.edit')}</button>
           <button class="icon-btn" disabled={busy} onclick={() => ondelete?.()}>{t('chat.delete')}</button>

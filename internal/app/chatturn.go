@@ -463,3 +463,66 @@ func toLines(msgs []store.Message) []prompt.Line {
 	}
 	return out
 }
+
+// StageDrafting is the stage shown while a character card is drafted.
+const StageDrafting = "drafting"
+
+// DraftCharacter proposes a card for somebody the story introduced without one, from the
+// transcript up to messageID. who is the user's own words for them ("the farmer"). Nothing is
+// stored: the user reviews the draft and saves it through CharacterService.Create.
+func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, who string) (store.CharacterFields, error) {
+	if blank(who) {
+		return store.CharacterFields{}, apperr.New(apperr.CodeInvalidInput, "who is empty")
+	}
+	var out store.CharacterFields
+	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
+		client := s.settings.llmClient()
+		if client == nil {
+			return apperr.New(apperr.CodeNoModel, "no endpoint configured")
+		}
+		sc, err := s.load(ctx, worldID)
+		if err != nil {
+			return err
+		}
+		upTo := len(sc.msgs)
+		for i, m := range sc.msgs {
+			if m.ID == messageID {
+				upTo = i + 1
+				break
+			}
+		}
+		s.queue.stage(worldID, StageDrafting)
+		msgs, grammar := prompt.BuildDraft(prompt.DraftInput{
+			WorldName:        sc.world.Name,
+			WorldDescription: sc.world.Description,
+			PlayerName:       sc.player.Name,
+			Who:              who,
+			Recent:           toLines(sc.msgs[:upTo]),
+		})
+		t := 0.7
+		res, err := client.Chat(ctx, llm.ChatRequest{
+			Messages:  msgs,
+			MaxTokens: prompt.DraftMaxTokens,
+			Samplers:  llm.Samplers{Temperature: &t},
+			Grammar:   grammar,
+		})
+		if err != nil {
+			return err
+		}
+		d, err := prompt.ParseDraft(res.Text)
+		if err != nil {
+			return apperr.New(apperr.CodeLLMBadResponse, "%v", err)
+		}
+		out = store.CharacterFields{
+			Name:               d.Name,
+			Description:        d.Description,
+			Personality:        d.Personality,
+			AlternateGreetings: []string{},
+		}
+		if d.Example != "" {
+			out.MesExample = "<START>\n{{char}}: " + d.Example
+		}
+		return nil
+	})
+	return out, err
+}

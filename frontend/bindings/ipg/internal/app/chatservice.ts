@@ -12,6 +12,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as store$0 from "../store/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -33,6 +37,15 @@ export function Continue(worldID: string): $CancellablePromise<$models.ChatView>
  */
 export function Delete(worldID: string, messageID: string): $CancellablePromise<$models.ChatView> {
     return $Call.ByID(2097367933, worldID, messageID);
+}
+
+/**
+ * DraftCharacter proposes a card for somebody the story introduced without one, from the
+ * transcript up to messageID. who is the user's own words for them ("the farmer"). Nothing is
+ * stored: the user reviews the draft and saves it through CharacterService.Create.
+ */
+export function DraftCharacter(worldID: string, messageID: string, who: string): $CancellablePromise<store$0.CharacterFields> {
+    return $Call.ByID(4276845236, worldID, messageID, who);
 }
 
 /**

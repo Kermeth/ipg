@@ -4,6 +4,7 @@
   import type { ChatView, CastEntry } from '../../bindings/ipg/internal/app/models';
   import Message from './Message.svelte';
   import Avatar from './Avatar.svelte';
+  import DraftCast from './DraftCast.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -19,6 +20,8 @@
   // Who the next message is addressed to: a character id, NARRATOR, or '' to let the app pick.
   let addressee = $state('');
   let errorCode = $state('');
+  // The message somebody is being added to the cast from, or '' when the panel is closed.
+  let casting = $state('');
   let scroller: HTMLElement | undefined = $state();
 
   const busy = $derived(qstate !== 'idle' || (view?.busy ?? false));
@@ -124,6 +127,7 @@
 
   function stageLabel(): string {
     if (stage === 'picking') return t('chat.picking');
+    if (stage === 'drafting') return t('draft.drafting');
     if (qstate === 'narrating' || live?.text) return t('chat.writing', { name: live?.speakerName || t('portrait.narrator') });
     return t('chat.thinking');
   }
@@ -154,6 +158,7 @@
           onregenerate={() => act(() => ChatService.Regenerate(worldId))}
           onedit={(body) => act(() => ChatService.Edit(worldId, m.id, body))}
           ondelete={() => act(() => ChatService.Delete(worldId, m.id))}
+          oncast={() => (casting = m.id)}
         />
       {/each}
       {#if live}
@@ -167,6 +172,18 @@
         />
       {/if}
     </div>
+
+    {#if casting}
+      <DraftCast
+        {worldId}
+        messageId={casting}
+        onclose={() => (casting = '')}
+        ondone={(v) => {
+          view = v;
+          casting = '';
+        }}
+      />
+    {/if}
 
     <div class="composer">
       <div class="status-row">
