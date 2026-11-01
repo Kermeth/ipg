@@ -350,7 +350,7 @@ func TestThePlayerResolvesAsAnEntity(t *testing.T) {
 // its claim in two halves, and the second is the one that would otherwise rot back into "the
 // referee can only ever add", which is the exact defect it was written for.
 func TestTheGrammarCanNameAnActorAndRemoveATag(t *testing.T) {
-	withRemovable := buildSkillCheckGrammar(nil, []string{"wounded", "cornered"})
+	withRemovable := buildSkillCheckGrammar(nil, []string{"wounded", "cornered"}, false)
 	for _, want := range []string{
 		`\"actor\":`,     // who is attempting it
 		`\"op\":\"add\"`, // the add arm
@@ -369,7 +369,7 @@ func TestTheGrammarCanNameAnActorAndRemoveATag(t *testing.T) {
 
 	// With nothing written in play there is nothing a removal could reach, so the arm is dropped
 	// outright rather than left open over an empty set.
-	bare := buildSkillCheckGrammar(nil, nil)
+	bare := buildSkillCheckGrammar(nil, nil, false)
 	if strings.Contains(bare, "remop") {
 		t.Errorf("the remove arm survived with nothing removable:\n%s", bare)
 	}
@@ -430,5 +430,92 @@ func TestAMissCannotLiftAPenalty(t *testing.T) {
 	// And the success band is untouched — this rule is about the miss alone.
 	if len(plan.OnFull) != 1 || plan.OnFull[0].Op != rules.OpRemove {
 		t.Errorf("the full band lost its removal: %+v", plan.OnFull)
+	}
+}
+
+// Once somebody other than the player can hold the dice, `actor` has to mean the ATTEMPTER —
+// because `rules.OwnerActor` is the same string, and a consequence written against it resolves
+// to whoever the Request's actor is. Two readings of one word put costs on the wrong sheet.
+func TestThePinnedPromptNamesTheAttempter(t *testing.T) {
+	s := &SkillCheck{}
+	in := SkillCheckInput{
+		ActorName: "Gate Guard",
+		ActorID:   "chr_guard",
+		ActorTags: []rules.Tag{{Slug: "armoured", Polarity: 1}},
+		Pinned:    true,
+		Scene: []SceneEntity{
+			{ID: "chr_kess", Name: "Kess", Tags: []rules.Tag{{Slug: "exhausted", Polarity: -1}}},
+		},
+		PlayerInput: "Gate Guard tries to raise the alarm.",
+	}
+	got := s.systemPrompt(in)
+
+	if !strings.Contains(got, "Who is attempting this") {
+		t.Errorf("a pinned check still calls the attempter the player character:\n%s", got)
+	}
+	if !strings.Contains(got, "Gate Guard (id: "+PlayerHandle+")") {
+		t.Errorf("the guard is not under the actor handle:\n%s", got)
+	}
+	// And the player is an ordinary entity to be acted on.
+	if !strings.Contains(got, "Kess") {
+		t.Errorf("the player is not in the scene, so there is nobody to act on:\n%s", got)
+	}
+}
+
+// The unpinned prompt is unchanged, which is what keeps every measurement taken on it standing.
+func TestTheUnpinnedPromptIsUnchanged(t *testing.T) {
+	s := &SkillCheck{}
+	in := SkillCheckInput{
+		ActorName:   "Kess",
+		ActorID:     "chr_kess",
+		PlayerInput: "I put my shoulder to the door.",
+	}
+	got := s.systemPrompt(in)
+	if !strings.Contains(got, "The player character") {
+		t.Errorf("the ordinary prompt changed its heading:\n%s", got)
+	}
+	if strings.Contains(got, "Who is attempting this") {
+		t.Errorf("the ordinary prompt grew the pinned heading:\n%s", got)
+	}
+}
+
+// Pinning narrows the actor arm to one literal, AllowedMoves' discipline: a referee asked to
+// price a guard's attempt cannot quietly reassign it to the player.
+func TestAPinnedGrammarAllowsOneActor(t *testing.T) {
+	pinned := buildSkillCheckGrammar(nil, nil, true)
+	if !strings.Contains(pinned, `who   ::= "\"`+PlayerHandle+`\""`) {
+		t.Errorf("the pinned grammar has no single-actor rule:\n%s", pinned)
+	}
+	if !strings.Contains(pinned, `",\"actor\":" who `) {
+		t.Errorf("the root does not use the narrowed rule:\n%s", pinned)
+	}
+
+	// Unpinned it is the permissive name rule it has always been, byte for byte.
+	open := buildSkillCheckGrammar(nil, nil, false)
+	if strings.Contains(open, "who   ::=") {
+		t.Errorf("the ordinary grammar grew an actor rule:\n%s", open)
+	}
+	if !strings.Contains(open, `",\"actor\":" name `) {
+		t.Errorf("the ordinary root stopped using the name rule:\n%s", open)
+	}
+	if open != SkillCheckGrammar {
+		t.Error("the ordinary grammar is no longer the frozen package var")
+	}
+}
+
+// resolveTarget maps the handle, the name and the id to the ATTEMPTER, which is the player on
+// nearly every turn and is not always.
+func TestResolveTargetFollowsTheAttempter(t *testing.T) {
+	scene := []SceneEntity{{ID: "chr_kess", Name: "Kess"}}
+	for _, answer := range []string{PlayerHandle, "Gate Guard", "chr_guard"} {
+		if got := resolveTarget(answer, scene, "chr_guard", "Gate Guard"); got != "chr_guard" {
+			t.Errorf("resolveTarget(%q) = %q, want the attempter", answer, got)
+		}
+	}
+	if got := resolveTarget("Kess", scene, "chr_guard", "Gate Guard"); got != "chr_kess" {
+		t.Errorf("resolveTarget(\"Kess\") = %q, want the player in the scene", got)
+	}
+	if got := resolveTarget("t1", scene, "chr_guard", "Gate Guard"); got != "chr_kess" {
+		t.Errorf("resolveTarget(\"t1\") = %q, want the first scene entity", got)
 	}
 }

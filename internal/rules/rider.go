@@ -134,6 +134,16 @@ const (
 	// stranger and someone who hates you were the same roll, and the whole disposition system
 	// reached the dice not at all — it only ever reached the NPC's own prompt.
 	SourceDisposition = "disposition"
+	// SourceCloseness is how far past strangers the target and the player are, folded to at
+	// most +1 and applied only to a seduce or a persuade — see BondRiders.
+	//
+	// A SEVENTH source, and item.go's objection ("every source is somewhere a ±1 can hide")
+	// is answered the way SourceRoom answered it. This reaches the dice as a rider, so
+	// without its own source it would render on the roll box as "world rule" — authored
+	// canon, which it is not. And it is kind-scoped, which is precisely the case SourceRoom
+	// was added for: a modifier that shows up on an advance and not on a lockpick has to say
+	// where it came from, or the engine reads as inconsistent.
+	SourceCloseness = "closeness"
 )
 
 // Rider is the optional mechanical arm of an authored world rule.

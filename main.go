@@ -29,6 +29,10 @@ func init() {
 	application.RegisterEvent[string]("turn.roll")
 	// Who is speaking this turn: an NPC's name, or empty for the Narrator.
 	application.RegisterEvent[string]("turn.speaker")
+	// Whether a campaign is waiting on a roll. A struct like turn.state and turn.stage, and for
+	// their reason: one queue set serves every campaign, so a bare payload would broadcast and
+	// put a roll prompt on a screen that was not waiting for anything.
+	application.RegisterEvent[app.TurnPending]("turn.pending")
 }
 
 func main() {

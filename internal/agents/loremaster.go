@@ -122,11 +122,63 @@ type Lore struct {
 	Rules      []ProposedRule      `json:"rules"`
 	Factions   []ProposedFaction   `json:"factions"`
 	Objectives []ProposedObjective `json:"objectives"`
+	// Arc is the campaign's spine, from the fourth pass. Its zero value is a campaign with no
+	// spine, which is what every campaign had before this existed and what one whose author
+	// never presses the button goes on having.
+	Arc ProposedArc `json:"arc"`
 	// Raw is the model's unmodified reply and Rejected records what was thrown away, for the
 	// reason Chronicle carries both: a pass that produced nothing is the one worth diagnosing.
 	Raw      string   `json:"-"`
 	Rejected []string `json:"-"`
 }
+
+// ProposedArc is what the campaign is about, and the stages it moves through.
+type ProposedArc struct {
+	Title   string             `json:"title"`
+	Premise string             `json:"premise"`
+	Stages  []ProposedArcStage `json:"stages"`
+}
+
+// ProposedArcStage is one stretch of the campaign.
+//
+// It has no clock and no ladder, and that absence is the design rather than an omission:
+// `objectives` and `threats` already are an intention with a ladder, and a stage's intent NAMES
+// them instead of restating them.
+type ProposedArcStage struct {
+	Intent   string `json:"intent"`
+	EndsWhen string `json:"ends_when"`
+}
+
+// Empty reports an arc with nothing usable in it.
+func (a ProposedArc) Empty() bool {
+	return strings.TrimSpace(a.Premise) == "" && len(a.Stages) == 0
+}
+
+// MaxArcStages caps the spine.
+//
+// Five, which is larger than every other cap here and deliberately so: this is the only list in
+// the app measured in SCENES rather than in prompt tokens, and only the CURRENT stage ever
+// reaches a prompt. What bounds it is legibility to the person editing it, not budget.
+const MaxArcStages = 5
+
+// ArcGrammar constrains the spine to a premise and its stages.
+//
+// SPACED at the array boundary, this file's twice-measured exception and the planner's: compact,
+// the cheapest continuation straight after `[` is `]`, and an arc with no stages is a spine that
+// says nothing — which is exactly the shape the empty-list bias produces.
+//
+// `title` comes FIRST here, unlike premise.go where it had to come last. The two are not in
+// conflict: there a title had to be generated after the brief it compresses, and here the title
+// is generated before a premise it does not compress — this is a NAME for a shape the notes
+// already describe, and the notes are in front of the model either way.
+const ArcGrammar = `root  ::= "{" ws ""arc":" ws arc ws "}"
+arc   ::= "{" ws ""title":" ws title "," ws ""premise":" ws prose "," ws ""stages":" ws stages ws "}"
+stages ::= "[" ws (stage (ws "," ws stage)*)? ws "]"
+stage ::= "{" ws ""intent":" ws prose "," ws ""ends_when":" ws prose ws "}"
+title ::= """ [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 'áéíóúüñÁÉÍÓÚÜÑ-]* """
+prose ::= """ [a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ] [a-zA-Z0-9 ,.;:!?'()áéíóúüñÁÉÍÓÚÜÑ-]* """
+ws    ::= [ 	
+]*`
 
 // Loremaster turns a written world into canon to propose.
 type Loremaster struct {
@@ -309,6 +361,85 @@ the job, as it is for factions.
 
 Each one must be something a person could finish. "Become powerful" is a mood; "Recover the
 relic in the drowned temple" is an objective. Three or four is plenty.`
+
+const loreArcTask = `Produce "arc": the shape of the campaign these notes describe.
+
+This is the spine — what the whole thing is about, and the few stretches it moves through on
+the way. It is not a plot and not a script: the player will get where they are going their own
+way, and half of what happens will be something nobody wrote down.
+
+- "title" is what to call this story, in a few words.
+- "premise" is one paragraph: what is at stake in this world and why it will not stay as it is.
+- "stages" are three to five stretches, in order. Each has an "intent" — one sentence on what
+  that stretch of the campaign is FOR — and an "ends_when": one sentence on what would move the
+  story past it.
+
+A stage says what is happening at that point in the story, not what the player must do. Do not
+give any stage a number, a count, or a measure of progress: the things that carry a stage are
+the objectives and threats named in it, and those keep their own score.
+
+Inventing is the job here, as it is for factions.`
+
+// ReadArc proposes the campaign's spine.
+//
+// A FOURTH pass rather than a fourth array, for the reason there are already three: a list-shaped
+// thing appended to a grammar that has one is the thing that vanishes when an answer truncates.
+// It shares the queue slot with the other three, so the button costs one more generation and no
+// more contention.
+//
+// It reads the world's notes, which is the same document the other three read, because a spine
+// is what a world is FOR — the notes saying what the world is are the notes saying where it is
+// going. That is `loreObjectivesTask`'s argument one level up.
+func (l *Loremaster) ReadArc(ctx context.Context, in LoreInput) (Lore, error) {
+	return l.pass(ctx, in, loreArcTask, ArcGrammar, ParseLoreArc)
+}
+
+// ParseLoreArc decodes and validates the spine.
+//
+// Exported so the unit tests exercise the live path's own validation, and everything is checked
+// as though no grammar had been applied — a grammar KoboldCpp cannot parse is discarded with no
+// error and generation continues completely unconstrained.
+func ParseLoreArc(out string) (Lore, error) {
+	var raw Lore
+	text := extractJSON(out)
+	if err := json.Unmarshal([]byte(text), &raw); err != nil {
+		repaired := closeJSON(text)
+		if repaired == text {
+			return Lore{}, fmt.Errorf("decoding: %w", err)
+		}
+		if err := json.Unmarshal([]byte(repaired), &raw); err != nil {
+			return Lore{}, fmt.Errorf("decoding: %w", err)
+		}
+	}
+
+	lore := Lore{Raw: out}
+	arc := ProposedArc{
+		Title:   collapseLines(raw.Arc.Title),
+		Premise: collapseLines(raw.Arc.Premise),
+	}
+	for _, stage := range raw.Arc.Stages {
+		intent := collapseLines(stage.Intent)
+		if intent == "" {
+			lore.Rejected = append(lore.Rejected, "a stage with no intent")
+			continue
+		}
+		arc.Stages = append(arc.Stages, ProposedArcStage{
+			Intent: intent, EndsWhen: collapseLines(stage.EndsWhen),
+		})
+		if len(arc.Stages) == MaxArcStages {
+			break
+		}
+	}
+
+	// A spine with no stages is not a spine. Refused rather than returned empty, so the caller
+	// logs it against the agent instead of writing an arc the planner can never read a current
+	// stage from — which is indistinguishable from the campaign simply not having one.
+	if len(arc.Stages) == 0 {
+		return Lore{}, fmt.Errorf("the arc has no stages")
+	}
+	lore.Arc = arc
+	return lore, nil
+}
 
 // ReadRules proposes the world's standing truths, with mechanics where the notes imply them.
 func (l *Loremaster) ReadRules(ctx context.Context, in LoreInput) (Lore, error) {

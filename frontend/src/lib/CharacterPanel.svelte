@@ -360,6 +360,18 @@
             {/each}
           </select>
         </label>
+        <!-- A second axis, beside the feeling rather than folded into it: somebody can
+             distrust the player and still be close to them, and that is the interesting row
+             rather than a contradiction. It has no "why" field because nothing writes one —
+             Go raises it a rung on a clean advance and the episodes carry the history. -->
+        <label class="field">
+          <span class="label">{t('cast.closeness')}</span>
+          <select bind:value={draft.closeness} {disabled}>
+            {#each [0, 1, 2, 3] as v (v)}
+              <option value={v}>{t(`closeness.${v}`)}</option>
+            {/each}
+          </select>
+        </label>
         <label class="field grow">
           <span class="label">{t('cast.dispositionReason')}</span>
           <input bind:value={draft.dispositionReason}

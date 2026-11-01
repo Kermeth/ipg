@@ -81,6 +81,14 @@ func (s *SessionService) chronicle(ctx context.Context, campaignID string, c sto
 	}
 	// Open objectives only, offered as handles. A finished quest cannot be advanced and an
 	// abandoned one should not be.
+	// The stretch of its arc this campaign is in, or the zero value. Best-effort like every
+	// other enrichment on this path: a spine that cannot be read costs the pass its one question
+	// about the story's shape and must not cost the scene its record.
+	var stage store.ArcStage
+	if arc, ok, err := s.st.Arc(ctx, campaignID); err == nil && ok {
+		stage, _ = arc.Current()
+	}
+
 	open := []agents.OpenObjective{}
 	if objectives, err := s.st.OpenObjectives(ctx, campaignID, pc.ID); err == nil {
 		for _, o := range objectives {
@@ -103,6 +111,12 @@ func (s *SessionService) chronicle(ctx context.Context, campaignID string, c sto
 		// "is this already known", and a chronicler shown a clock would write towards it.
 		Coming:     comingNames,
 		Objectives: open,
+		// Where the campaign is in its own shape, and only the CURRENT stage. A chronicler
+		// shown the stages still to come reads the scene towards them, which is the
+		// chronicler-and-canon problem exactly — the pass whose job is to record what happened
+		// must not be shown what was supposed to happen.
+		Stage: stage.Intent,
+		Ends:  stage.EndsWhen,
 	})
 	if err != nil {
 		// A pass that produced nothing is exactly the one worth diagnosing, so it is logged
@@ -308,6 +322,36 @@ func (s *SessionService) proposeFromChronicle(
 		}
 		if propose(store.ProposalItem, string(payload), reason) {
 			applied = append(applied, "proposed item: "+item.Item)
+		}
+	}
+
+	for _, quest := range ch.Quests {
+		payload, err := json.Marshal(map[string]string{
+			"title": quest.Title, "detail": quest.Detail, "nextStep": quest.NextStep,
+		})
+		if err != nil {
+			continue
+		}
+		if propose(store.ProposalQuest, string(payload), "the scene turned this up") {
+			applied = append(applied, "proposed quest: "+quest.Title)
+		}
+	}
+
+	// The spine moving on. A PROPOSAL, never an application, and it is the one thing here that
+	// is downgraded even though the chronicler was asked a direct question about it —
+	// ObjectiveService.Close's rule one level up. Advancing the arc is the largest claim
+	// anything in this app can make about a campaign, and unlike a disposition swing the player
+	// cannot undo it in their head.
+	if ch.StageDone {
+		if arc, ok, err := s.st.Arc(ctx, campaignID); err == nil && ok {
+			if current, live := arc.Current(); live {
+				payload, err := json.Marshal(map[string]string{
+					"stageId": current.ID, "intent": current.Intent, "note": ch.StageNote,
+				})
+				if err == nil && propose(store.ProposalStage, string(payload), ch.StageNote) {
+					applied = append(applied, "proposed the story moves on from: "+current.Intent)
+				}
+			}
 		}
 	}
 

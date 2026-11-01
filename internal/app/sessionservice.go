@@ -26,7 +26,19 @@ const (
 	EventRoll           = "turn.roll"
 	EventSpeaker        = "turn.speaker"
 	EventChronicle      = "scene.chronicled"
+	// EventPending says a campaign has started, or finished, waiting on a roll.
+	EventPending = "turn.pending"
 )
+
+// TurnPending is whether a campaign is waiting on a roll, addressed to one campaign.
+//
+// A struct for TurnState's and TurnStage's reason: one queue set serves every campaign, so an
+// event with no campaign id on it broadcasts — and a roll prompt appearing on a play screen
+// that was not waiting for anything is that defect wearing a different hat.
+type TurnPending struct {
+	CampaignID string `json:"campaignId"`
+	Pending    bool   `json:"pending"`
+}
 
 // TurnState is the queue's state, addressed to one campaign.
 //
@@ -82,6 +94,11 @@ const (
 	// something was not already somebody in the cast.
 	StageEmbodying = "embodying"
 	StageOpening   = "opening"
+	// StagePlanning is the planner deciding what the next scene is for. StageSummarising's and
+	// StageAdvancing's reason once more: another generation on a close that is already long,
+	// and a few unexplained seconds read as a hang. It also appears mid-turn on the rare beat
+	// that re-plans.
+	StagePlanning = "planning"
 )
 
 // SessionService runs play. Model calls go through the shared queue in queues.go, which the

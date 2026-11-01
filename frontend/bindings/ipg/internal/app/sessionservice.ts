@@ -38,6 +38,23 @@ export function AdvanceWorld(campaignID: string, elapsed: string): $CancellableP
 }
 
 /**
+ * Decline withdraws from a check: no dice, no consequences, and a beat that says so.
+ * 
+ * This is a narrative act rather than a cancel. The player's line is already in the transcript
+ * and the world has been standing still since they typed it, so the honest thing is a beat in
+ * which the character does not go through with it — the Director presses with whatever move
+ * the pacing rule allows, and the scene moves on. Nothing is applied, because nothing was
+ * rolled: the pre-committed consequences belonged to bands that never came up.
+ * 
+ * It is also the abort path for a pending check, and the distinction matters in the UI's
+ * words. Queue.Abort cancels a generation that is running; there is no generation here, only
+ * an unanswered question, and the way to stop asking it is to answer it this way.
+ */
+export function Decline(campaignID: string): $CancellablePromise<store$0.Turn> {
+    return $Call.ByID(1016764520, campaignID);
+}
+
+/**
  * EditTurn rewrites the prose of one turn, leaving everything the engine decided alone.
  * 
  * A director's tool: a model that mangled a name, a line the player wants tightened, a reply
@@ -78,6 +95,18 @@ export function Journal(campaignID: string): $CancellablePromise<$models.SceneRe
 }
 
 /**
+ * Pending is the check this campaign is waiting on, if any.
+ * 
+ * Returned as data rather than as an error, ConnectionStatus's rule: a campaign waiting for a
+ * roll is a state the UI renders, not a fault. It rides on PlayView too, which is what
+ * restores the panel after a restart; this exists for the frontend to ask directly after it
+ * has been told something changed.
+ */
+export function Pending(campaignID: string): $CancellablePromise<store$0.PendingCheck> {
+    return $Call.ByID(4208262749, campaignID);
+}
+
+/**
  * RemoveTurn deletes one turn from the transcript.
  * 
  * Same caveat as EditTurn and a larger one: the turn counter is NOT rewound. Reusing a turn
@@ -99,6 +128,21 @@ export function RemoveTurn(campaignID: string, turnID: string): $CancellableProm
  */
 export function Retry(campaignID: string): $CancellablePromise<store$0.Turn> {
     return $Call.ByID(4280862696, campaignID);
+}
+
+/**
+ * Roll answers the question: throw the dice the player was shown the odds for, apply what
+ * they made true, and finish the beat.
+ * 
+ * No model is consulted about the outcome. Everything that decides it was decided before the
+ * player was asked — which band each consequence belongs to, who is attempting it, and which
+ * tags apply — and the dice themselves were fixed the moment the row was written, since they
+ * come from (seed, at_turn). Pressing the button cannot change the result and is not meant to:
+ * what is on offer is whether to go through with it, informed by arithmetic that used to be
+ * invisible until it was too late to matter.
+ */
+export function Roll(campaignID: string): $CancellablePromise<store$0.Turn> {
+    return $Call.ByID(2897142805, campaignID);
 }
 
 /**
@@ -143,7 +187,8 @@ export function SetScenePace(campaignID: string, pace: string): $CancellableProm
 }
 
 /**
- * Submit runs one turn: record the player's input, stream the Narrator's reply, record it.
+ * Submit runs the first half of one turn: record the player's input, work out what kind of
+ * thing it is, and either finish the beat or STOP and ask for a roll.
  * 
  * Narration streams over EventNarrationDelta rather than being returned, so the first words
  * reach the screen while the rest is still generating — on local hardware that is the
@@ -152,6 +197,12 @@ export function SetScenePace(campaignID: string, pace: string): $CancellableProm
  * addressee names a character the player is deliberately speaking to, and is empty when they
  * are not. It overrides routing entirely rather than nudging it: the player pointing at
  * someone is a fact, not a hint, and a classifier is not entitled to overrule it.
+ * 
+ * A skill check ENDS this call. The referee has committed to consequences for all three bands
+ * before the dice — the oldest decision in this engine — so there is a real moment where the
+ * stakes are known and the outcome is not, and that is the moment the player is asked. What
+ * comes back is the turn they typed rather than a narration; the beat is finished by Roll or
+ * by Decline. See roll.go.
  */
 export function Submit(campaignID: string, input: string, addressee: string): $CancellablePromise<store$0.Turn> {
     return $Call.ByID(220725186, campaignID, input, addressee);

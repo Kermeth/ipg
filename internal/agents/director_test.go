@@ -10,7 +10,7 @@ import (
 // request when the thing being asked is a small quantized model.
 func TestTheGrammarEnumeratesOnlyTheAllowedMoves(t *testing.T) {
 	allowed := []string{"inflict-a-cost", "separate-them"}
-	g := DirectorGrammar(allowed, false)
+	g := DirectorGrammar(allowed, false, nil)
 
 	for _, slug := range allowed {
 		if !strings.Contains(g, `"`+slug+`"`) {
@@ -34,7 +34,7 @@ func TestTheGrammarEnumeratesOnlyTheAllowedMoves(t *testing.T) {
 }
 
 func TestNoAllowedMovesMeansNoGrammar(t *testing.T) {
-	if g := DirectorGrammar(nil, true); g != "" {
+	if g := DirectorGrammar(nil, true, nil); g != "" {
 		t.Errorf("got a grammar for an empty move list:\n%s", g)
 	}
 }
@@ -123,10 +123,10 @@ func TestAnEmptySceneSaysSoExplicitly(t *testing.T) {
 func TestTheSpeakerFieldExistsOnlyWhenSomebodyMayAnswer(t *testing.T) {
 	allowed := []string{"inflict-a-cost"}
 
-	if g := DirectorGrammar(allowed, false); strings.Contains(g, "speaker") {
+	if g := DirectorGrammar(allowed, false, nil); strings.Contains(g, "speaker") {
 		t.Errorf("a speaker is emittable on a beat where nobody may answer:\n%s", g)
 	}
-	g := DirectorGrammar(allowed, true)
+	g := DirectorGrammar(allowed, true, nil)
 	if !strings.Contains(g, `speaker`) {
 		t.Errorf("the speaker field is missing:\n%s", g)
 	}
@@ -166,5 +166,95 @@ func TestTheSpeakerQuestionArguesForSilence(t *testing.T) {
 	in.MayVoice, in.Present = true, nil
 	if q := speakerQuestion(in); q != "" {
 		t.Errorf("the question was asked with nobody in the room:\n%s", q)
+	}
+}
+
+// The step is a third question beside the move, and the whole safety argument for it is that a
+// scene with no plan gets exactly the prompt and grammar this agent has always sent. Every
+// measurement in director_live_test.go and register_live_test.go rests on that.
+func TestWithNoPlanTheDirectorIsUnchanged(t *testing.T) {
+	allowed := []string{"a-quiet-moment", "make-them-choose"}
+	in := DirectorInput{CharacterName: "Kess", Present: []string{"Torvin"}, Band: "none"}
+
+	d := &Director{}
+	bare := d.systemPrompt(in, allowed)
+	if strings.Contains(bare, "step") {
+		t.Errorf("a scene with no plan is asked about steps:\n%s", bare)
+	}
+	if g := DirectorGrammar(allowed, false, nil); strings.Contains(g, "step") {
+		t.Errorf("a scene with no plan can emit a step:\n%s", g)
+	}
+
+	// And with a plan, both grow the field.
+	planned := in
+	planned.Intent = "The factor means to be paid."
+	planned.Steps = []DirectorStep{{Handle: "s1", Who: "Sera Vane", Intent: "name a price"}}
+	withPlan := d.systemPrompt(planned, allowed)
+	for _, want := range []string{"The factor means to be paid.", "s1", "Sera Vane", "name a price", NoStepHandle} {
+		if !strings.Contains(withPlan, want) {
+			t.Errorf("the Director is not told %q:\n%s", want, withPlan)
+		}
+	}
+}
+
+// step is generated FIRST, before the move, so the move is chosen to serve the step rather than
+// the step being chosen to explain the move. Key order in a grammar is generation order.
+func TestTheStepIsGeneratedBeforeTheMove(t *testing.T) {
+	steps := []DirectorStep{{Handle: "s1", Intent: "name a price"}}
+	g := DirectorGrammar([]string{"a-quiet-moment"}, true, steps)
+	stepAt := strings.Index(g, `\"step\"`)
+	moveAt := strings.Index(g, `\"move\"`)
+	if stepAt < 0 || moveAt < 0 {
+		t.Fatalf("both fields should be in the root:\n%s", g)
+	}
+	if stepAt > moveAt {
+		t.Errorf("the move is generated before the step it is meant to serve:\n%s", g)
+	}
+}
+
+// "None of these" is a handle rather than the empty alternative, which is the finding this
+// codebase has now made four times: "" is the cheapest continuation straight after a key.
+func TestTheNoStepAnswerIsAHandle(t *testing.T) {
+	steps := []DirectorStep{{Handle: "s1", Intent: "name a price"}}
+	g := DirectorGrammar([]string{"a-quiet-moment"}, false, steps)
+	if !strings.Contains(g, `"`+NoStepHandle+`"`) {
+		t.Errorf("there is no handle for a beat that advances nothing:\n%s", g)
+	}
+	if strings.Contains(g, `step ::= "" |`) || strings.Contains(g, `| ""`) {
+		t.Errorf("the step rule has an empty alternative:\n%s", g)
+	}
+}
+
+// A handle nothing matches, and the no-step handle itself, both come back as no step at all.
+func TestKnownStepRejectsWhatWasNotOffered(t *testing.T) {
+	steps := []DirectorStep{{Handle: "s1"}, {Handle: "s2"}}
+	if !knownStep(steps, "s2") {
+		t.Error("a step that was offered did not resolve")
+	}
+	for _, handle := range []string{"", NoStepHandle, "s9", "S1", "stp_1"} {
+		if knownStep(steps, handle) {
+			t.Errorf("%q resolved to a step", handle)
+		}
+	}
+}
+
+// The step list says plainly that most beats advance nothing, for the reason the speaker
+// question spends a paragraph arguing for silence: a model shown four intentions and asked
+// which one this beat serves will always find one.
+func TestTheStepListArguesForNone(t *testing.T) {
+	got := stepList([]DirectorStep{{Handle: "s1", Who: "Sera Vane", Intent: "name a price"}})
+	if !strings.Contains(got, NoStepHandle) {
+		t.Error("the list does not offer the none handle")
+	}
+	if !strings.Contains(got, "most beats") {
+		t.Errorf("the list does not argue for answering none:\n%s", got)
+	}
+	// A step with no actor is the world's, and says so rather than showing a blank.
+	world := stepList([]DirectorStep{{Handle: "s1", Intent: "the tide turns"}})
+	if !strings.Contains(world, "the world") {
+		t.Errorf("a step nobody owns has no owner named:\n%s", world)
+	}
+	if stepList(nil) != "" {
+		t.Error("a scene with no plan renders a step list anyway")
 	}
 }

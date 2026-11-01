@@ -79,6 +79,14 @@ export function List(): $CancellablePromise<store$0.Campaign[] | null> {
 }
 
 /**
+ * Registers returns the registers a campaign may be played in, for Languages' reason: the UI
+ * renders a picker and must not keep its own copy of a vocabulary Go owns.
+ */
+export function Registers(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(676630744);
+}
+
+/**
  * SaveCampaign updates a campaign's name, brief and narrative language.
  * 
  * The language is allowed to change, with a warning shown by the UI: everything already

@@ -14,6 +14,7 @@
   import Turn from './Turn.svelte';
   import StateRail from './StateRail.svelte';
   import SceneReview from './SceneReview.svelte';
+  import RollPrompt from './RollPrompt.svelte';
 
   let {
     campaignId,
@@ -67,7 +68,20 @@
   // the behaviour that existed before and is still right most of the time.
   let addressing = $state('');
 
-  const busy = $derived(turnState !== 'idle' || endingScene);
+  // Something is generating. This is the queue's own state, and it is what the Stop button
+  // keys on: Abort cancels a generation, and offering it when nothing is running is a control
+  // that does nothing.
+  const generating = $derived(turnState !== 'idle' || endingScene);
+  // The check this beat is waiting on, or null. It rides on the view rather than being fetched,
+  // so it is restored on a reload exactly as it is set by an event — which is what makes a
+  // question survive the app being closed.
+  const pending = $derived(view?.pending ?? null);
+  const waitingRoll = $derived(pending?.waiting === true);
+  // Nothing may be typed, retried, edited or ended while a beat is unfinished — whether it is
+  // unfinished because the model is working or because the player has not answered yet. The
+  // backend refuses both with codes of its own; this is so the screen does not offer what the
+  // backend is about to refuse.
+  const busy = $derived(generating || waitingRoll);
 
   // There is something to rewrite only once a reply has landed: a transcript ending in the
   // player's own line is still waiting for its answer.
@@ -153,6 +167,14 @@
       roll = parseRoll(e.data);
       scrollToEnd();
     });
+    const offPending = Events.On('turn.pending', (e: any) => {
+      // Addressed to one campaign, like turn.state and turn.stage — a roll prompt appearing on
+      // a screen that was not waiting for anything is the same defect as "Thinking…" doing it.
+      if (e.data?.campaignId !== campaignId) return;
+      // The panel is rendered from the view, not from this event, so a reload and an event
+      // reach exactly the same state. This only says the view is stale.
+      refresh();
+    });
     const offSpeaker = Events.On('turn.speaker', (e: any) => {
       const next = e.data ?? '';
       // One submission can now produce two replies: the world answers, and then one of the
@@ -184,6 +206,7 @@
       offState?.();
       offStage?.();
       offRoll?.();
+      offPending?.();
       offSpeaker?.();
     };
   });
@@ -263,6 +286,50 @@
       // The persisted turn now carries the roll itself, so the transient copy would be a
       // second rendering of the same arithmetic.
       roll = null;
+    }
+  }
+
+  // Answering the question. The dice were settled the moment it was asked — they come from
+  // (seed, at_turn) and at_turn is on the row — so this cannot change the outcome, only
+  // whether the character goes through with it. The rest of the beat runs on the way back:
+  // the Director presses, the Narrator writes, somebody may answer.
+  async function makeRoll() {
+    if (generating) return;
+    streaming = '';
+    speaker = '';
+    errorCode = '';
+    try {
+      await SessionService.Roll(campaignId);
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      // The backend is the authority on what was persisted, and it has already cleared the
+      // pending row — so this is what takes the panel off screen as well as reloading the
+      // transcript.
+      await refresh();
+      streaming = '';
+      // The persisted turn carries the roll itself now, so the transient copy would be a
+      // second rendering of the same arithmetic.
+      roll = null;
+    }
+  }
+
+  // Backing out. Not a cancel: the line is already in the transcript and the world has been
+  // standing still since it was typed, so what comes back is a beat in which the character
+  // thinks better of it — and the world still gets its move.
+  async function withdraw() {
+    if (generating) return;
+    streaming = '';
+    speaker = '';
+    errorCode = '';
+    roll = null;
+    try {
+      await SessionService.Decline(campaignId);
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      await refresh();
+      streaming = '';
     }
   }
 
@@ -534,6 +601,10 @@
     {onOpenWorld}
   />
 
+  {#if pending && waitingRoll}
+    <RollPrompt {pending} busy={generating} onroll={makeRoll} onwithdraw={withdraw} />
+  {/if}
+
   {#if addressing}
     {@const who = castByName(addressing)}
     <div class="addressing">
@@ -557,10 +628,10 @@
       disabled={busy}
     ></textarea>
     <div class="controls">
-      {#if busy}
+      {#if generating}
         <button type="button" class="danger" onclick={stop}>{t('play.stop')}</button>
       {:else}
-        <button type="submit" disabled={!input.trim()}>{t('play.send')}</button>
+        <button type="submit" disabled={!input.trim() || waitingRoll}>{t('play.send')}</button>
       {/if}
       <button type="button" class="ghost" onclick={endScene} disabled={busy}>
         {t('play.endScene')}
@@ -576,6 +647,7 @@
       scene={view.scene}
       turnCounter={view.campaign.turnCounter}
       place={view.place}
+      plan={view.plan}
       knownPlaces={view.knownPlaces ?? []}
       onAim={aimAt}
       onTravel={travel}

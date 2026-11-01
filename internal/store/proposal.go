@@ -17,6 +17,19 @@ const (
 	// a boolean column to avoid, paid here because a threat genuinely is a fourth kind of
 	// proposal rather than a flag on an existing one.
 	ProposalThreat = "threat"
+	// ProposalQuest is an objective that does not exist yet.
+	//
+	// Distinct from ProposalObjective, which only ever CLOSES one the player already has. Until
+	// this kind existed a story that turned up something worth doing had no route into
+	// `objectives` at all — the player had to notice and type it — and the chronicler, which
+	// reads the whole scene, is the one pass positioned to see it.
+	ProposalQuest = "quest"
+	// ProposalStage is the campaign's spine moving on.
+	//
+	// A proposal and never an application, which is ObjectiveService.Close's rule one level up:
+	// a nudge lands, a close is reviewed. Advancing the arc is the largest claim anything here
+	// can make about a campaign.
+	ProposalStage = "stage"
 	// Migration 011's CHECK also permits "fight", from when a fight was a board the engine
 	// laid out and resolved. Nothing proposes one now and nothing can accept one, so it is
 	// absent here — the CHECK is a superset of what Go will write, which is the safe
@@ -71,7 +84,10 @@ type NewProposal struct {
 
 // ValidProposalKinds lists the kinds, in the order a review should group them.
 func ValidProposalKinds() []string {
-	return []string{ProposalPlace, ProposalItem, ProposalObjective, ProposalThreat}
+	return []string{
+		ProposalPlace, ProposalItem, ProposalQuest, ProposalObjective,
+		ProposalThreat, ProposalStage,
+	}
 }
 
 func validProposalKind(kind string) bool {

@@ -68,6 +68,15 @@ type DigestInput struct {
 	NextStep          string
 	Disposition       int
 	DispositionReason string
+	// Closeness is 0..3, how far past strangers this character and the player are. Rendered
+	// beside the disposition line and as WORDS, never as a number, for the reason every other
+	// stored feeling in this app is: "you have been through something with them" drives
+	// behaviour and "2" does not.
+	//
+	// A second axis rather than more range on the first, because the two can disagree: a
+	// character can distrust the player and still be close to them, and that is the most
+	// interesting row in the table rather than a contradiction to be normalized away.
+	Closeness int
 
 	// Tags currently on the entity. Campaign-scoped ones double as relationship memory:
 	// distrusts-you(-1) is both a fact about the NPC and a penalty on persuading them.
@@ -165,6 +174,9 @@ func Build(in DigestInput, budget int, count Counter) (Digest, error) {
 	if _, err := add(disposition(in)); err != nil {
 		return Digest{}, err
 	}
+	if _, err := add(closeness(in)); err != nil {
+		return Digest{}, err
+	}
 	// 5. Their faction's code, which shapes behaviour they never had written for them.
 	if _, err := add(factions(in)); err != nil {
 		return Digest{}, err
@@ -258,6 +270,75 @@ func disposition(in DigestInput) string {
 	}
 	b.WriteString("\n")
 	return b.String()
+}
+
+// closeness renders how far past strangers this character and the player are, in words.
+//
+// A section of its own rather than a clause on the disposition line, because the two are
+// independent: rendering "you distrust them, and you are close to them" as one sentence invites
+// a model to reconcile them, and the whole reason there are two axes is that they need not
+// agree. Renders NOTHING at zero, exactly as a neutral disposition renders nothing in the
+// pressure block — strangers are the default, and a line announcing it would be a fact about
+// everybody the player has never met.
+//
+// It names the player twice, disposition's rule and disposition's reason: "you" meaning the
+// player and "you" meaning the character collide, and this line is about the two of them.
+func closeness(in DigestInput) string {
+	who := in.PlayerName
+	if who == "" {
+		who = "the person you are speaking to"
+	}
+	// The "nothing at strangers" rule lives in closenessWord, beside the other three
+	// renderings and in the same switch, exactly where closenessToward keeps it. Testing the
+	// band here as well would be the rule written twice, and would leave closenessWord with
+	// an arm no input could reach.
+	word := closenessWord(in.Closeness, who)
+	if word == "" {
+		return ""
+	}
+	return fmt.Sprintf("\nHow close you and %s have become: %s\n",
+		who, word)
+}
+
+// Closeness bands. One table, two renderings, dispositionBand's arrangement and its reason:
+// the digest speaks to the character who holds the feeling and the pressure block describes
+// them from outside, and separate thresholds would let the two disagree about what a 2 is.
+type closeBand int
+
+const (
+	bandStrangers closeBand = iota
+	bandFamiliar
+	bandClose
+	bandIntimate
+)
+
+func closenessBand(v int) closeBand {
+	switch {
+	case v <= 0:
+		return bandStrangers
+	case v == 1:
+		return bandFamiliar
+	case v == 2:
+		return bandClose
+	default:
+		return bandIntimate
+	}
+}
+
+func closenessWord(v int, who string) string {
+	switch closenessBand(v) {
+	case bandFamiliar:
+		return "you are no longer strangers"
+	case bandClose:
+		return "you have become close to " + who
+	case bandIntimate:
+		return "you and " + who + " are intimate"
+	default:
+		// Strangers render as nothing at all, as a neutral feeling does in the pressure block:
+		// almost everybody in a campaign is a stranger, and a line announcing it on every
+		// digest is prompt spent stating the default.
+		return ""
+	}
 }
 
 // Disposition bands. One table, two renderings: the digest speaks to the character who holds

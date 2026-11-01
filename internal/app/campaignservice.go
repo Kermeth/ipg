@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"ipg/internal/agents"
@@ -120,6 +121,10 @@ func (s *CampaignService) Draft(ctx context.Context, in DraftInput) (Draft, erro
 // not keep its own copy of the list.
 func (s *CampaignService) Languages() []string { return NarrativeLanguages() }
 
+// Registers returns the registers a campaign may be played in, for Languages' reason: the UI
+// renders a picker and must not keep its own copy of a vocabulary Go owns.
+func (s *CampaignService) Registers() []string { return rules.ValidRegisters() }
+
 // Campaign loads one campaign's editable fields.
 //
 // Sheet exists for the character screen and reads the player character and their tags along
@@ -155,6 +160,9 @@ func (s *CampaignService) Create(ctx context.Context, in store.NewCampaign) (She
 	}
 	if in.NarrativeLang != "" && !validNarrativeLang(in.NarrativeLang) {
 		return Sheet{}, apperr.New(apperr.CodeInvalidInput, "unsupported language %q", in.NarrativeLang)
+	}
+	if in.Register != "" && !validRegister(in.Register) {
+		return Sheet{}, apperr.New(apperr.CodeInvalidInput, "unknown register %q", in.Register)
 	}
 
 	c, pc, err := s.st.CreateCampaign(ctx, in)
@@ -211,7 +219,10 @@ func (s *CampaignService) SaveCampaign(ctx context.Context, c store.Campaign) er
 	if !validNarrativeLang(c.NarrativeLang) {
 		return apperr.New(apperr.CodeInvalidInput, "unsupported language %q", c.NarrativeLang)
 	}
-	if err := s.st.UpdateCampaign(ctx, c.ID, c.Name, c.Brief, c.NarrativeLang); err != nil {
+	if !validRegister(c.Register) {
+		return apperr.New(apperr.CodeInvalidInput, "unknown register %q", c.Register)
+	}
+	if err := s.st.UpdateCampaign(ctx, c.ID, c.Name, c.Brief, c.NarrativeLang, c.Register); err != nil {
 		return codedStorageErr(err)
 	}
 	return nil
@@ -228,11 +239,13 @@ func (s *CampaignService) SaveCharacter(ctx context.Context, ch store.Character)
 	return nil
 }
 
+// validRegister is stricter than rules.NormalizeRegister on purpose. Storage normalizes,
+// because a value it cannot read must not stop a campaign loading; the service REFUSES, because
+// a value the form did not offer is a bug in the form and silently narrowing it would hide one.
+func validRegister(register string) bool {
+	return slices.Contains(rules.ValidRegisters(), register)
+}
+
 func validNarrativeLang(lang string) bool {
-	for _, l := range NarrativeLanguages() {
-		if l == lang {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(NarrativeLanguages(), lang)
 }

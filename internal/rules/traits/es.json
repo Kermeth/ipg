@@ -35,5 +35,12 @@
   "overconfident":  { "label": "confiado en exceso" },
   "lair-bound":     { "label": "atado a su guarida" },
   "soft-bellied":   { "label": "de vientre blando" },
-  "predictable":    { "label": "predecible" }
+  "predictable":    { "label": "predecible" },
+
+  "alluring":       { "label": "seductor" },
+  "shameless":      { "label": "desvergonzado" },
+  "tender":         { "label": "tierno" },
+  "chaste":         { "label": "casto" },
+  "touch-starved":  { "label": "falto de afecto" },
+  "jealous":        { "label": "celoso" }
 }

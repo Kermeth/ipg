@@ -37,6 +37,14 @@ type Turn struct {
 	// has been pushing every time the app restarts; and a retry reuses the move verbatim,
 	// because a beat whose move was re-picked is a different beat.
 	Move string `json:"move"`
+	// PlanStep is the scene-plan step this beat advanced, empty when it advanced none — which
+	// is most beats, and a campaign with no plan at all.
+	//
+	// Stored on the beat that ENACTED it, for Move's two reasons. Retry reuses the beat rather
+	// than re-deciding it, so a retried narration must not re-pick which step it was about;
+	// and after a plan has been revised out from under the scene, the transcript is the only
+	// place left that says what each beat was building toward.
+	PlanStep string `json:"planStep"`
 	// Outcome is the roll readout that produced this reply, empty when no dice were thrown.
 	//
 	// Stored rather than recomputed: rolls derive from (seed, turn) and resolving a check
@@ -227,6 +235,7 @@ type TurnDraft struct {
 	Outcome    string
 	Effects    string
 	Move       string
+	PlanStep   string
 	Tokens     int
 	// Roll is the structured throw behind Outcome, nil when there were no dice.
 	Roll *rules.Detail
@@ -273,10 +282,10 @@ func (s *Store) AppendTurn(ctx context.Context, d TurnDraft) (Turn, error) {
 	}
 
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO turns (id, campaign_id, scene_id, idx, role, speaker, content, outcome, effects, move, roll, tokens)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO turns (id, campaign_id, scene_id, idx, role, speaker, content, outcome, effects, move, plan_step, roll, tokens)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, d.CampaignID, nullable(d.SceneID), idx, d.Role, speaker, content,
-		outcome, effects, move, roll, d.Tokens); err != nil {
+		outcome, effects, move, strings.TrimSpace(d.PlanStep), roll, d.Tokens); err != nil {
 		return Turn{}, fmt.Errorf("inserting turn: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -291,7 +300,7 @@ func (s *Store) AppendTurn(ctx context.Context, d TurnDraft) (Turn, error) {
 		ID: id, CampaignID: d.CampaignID, SceneID: d.SceneID,
 		Idx: idx, Role: d.Role, Speaker: speaker,
 		Content: content, Outcome: outcome, Effects: effects,
-		Move: move, Roll: d.Roll, Tokens: d.Tokens,
+		Move: move, PlanStep: strings.TrimSpace(d.PlanStep), Roll: d.Roll, Tokens: d.Tokens,
 	}, nil
 }
 
@@ -350,7 +359,7 @@ func (s *Store) RecentTurns(ctx context.Context, campaignID string, n int) ([]Tu
 		return []Turn{}, nil
 	}
 	return s.queryTurns(ctx,
-		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, effects, move, roll, tokens
+		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, effects, move, plan_step, roll, tokens
 		 FROM turns WHERE campaign_id = ?
 		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, n)
 }
@@ -365,7 +374,7 @@ func (s *Store) SceneTurns(ctx context.Context, campaignID, sceneID string, n in
 		return []Turn{}, nil
 	}
 	return s.queryTurns(ctx,
-		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, effects, move, roll, tokens
+		`SELECT id, campaign_id, COALESCE(scene_id, ''), idx, role, speaker, content, outcome, effects, move, plan_step, roll, tokens
 		 FROM turns WHERE campaign_id = ? AND scene_id = ?
 		 ORDER BY idx DESC, id DESC LIMIT ?`, campaignID, sceneID, n)
 }
@@ -469,7 +478,7 @@ func (s *Store) queryTurns(ctx context.Context, query string, args ...any) ([]Tu
 		var t Turn
 		var roll string
 		if err := rows.Scan(&t.ID, &t.CampaignID, &t.SceneID, &t.Idx, &t.Role, &t.Speaker,
-			&t.Content, &t.Outcome, &t.Effects, &t.Move, &roll, &t.Tokens); err != nil {
+			&t.Content, &t.Outcome, &t.Effects, &t.Move, &t.PlanStep, &roll, &t.Tokens); err != nil {
 			return nil, fmt.Errorf("scanning turn: %w", err)
 		}
 		// Unreadable JSON leaves Roll nil, which is what every turn written before migration

@@ -21,6 +21,13 @@ import (
 // second pass would wound the same target twice. Nothing here rolls, and nothing here
 // re-runs a check.
 func (s *SessionService) Retry(ctx context.Context, campaignID string) (store.Turn, error) {
+	// There is no reply to write again yet — the beat is waiting on a roll. Refused with its
+	// own code rather than ERR_NOTHING_TO_RETRY, which would be true and useless: the player
+	// would be told there is nothing there while a panel asking them to roll is on screen.
+	// First, for Submit's reason: it is the state they can do something about.
+	if err := refuseWhilePending(ctx, s.st, campaignID); err != nil {
+		return store.Turn{}, err
+	}
 	if client := s.settings.koboldClient(); client == nil {
 		return store.Turn{}, apperr.New(apperr.CodeNoModel, "no KoboldCpp endpoint configured")
 	}

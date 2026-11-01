@@ -1,7 +1,5 @@
 package rules
 
-import "sort"
-
 // A trait is a permanent tag: what a character IS, rather than what has happened to them.
 //
 // This file is the whole of the trait vocabulary's public surface, and it is deliberately
@@ -56,8 +54,21 @@ func TraitSlugs() []string {
 // It narrows a PROMPT and nothing else. NormalizeTrait is untouched, so a player who wants
 // `venomous` on their own character still types it and it still resolves through the catalog
 // with the catalog's polarity. The split decides what a model is offered, never what is legal.
-func PersonTraitSlugs() []string {
-	return traitSlugs(func(c CanonicalTag) bool { return !c.Adversary })
+// The register narrows it a second time, on the other axis. The intimate traits are held back
+// at RegisterStandard for the reason the adversary ones are held back always: a reader offered
+// `touch-starved` for a campaign that is about a siege will find somewhere to put it, and a
+// trait is PERMANENT, so a wrong one is the difficulty of the rest of the campaign.
+func PersonTraitSlugs(register string) []string {
+	intimate := IsIntimate(register)
+	return traitSlugs(func(c CanonicalTag) bool {
+		return !c.Adversary && (intimate || !c.Intimate)
+	})
+}
+
+// IntimateTraitSlugs lists the traits marked intimate, sorted. Reported by the tests rather
+// than handed to any prompt, exactly like AdversaryTraitSlugs.
+func IntimateTraitSlugs() []string {
+	return traitSlugs(func(c CanonicalTag) bool { return c.Intimate })
 }
 
 // AdversaryTraitSlugs lists the traits marked as a monster's, sorted. Reported by the tests
@@ -66,16 +77,7 @@ func AdversaryTraitSlugs() []string {
 	return traitSlugs(func(c CanonicalTag) bool { return c.Adversary })
 }
 
-func traitSlugs(keep func(CanonicalTag) bool) []string {
-	out := make([]string, 0, len(traitCatalog))
-	for slug, c := range traitCatalog {
-		if keep(c) {
-			out = append(out, slug)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
+func traitSlugs(keep func(CanonicalTag) bool) []string { return slugsWhere(traitCatalog, keep) }
 
 // NormalizeTrait corrects a proposed trait, reporting whether it is usable as one.
 //

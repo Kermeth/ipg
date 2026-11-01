@@ -31,7 +31,14 @@ const routerSystem = `You route a player's input in a tabletop roleplaying game.
 
 Answer "skill_check" only when the player is DOING something right now whose outcome is in
 doubt: striking, dodging, sneaking past, climbing, picking a lock, casting a difficult spell,
-persuading someone reluctant. Set "target" to who or what they act upon.
+persuading someone reluctant, making a physical advance on someone. Set "target" to who or
+what they act upon.
+
+An ADVANCE splits the same way getting ready does. Reaching for somebody, closing the distance,
+taking a hand, kissing, undressing them: something is being attempted and it can be refused, so
+answer "skill_check" and set "target" to that person. Flirting in WORDS is not an attempt —
+complimenting them, teasing, saying what they would like to do — so answer "npc_talk" for that,
+exactly as for any other thing said to somebody present.
 
 A REQUEST counts too. When the player asks somebody present to do something whose outcome is
 in doubt — tend a wound, mend a broken blade, force a door, carry them across — answer

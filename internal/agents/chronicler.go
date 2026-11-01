@@ -29,8 +29,21 @@ import (
 // BystanderGrammar all landed on — a slug outside the catalog is unemittable rather than
 // validated away afterwards, which matters here because a place condition is a rider on every
 // roll made in that room.
-func BuildChroniclerGrammar(conditions []string) string {
-	return `root ::= "{\"title\":" prose ",\"summary\":" prose ",\"facts\":" facts ",\"episodes\":" episodes ",\"updates\":" updates ",\"places\":" places ",\"items\":" items ",\"objectives\":" objs ",\"threats\":" threats "}"
+// stageDone is present only when the campaign HAS a live arc stage, which is MayVoice's
+// treatment of the speaker field and the Director's of the step: a question whose only correct
+// answer is "no" for every campaign that has no spine is a question a small model answers
+// wrongly, and its absence keeps the grammar byte-for-byte what it was for those campaigns.
+//
+// It is a SCALAR rather than a sixth array, and that is the whole reason it is affordable. Each
+// array on this agent measured +22% on a scene close already running ~12s; a bool and a short
+// prose field cost a handful of tokens. It also has no empty-list bias to fight, which is the
+// failure every array here has had to be defended against.
+func BuildChroniclerGrammar(conditions []string, hasStage bool) string {
+	stage := ""
+	if hasStage {
+		stage = `,\"stage_done\":" bool ",\"stage_note\":" prose "`
+	}
+	return `root ::= "{\"title\":" prose ",\"summary\":" prose ",\"facts\":" facts ",\"episodes\":" episodes ",\"updates\":" updates ",\"places\":" places ",\"items\":" items ",\"objectives\":" objs ",\"quests\":" quests ` + stage + `",\"threats\":" threats "}"
 facts    ::= "[" (fact ("," fact)*)? "]"
 fact     ::= "{\"text\":" prose ",\"witnesses\":" names ",\"salience\":" sal "}"
 episodes ::= "[" (episode ("," episode)*)? "]"
@@ -42,6 +55,8 @@ item     ::= "{\"holder\":" name ",\"item\":" prose ",\"lost\":" bool "}"
 objs     ::= "[" (obj ("," obj)*)? "]"
 places   ::= "[" (place ("," place)*)? "]"
 place    ::= "{\"name\":" prose ",\"description\":" prose ",\"conditions\":" conds "}"
+quests   ::= "[" (quest ("," quest)*)? "]"
+quest    ::= "{\"title\":" prose ",\"detail\":" prose ",\"next_step\":" prose "}"
 threats  ::= "[" (threat ("," threat)*)? "]"
 threat   ::= "{\"name\":" prose ",\"detail\":" prose "}"
 obj      ::= "{\"id\":" name ",\"move\":" mv ",\"status\":" status ",\"note\":" prose "}"
@@ -84,6 +99,15 @@ type ChronicleInput struct {
 	// the grammar rather than merely listed in the prompt, so an invented slug is
 	// unemittable — a place condition is a rider on every roll made in that room.
 	PlaceVocabulary []string
+	// Stage is the stretch of the campaign's arc it is currently in, and Ends is what would
+	// move it past — empty for a campaign with no spine, which is what makes the whole stage
+	// question absent from both the prompt and the grammar for those.
+	//
+	// Only the CURRENT stage, never the list. A chronicler shown the stages still to come reads
+	// the scene towards them, which is the chronicler-and-canon problem exactly: the pass whose
+	// job is to record what happened must not be shown what was supposed to happen.
+	Stage string
+	Ends  string
 	// Coming names what the campaign already has on a clock, for KnownPlaces' reason and more
 	// sharply. A model asked at every scene end whether anything is looming will answer with
 	// the same monster every time — it is still looming, which is what a threat IS — and four
@@ -171,6 +195,13 @@ type ChroniclePlace struct {
 // exists to bound rather than to argue with. It is smaller than the other arrays' implicit
 // caps because a threat is the most expensive kind of proposal to accept by mistake: it comes
 // back every scene close from then on, under its own power.
+// MaxProposedQuests caps how many new things to do one scene may turn up.
+//
+// Two, against MaxObjectives' four: this fires at EVERY close rather than once over a document,
+// so the ceiling that matters is how fast a journal fills. A scene that genuinely produced three
+// errands will propose the third at the next close, the threats array's self-retry.
+const MaxProposedQuests = 2
+
 const MaxProposedThreats = 2
 
 // ChronicleThreat is a danger the scene showed circling.
@@ -207,6 +238,17 @@ type ChronicleObjectiveMove struct {
 	NeedsConfirming bool `json:"-"`
 }
 
+// ChronicleQuest is something worth doing that the scene turned up.
+//
+// The same three fields the loremaster's objectives pass produces, because they are the same
+// thing arriving by a different road — one read out of a world's notes, one out of a scene that
+// happened.
+type ChronicleQuest struct {
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
+	NextStep string `json:"next_step"`
+}
+
 // Chronicle is the extraction, after validation.
 type Chronicle struct {
 	// Title names the scene in the journal. Short by instruction and by force: a model asked
@@ -234,6 +276,27 @@ type Chronicle struct {
 	Places     []ChroniclePlace         `json:"places"`
 	Items      []ChronicleItem          `json:"items"`
 	Objectives []ChronicleObjectiveMove `json:"objectives"`
+	// Quests are things worth doing that the scene turned up, which the player does not already
+	// hold.
+	//
+	// Proposals, always. Until this array existed the chronicler could only ever CLOSE an
+	// objective the player already had, so a story that produced a debt, a name to find or a
+	// door to get through had no route into `objectives` at all — the player had to notice and
+	// type it, which is the manual bookkeeping this whole pass exists to remove.
+	//
+	// Placed second-to-last, ahead of threats, which keeps that array's own argument intact: a
+	// truncated answer loses whatever is last, and of the six a missed threat is the one that
+	// costs least because the thing it is about is still circling.
+	Quests []ChronicleQuest `json:"quests"`
+	// StageDone is the chronicler's answer to whether the campaign has moved past the stretch
+	// of its arc it was in, with StageNote as the one line saying why.
+	//
+	// Asked ONLY when there is a live stage, and answered as a scalar rather than an array for
+	// the reason in BuildChroniclerGrammar. It is a PROPOSAL like everything else here that
+	// matters — ObjectiveService.Close's rule one level up: advancing the spine is the largest
+	// claim anything in this app can make about a campaign.
+	StageDone bool   `json:"stage_done"`
+	StageNote string `json:"stage_note"`
 	// Threats are dangers the scene showed circling: something the story has been building
 	// towards that nobody has given a clock to yet.
 	//
@@ -316,10 +379,16 @@ func (c *Chronicler) Extract(ctx context.Context, in ChronicleInput) (Chronicle,
 		// JSON does not parse. closeJSON is the second half of that defence, and `threats`
 		// being last in the root rule is the third: of the four arrays it is the one that can
 		// afford to be lost, because the thing it is about is still circling at the next close.
-		MaxTokens: 980,
+		// 980 → 1080 with the quests array. The arrays here are last in the root rule, so a
+		// truncated answer loses them WHOLE rather than partially — the failure is total, which
+		// is the opposite of how the rest of this pass degrades — and closeJSON plus headroom
+		// are the two defences. Each previous array measured +22% on the close; this one is the
+		// sixth and the cap moves with it rather than after somebody notices a scene that
+		// recorded nothing.
+		MaxTokens: 1080,
 		// Low: this is bookkeeping, not storytelling.
 		Temperature: 0.2,
-		Grammar:     BuildChroniclerGrammar(in.PlaceVocabulary),
+		Grammar:     BuildChroniclerGrammar(in.PlaceVocabulary, in.Stage != ""),
 	})
 	if err != nil {
 		return Chronicle{}, err
@@ -554,6 +623,47 @@ func parseProposals(ch *Chronicle, raw Chronicle, known map[string]string, in Ch
 		})
 	}
 
+	// Quests the scene turned up. Capped, and deduplicated against what the player is ALREADY
+	// working on — the threats array's argument arriving one list over: a chronicler asked at
+	// every close what is worth doing will keep proposing the errand the player is halfway
+	// through, and a review filling with things they already have is a review nobody reads.
+	//
+	// The title goes through ProposedObjectiveTitle, which is the same gate AcceptCanon and
+	// ObjectiveService.Save use. It refuses commas, colons and brackets, so a prose title is
+	// rejected here rather than written and then silently thrown away downstream.
+	working := make(map[string]bool, len(in.Objectives))
+	for _, o := range in.Objectives {
+		working[strings.ToLower(strings.TrimSpace(o.Title))] = true
+	}
+	for _, q := range raw.Quests {
+		if len(ch.Quests) >= MaxProposedQuests {
+			break
+		}
+		title := ProposedObjectiveTitle(q.Title)
+		if title == "" {
+			ch.Rejected = append(ch.Rejected, fmt.Sprintf("not an objective: %q", truncate(q.Title)))
+			continue
+		}
+		if working[strings.ToLower(title)] {
+			continue // they already have it
+		}
+		working[strings.ToLower(title)] = true
+		ch.Quests = append(ch.Quests, ChronicleQuest{
+			Title:    title,
+			Detail:   strings.TrimSpace(q.Detail),
+			NextStep: strings.TrimSpace(q.NextStep),
+		})
+	}
+
+	// The spine moving on, and it is only ever ANSWERED when it was asked. A campaign with no
+	// live stage never had the field in its grammar, so a true here would be a model writing
+	// into a shape it was not given — discarded rather than trusted, the same rule that governs
+	// every other answer in this file.
+	if strings.TrimSpace(in.Stage) != "" {
+		ch.StageDone = raw.StageDone
+		ch.StageNote = strings.TrimSpace(raw.StageNote)
+	}
+
 	// Threats the scene showed circling. Capped at MaxProposedThreats, and deduplicated
 	// against what the campaign already has coming: a model asked every scene end whether
 	// anything is looming will keep proposing the same monster, and a review filling up
@@ -604,10 +714,39 @@ func (c *Chronicler) systemPrompt(in ChronicleInput) string {
 		section("The only conditions a place may have", strings.Join(in.PlaceVocabulary, ", ")),
 		section("Already coming", strings.Join(in.Coming, ", ")),
 		section("What the player is working on", strings.Join(objectives, "\n")),
+		// Where the campaign is in its own shape, and the one question asked about it. Rendered
+		// only when there IS a stage, so the prompt for a campaign with no spine is unchanged.
+		section("The stretch of the story this is", stageQuestion(in.Stage, in.Ends)),
 		// The record is written in the campaign's language because everything downstream —
 		// digests, retrieval, summaries — reads it back in that language.
 		languageDirective(in.NarrativeLang),
 	)
+}
+
+// stageQuestion states where the campaign is and asks the one thing about it.
+//
+// It renders to nothing without a stage, which keeps the whole feature absent from every
+// campaign that has no spine — openingPaceRule's rule and registerDirective's.
+//
+// The bias is pushed hard toward "not yet", for the reason speakerQuestion spends a paragraph
+// arguing for silence: a model asked at every scene end whether the story has moved on will say
+// yes, and a spine that advances at every close is a campaign with no shape at all.
+func stageQuestion(stage, ends string) string {
+	stage = strings.TrimSpace(stage)
+	if stage == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(stage)
+	if ends = strings.TrimSpace(ends); ends != "" {
+		b.WriteString("\nIt is over when: " + ends)
+	}
+	b.WriteString("\n\nSet \"stage_done\" true ONLY if this scene is the one that finished it — " +
+		"the thing above has actually happened, on the page, in what you have just read. " +
+		"Almost always it is false: a story spends many scenes in one stretch, and a stretch " +
+		"the player is still working through is not over because they made progress in it. " +
+		"\"stage_note\" is one line saying why, either way.")
+	return b.String()
 }
 
 // renderTranscript lays the scene out for the pass that decides who did what.

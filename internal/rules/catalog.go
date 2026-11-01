@@ -60,6 +60,27 @@ type CanonicalTag struct {
 	// TestOnlyTraitsAreAdversarial pins that: the risk is somebody copying an entry between
 	// files and giving the flag a second meaning nothing implements.
 	Adversary bool `json:"adversary,omitempty"`
+	// Intimate is read by the CONDITION and TRAIT catalogs: a slug that belongs to a scene
+	// between people who want each other rather than to one where somebody is trying to get
+	// through a door.
+	//
+	// It is the Adversary flag's shape exactly, one axis over, and it changes no mechanics for
+	// the same reason — polarity, scope, Normalize and NormalizeTrait are untouched, so a
+	// player may put `smitten` on anybody by hand in any campaign. All it decides is which
+	// slugs a given PROMPT is offered, and the campaign's register is what decides that:
+	// CatalogSlugsFor and PersonTraitSlugs return the intimate slice only at
+	// RegisterIntimate.
+	//
+	// Two catalogs rather than one because both halves are needed and neither implies the
+	// other: a condition is what a roll may WRITE onto somebody (flustered, smitten) and a
+	// trait is what the reader may find already true of them (alluring, chaste). A place is
+	// deliberately not one of them — a room being private is not adult content, it is
+	// hinders/helps, which already exists — and an item state could only ever be prose.
+	//
+	// Inert in places/ and items/, like Suppresses and the action kinds above, and
+	// TestOnlyTagsAndTraitsAreIntimate pins that: the risk is somebody copying an entry
+	// between files and giving the flag a second meaning nothing implements.
+	Intimate bool `json:"intimate,omitempty"`
 }
 
 type catalogEntry struct {
@@ -70,6 +91,7 @@ type catalogEntry struct {
 	Hinders    []string `json:"hinders,omitempty"`
 	Helps      []string `json:"helps,omitempty"`
 	Adversary  bool     `json:"adversary,omitempty"`
+	Intimate   bool     `json:"intimate,omitempty"`
 }
 
 var catalog = loadCatalog("tags")
@@ -172,6 +194,9 @@ func loadCatalog(dir string) map[string]CanonicalTag {
 		if e.Adversary && dir != "traits" {
 			panic(fmt.Sprintf("catalog: %s/%s is marked adversary, which only a trait may be", dir, slug))
 		}
+		if e.Intimate && dir != "tags" && dir != "traits" {
+			panic(fmt.Sprintf("catalog: %s/%s is marked intimate, which only a condition or a trait may be", dir, slug))
+		}
 		out[slug] = CanonicalTag{
 			Polarity:   e.Polarity,
 			Scope:      e.Scope,
@@ -179,6 +204,7 @@ func loadCatalog(dir string) map[string]CanonicalTag {
 			Hinders:    e.Hinders,
 			Helps:      e.Helps,
 			Adversary:  e.Adversary,
+			Intimate:   e.Intimate,
 			Labels:     map[string]string{"en": e.Label},
 		}
 	}
@@ -236,15 +262,44 @@ func CanonicalLabel(slug, lang string) string {
 	return slug
 }
 
-// CatalogSlugs lists every known slug, sorted.
+// CatalogSlugs lists EVERY known condition slug, sorted, intimate ones included.
 //
-// Passed to agents as the vocabulary they should reuse. It is the first line of defence
-// against a model coining "hurt" when "wounded" already exists; overriding known slugs is
-// the second.
-func CatalogSlugs() []string {
-	out := make([]string, 0, len(catalog))
-	for slug := range catalog {
-		out = append(out, slug)
+// It means what it has always meant, and that is deliberate: the invariant tests walk this
+// list to assert that no condition is permanent, that none suppresses, and that the trait and
+// place catalogs stay disjoint from it. Narrowing it would leave those guards silently blind
+// to whatever the newest flag holds back — the "fixture too thin" failure this repo has now
+// documented three times. A HUMAN picking by hand gets this list too, for the reason
+// TraitVocabulary offers every trait.
+//
+// What a MODEL is offered is CatalogSlugsFor. Every caller has to choose, because there is no
+// third answer and a default would be one of the two chosen by accident.
+func CatalogSlugs() []string { return slugsWhere(catalog, nil) }
+
+// CatalogSlugsFor is CatalogSlugs narrowed to what a campaign in this register should be
+// OFFERED: every condition except the intimate ones, plus those too at RegisterIntimate.
+//
+// It narrows a PROMPT and nothing else — Normalize and NormalizeOp never read the flag, so a
+// referee that emits `flustered` in a standard campaign still resolves it through the catalog
+// with the catalog's polarity and scope. The split decides what a model is offered, never what
+// the engine accepts, which is PersonTraitSlugs' contract one catalog over.
+func CatalogSlugsFor(register string) []string {
+	if IsIntimate(register) {
+		return CatalogSlugs()
+	}
+	return slugsWhere(catalog, func(c CanonicalTag) bool { return !c.Intimate })
+}
+
+// slugsWhere lists the slugs of one catalog, sorted, keeping those the predicate accepts. A
+// nil predicate keeps everything.
+//
+// One loop for what four listers were writing out by hand — traitSlugs was already this
+// function for one catalog, and the intimate flag would have made it a third copy.
+func slugsWhere(m map[string]CanonicalTag, keep func(CanonicalTag) bool) []string {
+	out := make([]string, 0, len(m))
+	for slug, c := range m {
+		if keep == nil || keep(c) {
+			out = append(out, slug)
+		}
 	}
 	sort.Strings(out)
 	return out

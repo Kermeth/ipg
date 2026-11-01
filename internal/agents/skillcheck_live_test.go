@@ -333,3 +333,70 @@ func TestLiveARollCanRuinWhatYouCarry(t *testing.T) {
 		}
 	}
 }
+
+// The world's own dice, against a real model.
+//
+//	IPG_KOBOLD_URL=http://localhost:5001 go test ./internal/agents/ -run LivePinned -v
+//
+// Two things are asserted and both are about the SEAM rather than about judgement. The referee
+// must not reassign an attempt Go pinned — the grammar should make that unemittable, and if
+// KoboldCpp is silently discarding the grammar this is where it shows. And a consequence it
+// writes against `actor` must be one it meant for the guard, which is only true if the prompt
+// and the engine agree about what that word means.
+//
+// What it costs is reported, not asserted: this is one referee call on a beat that would
+// otherwise have had none, so it is the whole price of the feature on the beats it fires.
+func TestLivePinnedRefereeKeepsTheActorItWasGiven(t *testing.T) {
+	c := liveClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	in := SkillCheckInput{
+		NarrativeLang: "en",
+		ActorName:     "Gate Guard",
+		ActorID:       "chr_guard",
+		ActorTags: []rules.Tag{
+			{Slug: "armoured", Label: "armoured", Polarity: 1, Scope: rules.ScopePermanent},
+		},
+		Pinned: true,
+		Scene: []SceneEntity{{
+			ID: "chr_kess", Name: "Kess",
+			Tags: []rules.Tag{{Slug: "exhausted", Label: "exhausted", Polarity: -1, Scope: rules.ScopeScene}},
+		}},
+		Vocabulary:  rules.CatalogSlugs(),
+		Removable:   []string{"exhausted"},
+		PlayerInput: "Gate Guard tries to put Kess on the ground before she reaches the stair.",
+	}
+
+	start := time.Now()
+	plan, err := NewSkillCheck(c).Plan(ctx, in)
+	took := time.Since(start)
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	t.Logf("kind=%s actor=%s target=%s (%.1fs)", plan.Kind, plan.Actor, plan.Target, took.Seconds())
+	for band, ops := range map[string][]rules.TagOp{
+		"miss": plan.OnMiss, "partial": plan.OnPartial, "full": plan.OnFull,
+	} {
+		for _, op := range ops {
+			t.Logf("  %s: %s %s on %s", band, op.Op, op.Slug, op.Owner)
+		}
+	}
+
+	// The guard is the one attempting it, whatever the referee would have preferred.
+	if plan.Actor != in.ActorID {
+		t.Errorf("actor = %q, want the pinned guard %q — the grammar was not honoured",
+			plan.Actor, in.ActorID)
+	}
+	// And the player is who it is aimed at. A target of the attempter resolves to none, so an
+	// empty target here means the referee could not see anybody to act on.
+	if plan.Target != "chr_kess" {
+		t.Errorf("target = %q, want the player: an attempt on nobody is an attempt that costs "+
+			"the player nothing", plan.Target)
+	}
+	// Every band is still pre-committed, which is the rule the whole engine rests on and is
+	// not suspended because the world is the one rolling.
+	if len(plan.OnMiss)+len(plan.OnPartial)+len(plan.OnFull) == 0 {
+		t.Error("no consequences on any band")
+	}
+}

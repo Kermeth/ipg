@@ -25,13 +25,16 @@ package rules
 //     obstacle (see Resolve's inversion exception). Only a clean success counts: a botched
 //     heal was still an attempt, and charging for the attempt would make offering to help a
 //     risk nobody takes twice.
+//   - seduce is persuade's other half and moves the same way, for the same reason: its whole
+//     subject is how somebody feels. A clean advance warms, a fumbled one costs, and a partial
+//     already paid its price in the consequences the referee pre-committed.
 //   - attack costs goodwill on EVERY band, missing included. Swinging at somebody is the thing
 //     they will remember, whether or not it landed.
 //
 // Everything else returns zero. A model forced to find feeling in a lockpick would find it.
 func DispositionShift(kind string, band Band) int {
 	switch NormalizeKind(kind) {
-	case KindPersuade:
+	case KindPersuade, KindSeduce:
 		switch band {
 		case Full:
 			return 1

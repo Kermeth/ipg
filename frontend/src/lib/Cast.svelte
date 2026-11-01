@@ -57,7 +57,7 @@
     return {
       campaignId, id: '', name: '', persona: '', voice: '',
       longTermGoal: '', shortTermGoal: '', goalStatus: 'active', nextStep: '',
-      disposition: 0, dispositionReason: '', factionId: '', rank: '',
+      disposition: 0, dispositionReason: '', closeness: 0, factionId: '', rank: '',
     } as NPCInput;
   }
 
@@ -74,6 +74,7 @@
       nextStep: m.state.nextStep,
       disposition: m.state.disposition,
       dispositionReason: m.state.dispositionReason,
+      closeness: m.state.closeness,
       factionId: m.factionId,
       rank: m.rank,
     } as NPCInput;

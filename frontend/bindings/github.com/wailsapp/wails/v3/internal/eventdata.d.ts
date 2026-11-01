@@ -13,6 +13,7 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "narration.delta": string;
+            "turn.pending": app$0.TurnPending;
             "turn.roll": string;
             "turn.speaker": string;
             "turn.stage": app$0.TurnStage;

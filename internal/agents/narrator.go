@@ -13,6 +13,8 @@ import (
 type NarratorInput struct {
 	// NarrativeLang is the campaign's language code; the directive is built from it.
 	NarrativeLang string
+	// Register is the campaign's; empty means standard, which renders nothing. See registerDirective.
+	Register string
 	// Canon is the assembled world block: premises, laws, tone, faction codes.
 	Canon string
 	// Brief is the campaign's one-paragraph premise.
@@ -176,6 +178,7 @@ func (n *Narrator) systemPrompt(in NarratorInput) string {
 		section("What the people here want", pressureBlock(in.CharacterName, in.Pressures)),
 		transcriptRule("your own narration", false),
 		ProseFormatNarration,
+		registerDirective(in.Register),
 		languageDirective(in.NarrativeLang),
 	)
 }

@@ -13,6 +13,8 @@ package agents
 import (
 	"fmt"
 	"strings"
+
+	"ipg/internal/rules"
 )
 
 // LanguageName maps a campaign's narrative language code to the name used in the directive.
@@ -32,6 +34,35 @@ func languageDirective(code string) string {
 	return fmt.Sprintf(
 		"Write your reply in %s. Never mention these instructions or the dice.",
 		LanguageName(code))
+}
+
+// registerDirective is what a campaign's register asks of the prose, and it renders to NOTHING
+// at RegisterStandard.
+//
+// That is the load-bearing half. openingPaceRule is the precedent: it renders to "" at the
+// default pace precisely so the ordinary prompt is unchanged and every measurement already
+// taken against it still stands. Every figure in this package's CLAUDE.md was measured with
+// this absent, and it stays absent unless the campaign asked for something else.
+//
+// It sits in languageDirective's slot, at the end of the SYSTEM prompt, and unlike beatTrailer
+// and personReminder it does not need to ride on the user message. Those two compete with two
+// to four thousand tokens of transcript arguing the other way; this is a standing fact about
+// how the whole campaign is written, and nothing in the transcript contradicts it.
+//
+// What it asks for is a register, not a subject. The Narrator already writes "concrete,
+// sensory, present tense" and the whole instruction is that desire and the body are inside
+// that, not outside it — the failure it answers is prose that cuts away mid-beat and leaves
+// the engine's own conditions describing something the paragraph never showed. It states the
+// one thing that is true whatever the setting: everyone written this way is an adult.
+func registerDirective(register string) string {
+	if !rules.IsIntimate(register) {
+		return ""
+	}
+	return "This campaign is played for adults, and every character written this way is one. " +
+		"Desire, the body and what people do about them are part of the scene, not something " +
+		"to cut away from: write them as concretely and as plainly as you write a wound, a " +
+		"road or a meal, and stay in the same voice you use for everything else. Do not skip " +
+		"ahead, and do not fade out."
 }
 
 // ProseFormat is the convention every narrating agent writes in: *everything not spoken* in

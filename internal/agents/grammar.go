@@ -48,7 +48,7 @@ name ::= [a-zA-Z0-9- ]*`
 // answer with one. It stays permissive because resolveTarget also accepts a character's name.
 // SkillCheckGrammar is the shape when nobody is carrying anything a roll could ruin. The
 // items case is built per call, because the handles differ every turn.
-var SkillCheckGrammar = buildSkillCheckGrammar(nil, nil)
+var SkillCheckGrammar = buildSkillCheckGrammar(nil, nil, false)
 
 // buildSkillCheckGrammar enumerates the action kinds from rules, rather than repeating them.
 //
@@ -80,7 +80,13 @@ var SkillCheckGrammar = buildSkillCheckGrammar(nil, nil)
 // is where that is made impossible rather than merely unlikely. With nothing removable the arm
 // is dropped and the referee can only add, which is what a turn with no written tags in play
 // actually affords.
-func buildSkillCheckGrammar(itemHandles, removable []string) string {
+// pinned narrows the `actor` arm to the one handle Go has already decided on.
+//
+// The same discipline as AllowedMoves and the item handles: an actor the scene plan did not
+// name is UNEMITTABLE rather than merely discouraged, so a referee asked to price a guard's
+// attempt cannot quietly reassign it to the player. Unpinned, the arm is exactly the permissive
+// `name` rule it has always been and the grammar is byte-for-byte unchanged.
+func buildSkillCheckGrammar(itemHandles, removable []string, pinned bool) string {
 	kinds := rules.ActionKinds()
 	quoted := make([]string, 0, len(kinds))
 	for _, k := range kinds {
@@ -106,7 +112,15 @@ remop ::= "{\"op\":\"remove\",\"owner\":" owner ",\"slug\":" gone ",\"polarity\"
 gone  ::= ` + strings.Join(quotedSlugs, " | ")
 	}
 
-	return `root  ::= "{\"kind\":" kind ",\"actor\":" name ",\"target\":" name ",\"actor_tags\":" slugs ",\"target_tags\":" slugs ",\"on_miss\":" ops ",\"on_partial\":" ops ",\"on_full\":" ops "}"
+	// PlayerHandle is the attempter's handle whoever they are, so pinning is one literal.
+	actor := "name"
+	actorRule := ""
+	if pinned {
+		actor = "who"
+		actorRule = "\nwho   ::= " + `"\"` + PlayerHandle + `\""`
+	}
+
+	return `root  ::= "{\"kind\":" kind ",\"actor\":" ` + actor + ` ",\"target\":" name ",\"actor_tags\":" slugs ",\"target_tags\":" slugs ",\"on_miss\":" ops ",\"on_partial\":" ops ",\"on_full\":" ops "}"
 kind  ::= ` + strings.Join(quoted, " | ") + `
 slugs ::= "[" (slug ("," slug)*)? "]"
 ops   ::= "[" (op ("," op)*)? "]"
@@ -114,5 +128,5 @@ ops   ::= "[" (op ("," op)*)? "]"
 owner ::= ` + strings.Join(owners, " | ") + `
 pol   ::= "-1" | "1"
 slug  ::= "\"" [a-z0-9-]+ "\""
-name  ::= "\"" [a-zA-Z0-9_-]* "\""`
+name  ::= "\"" [a-zA-Z0-9_-]* "\""` + actorRule
 }

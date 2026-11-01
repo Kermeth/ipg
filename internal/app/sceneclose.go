@@ -182,6 +182,31 @@ func (s *SessionService) EndScene(ctx context.Context, campaignID string) (Scene
 		report.OpenErrorCode = apperr.CodeNoModel
 	}
 
+	// And decide what the scene that just opened is FOR.
+	//
+	// AFTER the opening, which is the placement that makes it affordable: the opening streams,
+	// so the player is reading a paragraph while this generates and the several seconds land
+	// where they are already occupied. Before it, they would be dead silence at the worst
+	// possible moment — the one point in the app where nothing at all is on screen.
+	//
+	// Its own queue slot and its own stage, following tickWorldAtClose and embodyArrivalAtClose
+	// on both counts: separate generations with separate failure modes, and any long backend
+	// step needs its own visible state or it reads as a hang.
+	//
+	// SILENT on failure, and nothing about it reaches SceneReport. That is tickWorldAtClose's
+	// contract rather than the chronicler's, and the difference is what the player loses: a
+	// scene that was not remembered is gone for good and they have to be told, whereas a scene
+	// with no plan is exactly the game this was before plans existed. It does NOT retry itself
+	// within the scene, unlike the arrival announcement: shouldReplan refuses a plan that does
+	// not exist, deliberately, because the alternative is a generation every PlanCooldown beats
+	// forever in any campaign whose model is unreachable. The retry is the next close.
+	if client := s.settings.koboldClient(); client != nil {
+		_ = s.queueFor(campaignID).Run(ctx, func(runCtx context.Context) error {
+			s.stage(campaignID, StagePlanning)
+			return s.planScene(runCtx, campaignID)
+		})
+	}
+
 	view, err := s.View(ctx, campaignID)
 	if err != nil {
 		return SceneReport{}, err
@@ -352,6 +377,7 @@ func (s *SessionService) openScene(ctx context.Context, campaignID string) error
 
 	err = agents.NewNarrator(client).Open(ctx, agents.OpeningInput{
 		NarrativeLang: c.NarrativeLang,
+		Register:      c.Register,
 		Canon:         block.Text,
 		Brief:         c.Brief,
 		StorySoFar:    strings.Join(story, "\n"),

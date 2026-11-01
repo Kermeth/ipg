@@ -33,3 +33,18 @@ built from the database.
   cast — so presence is approximated as whoever spoke in this scene or was named by it,
   capped at `MaxPressures` (4) to keep the format and language directives at the end of the
   prompt where a small model weights them.
+- **A character has TWO feelings about the player and they are allowed to disagree.**
+  `disposition` is how they feel and moves both ways; `closeness` is how far past strangers the
+  two of them are and only the dice raise it. Somebody can distrust the player and still be close
+  to them, and that row is the point rather than a contradiction to normalize away — which is why
+  `closeness` is its own section in the digest rather than a clause on the disposition line.
+  Rendering them as one sentence would invite the model to reconcile them.
+  It follows every rule the disposition line already follows: **words, never a number**, since
+  "you have become close to them" drives behaviour and "2" does not; ONE band table
+  (`closenessBand`) shared by the digest's `closenessWord` and the pressure block's
+  `closenessToward`, so the two can never disagree about what a 2 is; the player NAMED rather than
+  called "you", because the pronouns collide and this line is about the two of them; and it
+  **renders nothing at strangers**, exactly as a neutral disposition renders nothing in the
+  pressure block. Almost everybody in a campaign is a stranger, and a clause announcing that on
+  every line is prompt spent stating the default. One line, ~15 tokens, against the 700-token
+  budget's ~140 of headroom.

@@ -42,5 +42,29 @@
   "make-them-choose": {
     "label": "obligar a elegir",
     "gloss": "Dos cosas piden respuesta a la vez y solo una puede tenerla. Presenta ambas y detente."
+  },
+  "let-the-room-close-in": {
+    "label": "dejar que la sala se cierre",
+    "gloss": "El lugar se estrecha en torno a quienes están en él: una puerta que se entorna, una lámpara que baja, el ruido de fuera que se apaga."
+  },
+  "close-the-distance": {
+    "label": "acortar la distancia",
+    "gloss": "Alguien aquí deja de guardar las distancias. Una mano, un paso, una silla acercada. No hacen falta palabras."
+  },
+  "let-a-want-show": {
+    "label": "dejar ver un deseo",
+    "gloss": "Alguien aquí deja ver lo que venía guardándose, y después no se retracta."
+  },
+  "ask-for-something-and-mean-it": {
+    "label": "pedir algo en serio",
+    "gloss": "Alguien aquí pide sin rodeos lo que quiere, sin ofrecer nada a cambio, y espera una respuesta."
+  },
+  "name-a-limit": {
+    "label": "poner un límite",
+    "gloss": "Alguien aquí dice dónde está la raya, y lo dice en serio. No un rechazo a todo: un rechazo a esto, ahora."
+  },
+  "an-interruption": {
+    "label": "una interrupción",
+    "gloss": "El mundo escoge este momento: un golpe en la puerta, una voz en la escalera, una lámpara que pasa por la ventana. Nada queda terminado."
   }
 }

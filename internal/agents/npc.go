@@ -10,6 +10,8 @@ import (
 // NPCInput is everything needed for one NPC to speak.
 type NPCInput struct {
 	NarrativeLang string
+	// Register is the campaign's; empty means standard, which renders nothing. See registerDirective.
+	Register string
 	// Canon is the world block. An NPC must not contradict the world any more than the
 	// Narrator may.
 	Canon string
@@ -97,6 +99,7 @@ func (n *NPC) systemPrompt(in NPCInput) string {
 		section(wornHeading(in.Name), in.Gear),
 		transcriptRule("yours", true),
 		ProseFormatNPC(in.Name),
+		registerDirective(in.Register),
 		languageDirective(in.NarrativeLang),
 	)
 }

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"ipg/internal/rules"
 )
 
 // Character kinds.
@@ -31,7 +33,12 @@ type Campaign struct {
 	// after creation, but nothing already recorded is rewritten, so a campaign that switches
 	// ends up with a bilingual memory store. Every surface that offers the change says so.
 	NarrativeLang string `json:"narrativeLang"`
-	CreatedAt     int64  `json:"createdAt"`
+	// Register is what a model is OFFERED in this campaign — the catalog slices, the Director
+	// moves, the register directive. Unlike NarrativeLang it may be changed freely afterwards:
+	// language decides what memory is written IN, and switching leaves the store bilingual,
+	// whereas the register only decides what is offered next turn. See rules.ValidRegisters.
+	Register  string `json:"register"`
+	CreatedAt int64  `json:"createdAt"`
 }
 
 // Character is the player character or an NPC.
@@ -59,6 +66,7 @@ type NewCampaign struct {
 	Name          string `json:"name"`
 	Brief         string `json:"brief"`
 	NarrativeLang string `json:"narrativeLang"`
+	Register      string `json:"register"`
 	CharacterName string `json:"characterName"`
 	Persona       string `json:"persona"`
 	// The freeform notes the form was written from, if any. CreateCampaign does NOT store
@@ -74,6 +82,7 @@ func (s *Store) CreateCampaign(ctx context.Context, in NewCampaign) (Campaign, C
 	name := strings.TrimSpace(in.Name)
 	charName := strings.TrimSpace(in.CharacterName)
 	lang := strings.TrimSpace(in.NarrativeLang)
+	register := rules.NormalizeRegister(in.Register)
 	if name == "" {
 		return Campaign{}, Character{}, fmt.Errorf("campaign name is empty")
 	}
@@ -99,7 +108,7 @@ func (s *Store) CreateCampaign(ctx context.Context, in NewCampaign) (Campaign, C
 
 	c := Campaign{
 		ID: campaignID, Name: name, Brief: strings.TrimSpace(in.Brief),
-		Seed: seed, NarrativeLang: lang, CreatedAt: time.Now().Unix(),
+		Seed: seed, NarrativeLang: lang, Register: register, CreatedAt: time.Now().Unix(),
 	}
 	pc := Character{
 		ID: characterID, CampaignID: campaignID, Name: charName,
@@ -113,9 +122,9 @@ func (s *Store) CreateCampaign(ctx context.Context, in NewCampaign) (Campaign, C
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO campaigns (id, name, brief, seed, turn_counter, narrative_lang, created_at)
-		 VALUES (?, ?, ?, ?, 0, ?, ?)`,
-		c.ID, c.Name, c.Brief, int64(c.Seed), c.NarrativeLang, c.CreatedAt); err != nil {
+		`INSERT INTO campaigns (id, name, brief, seed, turn_counter, narrative_lang, register, created_at)
+		 VALUES (?, ?, ?, ?, 0, ?, ?, ?)`,
+		c.ID, c.Name, c.Brief, int64(c.Seed), c.NarrativeLang, c.Register, c.CreatedAt); err != nil {
 		return Campaign{}, Character{}, fmt.Errorf("inserting campaign: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -133,7 +142,7 @@ func (s *Store) CreateCampaign(ctx context.Context, in NewCampaign) (Campaign, C
 // Campaigns lists campaigns, newest first.
 func (s *Store) Campaigns(ctx context.Context) ([]Campaign, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, brief, seed, turn_counter, narrative_lang, created_at
+		`SELECT id, name, brief, seed, turn_counter, narrative_lang, register, created_at
 		 FROM campaigns ORDER BY created_at DESC, id`)
 	if err != nil {
 		return nil, fmt.Errorf("listing campaigns: %w", err)
@@ -154,7 +163,7 @@ func (s *Store) Campaigns(ctx context.Context) ([]Campaign, error) {
 // Campaign fetches one campaign.
 func (s *Store) Campaign(ctx context.Context, id string) (Campaign, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, name, brief, seed, turn_counter, narrative_lang, created_at
+		`SELECT id, name, brief, seed, turn_counter, narrative_lang, register, created_at
 		 FROM campaigns WHERE id = ?`, id)
 	c, err := scanCampaign(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -207,7 +216,7 @@ func scanCampaign(sc scanner) (Campaign, error) {
 	// SQLite has no unsigned integers; the seed round-trips through int64 bit-for-bit.
 	var seed int64
 	if err := sc.Scan(&c.ID, &c.Name, &c.Brief, &seed, &c.TurnCounter,
-		&c.NarrativeLang, &c.CreatedAt); err != nil {
+		&c.NarrativeLang, &c.Register, &c.CreatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Campaign{}, err
 		}
@@ -237,7 +246,9 @@ func (s *Store) PlayerCharacter(ctx context.Context, campaignID string) (Charact
 // NarrativeLang moving is the caller's decision to present, not storage's to refuse: what is
 // already recorded stays in the language it was written in. Storage rejects only what is
 // malformed.
-func (s *Store) UpdateCampaign(ctx context.Context, id, name, brief, narrativeLang string) error {
+// The register is normalized rather than refused, for the reason NormalizeRegister exists: an
+// unrecognised value narrows what a model is offered, which is never the dangerous direction.
+func (s *Store) UpdateCampaign(ctx context.Context, id, name, brief, narrativeLang, register string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return fmt.Errorf("campaign name is empty")
@@ -247,8 +258,8 @@ func (s *Store) UpdateCampaign(ctx context.Context, id, name, brief, narrativeLa
 		return fmt.Errorf("narrative language is empty")
 	}
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE campaigns SET name = ?, brief = ?, narrative_lang = ? WHERE id = ?`,
-		name, strings.TrimSpace(brief), lang, id)
+		`UPDATE campaigns SET name = ?, brief = ?, narrative_lang = ?, register = ? WHERE id = ?`,
+		name, strings.TrimSpace(brief), lang, rules.NormalizeRegister(register), id)
 	if err != nil {
 		return fmt.Errorf("updating campaign: %w", err)
 	}

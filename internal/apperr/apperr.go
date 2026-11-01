@@ -26,6 +26,13 @@ const (
 	// CodeNothingToRetry means the last thing in the transcript is not a reply that could
 	// be written again.
 	CodeNothingToRetry = "ERR_NOTHING_TO_RETRY"
+	// CodePendingRoll means a beat is waiting on a roll the player has not answered yet.
+	//
+	// ERR_BUSY's sibling, and separate from it because the two are different states with
+	// different remedies: busy means a generation is running and the answer is to wait, this
+	// means the app is waiting on the PLAYER and the answer is to roll or withdraw. Telling
+	// somebody to wait for themselves is the kind of message that makes an app feel broken.
+	CodePendingRoll = "ERR_PENDING_ROLL"
 	// CodeNotATrait means the slug names a condition. Conditions are what play does to a
 	// character; traits are what they are made of, and only the second can be authored.
 	CodeNotATrait = "ERR_NOT_A_TRAIT"
@@ -52,6 +59,7 @@ func AllCodes() []string {
 		CodeInternal,
 		CodeImageUnreadable,
 		CodeNothingToRetry,
+		CodePendingRoll,
 		CodeNotATrait,
 		CodeNotACard,
 	}

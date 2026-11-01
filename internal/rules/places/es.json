@@ -20,6 +20,9 @@
   "deafening":           { "label": "ensordecedor" },
   "hushed":              { "label": "en silencio" },
 
+  "secluded":            { "label": "apartado" },
+  "overlooked":          { "label": "a la vista" },
+
   "defensible":          { "label": "defendible" },
   "open-ground":         { "label": "campo abierto" },
 

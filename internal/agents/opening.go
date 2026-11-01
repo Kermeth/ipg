@@ -11,8 +11,10 @@ import (
 // OpeningInput is everything the Narrator needs to raise the curtain on a new scene.
 type OpeningInput struct {
 	NarrativeLang string
-	Canon         string
-	Brief         string
+	// Register is the campaign's; empty means standard, which renders nothing. See registerDirective.
+	Register string
+	Canon    string
+	Brief    string
 	// StorySoFar is the rolled-up account of earlier scenes, and LastScene the one that just
 	// closed. Both are given because they answer different questions: the first is where the
 	// campaign stands, the second is what the player was doing thirty seconds ago.
@@ -275,6 +277,7 @@ func (n *Narrator) openingPrompt(in OpeningInput) string {
 		// written several paragraphs above it.
 		openingPaceRule(in.Pace, in.CharacterName, in.Arrival),
 		ProseFormat,
+		registerDirective(in.Register),
 		languageDirective(in.NarrativeLang),
 	)
 }

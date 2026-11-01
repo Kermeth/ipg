@@ -35,5 +35,12 @@
   "overconfident":  { "polarity": -1, "scope": "permanent", "label": "overconfident", "adversary": true },
   "lair-bound":     { "polarity": -1, "scope": "permanent", "label": "lair-bound", "adversary": true },
   "soft-bellied":   { "polarity": -1, "scope": "permanent", "label": "soft-bellied", "adversary": true },
-  "predictable":    { "polarity": -1, "scope": "permanent", "label": "predictable", "adversary": true }
+  "predictable":    { "polarity": -1, "scope": "permanent", "label": "predictable", "adversary": true },
+
+  "alluring":       { "polarity":  1, "scope": "permanent", "label": "alluring", "intimate": true },
+  "shameless":      { "polarity":  1, "scope": "permanent", "label": "shameless", "intimate": true },
+  "tender":         { "polarity":  1, "scope": "permanent", "label": "tender", "intimate": true },
+  "chaste":         { "polarity":  1, "scope": "permanent", "label": "chaste", "intimate": true },
+  "touch-starved":  { "polarity": -1, "scope": "permanent", "label": "touch-starved", "intimate": true },
+  "jealous":        { "polarity": -1, "scope": "permanent", "label": "jealous", "intimate": true }
 }

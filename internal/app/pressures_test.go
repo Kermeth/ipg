@@ -165,12 +165,12 @@ func TestHowSomeoneFeelsReachesTheDice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	standing, disposition := s.feelingsToward(ctx, c.ID, npc.ID)
-	if disposition != -3 {
-		t.Errorf("disposition = %d, want -3", disposition)
+	toward := s.feelingsToward(ctx, c.ID, npc.ID)
+	if toward.Disposition != -3 {
+		t.Errorf("disposition = %d, want -3", toward.Disposition)
 	}
-	if standing != -2 {
-		t.Errorf("standing = %d, want -2", standing)
+	if toward.Standing != -2 {
+		t.Errorf("standing = %d, want -2", toward.Standing)
 	}
 
 	// And the engine turns both into arithmetic the player can read: the feeling banded to
@@ -179,8 +179,8 @@ func TestHowSomeoneFeelsReachesTheDice(t *testing.T) {
 		Kind: rules.KindPersuade, Seed: c.Seed, Turn: 1,
 		Actor:       rules.Participant{ID: pc.ID},
 		Target:      &rules.Participant{ID: npc.ID},
-		Standing:    standing,
-		Disposition: disposition,
+		Standing:    toward.Standing,
+		Disposition: toward.Disposition,
 	})
 	if res.Outcome.Net != -3 {
 		t.Errorf("net %d, want -3 (standing -2, disposition banded to -1)", res.Outcome.Net)

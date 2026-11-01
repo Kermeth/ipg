@@ -23,6 +23,7 @@
     void (async () => {
       try {
         view = await CanonService.View(id);
+        seedArc();
         errorCode = '';
       } catch (e) {
         errorCode = codeOf(e);
@@ -81,6 +82,13 @@
   let takeRider = $state<Record<number, boolean>>({});
   let takeFaction = $state<Record<number, boolean>>({});
   let takeObjective = $state<Record<number, boolean>>({});
+  let takeArc = $state(false);
+  // The arc editor's drafts. Keyed by stage id and seeded from the view on load, so an
+  // untouched field shows what is stored and a touched one shows what the author typed.
+  let arcTitle = $state('');
+  let arcPremise = $state('');
+  let stageIntent = $state<Record<string, string>>({});
+  let stageEnds = $state<Record<string, string>>({});
 
   const composedRules = $derived(composition?.rules ?? []);
   const composedFactions = $derived(composition?.factions ?? []);
@@ -88,13 +96,19 @@
   const pickedRules = $derived(composedRules.filter((_, i) => takeRule[i]));
   const pickedFactions = $derived(composedFactions.filter((_, i) => takeFaction[i]));
   const pickedObjectives = $derived(composedObjectives.filter((_, i) => takeObjective[i]));
+  // The spine is one thing rather than a list, so it is one checkbox. It defaults to UNTICKED
+  // when the campaign already has one, because accepting REPLACES rather than adds — the same
+  // care a rider gets, and for a bigger reason: a rider is one modifier and this is the shape
+  // of the whole campaign.
+  const composedArc = $derived(composition?.arc ?? null);
+  const hasComposedArc = $derived((composedArc?.stages ?? []).length > 0);
   const selected = $derived(
-    pickedRules.length + pickedFactions.length + pickedObjectives.length,
+    pickedRules.length + pickedFactions.length + pickedObjectives.length + (takeArc ? 1 : 0),
   );
   const nothingComposed = $derived(
     composition !== null && !composition.errorCode &&
       composedRules.length === 0 && composedFactions.length === 0 &&
-      composedObjectives.length === 0,
+      composedObjectives.length === 0 && !hasComposedArc,
   );
 
   $effect(() => {
@@ -142,11 +156,44 @@
       takeObjective = Object.fromEntries(
         (got.objectives ?? []).map((o, i) => [i, !o.existing]),
       );
+      takeArc = (got.arc?.stages ?? []).length > 0 && !got.arc?.existing;
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
       composing = false;
     }
+  }
+
+  // The arc's own two fields are bound directly rather than kept as a per-field draft map, so
+  // they have to be seeded whenever the view is replaced — after a load, and after every write,
+  // since run() swaps the whole view out.
+  function seedArc() {
+    arcTitle = view?.arc?.title ?? '';
+    arcPremise = view?.arc?.premise ?? '';
+  }
+
+  async function saveArc() {
+    if (!view?.arc?.id) return;
+    await run(() => CanonService.SaveArc(campaignId, view!.arc.id, arcTitle, arcPremise));
+  }
+
+  async function saveStage(stageId: string) {
+    const stage = (view?.arc?.stages ?? []).find((st) => st.id === stageId);
+    if (!stage) return;
+    await run(() =>
+      CanonService.SaveArcStage(
+        campaignId, stageId,
+        stageIntent[stageId] ?? stage.intent,
+        stageEnds[stageId] ?? stage.endsWhen,
+      ),
+    );
+    delete stageIntent[stageId];
+    delete stageEnds[stageId];
+  }
+
+  async function advanceStage(stageId: string) {
+    if (!confirm(t('world.arcConfirm'))) return;
+    await run(() => CanonService.AdvanceStage(campaignId, stageId));
   }
 
   async function acceptComposition() {
@@ -157,6 +204,9 @@
     const ok = await run(() =>
       CanonService.AcceptCanon({
         campaignId, rules, factions: pickedFactions, objectives: pickedObjectives,
+        // An unticked arc goes as the zero value, which the backend skips — that is what makes
+        // "take the rules but not the shape" possible.
+        arc: takeArc && composedArc ? composedArc : undefined,
       } as any),
     );
     if (ok) composition = null;
@@ -166,6 +216,7 @@
     busy = true;
     try {
       view = await fn();
+      seedArc();
       errorCode = '';
       return true;
     } catch (e) {
@@ -270,6 +321,37 @@
           <p class="hint">{t('lore.none')}</p>
         {:else}
           <div class="proposals">
+            {#if hasComposedArc && composedArc}
+              <!-- The spine, FIRST: it is the shape everything under it hangs off, and it is
+                   the one row here that REPLACES rather than adds — so it defaults to unticked
+                   for a campaign that already has one, and says so. -->
+              <span class="label">{t('lore.arc')}</span>
+              <ul class="rows">
+                <li class:muted={composedArc.existing}>
+                  <label class="line">
+                    <input type="checkbox" bind:checked={takeArc} disabled={busy} />
+                    <span class="text">{composedArc.title}</span>
+                    {#if composedArc.existing}
+                      <span class="badge dim">{t('lore.arcReplaces')}</span>
+                    {/if}
+                  </label>
+                  {#if composedArc.premise}
+                    <p class="premise">{composedArc.premise}</p>
+                  {/if}
+                  <ol class="stages">
+                    {#each composedArc.stages ?? [] as stage, i (i)}
+                      <li>
+                        <span class="text">{stage.intent}</span>
+                        {#if stage.endsWhen}
+                          <span class="hint">{t('lore.stageEnds', { what: stage.endsWhen })}</span>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ol>
+                </li>
+              </ul>
+            {/if}
+
             {#if composedRules.length > 0}
               <span class="label">{t('lore.rules')}</span>
               <ul class="rows">
@@ -385,6 +467,73 @@
         {/if}
       {/if}
     </section>
+
+    <!-- The campaign's spine, beside the canon it belongs with: authored, never decaying,
+         never summarised away. The WHOLE of it is here — premise and every stage — unlike the
+         planner and the chronicler, which are shown only the stretch the campaign is in. This
+         is the one screen where knowing what comes next is the point. -->
+    {#if view.arc?.id}
+      <section class="group">
+        <header class="head">
+          <div>
+            <h3>{t('world.arc')}</h3>
+            <p class="hint">{t('world.arcHint')}</p>
+          </div>
+        </header>
+
+        <label class="field">
+          <span>{t('world.arcTitle')}</span>
+          <input bind:value={arcTitle} disabled={busy} />
+        </label>
+        <label class="field">
+          <span>{t('world.arcPremise')}</span>
+          <textarea rows="3" bind:value={arcPremise} disabled={busy}></textarea>
+        </label>
+        <div class="actions">
+          <button onclick={saveArc} disabled={busy}>{t('common.save')}</button>
+        </div>
+
+        <ol class="arcstages">
+          {#each view.arc.stages ?? [] as stage (stage.id)}
+            {@const current = stage.id === view.arc.currentStageId}
+            <li class:current class:spent={stage.status === 'achieved'}>
+              <div class="stagehead">
+                {#if current}<span class="badge">{t('world.arcHere')}</span>{/if}
+                {#if stage.status === 'achieved'}
+                  <span class="badge dim">{t('world.arcPast')}</span>
+                {/if}
+              </div>
+              <input
+                value={stageIntent[stage.id] ?? stage.intent}
+                oninput={(e) => (stageIntent[stage.id] = (e.currentTarget as HTMLInputElement).value)}
+                disabled={busy}
+                aria-label={t('world.arcStage')}
+              />
+              <input
+                class="ends"
+                value={stageEnds[stage.id] ?? stage.endsWhen}
+                oninput={(e) => (stageEnds[stage.id] = (e.currentTarget as HTMLInputElement).value)}
+                disabled={busy}
+                placeholder={t('world.arcEnds')}
+              />
+              <div class="actions">
+                <button class="ghost" onclick={() => saveStage(stage.id)} disabled={busy}>
+                  {t('common.save')}
+                </button>
+                {#if current}
+                  <!-- The player's own copy of what a stage proposal does. The chronicler is
+                       biased hard toward "not yet" on purpose, so a spine that could only move
+                       when a model noticed would stall. -->
+                  <button class="ghost" onclick={() => advanceStage(stage.id)} disabled={busy}>
+                    {t('world.arcAdvance')}
+                  </button>
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ol>
+      </section>
+    {/if}
 
     <section class="group">
       <header class="head">
@@ -650,4 +799,46 @@
     white-space: pre-wrap;
     overflow-x: auto;
   }
+  .premise {
+    margin: 0.25rem 0 0 1.6rem;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    color: var(--fg-muted);
+  }
+
+  .stages {
+    margin: 0.35rem 0 0 1.6rem;
+    padding-inline-start: 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.82rem;
+  }
+
+  .stages li { color: var(--fg-muted); }
+  .stages .hint { display: block; font-size: 0.74rem; }
+  .arcstages {
+    margin: 0.6rem 0 0;
+    padding-inline-start: 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+
+  .arcstages li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .arcstages li.spent { opacity: 0.6; }
+  .arcstages li.current input { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+
+  .stagehead {
+    display: flex;
+    gap: 0.4rem;
+    align-items: baseline;
+  }
+
+  .arcstages .ends { font-size: 0.82rem; }
 </style>

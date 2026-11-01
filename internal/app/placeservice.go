@@ -261,6 +261,13 @@ func (p *PlaceService) Travel(ctx context.Context, campaignID, placeID string) (
 	if p.queues.For(campaignID).Busy() {
 		return store.Place{}, apperr.New(apperr.CodeBusy, "a turn is in progress")
 	}
+	// Travel appends a turn, and appending a turn moves the campaign's counter. A pending
+	// check has already written down the turn index its dice come from, so this could not
+	// change the roll — but it would move the player somewhere else mid-check, leaving the
+	// referee's plan aimed at a room they have left and the preview naming its conditions.
+	if err := refuseWhilePending(ctx, p.st, campaignID); err != nil {
+		return store.Place{}, err
+	}
 	place, err := p.st.Place(ctx, campaignID, placeID)
 	if err != nil {
 		return store.Place{}, codedStorageErr(err)

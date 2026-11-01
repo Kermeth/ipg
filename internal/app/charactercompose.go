@@ -127,6 +127,7 @@ func (s *CharacterService) Compose(ctx context.Context, in ComposeInput) (Compos
 		proposals, err = s.read(runCtx, readRequest{
 			client:      client,
 			lang:        c.NarrativeLang,
+			register:    c.Register,
 			campaignID:  in.CampaignID,
 			characterID: in.CharacterID,
 			name:        firstNonEmpty(composed.Name, in.Name),

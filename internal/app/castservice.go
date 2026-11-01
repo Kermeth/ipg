@@ -57,6 +57,11 @@ type NPCInput struct {
 	NextStep          string `json:"nextStep"`
 	Disposition       int    `json:"disposition"`
 	DispositionReason string `json:"dispositionReason"`
+	// Closeness is 0..3 and the sheet is the ONLY thing that can bring it down. Go raises it
+	// a rung on a clean advance (rules.ClosenessShift) and nothing else moves it, so an author
+	// who wants a relationship rewound does it here, deliberately, rather than having an
+	// unattended pass undo something the player built.
+	Closeness int `json:"closeness"`
 
 	FactionID string `json:"factionId"`
 	Rank      string `json:"rank"`
@@ -214,7 +219,8 @@ func (s *CastService) member(
 		LongTermGoal: state.LongTermGoal, ShortTermGoal: state.ShortTermGoal,
 		GoalStatus: state.GoalStatus, NextStep: state.NextStep,
 		Disposition: state.Disposition, DispositionReason: state.DispositionReason,
-		Tags: effective, Factions: mf, Episodes: me, Facts: mfacts,
+		Closeness: state.Closeness,
+		Tags:      effective, Factions: mf, Episodes: me, Facts: mfacts,
 		CurrentTurn: c.TurnCounter,
 	}, memory.DefaultBudget, nil)
 	if err != nil {
@@ -260,6 +266,7 @@ func (s *CastService) Save(ctx context.Context, in NPCInput) (CastView, error) {
 		LongTermGoal: in.LongTermGoal, ShortTermGoal: in.ShortTermGoal,
 		GoalStatus: in.GoalStatus, NextStep: in.NextStep,
 		Disposition: in.Disposition, DispositionReason: in.DispositionReason,
+		Closeness: in.Closeness,
 	}); err != nil {
 		return CastView{}, apperr.Wrap(apperr.CodeInvalidInput, err)
 	}

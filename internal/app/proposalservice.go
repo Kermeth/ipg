@@ -38,8 +38,16 @@ type ProposalEntry struct {
 	// ObjectiveID and Status carry a proposed close: which quest, and to what.
 	ObjectiveID string `json:"objectiveId"`
 	Status      string `json:"status"`
-	// Detail is what happens when a threat arrives. Empty for the other kinds.
+	// Detail is what happens when a threat arrives, why a quest matters, or the chronicler's
+	// note on why a stage is over. Empty for the other kinds.
 	Detail string `json:"detail"`
+	// NextStep is a proposed quest's first concrete move. Empty for the other kinds.
+	NextStep string `json:"nextStep"`
+	// StageID is which stretch of the arc a stage proposal would finish. Empty for the other
+	// kinds, and it is NOT editable in the review — the player may reword what they are
+	// accepting, but which stage is being closed is a fact about the campaign rather than a
+	// field, and an editable one would let a click land on a stretch nobody was reading about.
+	StageID string `json:"stageId"`
 	// Description and Conditions are a proposed place's, and both are editable in the
 	// review — which is the whole difference between this and letting a model write to the
 	// world. A condition here is a rider on every roll made in that room.
@@ -56,9 +64,13 @@ type AcceptProposal struct {
 	ID         string `json:"id"`
 	// Name is the corrected name or title. Empty keeps what was proposed.
 	Name string `json:"name"`
-	// Description is a proposed PLACE's, corrected. Empty keeps what was proposed, which is
-	// the same rule Name follows — a player who did not touch the field has not asked for it
-	// to be blank.
+	// Description is a proposed PLACE's, corrected, and a proposed QUEST's detail. Empty keeps
+	// what was proposed, which is the same rule Name follows — a player who did not touch the
+	// field has not asked for it to be blank.
+	//
+	// One field for two kinds because the review panel has one textarea, and the two are the
+	// same thing from the panel's side: the editable prose this proposal carries. Which column
+	// it lands in is the accept branch's business.
 	Description string `json:"description"`
 	// Conditions is what the player left ticked on a proposed place. Nil keeps what was
 	// proposed; an EMPTY non-nil slice is the player having removed all of them, which has
@@ -210,6 +222,43 @@ func (s *ProposalService) Accept(ctx context.Context, in AcceptProposal) error {
 			return apperr.Wrap(apperr.CodeInvalidInput, err)
 		}
 
+	case store.ProposalQuest:
+		// The same gate AcceptCanon and ObjectiveService.Save use, re-run because the review
+		// lets the player edit the title and an edited one is untrusted input like any other.
+		title := agents.ProposedObjectiveTitle(name)
+		if title == "" {
+			return apperr.New(apperr.CodeInvalidInput, "that is not an objective title")
+		}
+		pc, err := s.st.PlayerCharacter(ctx, in.CampaignID)
+		if err != nil {
+			return codedStorageErr(err)
+		}
+		// Created at NO progress and with no place, which is the proposed item's rule wearing
+		// different clothes: a model that decided a quest was already half done would have
+		// decided the shape of the next three scenes, exactly as one that set a clock would
+		// have decided how long the campaign has.
+		// The player's correction wins, and an untouched field keeps what was proposed —
+		// Name's rule and Description's.
+		detail := entry.Detail
+		if edited := strings.TrimSpace(in.Description); edited != "" {
+			detail = edited
+		}
+		if _, err := s.st.CreateObjective(ctx, in.CampaignID, store.NewObjective{
+			OwnerID: pc.ID, Title: title,
+			Detail: detail, NextStep: entry.NextStep,
+			CreatedTurn: c.TurnCounter,
+		}); err != nil {
+			return apperr.Wrap(apperr.CodeInvalidInput, err)
+		}
+
+	case store.ProposalStage:
+		// The campaign's spine moving on, and the ONE place it can. Nothing else in the app
+		// advances an arc: not the chronicler, which proposes this, and not the planner, which
+		// is shown the current stage and never the ones after it.
+		if _, err := s.st.AdvanceArc(ctx, in.CampaignID, entry.StageID, c.TurnCounter); err != nil {
+			return codedStorageErr(err)
+		}
+
 	case store.ProposalThreat:
 		// ProposedItemName's licence rather than ProposedName's: a threat's name is often a
 		// description, and "the thing in the flooded levels" is exactly what it should be
@@ -281,6 +330,10 @@ func entryForProposal(p store.Proposal) ProposalEntry {
 		ObjectiveID string   `json:"objectiveId"`
 		Status      string   `json:"status"`
 		Detail      string   `json:"detail"`
+		NextStep    string   `json:"nextStep"`
+		StageID     string   `json:"stageId"`
+		Intent      string   `json:"intent"`
+		Note        string   `json:"note"`
 		Description string   `json:"description"`
 		Conditions  []string `json:"conditions"`
 	}
@@ -294,6 +347,15 @@ func entryForProposal(p store.Proposal) ProposalEntry {
 	entry.Holder, entry.Lost = payload.Holder, payload.Lost
 	entry.ObjectiveID, entry.Status = payload.ObjectiveID, payload.Status
 	entry.Detail = payload.Detail
+	entry.NextStep = payload.NextStep
+	entry.StageID = payload.StageID
 	entry.Description, entry.Conditions = payload.Description, payload.Conditions
+	// A stage carries its intent as the thing to show, since a stretch of a story has no name.
+	if entry.Kind == store.ProposalStage {
+		entry.Name = payload.Intent
+		if entry.Detail == "" {
+			entry.Detail = payload.Note
+		}
+	}
 	return entry
 }

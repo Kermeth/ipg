@@ -156,6 +156,12 @@ export function SetLongTermGoal(campaignID: string, characterID: string, goal: s
 /**
  * TraitVocabulary is the trait slugs an author can reuse, so the UI can suggest rather than
  * leave them guessing at what the rules already know a meaning for.
+ * TraitVocabulary is the sheet's picker, and it deliberately offers EVERY trait — the
+ * adversary-flagged ones included, where the reader is handed only PersonTraitSlugs.
+ * 
+ * The split narrows what a MODEL is offered, never what is legal: NormalizeTrait accepts any
+ * well-formed slug from anywhere. This is a person choosing by hand, and it has to reach the
+ * monsters' half or an NPC given a body could not be edited on its own sheet.
  */
 export function TraitVocabulary(): $CancellablePromise<string[] | null> {
     return $Call.ByID(2402597351);

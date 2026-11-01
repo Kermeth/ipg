@@ -112,5 +112,20 @@
   },
   "trusted": {
     "label": "de confianza"
+  },
+  "flustered": {
+    "label": "azorado"
+  },
+  "aroused": {
+    "label": "excitado"
+  },
+  "undressed": {
+    "label": "desvestido"
+  },
+  "at-ease": {
+    "label": "a gusto"
+  },
+  "smitten": {
+    "label": "prendado"
   }
 }

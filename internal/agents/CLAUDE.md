@@ -1,6 +1,6 @@
 # internal/agents
 
-Prompt assembly and output parsing for the seventeen agents. Prompts are authored in ENGLISH
+Prompt assembly and output parsing for the eighteen agents. Prompts are authored in ENGLISH
 whatever the campaign language, with the output language as a directive at the END of the
 system prompt where a small model weights it most.
 
@@ -254,6 +254,85 @@ four catalogs an agent's vocabulary is drawn from.
   A raw quote count cannot measure this — it cannot tell an NPC speaking from the player being
   spoken for — so `card_live_test.go` reports the count and fails only on an attribution that
   reads one way.
+- **`actor` means WHOEVER IS ATTEMPTING, and for one milestone it meant two different people.**
+  `agents.PlayerHandle` and `rules.OwnerActor` are both the string `"actor"`. The prompt showed
+  the PLAYER under that handle while `{"owner":"actor"}` resolved to `Request.Actor.ID` — and
+  `CheckPlan.Actor` has been able to name somebody else since the mend work, so a referee doing
+  exactly what the prompt taught it and writing `owner: actor` to mean the player put the cost on
+  the HEALER. Silently, with the character sheet as the only evidence. It was reachable the day
+  an NPC could act and it becomes routine the day the world rolls unprompted.
+  One word, one meaning: `ActorName`/`ActorID` are the attempter's, the section heading becomes
+  *Who is attempting this* when Go pinned somebody (and stays *The player character* verbatim
+  otherwise, so every measurement taken on that prompt still stands), the **player is offered in
+  `Scene` as an ordinary entity** whenever they are not the one acting — without that an attempt
+  on the player resolves its target to `actor`, which is now the attacker, and the guard swings
+  at himself — and `resolveTarget`'s parameters are the attempter's. `SkillCheckInput.Pinned`
+  narrows the grammar's actor arm to that one literal, `AllowedMoves`' discipline, and the Go
+  side re-asserts it because a grammar KoboldCpp cannot parse is discarded in silence. The guard
+  is `initiative_test.go`, at the seam, for `pacing_test.go`'s reason: neither package's tests
+  could see this on their own.
+- **The campaign has a SPINE, and it is a fourth loremaster pass rather than a new agent.**
+  `campaigns.brief` was one or two lines and `summaries.level='arc'` is a compression tier, so
+  nothing anywhere said where a campaign was GOING. `loreArcTask` reads the same world notes the
+  other three passes read — a spine is what a world is FOR, which is `loreObjectivesTask`'s
+  argument one level up — and produces a premise plus three to five stages. A fourth PASS and not
+  a fourth array, for the reason there are already three: a list-shaped thing appended to a
+  grammar that has one is the thing that vanishes when an answer truncates. `ArcGrammar` is
+  SPACED at the array boundary, this file's twice-measured exception.
+  It deliberately did NOT go on the premiser, which is where it was first planned. That grammar
+  carries three separately measured findings — `name` last because a title compresses a premise,
+  no empty alternative on the two fields that always have an answer, and `{m,n}` length bounds
+  that are the only use of that construct in the app — and a nested array is exactly the shape
+  those measurements were not taken against.
+  **A stage keeps no score.** No clock, no ladder, no counters: `objectives` and `threats`
+  already are an intention with a ladder read from the player's side and the world's, and a
+  stage's intent NAMES them. The prompt says so outright because a model asked for the stages of
+  a story reaches for "three of the five relics", and `TestLiveArcHasNoCounters` looks for
+  exactly that.
+- **The chronicler proposes QUESTS, and answers one question about the spine.** `quests` is a
+  sixth array — second-to-last, ahead of `threats`, which keeps that array's own argument intact
+  since a missed threat is the one that costs least. Until it existed the chronicler could only
+  CLOSE an objective the player already had, so a scene that turned up a debt or a door had no
+  route into `objectives` at all. Capped at `MaxProposedQuests` (2) against the loremaster's 4,
+  because this fires at every close rather than once over a document, and deduplicated against
+  what the player is already working on — the threats array's argument, one list over.
+  **`stage_done` is a SCALAR, and that is what makes it affordable.** Each array on this agent
+  measured +22% on a close; a bool and a short prose field cost a handful of tokens and have no
+  empty-list bias to fight. It is absent from prompt and grammar when the campaign has no live
+  stage, `MayVoice`'s treatment of `speaker` and the Director's of `step`, so a campaign with no
+  spine sends what it always sent. `stageQuestion` spends most of its words arguing for "not
+  yet", `speakerQuestion`'s shape: a model asked at every close whether the story has moved on
+  will say yes, and a spine that advances every close is a campaign with no shape at all.
+  `MaxTokens` went 980 → 1080 with the array.
+- **A scene has a PLAN now, and the Director gained a field rather than a job.** The planner
+  (`internal/agents/planner.go`) is the first agent in this app asked to look FORWARD: every
+  other one answers a question about right now, which is why nothing could ever build toward
+  anything. It writes an intent, an ends-when and up to `MaxPlanSteps` (4) steps at the scene
+  close, in its own slot, AFTER the opening beat — the opening streams, so the player is reading
+  a paragraph while it generates. Its grammar is **SPACED at the array boundary**, this file's
+  twice-measured exception: compact, the cheapest continuation after `[` is `]`, and for a
+  planner that means a scene with no plan wearing one. `WorldHandle` is the actor of a step
+  nobody attempts, a handle rather than an empty string for `StayHandle`'s reason.
+  **The Director keeps its whole vocabulary and answers one more question.** The move is HOW the
+  world presses and the step is what the pressure is ABOUT; those are orthogonal, and every
+  measured thing in this agent lives in the move. `AllowedMovesFor`, `PacingMoves`,
+  `PatienceLimit`, `WorldMoves` and the `(seed, turn)` `FallbackMove` are untouched. Four details
+  are each borrowed from a finding already in this file: the step arm is **absent from prompt and
+  grammar** when there is no plan (`MayVoice`'s treatment of `speaker`), so a campaign without one
+  gets byte-identical output and every number in `director_live_test.go` still stands — the guard
+  is `TestWithNoPlanTheDirectorIsUnchanged`; "none of these" is a **handle** (`s0`), never an empty
+  alternative, which is `StayHandle`'s finding for the fourth time; the step list renders **LAST
+  with its rule beneath it**, `wayfinderRule`'s measured position; and `step` is **FIRST in the
+  grammar root**, because key order is generation order (`premise.go`) so the move is chosen to
+  serve the step rather than the step chosen to explain the move. `MaxTokens` went 48 → 64
+  regardless — this agent does not run `closeJSON`, so a truncated answer falls through to the
+  fallback and looks exactly like a world that never presses.
+  **The plan never reaches any prose agent.** Not the intent, not the steps, not the ends-when.
+  The pressure block's finding is measured three separate times above — handed a bare list, a
+  model reports it back — so a Narrator given a plan writes *about* the plan. Only the Director
+  sees it, only as handles, and what crosses into prose is what always crossed: one move gloss,
+  one target, one verdict, one aftermath. That is the biggest risk in the feature and that is the
+  whole mitigation.
 - **Go decides whether the world may press; the model only decides how.** The Director
   (`internal/agents/director.go`) picks one move per narrated beat, but `agents.AllowedMoves`
   computes the legal set FIRST, in Go, from the roll's band and the last few beats — a miss
@@ -633,6 +712,67 @@ four catalogs an agent's vocabulary is drawn from.
   place, so the arm fires exactly when patience ran out. Applied AFTER the narration, because
   the gloss is what drove the prose and putting the tag on first would only mean the aftermath
   block claiming the dice decided something they had no part in.
+- **The Director had eleven moves and nine of them were adversarial, which is why a tender scene
+  kept acquiring a monster.** `directorSystem` asks for *"the one that costs the player the most
+  interesting thing right now"*, and in a scene where nothing is being fought over the cheapest
+  honest answer to that question was `show-a-sign-of-an-approaching-threat`. Six moves marked
+  `"intimate": true` in `moves/en.json` are what it can reach for instead, filtered out of
+  `AllowedMovesFor` at `rules.RegisterStandard` and therefore absent from the grammar — the
+  discipline `StayHandle`, `AllowedMoves` and `premise.go` all arrived at, so an unwanted move is
+  unemittable rather than discouraged. They JOIN the eleven: a campaign with intimate scenes in
+  it is still a campaign, and a threat still has to be able to land in one. `loadMoves` gains a
+  **ninth panic site** — an intimate move may only carry an intimate condition, since one whose
+  cost a standard campaign is not offered would be half-wired and invisible.
+  `AllowedMoves(band, recent, pace)` stays the three-argument default and `AllowedMovesFor` is
+  the one that takes a register — `CatalogSlugs`/`CatalogSlugsFor`'s arrangement one package
+  over, and for its reason: exactly one caller in play varies (`SessionService.direct`), so the
+  band and pacing tests keep the shape they were written with instead of repeating a constant
+  thirty times, and a fifth knob cannot silently transpose with a fourth that is not there.
+  **One of the six is `voice: world` and that is not a rounding decision.** `WorldMoves` strips
+  every voiced move whenever nobody is going to answer, and falls back to the UNNARROWED set
+  when narrowing empties it — so a register whose additions were voiced end to end would hand
+  the Narrator the eleven adversarial moves again on exactly the beats where it is carrying the
+  scene alone. `let-the-room-close-in` is what survives there, and a unit test says so.
+  **MEASURED, 26B Q4, n=6 per cell, two quiet beats behind each** (`register_live_test.go`), and
+  the fixture correction is half the finding — with `recent` EMPTY the Director answers
+  `a-quiet-moment` on band `none` almost every run in either register, which measures the first
+  beat of a scene and nothing else. It is not a positional bias: on band `full`, where
+  `a-quiet-moment` is equally allowed and equally first in the sorted set, the model reaches
+  past it 3/3. `twoQuiet` is what breaks the tie in real play. With the window populated:
+
+  | fixture | register | intimate | picked |
+  |---|---|---|---|
+  | tender | standard | **0/6** | make-them-choose 3, reveal-an-unwelcome-truth 2, **show-a-sign-of-an-approaching-threat 1** |
+  | tender | intimate | **5/6** | let-a-want-show 5, make-them-choose 1 |
+  | ordinary | standard | 0/6 | make-them-choose 3, show-a-sign 2, reveal 1 |
+  | ordinary | intimate | **0/6** | announce-offscreen-badness 3, make-them-choose 2, show-a-sign 1 |
+
+  Row one is the reported defect in a line and row two is the fix. **Row four is the one that
+  decided it ships and it is deliberately not asserted**, because a tense scene pressing with a
+  threat is the right answer rather than a regression — what it shows is that widening the
+  catalog did not re-weight a scene that was never about this. The register changed the tender
+  scene and left the tense one alone. This is `openingPaceRule`'s live test's shape: assert the
+  comparison and the controls, never a threshold on what a good beat is.
+- **`registerDirective` renders to NOTHING at the default register, and that is what preserves
+  every measurement in this file.** `openingPaceRule` is the precedent — it renders `""` at
+  `even` for exactly this reason. It sits in `languageDirective`'s slot at the end of the SYSTEM
+  prompt and does NOT ride on the user message: `beatTrailer` and `personReminder` have to,
+  because they compete with two to four thousand tokens of transcript arguing the other way, and
+  this is a standing fact about how the whole campaign is written that nothing in the transcript
+  contradicts. Three call sites — Narrator, Opening, NPC — and not the chronicler, the historian
+  or the plot checker, which summarise and validate.
+  What it asks for is a REGISTER and not a subject: the Narrator already writes "concrete,
+  sensory, present tense", and the instruction is that desire and the body are inside that
+  rather than outside it. Measured n=4 per arm, both arms wrote the beat and neither refused;
+  the intimate arm is the more physically specific of the two, and the move gloss is doing most
+  of the work at a single beat. A negative assertion in `register_test.go` keeps it out of the
+  standard prompt, the pattern that keeps `Canon` out of the referee.
+- **The router sends an ADVANCE to the dice and leaves flirting in words as dialogue**, which is
+  the same line the stance verbs draw one paragraph up: saying what you would like is not doing
+  it. Reaching, closing the distance, taking a hand, a kiss — something is being attempted and
+  it can be refused. **18/18** on three fixtures at n=6, with `TestLiveRouterClassifies` green
+  as the regression arm. Change this prompt only with both running; the documented hazard is
+  that a rule in the wrong paragraph once made a silent "I draw my sword" route to `npc_talk`.
 - **A move goes to whoever can enact it, and two of them need a mouth.** Once the Narrator
   stopped writing dialogue, `offer-a-deal-with-a-price` and `put-someone-in-a-spot` became
   unmakeable by it — an offer with a price is a sentence somebody says. `Move.Voiced` (the
@@ -855,28 +995,29 @@ four catalogs an agent's vocabulary is drawn from.
 
 ## Architecture
 
-**Who is told what.** Seventeen agents share one model, and most defects in this app are an agent
+**Who is told what.** Eighteen agents share one model, and most defects in this app are an agent
 being told something it should not have been, or not told something it needed. Changing what an
 agent receives means changing this table.
 
 | Agent | Receives | Must NOT receive |
 |---|---|---|
-| Narrator | canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns **with every other speaker named** (`agents.transcriptMessages`; its own beats stay bare), **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), **what the player is working on** (open objectives, progress as words, `agents.ObjectiveBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`), **what they have to hand** (item names and their states, `agents.GearBlock`, beside the tags), the roll's **verdict in words** and who it was aimed at (`agents.OutcomeBlock`) AND **what that roll changed** (`agents.AftermathBlock`) — those two last, in that order | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit. It also may not WRITE any of them: no dialogue for anyone ever, and no deciding what a named character **wants, feels or sets out to do** — see `castRule`. It MAY write how somebody answers what just happened, in deeds; that half opened up when fights stopped supplying enemy actions |
-| Opening | the same, plus the closed scene's summary, **the scene's PACE** and **any threat that has just arrived** (`Arrival` — a name, a line of prose, and, once it has a body, that thing's persona and its STRENGTHS; never the clock's count, and its weakness only under `arrivalBody`'s fence) (`openingPaceRule` — the only prompt in the app told it, since the Director's grammar already enforces it), and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room. It gets the **gear block** too, for the reason it gets everyone's tags: the transcript has just been cleared, so nothing else here remembers the mail was split | the same three — but it KEEPS the licence to write other people's dialogue (`othersMaySpeak`), being the one prose beat with no responder behind it |
-| NPC | canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns **with everybody else named and their own lines bare**, plus **the beat they are answering into** when the Narrator just wrote one (`Happening`, in the system prompt: the transcript is a strict alternation ending in the player's line, so a second assistant message would leave the request ending on an assistant turn) and **the Director's move as a gloss** when it was a voiced one (`Beat`), plus **what they are wearing and carrying** with its states (`agents.WornBlock`) — the same data the Narrator's `GearBlock` carries under the opposite instruction, since this block exists so a character's own dress and state reach the prose | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did. It also may not narrate: `ProseFormatNPC` confines the asterisks to this one person, never the room, the weather or anybody else |
-| Skill check | the PLAYER's name and tags **as slugs** under the handle `actor` — they are the default actor and now also a possible target — the others present as short handles (`t1`) with their tags, the condition vocabulary — the catalog plus the CONDITION slugs this campaign has used, narrowed in `store.TagVocabulary`'s own query — the room's conditions **as slugs**, labelled as already counted, and **the player's things as handles** (`i1`, at most `MaxItemHandles`, equipped first) with the item vocabulary | store ids, personas, digests, any **trait** slug, **place condition** or **item state** — all four catalogs are written into one `tags` table, so the vocabulary query is what keeps them apart — a place's NAME or description (a referee offered a building will target it), **anyone else's gear** (walk-ons have no item rows, and a wider list means breaking the wrong person's sword), **the player's objectives** (a referee that knows the roll matters will decide it succeeds), and **canon** |
-| Chronicler | the scene's transcript **with each line attributed by name**, the cast's names **as a whitelist**, the places already known by name, the **PLACE condition catalog** (so somewhere it proposes arrives with what the scene showed, enumerated into the grammar so an invented slug is unemittable), the **names of what is already coming** (so it proposes a monster once rather than at every close), and the open objectives as handles (`o1`) with their progress in words | anything else, **canon most of all**, and **how close any threat is** — the question it is asked is "is this already known", and a chronicler shown a clock would write the scene towards it; every entity it names is checked against that list, and every handle against that list |
+| Narrator | the campaign's REGISTER (as `registerDirective`, which renders to nothing at standard), canon, brief, scene summaries, the player's name / persona / card block / long-term goal / tags, the resolved roll, this scene's turns **with every other speaker named** (`agents.transcriptMessages`; its own beats stay bare), **where the scene is** (name, description and condition labels, `agents.PlaceBlock`), **what the player is working on** (open objectives, progress as words, `agents.ObjectiveBlock`), and **what up to four present characters want** — short-term goal, next step and disposition in words (`memory.Pressures`), **what they have to hand** (item names and their states, `agents.GearBlock`, beside the tags), the roll's **verdict in words** and who it was aimed at (`agents.OutcomeBlock`) AND **what that roll changed** (`agents.AftermathBlock`) — those two last, in that order | the player's **secrets, voice and speech samples** — see `memory.narratorCardOrder`; and any NPC's card, secrets or voice: a pressure line is one sentence about a want, not a character to inhabit. It also may not WRITE any of them: no dialogue for anyone ever, and no deciding what a named character **wants, feels or sets out to do** — see `castRule`. It MAY write how somebody answers what just happened, in deeds; that half opened up when fights stopped supplying enemy actions |
+| Opening | the same, the register included, plus the closed scene's summary, **the scene's PACE** and **any threat that has just arrived** (`Arrival` — a name, a line of prose, and, once it has a body, that thing's persona and its STRENGTHS; never the clock's count, and its weakness only under `arrivalBody`'s fence) (`openingPaceRule` — the only prompt in the app told it, since the Director's grammar already enforces it), and **each present character's live tags**; its place is inherited, so a scene change moves time and not the room. It gets the **gear block** too, for the reason it gets everyone's tags: the transcript has just been cleared, so nothing else here remembers the mail was split | the same three — but it KEEPS the licence to write other people's dialogue (`othersMaySpeak`), being the one prose beat with no responder behind it |
+| NPC | the campaign's REGISTER, canon, their own 700-token digest — identity, card *including their secrets*, goals, disposition in words, **how close they and the player have become, also in words** (`memory.closeness`, which renders nothing at strangers), faction code + standing + rank, tags, witnessed memories — the player's name, this scene's turns **with everybody else named and their own lines bare**, plus **the beat they are answering into** when the Narrator just wrote one (`Happening`, in the system prompt: the transcript is a strict alternation ending in the player's line, so a second assistant message would leave the request ending on an assistant turn) and **the Director's move as a gloss** when it was a voiced one (`Beat`), plus **what they are wearing and carrying** with its states (`agents.WornBlock`) — the same data the Narrator's `GearBlock` carries under the opposite instruction, since this block exists so a character's own dress and state reach the prose | the resolved roll: `NPCInput` has no Outcome field, so an NPC who speaks on a check turn does not know what the dice did. It also may not narrate: `ProseFormatNPC` confines the asterisks to this one person, never the room, the weather or anybody else |
+| Skill check | the campaign's REGISTER, but only as the CONDITION vocabulary it selects (`rules.CatalogSlugsFor`) — never as the directive, this agent writing no prose; **whoever is ATTEMPTING** it, by name and tags **as slugs**, under the handle `actor` — the player on nearly every turn, an NPC when one was asked to do something or when a plan step says they are trying it — everyone else present as short handles (`t1`) with their tags, **the player among them whenever somebody else is attempting**, the condition vocabulary — the catalog plus the CONDITION slugs this campaign has used, narrowed in `store.TagVocabulary`'s own query — the room's conditions **as slugs**, labelled as already counted, and **the player's things as handles** (`i1`, at most `MaxItemHandles`, equipped first) with the item vocabulary | store ids, personas, digests, any **trait** slug, **place condition** or **item state** — all four catalogs are written into one `tags` table, so the vocabulary query is what keeps them apart — a place's NAME or description (a referee offered a building will target it), **anyone else's gear** (walk-ons have no item rows, and a wider list means breaking the wrong person's sword), **the player's objectives** (a referee that knows the roll matters will decide it succeeds), and **canon** |
+| Chronicler | the scene's transcript **with each line attributed by name**, the cast's names **as a whitelist**, the places already known by name, the **PLACE condition catalog** (so somewhere it proposes arrives with what the scene showed, enumerated into the grammar so an invented slug is unemittable), the **names of what is already coming** (so it proposes a monster once rather than at every close), and the open objectives as handles (`o1`) with their progress in words, and **the stretch of the arc the campaign is in** with what would end it — asked one yes/no about whether this scene finished it | anything else, **canon most of all**, **the stretches of the arc still to come** (the pass that records what happened must not be shown what was supposed to happen — the canon argument, one table over), and **how close any threat is** — the question it is asked is "is this already known", and a chronicler shown a clock would write the scene towards it; every entity it names is checked against that list, and every handle against that list |
 | Historian | several summaries at one level, oldest first, plus the campaign's name, brief and the player's NAME | canon — a fold that could see the world's rules would tidy the account towards them, the chronicler's reason one level up; the transcript, the cast, and anything mechanical. It has no arrays and no entity list to validate against, because there is nowhere for a name it invents to land |
 | Plot checker | active world rules with their ids, the new facts, the summary | everything else — it must cite a real rule id or its finding is discarded |
-| Reader | one card rendered at `ReaderBudget`, the traits already held, and the PERSON half of the trait vocabulary — `rules.PersonTraitSlugs()` | the condition vocabulary, which would invite a permanent `wounded`; and the ADVERSARY half of the traits, which measurably degraded its readings — `unwieldy` for a smith missing two fingers, 1 run in 3 |
+| Reader | one card rendered at `ReaderBudget`, the traits already held, and the PERSON half of the trait vocabulary for this campaign's register — `rules.PersonTraitSlugs(register)` | the condition vocabulary, which would invite a permanent `wounded`; and the ADVERSARY half of the traits, which measurably degraded its readings — `unwieldy` for a smith missing two fingers, 1 run in 3 |
 | Cartographer | the map's freeform notes (capped at `store.MaxPlaceNotes`), the campaign name and brief, the places already on the map by name, and the PLACE condition catalog | the condition and trait catalogs — this is the third catalog precisely so a room cannot be `wounded`, carrying an until-healed tag no healing path reaches; and anything from play |
-| Loremaster | the world's freeform notes (capped at `store.MaxWorldNotes`), the campaign name and brief, the canon already written, and the condition + trait slugs a rider may name. Runs THREE passes over that one input — rules, factions, objectives | the transcript, the cast, and anything from play — it reads an authored document, not a game in progress. Its closed vocabularies are in the GRAMMAR rather than only the prompt. Also the objectives the campaign already holds: that block is the canon already written, offered so a pass adds rather than restates, and a loremaster shown a list of somebody's errands starts writing the world around them — a restated objective is caught on the way out, by `Existing` |
+| Loremaster | the world's freeform notes (capped at `store.MaxWorldNotes`), the campaign name and brief, the canon already written, and the condition + trait slugs a rider may name. Runs FOUR passes over that one input — rules, factions, objectives, and the campaign's spine | the transcript, the cast, and anything from play — it reads an authored document, not a game in progress. Its closed vocabularies are in the GRAMMAR rather than only the prompt. Also the objectives the campaign already holds: that block is the canon already written, offered so a pass adds rather than restates, and a loremaster shown a list of somebody's errands starts writing the world around them — a restated objective is caught on the way out, by `Existing` |
 | Premiser | the new-campaign form's two note boxes, labelled separately, and the narrative language | anything else — there is no campaign yet. It runs BEFORE any row exists, which is also why it queues under the empty campaign id rather than a real one |
 | Composer | the author's freeform notes (capped at `store.MaxNotes`, and an import's own prose arrives as exactly that) and the name the editor already has | the current card — handed it, a model refines and echoes rather than files; the trait vocabulary, which is the reader's pass and not this one; and anything from play |
 | Adversary | one threat's name and detail, the budgeted canon block, the player's NAME, and the WHOLE **trait** vocabulary — `rules.TraitSlugs()`, monsters' slugs and people's alike, since a warlord is `strong` and `notorious` as well as `well-guarded` | the condition vocabulary, the reader's rule — a permanent `wounded` on a monster could never be healed; the transcript, the cast, the roll, and how close the clock is. It reads an authored line about something that has not arrived yet and answers what that thing IS |
+| Planner | the campaign brief, the budgeted canon block, **the spine's premise and the stretch the campaign is CURRENTLY in** (never the stretches after it — a planner shown them plans them, which is the spine being spent by an agent asked about one scene), the CLOSED scene's summary, where the next scene is (`agents.PlaceBlock`), the non-ephemeral cast as handles (`c1`) with each one's short-term goal, the player's open objectives as words, the nearest threat's **name and detail**, and the scene's PACE as an instruction about pressure | the TRANSCRIPT — it has the summary, which is the historian's rule; **how full any clock is**, the chronicler's withholding for a sharper reason (a planner shown a clock plans the arrival, and when something lands is `windThreat`'s and `setNextPace`'s to decide); any NPC's card, secrets or voice; the roll; and the register directive, since it writes no prose |
 | Tick | one entity's goals and description, plus what was already tried | the player: `tickTargets` filters `kind='npc'`, pinned by a test |
 | Router | the player's line and the names present | everything else; it answers one word |
-| Director | the allowed moves with their glosses, who is present, what they want, the roll's band and readout, the last few beats, and — only when `mayVoice` allowed it — the question of **who answers out loud** | the moves Go did not allow — they are absent from both the prompt and the grammar, as is the speaker field itself when nobody may answer; and the transcript beyond a few turns: it chooses a beat, it does not write one |
+| Director | the allowed moves with their glosses — narrowed by the register in Go, and it is never told what the register IS, `openingPaceRule`'s rule exactly, since the grammar already enforces it — who is present, what they want, the roll's band and readout, the last few beats, — only when `mayVoice` allowed it — the question of **who answers out loud**, and **the scene's intent plus its open steps as handles** (`s1`), rendered LAST with their rule under the list | the moves Go did not allow — they are absent from both the prompt and the grammar, as is the speaker field itself when nobody may answer and the STEP field when the scene has no plan; a step whose actor is not present, which `stepHandles` leaves out for the reason the router's list and the referee's are narrowed; and the transcript beyond a few turns: it chooses a beat, it does not write one |
 | Wayfinder | the player's NAME, the room the beat started in, the beat itself, the line the player typed, and the places either of them NAMES — at most four, offered as handles (`p1`) with a trimmed description each | every other place on the map: a destination neither text mentions is unemittable rather than merely unlikely. Also the transcript, the cast, the roll and the objectives — it reads one finished paragraph and answers one question about it |
 
 Three of those rows are load-bearing rather than tidy: the Narrator's withholdings, the skill

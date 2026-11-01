@@ -47,7 +47,7 @@ func TestLiveRemovableArm(t *testing.T) {
 
 	arms := map[string]string{
 		"single": frozenSingleOpGrammar(),
-		"split":  buildSkillCheckGrammar(nil, []string{"tired", "wounded"}),
+		"split":  buildSkillCheckGrammar(nil, []string{"tired", "wounded"}, false),
 	}
 	empty := map[string]int{}
 
@@ -99,7 +99,7 @@ func TestLiveRemovableArm(t *testing.T) {
 // frozenSingleOpGrammar is the pre-change op rule: one alternative, an open slug class on both
 // kinds. Frozen here rather than called, so the two arms differ by the thing under test.
 func frozenSingleOpGrammar() string {
-	g := buildSkillCheckGrammar(nil, nil)
+	g := buildSkillCheckGrammar(nil, nil, false)
 	return strings.Replace(g,
 		`op    ::= addop
 addop ::= "{\"op\":\"add\",\"owner\":" owner ",\"slug\":" slug ",\"polarity\":" pol "}"`,

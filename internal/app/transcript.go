@@ -32,6 +32,9 @@ func (s *SessionService) EditTurn(ctx context.Context, campaignID, turnID, conte
 	// Refused rather than queued. A turn in flight is reading the transcript to build its
 	// prompt and will append to it when it lands, and editing underneath that is a race with
 	// nothing useful on the other side of it — the player can wait the few seconds.
+	if err := refuseWhilePending(ctx, s.st, campaignID); err != nil {
+		return store.Turn{}, err
+	}
 	if s.queueFor(campaignID).Busy() {
 		return store.Turn{}, apperr.New(apperr.CodeBusy, "a turn is in progress")
 	}
@@ -48,6 +51,11 @@ func (s *SessionService) EditTurn(ctx context.Context, campaignID, turnID, conte
 // are measured against the same counter. The gap in idx costs nothing — every read orders by
 // it — but it does mean deleting a turn is not the same as it never having happened.
 func (s *SessionService) RemoveTurn(ctx context.Context, campaignID, turnID string) error {
+	// The same guard as the edit above, and for the sharper version of its reason: the row a
+	// pending check is about to attach its roll to is in this transcript.
+	if err := refuseWhilePending(ctx, s.st, campaignID); err != nil {
+		return err
+	}
 	if s.queueFor(campaignID).Busy() {
 		return apperr.New(apperr.CodeBusy, "a turn is in progress")
 	}

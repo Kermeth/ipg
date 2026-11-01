@@ -241,7 +241,7 @@ func TestLiveChroniclerArrayCost(t *testing.T) {
 		before += d
 		t.Logf("before  run %d  %8v  %4d chars", i, d.Round(time.Millisecond), len(out))
 
-		d, out = run(afterSystem, BuildChroniclerGrammar(rules.PlaceConditionSlugs()), 980)
+		d, out = run(afterSystem, BuildChroniclerGrammar(rules.PlaceConditionSlugs(), false), 980)
 		after += d
 		ch, err := parseChronicle(out, in)
 		if err != nil {

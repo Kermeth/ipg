@@ -40,6 +40,13 @@ const RecentBeats = 6
 // the Narrator can no longer make it (see agents.Move.Voiced) and a room told to make an offer
 // nobody can speak writes around the gap.
 type beatPlan struct {
+	// Step is the plan step this beat advances, the zero value when it advances none — which
+	// is most beats, and every beat of a scene with no plan.
+	//
+	// The whole row rather than its id, because the caller needs its intent for the audit log
+	// and its id for the turn, and re-reading the plan to get from one to the other would be a
+	// read against a plan that may since have been revised.
+	Step store.Step
 	// Move is the slug, for storage. It goes on whichever turn actually enacted it, so the
 	// pacing rule reads back a truthful history of how hard the world has been pressing.
 	Move string
@@ -72,7 +79,7 @@ func (s *SessionService) direct(
 	// made before a boundary the player has already been told is behind them.
 	recent, _ := s.st.RecentMoves(ctx, tc.Campaign.ID, tc.Scene.ID, RecentBeats)
 	pacing, _ := s.st.PacingMoves(ctx, tc.Campaign.ID, RecentBeats)
-	allowed := agents.AllowedMoves(agents.BandKey(band, rolled), pacing, tc.Scene.Pace)
+	allowed := agents.AllowedMovesFor(agents.BandKey(band, rolled), pacing, tc.Scene.Pace, tc.Campaign.Register)
 
 	names := make([]string, 0, len(tc.Present))
 	for _, npc := range tc.Present {
@@ -86,6 +93,11 @@ func (s *SessionService) direct(
 		allowed = agents.WorldMoves(allowed)
 	}
 
+	// The open steps whose actor is in the room, as handles. An empty list leaves both the
+	// prompt and the grammar exactly as they were before plans existed, which is what keeps
+	// every measurement in director_live_test.go standing.
+	steps, byHandle := stepHandles(tc.Plan, tc.Present)
+
 	beat, _ := agents.NewDirector(client).Choose(ctx, agents.DirectorInput{
 		NarrativeLang: tc.Campaign.NarrativeLang,
 		CharacterName: tc.PC.Name,
@@ -97,11 +109,13 @@ func (s *SessionService) direct(
 		Recent:        recent,
 		History:       in.History,
 		PlayerInput:   in.PlayerInput,
+		Intent:        tc.Plan.Intent,
+		Steps:         steps,
 		Seed:          tc.Campaign.Seed,
 		Turn:          tc.Campaign.TurnCounter,
 	}, allowed)
 
-	plan := beatPlan{Move: beat.Move, Speaker: beat.Speaker}
+	plan := beatPlan{Move: beat.Move, Speaker: beat.Speaker, Step: byHandle[beat.Step]}
 	gloss := agents.MoveGloss(beat.Move, tc.Campaign.NarrativeLang)
 	if agents.VoicedMove(beat.Move) && plan.Speaker != "" {
 		// The move belongs to the person. The Narrator still writes the room — it simply has
@@ -168,7 +182,7 @@ func (s *SessionService) voice(
 	spoke, err := s.st.AppendTurn(ctx, store.TurnDraft{
 		CampaignID: campaignID, SceneID: tc.Scene.ID,
 		Role: store.RoleNPC, Speaker: npc.Name,
-		Content: text, Move: v.Move,
+		Content: text, Move: v.Move, PlanStep: v.Step,
 	})
 	if err != nil {
 		return store.Turn{}, err
@@ -409,6 +423,8 @@ type spokenLine struct {
 	// moves back out of the transcript, and a beat filed against the wrong speaker tells it the
 	// world pressed in a paragraph where nothing pressed.
 	Move string
+	// Step is the plan step to file against this row, set only when Move is and for its reason.
+	Step string
 	// Happening is what this character is answering into: the narration, and — for the second
 	// voice — the line the first one just said, which is not in History because History was
 	// assembled before either existed.

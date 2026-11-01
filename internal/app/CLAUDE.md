@@ -10,6 +10,113 @@ presence, travel and retry live here; what the agents are *told* is
 
 ## Load-bearing constraints
 
+- **The spine is composed with the world and advanced only by a player.** `CanonService`
+  gained a fourth loremaster pass and three methods, and the arc rides on `CanonView` because it
+  IS canon: authored, never decaying, edited in the tab it sits in. `AcceptCanon` writes it LAST
+  and only when it has stages, so an unticked arc is skipped — which is what makes "take the
+  rules but not the shape" possible — and it REPLACES rather than adds, which the review says
+  out loud by defaulting the checkbox to unticked when a campaign already has one.
+  Three readers see three different amounts, and the differences are the design. The **World
+  tab** sees the whole of it, because that is the screen where knowing what comes next is the
+  point. The **planner** sees the premise and the CURRENT stage only: shown the stages after it
+  a planner plans them, which is the campaign's spine being spent by an agent asked about one
+  scene. The **chronicler** sees the current stage and what would end it, and is asked one
+  yes/no — never the stretches to come, because the pass that records what happened must not be
+  shown what was supposed to happen, which is the canon argument one table over.
+  `ProposalService.Accept` gained two branches. A **quest** creates an objective at NO progress
+  and no place, the proposed item's rule in different clothes — a model deciding a quest was
+  already half done would have decided the shape of the next three scenes. A **stage** calls
+  `AdvanceArc`, and it is the only path there apart from `CanonService.AdvanceStage`, the
+  player's own button — which exists because `stageQuestion` is biased hard toward "not yet" on
+  purpose, and a spine that could only move when a model noticed would stall.
+- **The world rolls on the beats where the player did not, and the trigger cost no model call.**
+  A step marked `attempt` with a PRESENT actor, advanced by the Director on a beat with no
+  player dice in it, becomes a real check — `initiativeFrom`'s four guards, each removing a case
+  rather than arguing with it. The Director already runs on every narrated beat and its answer is
+  already read mechanically by Go (`MoveWinds` winds a clock off it, `MoveCondition` charges a tag
+  off it); this reads the step off the same answer. **`!rolled` is doing two jobs**: it is the
+  one-roll-per-beat invariant — a beat has a move and a roll competing for two to four sentences,
+  and `beatTrailer` puts ONE verdict last — and it is what keeps the turn inside thirty seconds.
+  One cut, two problems.
+  `resolveCheck`'s four functions take an `attempt{Actor, Text, Pin}` now. **`Pin` is the half
+  that matters**: unpinned, the referee may still hand the roll to somebody else, which is what
+  makes "close this wound for me" the healer's check; pinned, the actor is not its to choose and
+  `checkRequest` re-asserts that in Go because a grammar KoboldCpp cannot parse is discarded
+  silently. Nothing downstream needed a branch — `agents.OutcomeBlock` already names who was
+  spared and `rules.Detail.Actor` is already "empty when it was the player", so the roll box shows
+  the guard's dice with the guard's name on them the day this ships.
+  **The world's dice are deliberately NOT two-phased.** A Roll button on a guard's attempt is a
+  click with no decision behind it; the player finds out by reading the beat, which is how they
+  found out about every roll before checks learned to stop and ask.
+  **Only CLOSENESS carries when somebody acts on the player**, and the other two are left at zero
+  on purpose. `npc_state.closeness` is a property of the pair, so it is as true of her reaching
+  for him as of him reaching for her. `Request.Disposition` means *how the TARGET feels about the
+  actor*, and what the schema holds is how the NPC feels about the PLAYER — the other direction.
+  Carried across, a guard who loathes the player would take **-1 on hitting them**, which is not
+  a smaller version of the right answer but the wrong sign, and a modifier with the wrong sign is
+  worse than a missing one.
+- **The scene's plan is written at the close and moved for free during the turn.** `planScene`
+  runs in `EndScene`, in its own queue slot with its own `StagePlanning`, **after `openScene`** —
+  the opening streams, so the player reads a paragraph while the planner generates, and putting
+  it before would make those seconds the one moment in the app when nothing at all is on screen.
+  Silent on failure, `tickWorldAtClose`'s contract rather than the chronicler's, and the
+  difference is what the player loses: a scene that was not remembered is gone and they must be
+  told, whereas a scene with no plan is byte-for-byte the game this was before plans existed.
+  It does **not** retry itself within the scene — `shouldReplan` refuses a plan that does not
+  exist, because the alternative is a generation every `PlanCooldown` beats forever in a campaign
+  whose model is unreachable. The retry is the next close.
+  **Moving the plan is free and revising it is not**, which is `placesNamedIn`'s split: Go decides
+  whether the question is worth asking. `advanceStep` reads the Director's own answer, exactly as
+  `MoveWinds` reads the catalog off that same answer; `blockAbsentSteps` reads the cast the turn
+  already loaded; `blockPlanOnMove` fires off `followPlace`. Only `replan` costs a generation, on
+  a fuse — every step spent, or the plan blocked by a move of place, or `PlanPatience` (3)
+  narrated beats advancing nothing — with `PlanCooldown` (3) over all three routes. Every input to
+  that fuse is **derived from rows**, `rollUp`'s and `worldtick`'s property: there is no counter to
+  drift and nothing to migrate. It runs LAST in the beat, after `followPlace`, for that call's own
+  reason — nothing waits on it, so the cost lands after the player has everything to read.
+  `beatsSinceStep` counts **beats and not turns** (`RecentBeats`' finding: nine turns of talk is
+  one beat) but resets on a step advanced on **any** row, because a voiced move stamps its step on
+  the character's line.
+- **`PlayView.Plan` carries the intent and never the steps.** `TickReport.Events`' argument: a
+  rail saying "Sera Vane will name a price you cannot meet" is a spoiler with none of the details
+  filed off. What the player gets is a name for what the scene is about — which a scene has never
+  had — plus a spent/total count that says the scene is moving without saying what moved, the
+  line a threat's `filled/segments` already walks two blocks up on the same rail.
+- **A check is TWO calls with a player's decision between them, and `resolveCheck` is now four
+  functions because of it.** `gatherCheck` reads (no model, no writes), `planCheck` asks the
+  referee and walks on a target nobody holds, `checkRequest` builds the `rules.Request`, and
+  `applyCheck` rolls and writes. The split is at the one place it can be: `rules.Resolve`
+  assembles every modifier and sums them *before* it rolls, so above that line is model work
+  and SQL and below it is arithmetic and writes. **`checkRequest` is called by both halves** —
+  once to preview, once to resolve — which is what guarantees the numbers on screen are the
+  numbers the dice use; a second builder would be a second chance to disagree. It takes
+  `atTurn` as a parameter rather than reading the campaign, which is the load-bearing detail:
+  the counter moves whenever a turn is appended, and the question may sit on screen for
+  minutes.
+  `Submit` ends at the question. `Roll` and `Decline` finish the beat, and all three go through
+  **`finishBeat`** — the Director, the prose, the move cost, the threat clock, the voices and
+  the wayfinder — which is one function precisely so those cannot drift into three copies. It
+  must not be able to tell its callers apart beyond what `beatOutcome` carries. Two guards fall
+  out unchanged and that is the argument the shape is right: `applyMoveCost`'s `!rolled` still
+  stops a missed roll costing twice, and a WITHDRAWN check reaches it as a beat with no dice in
+  it, so the world is entitled to press on one. **`dropAnsweredLine`** exists because the
+  player's line is recorded before the referee is asked, so the second half's `buildInput` reads
+  it into the history *and* receives it again as the thing being attempted — `Retry`'s problem,
+  for `Retry`'s reason, with `Retry`'s fix.
+  **`refuseWhilePending` is a free function** because `PlaceService.Travel` needs it too, and
+  everything that writes into a beat has to call it: the queue cannot catch this state, since
+  nothing is running and the campaign looks idle by every measure it has. It is checked BEFORE
+  the model client in `Submit` and `Retry` — both are true when an endpoint goes away
+  mid-check, and only this one describes something the player can act on.
+- **`PlayView.Pending` is an assembled entry, not the stored row.** `PendingView` parses the
+  plan and the preview in Go so the panel renders the same `rules.Modifier` the roll box does,
+  rather than picking apart a JSON string in Svelte — in the one panel whose whole promise is
+  that its numbers are the engine's. `Waiting` is a field rather than an inference from an empty
+  `Kind`, because an action the referee could not classify is `KindOther` and renders as
+  nothing, which is not the same as no question. It is best-effort throughout: a row whose JSON
+  will not parse reports nothing pending rather than failing the view, since a screen that will
+  not load is a campaign nobody can reach — and `Roll` clears the unreadable row when it hits
+  the same failure.
 - **A threat that lands becomes a CHARACTER, and it happens twice over.** `embody.go` holds the
   pass and the writer; `ThreatService.Embody` is the reviewed half and `embodyArrivalAtClose` the
   automatic one, and both end in the same `writeBody`. Three things about the write are
@@ -396,6 +503,34 @@ presence, travel and retry live here; what the agents are *told* is
 - **A tick must be told what was already tried.** Measured: without prior attempts, five
   consecutive ticks produced the same beat five times. With them, four ticks produced a chain
   of distinct escalating beats. `recentAttempts` in `worldtick.go` feeds it.
+- **A campaign has a REGISTER, and it decides what a model is offered rather than what the engine
+  accepts.** `campaigns.register` (migration 028) is `standard` | `intimate`, defaulting to
+  standard, and it reaches four places from `internal/app`: the referee's condition vocabulary
+  (`s.vocabulary`, which narrows the built-in half only — slugs a campaign has actually USED come
+  back whatever the register says, since they are already on rows and withholding them would
+  leave the referee unable to name a condition it can see on the sheet), the reader's trait
+  vocabulary (`readRequest.register`), `agents.AllowedMoves` in `direct()`, and the three prose
+  prompts as `agents.registerDirective`. Unlike `narrative_lang` it is freely changeable: a
+  language decides what memory is WRITTEN in and switching leaves the store bilingual, whereas
+  this only decides what is offered next turn.
+- **Closeness moves in the turn loop and nothing unattended brings it down.** `feelingsToward`
+  returns it beside standing and disposition (as a `feelings` struct — three bare `int` returns
+  in a row are three chances to transpose two of them); `rules.BondRiders(closeness)` is appended
+  next to `PlaceRiders` in `resolveCheck`, so it reaches the dice as one kind-scoped rider worth
+  at most +1; and `Resolve` reports `Result.ClosenessShift` beside `Result.DispositionShift`,
+  which `store.AdjustFeelings` writes in ONE upsert after `ApplyEffects`.
+  **The engine owns WHEN a feeling moves and this package owns WHERE it lands**, which is the
+  whole shape of the thing. `Resolve` applies the "somebody on the other side of it, and not
+  yourself" guard to both axes at once, so nothing here restates it; `resolveCheck`'s own
+  `actorID == pc.ID && plan.Target != "" && plan.Target != pc.ID` asks a different question — is
+  this a row we may write at all, given the schema holds one feeling per NPC and it is their
+  feeling about the PLAYER. Best-effort for its reason: a relationship that fails to move must
+  not cost the player the roll it came from. The arithmetic is in `internal/rules` and not here,
+  because that is the half that has to be pure and replay identically from `(seed, turn)`.
+  **The chronicler deliberately does NOT move it**, which is the one thing left undone. Its
+  `updates` array would be a fifth thing on the riskiest agent in the app, whose arrays are last
+  in its root rule and cost a measured +22% each — so Go raises it from a clean advance and
+  `CastService.Save` is the only thing that can lower it, by hand, on the sheet.
 
 ## Architecture
 
@@ -403,13 +538,13 @@ presence, travel and retry live here; what the agents are *told* is
 `(service struct, exported method name)` and is entirely file-agnostic — proven by
 `canoncompose.go`, whose methods land in `canonservice.ts`, and by `worldtick.go`, whose
 `AdvanceWorld` lands in `sessionservice.ts`. So splitting a service across files is free, and
-`SessionService` is split across **fourteen**, because one file had reached 3547 lines:
+`SessionService` is split across **seventeen**, because one file had reached 3547 lines:
 
 | File | Holds |
 |---|---|
 | `sessionservice.go` | the struct, the queue, and the events it emits |
 | `playview.go` | `View`, the rail, `Journal` — what the play screen reads |
-| `turnloop.go` | `Submit` and everything one turn does |
+| `turnloop.go` | `Submit`: the first half of a turn, up to the question a check asks |
 | `wayfind.go` | following the prose when it walks the player somewhere else |
 | `retry.go` | rewriting the last reply without re-running the turn behind it |
 | `prompts.go` | `buildInput`, `npcInput` and the situation blocks they assemble |
@@ -417,7 +552,10 @@ presence, travel and retry live here; what the agents are *told* is
 | `presence.go` | who is in the room, and cast lookup by name or id |
 | `sceneclose.go` | `EndScene`, `openScene`, the pace of the next one |
 | `chronicling.go` | the scene-end passes and what they change |
-| `checkturn.go` | `resolveCheck` and what a roll makes true |
+| `checkturn.go` | what the referee is asked, and what a roll makes true |
+| `plan.go` | what the scene is for: writing it, offering it, and moving it |
+| `initiative.go` | when the world rolls its own dice, and who holds them |
+| `roll.go` | the question a check asks, and the half of a beat that runs once it is answered |
 | `transcript.go` | editing the record after the fact |
 | `worldtick.go` | the world moving off-screen |
 | `rollup.go` | the summary pyramid |

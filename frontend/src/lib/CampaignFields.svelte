@@ -3,10 +3,10 @@
   import { t } from './i18n/index.svelte';
 
   /**
-   * A campaign's name, pitch and narrative language — the three fields SaveCampaign writes,
-   * and the whole of what a campaign is before anything is played.
+   * A campaign's name, pitch, narrative language and register — the four fields SaveCampaign
+   * writes, and the whole of what a campaign is before anything is played.
    *
-   * It exists because those three are edited from three places: the new-campaign form, the
+   * It exists because those four are edited from three places: the new-campaign form, the
    * Edit button on the campaigns list, and the World tab. Rendered separately, they had
    * acquired two vocabularies — "Premise" against "The pitch", "Narrative language" against
    * "Story language", and two hint sentences saying the same thing in both catalogs. A field
@@ -24,7 +24,7 @@
      * because a card arrives asynchronously after the component is already on screen, and
      * every caller here already owns the object it wants edited.
      */
-    fields: { name: string; brief: string; narrativeLang: string };
+    fields: { name: string; brief: string; narrativeLang: string; register: string };
     /** An existing campaign has memory written in its language, so it gets the warning. */
     existing?: boolean;
     disabled?: boolean;
@@ -32,14 +32,19 @@
 
   // Go slices arrive as T[] | null: a nil slice crosses the boundary as null.
   let languages = $state<string[]>(['en']);
+  let registers = $state<string[]>(['standard']);
 
+  // Both vocabularies are constants Go owns, and neither call depends on the other, so they go
+  // out together rather than one after the other. Settled independently: a failed fetch must
+  // leave its own field editable rather than empty, so neither rejection may sink the other.
   $effect(() => {
     void (async () => {
-      try {
-        languages = (await CampaignService.Languages()) ?? ['en'];
-      } catch {
-        // The selector falls back to whatever the campaign already uses.
-      }
+      const [langs, regs] = await Promise.allSettled([
+        CampaignService.Languages(),
+        CampaignService.Registers(),
+      ]);
+      if (langs.status === 'fulfilled') languages = langs.value ?? ['en'];
+      if (regs.status === 'fulfilled') registers = regs.value ?? ['standard'];
     })();
   });
 </script>
@@ -71,6 +76,19 @@
   {:else}
     <span class="hint">{t('campaignFields.langHint')}</span>
   {/if}
+</label>
+
+<label class="field">
+  <span class="label">{t('campaignFields.register')}</span>
+  <select bind:value={fields.register} {disabled}>
+    {#each registers as code (code)}
+      <option value={code}>{t(`register.${code}`)}</option>
+    {/each}
+  </select>
+  <!-- No warning on an existing campaign, unlike the language above. Switching this changes
+       what is OFFERED next turn and rewrites nothing already recorded, so it is reversible in
+       a way a language change is not. -->
+  <span class="hint">{t('campaignFields.registerHint')}</span>
 </label>
 
 <style>

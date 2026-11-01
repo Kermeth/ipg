@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 
 	"ipg/internal/agents"
 	"ipg/internal/apperr"
@@ -57,6 +58,115 @@ type PlayView struct {
 	// list in a Svelte file is a list that disagrees with agents.ValidPaces the first time
 	// either of them moves, and the one that would be wrong is the one the player clicks.
 	Paces []string `json:"paces"`
+	// Pending is the roll this campaign is waiting on, not waiting when Waiting is false.
+	//
+	// It rides on the view rather than being fetched separately, which is Review's argument
+	// verbatim: this screen already refreshes on precisely the schedule this changes on. It is
+	// also what makes a pending check survive the app being closed — the row outlives the
+	// process, so reopening the campaign restores the panel and the disabled composer instead
+	// of stranding a six-second generation nobody can answer.
+	Pending PendingView `json:"pending"`
+	// Plan is what this scene is FOR, the zero value when it has none.
+	Plan PlanView `json:"plan"`
+}
+
+// PlanView is the scene's intention, as much of it as the player is allowed to see.
+//
+// Which is the intent and what would end the scene, and NOT the steps. That withholding is the
+// whole of the design here and it is TickReport.Events' argument: "three things happened while
+// you were away" is a spoiler with the details filed off, and a rail listing "Sera Vane will
+// name a price you cannot meet" is the same spoiler with none of them filed off at all. The
+// player finds out what the world means to do by it happening to them.
+//
+// What the intent buys instead is the thing a scene has never had: a name for what it is about,
+// so the player can tell a scene that is going somewhere from one that has run out. EndsWhen is
+// a hint and never a trigger — scenes are ended by the player, and taking that away is the mode
+// change this app keeps removing.
+type PlanView struct {
+	Intent   string `json:"intent"`
+	EndsWhen string `json:"endsWhen"`
+	// Spent and Total are how much of the plan the world has got through, as a count and
+	// nothing more. It says the scene is moving without saying what moved — which is the same
+	// line a threat's filled/segments already walks on this rail.
+	Spent int `json:"spent"`
+	Total int `json:"total"`
+}
+
+// PendingView is the question on screen: what is being attempted, against whom, and the
+// arithmetic that will decide it.
+//
+// An assembled entry rather than the stored row, exactly as PlaceEntry and CastEntry are.
+// The row carries the referee's plan and the preview as JSON strings, and handing those to
+// Svelte would mean parsing them there — untyped, in the one panel whose whole promise is
+// that the numbers on it are the numbers the engine will use. Parsed here, the bindings are
+// typed and the modifiers are the same rules.Modifier the roll box already renders.
+type PendingView struct {
+	// Waiting is the question this whole struct answers, and it is a field rather than an
+	// inference from an empty Kind: an action the referee could not classify is KindOther and
+	// renders as nothing, which is not the same as no question at all.
+	Waiting bool `json:"waiting"`
+	// Said is what the player typed, so the panel can name what it is asking about.
+	Said string `json:"said"`
+	Kind string `json:"kind"`
+	// ActorName is empty when the player is the one attempting it, matching Detail.Actor's
+	// contract — the panel says "you" for itself and does not need to be told.
+	ActorName  string `json:"actorName"`
+	TargetName string `json:"targetName"`
+	// Modifiers, Net and the thresholds are rules.Preview, flattened. Every one of them was
+	// computed by the same function that will build the roll, at the same turn index, from the
+	// same plan; see checkRequest.
+	Modifiers   []rules.Modifier `json:"modifiers"`
+	Net         int              `json:"net"`
+	PartialFrom int              `json:"partialFrom"`
+	FullFrom    int              `json:"fullFrom"`
+}
+
+// pendingView assembles the question, or reports that there is none.
+//
+// Best-effort throughout: a row whose stored JSON will not parse reports nothing pending
+// rather than failing the view. That is the safe direction — the player sees a normal play
+// screen and can carry on, and Roll clears the unreadable row itself when it hits the same
+// failure — whereas a screen that will not load is a campaign nobody can reach at all.
+func (s *SessionService) pendingView(
+	ctx context.Context, campaignID string, cast []CastEntry,
+) PendingView {
+	row, ok, err := s.st.PendingCheck(ctx, campaignID)
+	if err != nil || !ok {
+		return PendingView{}
+	}
+	var plan agents.CheckPlan
+	if err := json.Unmarshal([]byte(row.PlanJSON), &plan); err != nil {
+		return PendingView{}
+	}
+	var preview rules.Preview
+	if err := json.Unmarshal([]byte(row.PreviewJSON), &preview); err != nil {
+		return PendingView{}
+	}
+
+	out := PendingView{
+		Waiting: true, Said: row.Input, Kind: plan.Kind,
+		Modifiers:   preview.Modifiers,
+		Net:         preview.Net,
+		PartialFrom: preview.PartialFrom,
+		FullFrom:    preview.FullFrom,
+	}
+	if out.Modifiers == nil {
+		out.Modifiers = []rules.Modifier{}
+	}
+	// Names, not ids. The referee answers in handles and the store speaks in ids, and neither
+	// is a thing to put in front of somebody — least of all a walk-on's id, which may not name
+	// anybody by the time the scene ends. Read off the cast the view has already built.
+	for _, member := range cast {
+		if member.ID == plan.Target {
+			out.TargetName = member.Name
+		}
+		// The actor only when it is not the player, Detail.Actor's contract: the panel is
+		// addressed to the player, so naming them as the actor of their own attempt is noise.
+		if member.ID == plan.Actor && member.Kind != store.KindPC {
+			out.ActorName = member.Name
+		}
+	}
+	return out
 }
 
 // ThreatBadge is one clock as the rail draws it.
@@ -216,14 +326,34 @@ func (s *SessionService) View(ctx context.Context, campaignID string) (PlayView,
 	for _, pl := range known {
 		names[pl.ID] = pl.Name
 	}
+	cast := s.castOf(ctx, campaignID, scene.ID, turns)
 	return PlayView{
 		Campaign: c, Turns: turns, Scene: scene,
 		State: string(s.queueFor(campaignID).State()), Status: status,
-		Cast:  s.castOf(ctx, campaignID, scene.ID, turns),
+		Cast:  cast,
 		Place: placeEntry(ctx, s.st, campaignID, place, names), KnownPlaces: known,
 		Review: s.reviewCounts(ctx, campaignID), Paces: agents.ValidPaces(),
-		Coming: s.comingThreats(ctx, campaignID),
+		Coming: s.comingThreats(ctx, campaignID), Pending: s.pendingView(ctx, campaignID, cast),
+		Plan: s.planView(ctx, scene.ID),
 	}, nil
+}
+
+// planView is what the rail may say about the scene's plan.
+//
+// Best-effort, like every other enrichment on this path: a plan that cannot be read costs the
+// rail one line and must not cost the player the transcript.
+func (s *SessionService) planView(ctx context.Context, sceneID string) PlanView {
+	plan, ok, err := s.st.Plan(ctx, sceneID)
+	if err != nil || !ok {
+		return PlanView{}
+	}
+	out := PlanView{Intent: plan.Intent, EndsWhen: plan.EndsWhen, Total: len(plan.Steps)}
+	for _, step := range plan.Steps {
+		if !step.Open() {
+			out.Spent++
+		}
+	}
+	return out
 }
 
 // comingThreats is what the rail shows about what is on its way.

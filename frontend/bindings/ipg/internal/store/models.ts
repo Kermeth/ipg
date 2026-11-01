@@ -6,6 +6,23 @@
 import * as rules$0 from "../rules/models.js";
 
 /**
+ * ArcStage is one stretch of the campaign.
+ */
+export interface ArcStage {
+    "id": string;
+    "arcId": string;
+    "ord": number;
+    "intent": string;
+    "endsWhen": string;
+    "status": string;
+
+    /**
+     * SpentTurn is when the campaign moved past it, nil while it has not.
+     */
+    "spentTurn": number | null;
+}
+
+/**
  * Campaign is one playthrough.
  */
 export interface Campaign {
@@ -29,6 +46,14 @@ export interface Campaign {
      * ends up with a bilingual memory store. Every surface that offers the change says so.
      */
     "narrativeLang": string;
+
+    /**
+     * Register is what a model is OFFERED in this campaign — the catalog slices, the Director
+     * moves, the register directive. Unlike NarrativeLang it may be changed freely afterwards:
+     * language decides what memory is written IN, and switching leaves the store bilingual,
+     * whereas the register only decides what is offered next turn. See rules.ValidRegisters.
+     */
+    "register": string;
     "createdAt": number;
 }
 
@@ -163,6 +188,17 @@ export interface NPCState {
     "nextStep": string;
     "disposition": number;
     "dispositionReason": string;
+
+    /**
+     * Closeness is 0..3 and reaches the dice through rules.BondRiders, worth at most +1 and only
+     * on an advance or a persuasion. A column rather than a tag, and rules.BondRiders carries the
+     * argument for why — the short version is that a target's tags invert, so a relationship
+     * stored as one would make its own subject harder to reach.
+     * 
+     * No reason field beside it. DispositionReason already says why somebody feels what they
+     * feel, and the episodes the chronicler writes are the history of how they got here.
+     */
+    "closeness": number;
 }
 
 /**
@@ -174,6 +210,7 @@ export interface NewCampaign {
     "name": string;
     "brief": string;
     "narrativeLang": string;
+    "register": string;
     "characterName": string;
     "persona": string;
 
@@ -216,6 +253,50 @@ export interface ObjectiveMovement {
     "source": string;
     "proposed": string;
     "applied": string;
+}
+
+/**
+ * PendingCheck is a check the player has been asked for and not yet rolled.
+ * 
+ * The row exists between two halves of one beat. The referee has already decided the action
+ * kind, which tags apply and what each of the three bands costs; what has not happened is the
+ * dice. So everything here is a fact from before the roll, and nothing in it may be recomputed
+ * after the player has seen it — see the migration for why each column is written down rather
+ * than derived.
+ */
+export interface PendingCheck {
+    "id": string;
+    "campaignId": string;
+    "sceneId": string;
+
+    /**
+     * AtTurn is the turn index the roll will use, and the reason this table exists rather than
+     * a recomputation. Rolls come from (seed, turn) with no persisted generator, so the dice
+     * are already decided the moment this row is written — and the live counter cannot stand in
+     * for it, because AppendTurn moves the counter and Travel appends a turn.
+     */
+    "atTurn": number;
+
+    /**
+     * Input is what the player typed, kept for the second half's prompts. Their line is already
+     * in the transcript by the time this row exists, but the beat that finishes the check reads
+     * it as the thing being attempted rather than as history.
+     */
+    "input": string;
+
+    /**
+     * PlanJSON is the referee's CheckPlan verbatim: a ~6s generation, and the pre-committed
+     * consequences for all three bands. Never re-asked for — a referee consulted after the
+     * player has seen the odds is a referee that has seen them too.
+     */
+    "planJson": string;
+
+    /**
+     * PreviewJSON is rules.Preview at the moment the question was asked: the modifiers, their
+     * sum, and the band thresholds.
+     */
+    "previewJson": string;
+    "createdAt": number;
 }
 
 /**
@@ -263,6 +344,26 @@ export interface Scene {
      * PlayView.Scene is this whole struct, so it reaches the rail for free.
      */
     "pace": string;
+}
+
+/**
+ * StoryArc is what a campaign is about.
+ */
+export interface StoryArc {
+    "id": string;
+    "campaignId": string;
+    "title": string;
+    "premise": string;
+    "status": string;
+
+    /**
+     * CurrentStageID is the stage the campaign is in, empty before one has been set. It is what
+     * makes an arc LIVE: a spine with no current stage tells the planner nothing, which is the
+     * state every campaign written before this existed is in.
+     */
+    "currentStageId": string;
+    "createdTurn": number;
+    "stages": ArcStage[] | null;
 }
 
 /**
@@ -369,6 +470,17 @@ export interface Turn {
      * because a beat whose move was re-picked is a different beat.
      */
     "move": string;
+
+    /**
+     * PlanStep is the scene-plan step this beat advanced, empty when it advanced none — which
+     * is most beats, and a campaign with no plan at all.
+     * 
+     * Stored on the beat that ENACTED it, for Move's two reasons. Retry reuses the beat rather
+     * than re-deciding it, so a retried narration must not re-pick which step it was about;
+     * and after a plan has been revised out from under the scene, the transcript is the only
+     * place left that says what each beat was building toward.
+     */
+    "planStep": string;
 
     /**
      * Outcome is the roll readout that produced this reply, empty when no dice were thrown.

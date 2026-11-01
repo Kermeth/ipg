@@ -1,7 +1,5 @@
 package rules
 
-import "strings"
-
 // Participant is one side of an action, with the tags currently on it.
 type Participant struct {
 	ID   string `json:"id"`
@@ -86,6 +84,14 @@ type Result struct {
 	// pure and the store is the only thing that writes. Zero when the action had no target,
 	// and zero for every kind DispositionShift does not speak for.
 	DispositionShift int `json:"dispositionShift,omitempty"`
+	// ClosenessShift is how this action moved how close the target has become to the actor.
+	//
+	// DispositionShift's sibling in every respect, and reported from here for that reason: the
+	// two answer the same question about the same person off the same band, so the rule that
+	// says WHEN either may move — somebody on the other side of it, and not the actor
+	// themselves — is written once, below, and cannot drift between them. Zero on every kind
+	// and band but a clean seduce; see ClosenessShift.
+	ClosenessShift int `json:"closenessShift,omitempty"`
 }
 
 // Resolve performs one check: gather modifiers, fire matching riders, roll, then select the
@@ -93,151 +99,36 @@ type Result struct {
 //
 // Deterministic: the same Request always produces the same Result.
 func Resolve(req Request) Result {
-	var res Result
+	// The dice-independent half of a resolution, shared with Preview so that a roll and the
+	// preview a player was shown before committing to it can never disagree about what applies.
+	// Everything that used to be inline here — the actor's tags at face value, the target's
+	// inverted, standing, disposition, the room's conditions and the riders they let fire — is
+	// in assemble, comments and all.
+	a := assemble(req)
+	res := Result{
+		Modifiers:    a.Modifiers,
+		IgnoredSlugs: a.IgnoredSlugs,
+		FiredRules:   a.FiredRules,
+	}
+	fired := a.fired
 
-	actorTags := BySlug(req.Actor.Tags)
-	var targetTags map[string]Tag
 	targetID := ""
 	if req.Target != nil {
-		targetTags = BySlug(req.Target.Tags)
 		targetID = req.Target.ID
 	}
 
-	// Tracks which slugs are in play, for rider predicates.
-	inPlay := map[string]bool{}
-
-	// The actor's own tags count at face value: a positive tag helps, a negative one hurts.
-	for _, raw := range req.ActorSlugs {
-		slug := NormalizeSlug(raw)
-		tag, ok := actorTags[slug]
-		if !ok {
-			res.IgnoredSlugs = append(res.IgnoredSlugs, raw)
-			continue
-		}
-		inPlay[slug] = true
-		res.Modifiers = append(res.Modifiers, Modifier{
-			Source: SourceActorTag, Slug: tag.Slug, Label: tag.Label, Value: tag.Polarity,
-		})
-	}
-
-	// The target's tags INVERT, because they are read from the actor's point of view: a
-	// bandit carrying wounded(-1) is easier to hit, so it contributes +1 to the attacker,
-	// while armoured(+1) on the bandit works against them at -1.
-	//
-	// UNLESS the actor is working ON THEIR BEHALF. Inversion assumes the two are opposed, and
-	// for a mend they are not: the target is a patient, not an obstacle. Left inverted, a
-	// healer got +1 for every condition the patient was carrying — measured on the first live
-	// run of an NPC heal, `2d6=6 +wounded +badly-wounded = 8`, which says a dying man is
-	// easier to save than a scratched one and that the second wound helped. Since a mend can
-	// only ever be attempted on somebody who has something wrong with them, that bonus was not
-	// an edge case, it was every heal in the game.
-	//
-	// Keyed on the action kind rather than on a new field, because the kind is exactly the
-	// question being asked — is this being done TO them or FOR them — and the referee already
-	// answers it on every check.
-	sign := -1
-	if req.Kind == KindMend {
-		sign = 1
-	}
-	for _, raw := range req.TargetSlugs {
-		slug := NormalizeSlug(raw)
-		tag, ok := targetTags[slug]
-		if !ok {
-			res.IgnoredSlugs = append(res.IgnoredSlugs, raw)
-			continue
-		}
-		inPlay[slug] = true
-		res.Modifiers = append(res.Modifiers, Modifier{
-			Source: SourceTargetTag, Slug: tag.Slug, Label: tag.Label, Value: sign * tag.Polarity,
-		})
-	}
-
-	if req.Standing != 0 {
-		res.Modifiers = append(res.Modifiers, Modifier{
-			Source: SourceStanding, Slug: "standing", Label: "standing", Value: req.Standing,
-		})
-	}
-	if v := Band3(req.Disposition); v != 0 {
-		res.Modifiers = append(res.Modifiers, Modifier{
-			Source: SourceDisposition, Slug: "disposition", Label: "disposition", Value: v,
-		})
-	}
-
-	// The ROOM is in play too, and for thirteen milestones it was not.
-	//
-	// A place's conditions reach the dice as synthesized riders (PlaceRiders), so their slugs
-	// never entered inPlay and `any_tag: ["pitch-dark"]` on an authored world rule matched
-	// nothing — silently, while the rule editor went on inviting people to write exactly that.
-	//
-	// THIS IS NOT RIDERS KEYING OFF RIDERS, which the engine forbids so a result cannot depend
-	// on evaluation order. A room's conditions are an INPUT: they are rows read from the
-	// database before Resolve was called, exactly like the actor's tags, and nothing any rider
-	// does can change them mid-resolution. They are collected in a pass of their own, BEFORE
-	// any predicate is evaluated, so every rule sees the same room whatever order they are in.
-	//
-	// Read off the rider ids rather than from a new Request field, which is the argument
-	// SourceRoom already makes ten lines down: PlaceRiderID prefixes them for exactly this, and
-	// a second field carrying the same conditions is a thing that can disagree with the first.
-	// PlaceHelpRiderID shares the prefix and applies the same slug, so the two halves of a
-	// condition that hinders some kinds and helps others collapse to one entry here.
-	//
-	// Every condition counts, whether or not its own rider goes on to fire. A room is dark
-	// while you are talking in it, even though darkness does not make talking harder — so
-	// `pitch-dark` is a fact a rule may gate on, not a modifier that happened to apply.
-	for _, rule := range req.Rules {
-		if !rule.Active || rule.Rider == nil || !strings.HasPrefix(rule.ID, placeRiderPrefix) {
-			continue
-		}
-		for _, t := range rule.Rider.Apply {
-			if slug := NormalizeSlug(t.Slug); slug != "" {
-				inPlay[slug] = true
-			}
-		}
-	}
-
-	// Riders are evaluated against the participants' applied tags and the room's conditions,
-	// never against modifiers other riders added. Without that rule, riders could cascade and
-	// the result would depend on evaluation order.
-	var fired []WorldRule
-	for _, rule := range req.Rules {
-		if !rule.Active || rule.Rider == nil {
-			continue
-		}
-		if !rule.Rider.When.Matches(req.Kind, inPlay) {
-			continue
-		}
-		fired = append(fired, rule)
-		res.FiredRules = append(res.FiredRules, rule.ID)
-		// A place's condition is a rider too, but not one an author wrote, and saying "world
-		// rule" about the room the player is standing in is the difference between an
-		// explanation and a shrug. Keyed on the id rather than on a flag, because PlaceRiderID
-		// already prefixes them for exactly this and a second field would be a thing that can
-		// disagree with the first.
-		source := SourceRider
-		if strings.HasPrefix(rule.ID, placeRiderPrefix) {
-			source = SourceRoom
-		}
-		for _, t := range rule.Rider.Apply {
-			if t.Polarity != 1 && t.Polarity != -1 {
-				continue // a malformed rider must not skew the roll
-			}
-			res.Modifiers = append(res.Modifiers, Modifier{
-				Source: source, Slug: NormalizeSlug(t.Slug), Label: t.Label, Value: t.Polarity,
-			})
-		}
-	}
-
-	net := 0
-	for _, m := range res.Modifiers {
-		net += m.Value
-	}
-
-	res.Outcome = Roll(NewRNG(req.Seed, req.Turn), net)
+	res.Outcome = Roll(NewRNG(req.Seed, req.Turn), a.Net)
 
 	// Only with somebody on the other side of it. An action on nobody in particular — forcing
 	// a door, keeping your feet — has no one whose feelings it could have moved.
+	//
+	// Both axes under the ONE guard. They are the same question about the same person, so a
+	// second copy of this condition anywhere else is a copy that can drift — and the drift would
+	// be silent, because a relationship quietly failing to move looks exactly like a roll that
+	// did not earn it.
 	if req.Target != nil && targetID != req.Actor.ID {
 		res.DispositionShift = DispositionShift(req.Kind, res.Outcome.Band)
+		res.ClosenessShift = ClosenessShift(req.Kind, res.Outcome.Band)
 	}
 
 	// Consequences: the agent's branch first, then each fired rider's branch, so canon

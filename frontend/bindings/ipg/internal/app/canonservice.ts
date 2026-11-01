@@ -38,6 +38,17 @@ export function AddTenet(campaignID: string, $in: $models.TenetInput): $Cancella
 }
 
 /**
+ * AdvanceStage moves the campaign on to the next stretch of its arc, by hand.
+ * 
+ * The player's own copy of what a stage proposal does. It exists because the chronicler will
+ * sometimes miss a stretch ending — the whole prompt is biased toward "not yet", deliberately —
+ * and a spine nobody can move except by waiting for a model to notice is a spine that stalls.
+ */
+export function AdvanceStage(campaignID: string, stageID: string): $CancellablePromise<$models.CanonView> {
+    return $Call.ByID(1476010257, campaignID, stageID);
+}
+
+/**
  * ComposeWorld files a world's notes into canon. It writes nothing.
  * 
  * THREE passes inside ONE queue slot: rules with their riders, factions with their tenets, and
@@ -86,6 +97,24 @@ export function DeleteTenet(campaignID: string, tenetID: string): $CancellablePr
  */
 export function DismissContradiction(campaignID: string, id: string): $CancellablePromise<$models.CanonView> {
     return $Call.ByID(1601170108, campaignID, id);
+}
+
+/**
+ * SaveArc rewrites the spine's own two fields, which is the author editing what a model drafted.
+ * 
+ * The stages are edited one at a time by SaveArcStage rather than replaced wholesale, because
+ * replacing them would mean re-deciding which one the campaign is IN — and a player fixing a
+ * typo in the premise must not silently move the story back to the beginning.
+ */
+export function SaveArc(campaignID: string, arcID: string, title: string, premise: string): $CancellablePromise<$models.CanonView> {
+    return $Call.ByID(3724175812, campaignID, arcID, title, premise);
+}
+
+/**
+ * SaveArcStage rewrites one stage.
+ */
+export function SaveArcStage(campaignID: string, stageID: string, intent: string, endsWhen: string): $CancellablePromise<$models.CanonView> {
+    return $Call.ByID(3223432210, campaignID, stageID, intent, endsWhen);
 }
 
 /**

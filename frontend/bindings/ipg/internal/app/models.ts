@@ -22,6 +22,12 @@ export interface AcceptCanonInput {
     "rules": RuleProposal[] | null;
     "factions": FactionProposal[] | null;
     "objectives": ObjectiveProposal[] | null;
+
+    /**
+     * Arc is the spine, written only when it has stages — an unticked arc arrives as the zero
+     * value and is skipped, which is what makes accepting the rules without the spine possible.
+     */
+    "arc": ArcProposal;
 }
 
 /**
@@ -66,9 +72,13 @@ export interface AcceptProposal {
     "name": string;
 
     /**
-     * Description is a proposed PLACE's, corrected. Empty keeps what was proposed, which is
-     * the same rule Name follows — a player who did not touch the field has not asked for it
-     * to be blank.
+     * Description is a proposed PLACE's, corrected, and a proposed QUEST's detail. Empty keeps
+     * what was proposed, which is the same rule Name follows — a player who did not touch the
+     * field has not asked for it to be blank.
+     * 
+     * One field for two kinds because the review panel has one textarea, and the two are the
+     * same thing from the panel's side: the editable prose this proposal carries. Which column
+     * it lands in is the accept branch's business.
      */
     "description": string;
 
@@ -87,6 +97,28 @@ export interface AcceptProposal {
 export interface Accepted {
     "tags": rules$0.Tag[] | null;
     "state": store$0.NPCState;
+}
+
+/**
+ * ArcProposal is the campaign's spine, as the review panel renders it.
+ * 
+ * Existing marks a campaign that already has one, greyed rather than hidden for RuleProposal's
+ * reason — and here it matters more, because accepting REPLACES the spine rather than adding to
+ * it, and an author needs to see that they are about to overwrite something.
+ */
+export interface ArcProposal {
+    "title": string;
+    "premise": string;
+    "stages": ArcStageProposal[] | null;
+    "existing": boolean;
+}
+
+/**
+ * ArcStageProposal is one stretch of the campaign.
+ */
+export interface ArcStageProposal {
+    "intent": string;
+    "endsWhen": string;
 }
 
 /**
@@ -127,6 +159,16 @@ export interface CanonView {
      * Summaries are the campaign's memory of earlier scenes, newest last.
      */
     "summaries": store$0.Summary[] | null;
+
+    /**
+     * Arc is the campaign's spine, the zero value when it has none.
+     * 
+     * It belongs on this view rather than its own because it is CANON: authored, never
+     * decaying, never summarised away, and edited in the same tab as the world rules it sits
+     * beside. The whole of it reaches the screen — premise and every stage — unlike the
+     * planner and the chronicler, which are shown only the stage the campaign is in.
+     */
+    "arc": store$0.StoryArc;
 }
 
 /**
@@ -601,6 +643,14 @@ export interface NPCInput {
     "nextStep": string;
     "disposition": number;
     "dispositionReason": string;
+
+    /**
+     * Closeness is 0..3 and the sheet is the ONLY thing that can bring it down. Go raises it
+     * a rung on a clean advance (rules.ClosenessShift) and nothing else moves it, so an author
+     * who wants a relationship rewound does it here, deliberately, rather than having an
+     * unattended pass undo something the player built.
+     */
+    "closeness": number;
     "factionId": string;
     "rank": string;
 }
@@ -705,6 +755,48 @@ export interface PaletteSet {
      * so the UI can never show a dangling choice.
      */
     "activeId": string;
+}
+
+/**
+ * PendingView is the question on screen: what is being attempted, against whom, and the
+ * arithmetic that will decide it.
+ * 
+ * An assembled entry rather than the stored row, exactly as PlaceEntry and CastEntry are.
+ * The row carries the referee's plan and the preview as JSON strings, and handing those to
+ * Svelte would mean parsing them there — untyped, in the one panel whose whole promise is
+ * that the numbers on it are the numbers the engine will use. Parsed here, the bindings are
+ * typed and the modifiers are the same rules.Modifier the roll box already renders.
+ */
+export interface PendingView {
+    /**
+     * Waiting is the question this whole struct answers, and it is a field rather than an
+     * inference from an empty Kind: an action the referee could not classify is KindOther and
+     * renders as nothing, which is not the same as no question at all.
+     */
+    "waiting": boolean;
+
+    /**
+     * Said is what the player typed, so the panel can name what it is asking about.
+     */
+    "said": string;
+    "kind": string;
+
+    /**
+     * ActorName is empty when the player is the one attempting it, matching Detail.Actor's
+     * contract — the panel says "you" for itself and does not need to be told.
+     */
+    "actorName": string;
+    "targetName": string;
+
+    /**
+     * Modifiers, Net and the thresholds are rules.Preview, flattened. Every one of them was
+     * computed by the same function that will build the roll, at the same turn index, from the
+     * same plan; see checkRequest.
+     */
+    "modifiers": rules$0.Modifier[] | null;
+    "net": number;
+    "partialFrom": number;
+    "fullFrom": number;
 }
 
 /**
@@ -865,6 +957,33 @@ export interface PlaceView {
 }
 
 /**
+ * PlanView is the scene's intention, as much of it as the player is allowed to see.
+ * 
+ * Which is the intent and what would end the scene, and NOT the steps. That withholding is the
+ * whole of the design here and it is TickReport.Events' argument: "three things happened while
+ * you were away" is a spoiler with the details filed off, and a rail listing "Sera Vane will
+ * name a price you cannot meet" is the same spoiler with none of them filed off at all. The
+ * player finds out what the world means to do by it happening to them.
+ * 
+ * What the intent buys instead is the thing a scene has never had: a name for what it is about,
+ * so the player can tell a scene that is going somewhere from one that has run out. EndsWhen is
+ * a hint and never a trigger — scenes are ended by the player, and taking that away is the mode
+ * change this app keeps removing.
+ */
+export interface PlanView {
+    "intent": string;
+    "endsWhen": string;
+
+    /**
+     * Spent and Total are how much of the plan the world has got through, as a count and
+     * nothing more. It says the scene is moving without saying what moved — which is the same
+     * line a threat's filled/segments already walks on this rail.
+     */
+    "spent": number;
+    "total": number;
+}
+
+/**
  * PlayView is the play screen's state.
  */
 export interface PlayView {
@@ -925,6 +1044,22 @@ export interface PlayView {
      * either of them moves, and the one that would be wrong is the one the player clicks.
      */
     "paces": string[] | null;
+
+    /**
+     * Pending is the roll this campaign is waiting on, not waiting when Waiting is false.
+     * 
+     * It rides on the view rather than being fetched separately, which is Review's argument
+     * verbatim: this screen already refreshes on precisely the schedule this changes on. It is
+     * also what makes a pending check survive the app being closed — the row outlives the
+     * process, so reopening the campaign restores the panel and the disabled composer instead
+     * of stranding a six-second generation nobody can answer.
+     */
+    "pending": PendingView;
+
+    /**
+     * Plan is what this scene is FOR, the zero value when it has none.
+     */
+    "plan": PlanView;
 }
 
 /**
@@ -964,9 +1099,23 @@ export interface ProposalEntry {
     "status": string;
 
     /**
-     * Detail is what happens when a threat arrives. Empty for the other kinds.
+     * Detail is what happens when a threat arrives, why a quest matters, or the chronicler's
+     * note on why a stage is over. Empty for the other kinds.
      */
     "detail": string;
+
+    /**
+     * NextStep is a proposed quest's first concrete move. Empty for the other kinds.
+     */
+    "nextStep": string;
+
+    /**
+     * StageID is which stretch of the arc a stage proposal would finish. Empty for the other
+     * kinds, and it is NOT editable in the review — the player may reword what they are
+     * accepting, but which stage is being closed is a fact about the campaign rather than a
+     * field, and an editable one would let a click land on a stretch nobody was reading about.
+     */
+    "stageId": string;
 
     /**
      * Description and Conditions are a proposed place's, and both are editable in the
@@ -1385,6 +1534,18 @@ export interface TraitProposal {
 }
 
 /**
+ * TurnPending is whether a campaign is waiting on a roll, addressed to one campaign.
+ * 
+ * A struct for TurnState's and TurnStage's reason: one queue set serves every campaign, so an
+ * event with no campaign id on it broadcasts — and a roll prompt appearing on a play screen
+ * that was not waiting for anything is that defect wearing a different hat.
+ */
+export interface TurnPending {
+    "campaignId": string;
+    "pending": boolean;
+}
+
+/**
  * TurnStage is which part of a turn is running, addressed to one campaign.
  * 
  * Separate from TurnState because they answer different questions. The queue knows whether a
@@ -1422,6 +1583,12 @@ export interface WorldComposition {
     "objectives": ObjectiveProposal[] | null;
 
     /**
+     * Arc is the spine. Its zero value is a pass that produced none, which is a campaign that
+     * goes on having whatever spine it had — including none.
+     */
+    "arc": ArcProposal;
+
+    /**
      * Dropped is what validation threw away, in the author's face rather than in a log. A pass
      * that produced less than expected is the one worth being able to diagnose.
      */
@@ -1434,5 +1601,6 @@ export interface WorldComposition {
      */
     "factionsErrorCode": string;
     "objectivesErrorCode": string;
+    "arcErrorCode": string;
     "errorCode": string;
 }

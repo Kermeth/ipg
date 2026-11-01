@@ -23,7 +23,13 @@ import (
 // for the same reason the dice are.
 type Director struct {
 	client *kobold.Client
-	// MaxTokens is small on purpose: the answer is two short fields.
+	// MaxTokens is small on purpose: the answer is three short fields.
+	//
+	// 64 rather than 48, and the extra sixteen are not for the step handle — they are because
+	// `show-a-sign-of-an-approaching-threat` is ten tokens of move slug on its own and this
+	// agent does NOT run closeJSON, so a truncated answer falls through to FallbackMove and
+	// looks exactly like a world that never presses and a plan that never advances. Cheap
+	// insurance against a failure that is invisible in the aggregate.
 	MaxTokens int
 	// Temperature is low but not near-zero like the router's. Routing is a judgement that
 	// should not vary run to run; which of five legitimate moves to make is a choice, and a
@@ -34,7 +40,7 @@ type Director struct {
 
 // NewDirector builds the agent.
 func NewDirector(client *kobold.Client) *Director {
-	return &Director{client: client, MaxTokens: 48, Temperature: 0.4}
+	return &Director{client: client, MaxTokens: 64, Temperature: 0.4}
 }
 
 // DirectorInput is one beat's worth of context.
@@ -59,6 +65,17 @@ type DirectorInput struct {
 	Band string
 	// Outcome is the roll readout, when there was one.
 	Outcome string
+	// Intent is what this scene is FOR, in the planner's one sentence. Empty when the scene has
+	// no plan, which is every campaign written before plans existed and every close where the
+	// model was unreachable.
+	Intent string
+	// Steps are the open steps of that plan, offered as handles.
+	//
+	// The move vocabulary is HOW the world presses; a step is what the pressure is ABOUT, and
+	// the two are orthogonal — which is why this is a third field rather than a replacement for
+	// the move. All the measured reliability in this agent lives in the move, and none of it is
+	// disturbed by asking one more question beside it.
+	Steps []DirectorStep
 	// Recent are the moves already made in this scene, most recent first.
 	Recent []string
 	// History is the tail of the transcript.
@@ -88,7 +105,30 @@ type Beat struct {
 	// dozen tokens with the pressures and the cast in front of it, which is exactly the
 	// context this question needs; the alternative was a call of its own for one name.
 	Speaker string `json:"speaker"`
+	// Step is the plan step this beat advances, empty when it advances none.
+	//
+	// Answered as a handle and validated back to one; NoStepHandle comes back as empty, which
+	// is the honest and common answer — most beats are about what the player just did rather
+	// than about what the world had in mind.
+	Step string `json:"step"`
 }
+
+// DirectorStep is one open step of the scene's plan, offered under a handle.
+type DirectorStep struct {
+	Handle string
+	// Who is the actor's name, or empty for something nobody does.
+	Who string
+	// Intent is the one clause the planner wrote.
+	Intent string
+}
+
+// NoStepHandle is the answer for a beat that advances nothing in the plan.
+//
+// A HANDLE rather than an empty string, which is StayHandle's finding and the one this codebase
+// has now made four times: `""` is the cheapest continuation straight after a key, so an empty
+// alternative is not a neutral option but a thumb on the scale. Every answer costs the same two
+// characters, and the model chooses between steps rather than deciding whether to answer.
+const NoStepHandle = "s0"
 
 // Choose picks the beat.
 //
@@ -108,7 +148,7 @@ func (d *Director) Choose(ctx context.Context, in DirectorInput, allowed []strin
 		},
 		MaxTokens:   d.MaxTokens,
 		Temperature: d.Temperature,
-		Grammar:     DirectorGrammar(allowed, in.MayVoice),
+		Grammar:     DirectorGrammar(allowed, in.MayVoice, in.Steps),
 	})
 	if err != nil {
 		return fallback, err
@@ -139,11 +179,24 @@ func (d *Director) Choose(ctx context.Context, in DirectorInput, allowed []strin
 	if !in.MayVoice || !containsFold(in.Present, parsed.Speaker) {
 		parsed.Speaker = ""
 	}
+	// The step is held to the same rule as the target and the speaker: a handle nothing matches
+	// becomes no step at all. NoStepHandle resolves to empty here, which is the same answer and
+	// deliberately indistinguishable downstream — "this beat was about something else" and
+	// "this beat named a step that does not exist" are one outcome, because in both the plan
+	// did not move.
+	parsed.Step = strings.TrimSpace(parsed.Step)
+	if !knownStep(in.Steps, parsed.Step) {
+		parsed.Step = ""
+	}
 	// A voiced move with nobody to voice it cannot be made by anyone — see Move.Voiced. The
 	// grammar should already have made this unreachable, since WorldMoves narrows the set
 	// whenever nobody may answer; it is caught here because a grammar KoboldCpp cannot parse
 	// is discarded silently, and because the Director may name nobody even when it could have.
 	if parsed.Speaker == "" && VoicedMove(parsed.Move) {
+		// The step goes with the move it was chosen to fit. `step` is generated FIRST, so the
+		// move was picked to serve it — but the move being replaced by a deterministic fallback
+		// means nothing here is enacting that step any more, and a beat that claims to have
+		// advanced one it did not is worse for the pacing history than one that claims nothing.
 		return Beat{Move: FallbackMove(WorldMoves(allowed), in.Seed, in.Turn), Target: parsed.Target}, nil
 	}
 	return parsed, nil
@@ -191,7 +244,13 @@ func (d *Director) systemPrompt(in DirectorInput, allowed []string) string {
 		section("What they want", in.Pressures),
 		section("What just happened", outcome),
 		section("Recent beats", recent),
-		// No language directive: the answer is a slug and a name, both of which stay in the
+		// The plan LAST, with its rule under the list rather than over it. That position is
+		// wayfinderRule's measurement: the same words above the candidates read the arrival
+		// wrong three runs out of three, and this is the same shape — a short list of handles
+		// with one instruction about how to choose between them.
+		section("What this scene is for", in.Intent),
+		section("What the world means to do", stepList(in.Steps)),
+		// No language directive: the answer is a slug and two handles, all of which stay in the
 		// language the cast is stored in whatever the campaign narrates in.
 	)
 }
@@ -216,6 +275,49 @@ func speakerQuestion(in DirectorInput) string {
 		"Name one of " + strings.Join(in.Present, ", ") + " as speaker ONLY if they have a " +
 		"reason to open their mouth right now — they were spoken to, something was just done " +
 		"to them, or what they want is about to walk out of the room."
+}
+
+// stepList offers the open steps and says how to choose between them.
+//
+// It renders to nothing when there is no plan, so a campaign without one gets the prompt this
+// agent has always had, byte for byte — which is what keeps every measurement in
+// director_live_test.go and register_live_test.go standing.
+//
+// The rule is UNDER the list, wayfinderRule's measured position. It also says plainly that most
+// beats advance nothing: the same bias that made the speaker question need a paragraph arguing
+// for silence applies here, because a model shown four intentions and asked which one this beat
+// serves will always find one.
+func stepList(steps []DirectorStep) string {
+	if len(steps) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, step := range steps {
+		who := step.Who
+		if who == "" {
+			who = "the world"
+		}
+		fmt.Fprintf(&b, "- %s: %s — %s\n", step.Handle, who, step.Intent)
+	}
+	fmt.Fprintf(&b, "- %s: none of these\n", NoStepHandle)
+	b.WriteString("\nSet step to one of these handles. Answer " + NoStepHandle +
+		" unless the move you chose genuinely carries that intention forward — most beats " +
+		"answer what the player just did, and the plan waits.")
+	return b.String()
+}
+
+// knownStep reports whether a handle names a step that was offered. NoStepHandle and the empty
+// string are both "no step", which is why neither is in the list.
+func knownStep(steps []DirectorStep, handle string) bool {
+	if handle == "" || handle == NoStepHandle {
+		return false
+	}
+	for _, step := range steps {
+		if step.Handle == handle {
+			return true
+		}
+	}
+	return false
 }
 
 // presentList names who a move may be aimed at, and says plainly that it may be aimed at
@@ -253,7 +355,18 @@ func knownRecent(recent []string) []string {
 // required to be empty. An unemittable field is the same guarantee as an unemittable move, and
 // it keeps the answer as short as it was before this question existed on the turns — the great
 // majority — where the question does not apply.
-func DirectorGrammar(allowed []string, mayVoice bool) string {
+// The step field is omitted entirely when the scene has no plan, exactly as the speaker field
+// is when nobody may answer, and for the identical reason: with no plan the prompt and the
+// grammar are byte-for-byte what this agent has always sent, so every measurement taken on it
+// still holds.
+//
+// It is generated FIRST, before the move, and that ordering is the feature rather than a
+// detail. Key order in a grammar is generation order — premise.go measured a title generated
+// before the premise it compresses coming back empty twelve times out of twelve — so a move
+// chosen after a step is a move chosen TO SERVE that step, which is the whole point of having
+// a plan. Choosing the move first and then asking which intention it happened to advance would
+// be a plan that explains beats rather than one that drives them.
+func DirectorGrammar(allowed []string, mayVoice bool, steps []DirectorStep) string {
 	if len(allowed) == 0 {
 		return ""
 	}
@@ -261,13 +374,29 @@ func DirectorGrammar(allowed []string, mayVoice bool) string {
 	for _, slug := range allowed {
 		quoted = append(quoted, `"`+slug+`"`)
 	}
-	root := `root ::= "{\"move\":\"" move "\",\"target\":\"" name "\"}"`
+
+	fields := ``
+	rules := ``
+	if len(steps) > 0 {
+		handles := make([]string, 0, len(steps)+1)
+		for _, step := range steps {
+			handles = append(handles, `"`+step.Handle+`"`)
+		}
+		// NoStepHandle is in the enumeration rather than being an empty alternative. See its
+		// own doc: an empty alternative is a thumb on the scale, not a neutral option.
+		handles = append(handles, `"`+NoStepHandle+`"`)
+		fields = `"\"step\":\"" step "\","`
+		rules = `
+step ::= ` + strings.Join(handles, " | ")
+	}
+
+	root := `root ::= "{" ` + fields + ` "\"move\":\"" move "\",\"target\":\"" name "\"}"`
 	if mayVoice {
-		root = `root ::= "{\"move\":\"" move "\",\"target\":\"" name "\",\"speaker\":\"" name "\"}"`
+		root = `root ::= "{" ` + fields + ` "\"move\":\"" move "\",\"target\":\"" name "\",\"speaker\":\"" name "\"}"`
 	}
 	return root + `
 move ::= ` + strings.Join(quoted, " | ") + `
-name ::= [a-zA-Z0-9- ]*`
+name ::= [a-zA-Z0-9- ]*` + rules
 }
 
 // FallbackMove picks a beat without the model.

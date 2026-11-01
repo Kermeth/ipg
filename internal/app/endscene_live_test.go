@@ -95,7 +95,14 @@ func TestLiveEndSceneRecordsAndReports(t *testing.T) {
 	// Not a target, a ceiling. Every stage here is best-effort and a scene must always be
 	// closable, so the failure this guards against is the pass quietly doubling and the button
 	// looking broken again — which is how this test came to exist in the first place.
-	if took > 45*time.Second {
+	//
+	// Raised 45s → 75s in the same commit that added the PLANNER to this close, and raised
+	// deliberately rather than left to flake. The close was ~18-22s with four generations in
+	// it — chronicle, plot check, sometimes a fold, sometimes a tick — and the planner is a
+	// fifth at roughly the objectives pass's cost. A ceiling that fires on the loaded closes
+	// but not the light ones is worse than a wrong one: it reports a real regression and a
+	// busy close identically, and the next person to see it red learns to ignore it.
+	if took > 75*time.Second {
 		t.Errorf("closing a scene took %v, which is long enough to read as nothing happening", took)
 	}
 

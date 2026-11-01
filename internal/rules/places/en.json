@@ -7,9 +7,9 @@
                            "hinders": ["sneak"], "helps": ["perceive", "craft"] },
 
   "crowded":             { "polarity": -1, "scope": "campaign", "label": "crowded",
-                           "hinders": ["attack", "move"], "helps": ["sneak"] },
+                           "hinders": ["attack", "move", "seduce"], "helps": ["sneak"] },
   "packed":              { "polarity": -1, "scope": "campaign", "label": "packed",
-                           "hinders": ["attack", "move", "cast"], "helps": ["sneak"] },
+                           "hinders": ["attack", "move", "cast", "seduce"], "helps": ["sneak"] },
 
   "slippery":            { "polarity": -1, "scope": "campaign", "label": "slippery",
                            "hinders": ["move"] },
@@ -31,9 +31,14 @@
                            "hinders": ["move", "craft", "cast"] },
 
   "deafening":           { "polarity": -1, "scope": "campaign", "label": "deafening",
-                           "hinders": ["persuade", "perceive"], "helps": ["sneak"] },
+                           "hinders": ["persuade", "perceive", "seduce"], "helps": ["sneak"] },
   "hushed":              { "polarity": -1, "scope": "campaign", "label": "hushed",
-                           "hinders": ["sneak"], "helps": ["perceive"] },
+                           "hinders": ["sneak"], "helps": ["perceive", "seduce"] },
+
+  "secluded":            { "polarity":  1, "scope": "campaign", "label": "secluded",
+                           "hinders": ["perceive"], "helps": ["persuade", "seduce", "sneak"] },
+  "overlooked":          { "polarity": -1, "scope": "campaign", "label": "overlooked",
+                           "hinders": ["persuade", "seduce", "sneak"] },
 
   "defensible":          { "polarity":  1, "scope": "campaign", "label": "defensible",
                            "hinders": ["sneak", "move"], "helps": ["attack", "endure"] },
@@ -41,7 +46,7 @@
                            "hinders": ["sneak", "endure"], "helps": ["move", "perceive"] },
 
   "familiar-ground":     { "polarity":  1, "scope": "campaign", "label": "familiar ground",
-                           "helps": ["move", "sneak", "perceive"] },
+                           "helps": ["move", "sneak", "perceive", "seduce"] },
   "sacred-ground":       { "polarity":  1, "scope": "campaign", "label": "sacred ground",
                            "helps": ["endure", "persuade"] }
 }

@@ -76,11 +76,32 @@ type ObjectiveProposal struct {
 	Existing bool   `json:"existing"`
 }
 
+// ArcProposal is the campaign's spine, as the review panel renders it.
+//
+// Existing marks a campaign that already has one, greyed rather than hidden for RuleProposal's
+// reason — and here it matters more, because accepting REPLACES the spine rather than adding to
+// it, and an author needs to see that they are about to overwrite something.
+type ArcProposal struct {
+	Title    string             `json:"title"`
+	Premise  string             `json:"premise"`
+	Stages   []ArcStageProposal `json:"stages"`
+	Existing bool               `json:"existing"`
+}
+
+// ArcStageProposal is one stretch of the campaign.
+type ArcStageProposal struct {
+	Intent   string `json:"intent"`
+	EndsWhen string `json:"endsWhen"`
+}
+
 // WorldComposition is a reading of the notes, ready to review.
 type WorldComposition struct {
 	Rules      []RuleProposal      `json:"rules"`
 	Factions   []FactionProposal   `json:"factions"`
 	Objectives []ObjectiveProposal `json:"objectives"`
+	// Arc is the spine. Its zero value is a pass that produced none, which is a campaign that
+	// goes on having whatever spine it had — including none.
+	Arc ArcProposal `json:"arc"`
 	// Dropped is what validation threw away, in the author's face rather than in a log. A pass
 	// that produced less than expected is the one worth being able to diagnose.
 	Dropped []string `json:"dropped"`
@@ -89,6 +110,7 @@ type WorldComposition struct {
 	// and losing the parts that worked because a part after them did not is the wrong trade.
 	FactionsErrorCode   string `json:"factionsErrorCode"`
 	ObjectivesErrorCode string `json:"objectivesErrorCode"`
+	ArcErrorCode        string `json:"arcErrorCode"`
 	ErrorCode           string `json:"errorCode"`
 }
 
@@ -98,6 +120,9 @@ type AcceptCanonInput struct {
 	Rules      []RuleProposal      `json:"rules"`
 	Factions   []FactionProposal   `json:"factions"`
 	Objectives []ObjectiveProposal `json:"objectives"`
+	// Arc is the spine, written only when it has stages — an unticked arc arrives as the zero
+	// value and is skipped, which is what makes accepting the rules without the spine possible.
+	Arc ArcProposal `json:"arc"`
 }
 
 // ComposeWorld files a world's notes into canon. It writes nothing.
@@ -172,7 +197,14 @@ func (s *CanonService) ComposeWorld(ctx context.Context, in ComposeWorldInput) (
 		Existing:      held,
 		// Riders match against the tags actually in play, and those are conditions AND traits.
 		// Offering only the condition catalog would make a rule about the cowardly unwritable.
-		Vocabulary:  append(rules.CatalogSlugs(), rules.TraitSlugs()...),
+		//
+		// The conditions are narrowed by the campaign's register and the traits are not, which is
+		// each catalog's own contract rather than an inconsistency: TraitSlugs is the unnarrowed
+		// half everywhere (the adversary agent and the sheet's picker both take it), and it is
+		// PersonTraitSlugs that holds anything back. What matters here is that an author in an
+		// intimate campaign can write a rider naming `smitten`, which a standard-only list made
+		// silently unwritable.
+		Vocabulary:  append(rules.CatalogSlugsFor(c.Register), rules.TraitSlugs()...),
 		RuleKinds:   store.ValidRuleKinds(),
 		ActionKinds: rules.ActionKinds(),
 	}
@@ -181,8 +213,10 @@ func (s *CanonService) ComposeWorld(ctx context.Context, in ComposeWorldInput) (
 		lore          agents.Lore
 		factionLore   agents.Lore
 		objectiveLore agents.Lore
+		arcLore       agents.Lore
 		factionErr    string
 		objectiveErr  string
+		arcErr        string
 	)
 	// All three passes in ONE queue slot, as the character composer runs its two: a slot per
 	// pass would let a player's turn land between the readings, and half a world composed
@@ -203,6 +237,13 @@ func (s *CanonService) ComposeWorld(ctx context.Context, in ComposeWorldInput) (
 			objectiveErr = apperr.CodeOf(err)
 			objectiveLore = agents.Lore{}
 		}
+		// The spine last, and it is the pass that can most afford to be: a campaign with rules,
+		// factions and objectives and no arc is every campaign this app has ever had, whereas
+		// an arc with none of those is a shape with nothing in it.
+		if arcLore, err = lm.ReadArc(runCtx, input); err != nil {
+			arcErr = apperr.CodeOf(err)
+			arcLore = agents.Lore{}
+		}
 		return nil
 	}); err != nil {
 		return WorldComposition{ErrorCode: apperr.CodeOf(err)}, nil
@@ -210,6 +251,7 @@ func (s *CanonService) ComposeWorld(ctx context.Context, in ComposeWorldInput) (
 
 	dropped := append(lore.Rejected, factionLore.Rejected...)
 	dropped = append(dropped, objectiveLore.Rejected...)
+	dropped = append(dropped, arcLore.Rejected...)
 	out := WorldComposition{
 		Rules:               []RuleProposal{},
 		Factions:            []FactionProposal{},
@@ -217,6 +259,19 @@ func (s *CanonService) ComposeWorld(ctx context.Context, in ComposeWorldInput) (
 		Dropped:             dropped,
 		FactionsErrorCode:   factionErr,
 		ObjectivesErrorCode: objectiveErr,
+		ArcErrorCode:        arcErr,
+	}
+	if !arcLore.Arc.Empty() {
+		_, hasArc, _ := s.st.Arc(ctx, in.CampaignID)
+		out.Arc = ArcProposal{
+			Title: arcLore.Arc.Title, Premise: arcLore.Arc.Premise,
+			Stages: []ArcStageProposal{}, Existing: hasArc,
+		}
+		for _, stage := range arcLore.Arc.Stages {
+			out.Arc.Stages = append(out.Arc.Stages, ArcStageProposal{
+				Intent: stage.Intent, EndsWhen: stage.EndsWhen,
+			})
+		}
 	}
 	if out.Dropped == nil {
 		out.Dropped = []string{}
@@ -347,6 +402,28 @@ func (s *CanonService) AcceptCanon(ctx context.Context, in AcceptCanonInput) (Ca
 			}); err != nil {
 				return CanonView{}, apperr.Wrap(apperr.CodeInvalidInput, err)
 			}
+		}
+	}
+
+	// The spine, and it REPLACES rather than adds — SetArc's rule. An arc arriving with no
+	// stages is one the author left unticked, and skipping it is what makes "accept the rules
+	// but not the shape" possible.
+	if len(in.Arc.Stages) > 0 {
+		c, err := s.st.Campaign(ctx, in.CampaignID)
+		if err != nil {
+			return CanonView{}, codedStorageErr(err)
+		}
+		stages := make([]store.NewArcStage, 0, len(in.Arc.Stages))
+		for _, stage := range in.Arc.Stages {
+			stages = append(stages, store.NewArcStage{
+				Intent: strings.TrimSpace(stage.Intent), EndsWhen: strings.TrimSpace(stage.EndsWhen),
+			})
+		}
+		if _, err := s.st.SetArc(ctx, in.CampaignID, store.NewArc{
+			Title: strings.TrimSpace(in.Arc.Title), Premise: strings.TrimSpace(in.Arc.Premise),
+			AtTurn: c.TurnCounter, Stages: stages,
+		}); err != nil {
+			return CanonView{}, apperr.Wrap(apperr.CodeInvalidInput, err)
 		}
 	}
 	return s.View(ctx, in.CampaignID)

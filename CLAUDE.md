@@ -42,6 +42,51 @@ end with a plot checker validating it against canon; and the world advances off-
   hit three times gets steadily easier to hit. That was a deliberate trade, not an oversight.
 - **Rolls derive from `(seed, turn)`**, so no RNG state is persisted and any campaign replays
   identically. Never introduce a running generator.
+- **A check STOPS and asks, and the thing that makes that possible is the oldest decision in
+  the engine.** The referee commits to a consequence for every band *before* the dice, so there
+  is a real moment in every check where the stakes are fully known and the outcome is not —
+  and that moment can be handed to the player without anything downstream being able to soften
+  what follows. `Submit` ends at the question; `Roll` or `Decline` finishes the beat. It is
+  **not** implementable by blocking: `session.Queue.Run` holds its one slot for the whole job
+  and refuses rather than queues, so waiting for a click inside it would leave a campaign
+  permanently busy the first time somebody closed the app with a question on screen. The state
+  is a row (`pending_checks`), which is also what survives a restart. Two consequences worth
+  carrying: **`at_turn` is written down**, because the live counter moves whenever a turn is
+  appended and `Travel` appends one, so the dice a player was shown the odds for must not be
+  re-derived from a counter that has since moved; and **`rules.PreviewRoll` and `rules.Resolve`
+  share one `assemble`**, so the arithmetic on screen cannot drift from the arithmetic that
+  runs. The dice are already decided when the question appears — the choice on offer is *roll
+  or withdraw*, never a reroll, a re-aim, or a resource that changes the number.
+- **The world rolls its own dice now, and the engine needed no change to let it.** `rules.Resolve`
+  has always taken participants either way round and a target's tags invert whichever side they
+  are on; what was missing was a reason and a trigger, and a scene-plan step marked `attempt`
+  supplies both — read off the Director's answer, so the trigger costs no model call. It fires
+  only on a beat where the PLAYER did not roll, which is the one-roll-per-beat invariant and the
+  turn budget in one guard. **The hazard it exposed is worth carrying**: `agents.PlayerHandle`
+  and `rules.OwnerActor` are both the string `"actor"`, so while the prompt showed the player
+  under that handle and somebody else could be acting, a consequence written `owner: actor`
+  landed on the wrong character silently. `actor` now means the attempter on both sides of that
+  boundary, and `internal/app/initiative_test.go` is the seam test.
+- **A campaign knows what it is ABOUT, and the spine cites rather than restates.** `story_arcs`
+  (migration 031) is a premise plus the stretches the story moves through, composed from the
+  world's notes by a fourth loremaster pass and edited in the World tab beside canon — authored,
+  so it never decays and is never summarised away. **A stage keeps no score**: `objectives` and
+  `threats` already are an intention with a ladder, and a stage's intent names them. Only the
+  CURRENT stretch reaches the planner and the chronicler; the whole of it reaches only the screen
+  where the author edits it. Advancing it is a REVIEWED proposal, never an application — and the
+  chronicler can now propose a **quest** as well, which is the first route from something the
+  fiction turned up into a row in `objectives`.
+- **A scene knows what it is FOR, and that is the first forward-looking thing in the app.** Every
+  agent before the planner answered a question about right now — the router classifies a line, the
+  referee prices an action, the Director picks one move for one beat, the chronicler reads a scene
+  already over — so nothing anywhere could hold an intention and a scene was whatever the last
+  five minutes had made of it. `scene_plans` (migration 030) is an intent, an ends-when and up to
+  four steps, written at the scene close in its own slot after the opening beat, and read by the
+  **Director alone**. The Director gained a field and lost nothing: the move is HOW the world
+  presses, the step is what the pressure is ABOUT, and with no plan its prompt and grammar are
+  byte-identical to what they were. **The plan never reaches a prose agent** — handed a bare list
+  a model reports it back, which is measured three times in `internal/agents/CLAUDE.md`, so a
+  Narrator given a plan would write about the plan instead of enacting it.
 - **A threat becomes somebody, and no engine work was needed to make it so.** `threats.entity_id`
   has existed since migration 024 and nothing ever filled it, so a monster that landed reached
   the Narrator as a name and one line of prose — no character row, no rows in `tags`, nothing for
@@ -58,10 +103,31 @@ end with a plot checker validating it against canon; and the world advances off-
 - **One trait catalog, TWO vocabularies, and the split decides what a model is offered rather
   than what is legal.** Widening the traits for monsters made both prompts that read them worse,
   in opposite directions, and one list could not be narrow enough for a smith and wide enough for
-  a flood. The reader gets `rules.PersonTraitSlugs()`; the adversary agent and the sheet's own
-  picker get `rules.TraitSlugs()`, every trait there is. `NormalizeTrait` is untouched, so any
+  a flood. The reader gets `rules.PersonTraitSlugs(register)`; the adversary agent and the sheet's
+  own picker get `rules.TraitSlugs()`, every trait there is. `NormalizeTrait` is untouched, so any
   well-formed slug is still legal from anywhere — a player may put `venomous` on whoever they
   like. Measured both ways in `internal/rules/CLAUDE.md`.
+- **A campaign has a REGISTER, and it decides what a model is OFFERED rather than what the engine
+  accepts.** `campaigns.register` is `standard` | `intimate`, and at standard every part of it
+  renders to nothing — no widened vocabulary, no extra Director moves, no directive — so every
+  campaign written before it, and every measurement in every `CLAUDE.md` here, is unchanged. This
+  is the `adversary` trait flag's contract widened to the whole app: `rules.Normalize`,
+  `NormalizeOp` and `NormalizeTrait` never read the register, so a player may still write any
+  well-formed slug on any sheet in any campaign. It gates prompts, never mechanics — and the one
+  thing it deliberately does NOT gate is the `seduce` action kind, because an authored rider
+  gating on a kind must not go silently inert when somebody changes a setting.
+- **Intimacy is somebody's state, and no engine work was needed to make it so — the same argument
+  the adversary work made.** An advance used to land in `rules.KindOther`, the box that fires no
+  rider and moves no feeling, so the engine could not see the one kind of scene being played.
+  `seduce` is a tenth kind, and everything downstream was already built to consume it: riders gate
+  on it, rooms have an opinion about it through the `hinders`/`helps` lists that already existed,
+  and `DispositionShift` moves feeling for it as it does for `persuade`. **`rules.Resolve` did not
+  change at all**, because a seduction target is what the roll is against and so a target's tags
+  invert exactly as they do for an attack — which fixes the polarities for free: `chaste` is +1
+  and inverts into a wall, `touch-starved` is -1 and inverts into a way in. What makes somebody
+  hard to reach and how they can be reached are ONE list with two signs.
+  The one genuinely new thing is `npc_state.closeness`, and it is a column rather than a tag
+  precisely BECAUSE tags invert: a relationship is not an obstacle.
 - **There are no stats.** A character IS its tags: permanent ones are traits, everything else
   is a condition picked up in play. The sheet splits on `Scope`, and the engine needed no
   change to support it.
@@ -157,10 +223,11 @@ payload type so `Events.On(...)` is typed on the JS side. Backend emits with `ap
 frontend subscribes via `Events.On` from `@wailsio/runtime`. Registered today: `narration.delta`
 (the token stream), `turn.state` (`TurnState` — the queue's state and **whose**), `turn.stage`
 (`TurnStage` — which part of the turn is running: routing, checking, directing, narrating,
-speaking, moving, chronicling, summarising, embodying, opening), `turn.roll` (a `rules.Detail` as JSON, empty string for no roll) and
-`turn.speaker` (the answering NPC's name, empty for the Narrator).
+speaking, moving, chronicling, summarising, embodying, opening, planning), `turn.roll` (a `rules.Detail` as JSON, empty string for no roll), `turn.speaker` (the
+answering NPC's name, empty for the Narrator) and `turn.pending` (`TurnPending` — whether a
+campaign is waiting on a roll, and **whose**).
 
-The two campaign-scoped payloads are structs for one reason: **one queue set serves every
+The three campaign-scoped payloads are structs for one reason: **one queue set serves every
 campaign**, so an event with no campaign id on it broadcasts, and reading a character's card
 put "Thinking…" on a play screen that was not waiting for anything. The play screen drops
 anything not addressed to it, and clears its stage when the state reaches `idle` — which the
@@ -196,7 +263,7 @@ named below is in `internal/app/`:
 | Service | File | Owns |
 |---|---|---|
 | SettingsService | `settingsservice.go` | the KoboldCpp endpoint, the shared `kobold.Client`, connection status |
-| CampaignService | `campaignservice.go` | creating, listing and opening campaigns, and drafting a new one from its notes |
+| CampaignService | `campaignservice.go` | creating, listing and opening campaigns, the narrative language and the REGISTER, and drafting a new one from its notes |
 | CanonService | `canonservice.go`, `canoncompose.go` | world rules, factions, tenets, the budgeted canon block, and composing all three from a world's notes |
 | CastService | `castservice.go` | NPCs, their state, factions and the digest inspector |
 | CharacterService | `characterservice.go`, `characterread.go`, `charactercompose.go`, `cardimport.go`, `charactertraits.go` | the player and NPC sheets, cards, traits, and the reader's propose-then-accept |
@@ -207,7 +274,7 @@ named below is in `internal/app/`:
 | ObjectiveService | `objectiveservice.go` | what the player is working on, and the log of what moved it |
 | ThreatService | `threatservice.go`, `embody.go` | what is coming for the player, its clock, the log of what wound it, and **giving one a body** — the character an arriving threat becomes |
 | ProposalService | `proposalservice.go` | the shared review: what an agent suggested, and what a player accepted |
-| SessionService | fourteen files, below | the turn loop, retry, scene end, the journal |
+| SessionService | fifteen files, below | the turn loop, the roll a check stops to ask for, retry, scene end, the journal |
 
 **Package map.**
 
@@ -339,6 +406,28 @@ letting this become folklore.
   unemittable rather than merely discarded, and with nothing written the arm is dropped entirely.
   The op that actually ruins a coat is still `add filthy` on the item's handle, and the prompt now
   says so where it used to say only "removing one they do not have does nothing".
+- **The chronicler does not move closeness, so a relationship only ever ratchets UP from the
+  dice.** `rules.ClosenessShift` raises it a rung on a clean `seduce` and nothing lowers it except
+  an author on the sheet. Adding a `closeness` delta to the chronicler's `updates` array is the
+  obvious completion and was deliberately not taken in the same pass: that is a fifth thing on the
+  riskiest agent in the app, whose arrays are LAST in its root rule — so a truncated answer loses
+  them whole — and each one measured +22% on a scene close already running ~18s. Revisit with
+  `endscene_live_test.go` running and a number for what the fifth array costs.
+- **The register directive is measured as safe, not as effective.** n=4 per arm on a 26B Q4: both
+  arms wrote the beat, neither refused, and the intimate arm was the more physically specific —
+  but at a single beat the Director's move gloss is doing most of the work, and n=4 cannot
+  separate the arms on anything finer. It ships because the standard arm does not move, which is
+  what makes it safe; whether it earns its tokens is unmeasured. Raise `IPG_REGISTER_RUNS` well
+  past 4 before believing anything about the intimate arm.
+- **Withdrawing from a check and typing the same thing again IS a reroll**, and it is the one
+  hole in "rolls derive from `(seed, turn)`" that the two-phase check opened. `Decline` clears
+  the row, the resubmission gets a new turn index, and the dice are therefore different — which
+  is exactly what `Retry` was built to make impossible. It is left because the alternative is
+  worse: keeping the declined `at_turn` and reusing it when the next referee answer happens to
+  match on kind and target is real complexity in the one path that must never apply a
+  consequence twice. It also costs the player something to do it — the withdrawal is narrated,
+  so their character has visibly backed down, and the referee re-plans the bands against a
+  world that has moved. Watch for it becoming a habit before spending anything on it.
 - The app icon (`build/appicon.png`) is still the Wails logo.
 
 ## Gotchas

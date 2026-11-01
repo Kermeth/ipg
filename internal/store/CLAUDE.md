@@ -115,6 +115,86 @@ several rules that read like engine rules are really schema rules — those are 
 - **FTS needs stopwords.** Retrieval matched an unrelated memory on the word "the", which
   would then occupy an NPC's digest budget and invite them to bring it up. `stopwords` in
   `internal/store/chronicle.go` covers English and Spanish; extend it with any new language.
+- **Migration 028 adds two columns for one feature, and the second is a column rather than a tag
+  on purpose.** `campaigns.register` selects which slice of the catalogs and the move list a model
+  is offered; `npc_state.closeness` (0..3, clamped in `SetNPCState` beside the disposition clamp)
+  is how far past strangers an NPC and the player are.
+  Closeness could not be a row in `tags`, and the reason is the least obvious rule in the engine:
+  **a target's tags invert**, so a `lover` tag at +1 on an NPC would make every roll aimed at them
+  HARDER. A relationship is not an obstacle. That is the same argument that already keeps
+  `disposition` off that table, and it is why this is the second scalar on `npc_state` rather than
+  a fifth catalog.
+  It has no `closeness_reason` beside `disposition_reason`: nothing writes one. Go raises it from
+  a resolved roll and the sheet edits it, and inventing prose for either would mean writing it in
+  the campaign's narrative language, which Go does nowhere in this app.
+  Neither column has a CHECK. SQLite cannot alter one, so `rules.ValidRegisters` is the vocabulary
+  — `023_scene_pace.sql`'s precedent, taken from `006_walk_ons.sql`. Both default to today's
+  behaviour, so every row written before the migration behaves identically after it; verified
+  against a real 70-turn campaign database rather than only against a fresh one.
+
+- **A check that has been asked for and not yet rolled is a ROW, and one per campaign.**
+  `pending_checks` (migration 029) exists because `session.Queue.Run` holds its slot for the
+  whole of a job and refuses rather than blocks: waiting for a click inside one would leave a
+  campaign permanently busy the first time somebody closed the app mid-question. The UNIQUE on
+  `campaign_id` is the state the feature rests on — this campaign is waiting for exactly one
+  answer — and `SetPendingCheck` REPLACES rather than failing on it, so a row that should not
+  exist cannot strand a campaign behind a question nobody can answer. Three columns are written
+  down rather than derived, each for its own reason. **`at_turn`**, because rolls come from
+  `(seed, turn)` with no persisted generator, so the dice are fixed the moment the question is
+  asked — and the live counter cannot stand in for it, since `AppendTurn` moves the counter and
+  `Travel` appends a turn. **`plan_json`**, the referee's answer verbatim: it is a ~6s
+  generation, and re-asking for it after the player has seen the odds would mean a referee that
+  has seen them too, which is the pre-commit rule broken by the back door. **`preview_json`**,
+  so the panel cannot drift from the plan it was built from. The row is DELETED on either
+  answer rather than flagged, unlike a proposal — a proposal keeps its history because a model
+  re-suggesting the same tavern every scene should be visibly doing that, whereas this is one
+  question whose answer is already in the transcript, as a roll on the turn or as a beat in
+  which the character did not go through with it.
+
+- **A scene has a PLAN, and it is the third table shaped like `objectives`.** `scene_plans`,
+  `plan_steps` and `plan_log` (migration 030) hold an intent, an ends-when, up to four steps and
+  an audit trail — the same shape `014_objectives.sql` and `024_threats.sql` already settled,
+  down to the `active | blocked | achieved | abandoned` vocabulary, because a fifth list of four
+  words meaning the same four things is a list that drifts. `blocked` earns its place rather than
+  being a synonym for abandoned: a step whose actor walked out of the room is resumable, and
+  `stepHandles` offers it again the moment they are back.
+  **One plan per scene, enforced by a UNIQUE**, and a revision REPLACES rather than adding: two
+  plans would be two opinions about what the scene is for and nothing downstream could choose
+  between them. `revision` carries forward across the replacement, so a plan rewritten three
+  times says so. Spent steps are lost on a revision deliberately — what they DID is in the
+  transcript, on `turns.plan_step`, which is the record that outlives the plan.
+  What is deliberately absent is as load-bearing as what is there: **no pre-committed
+  consequences** (the referee prices a check at the dice, from tags as they are then), **no beat
+  schedule** (it would compete with `AllowedMovesFor` and `PatienceLimit`, and when two systems
+  decide pacing one wins silently), and **no clock or progress ladder** — `objectives` and
+  `threats` already are "an intention with a ladder" read from the player's side and the world's,
+  and a third would be the two-words-for-one-state failure this schema has committed once
+  already with `fights`.
+  `turns.plan_step` is `turns.move`'s column one system over and for its two reasons: `Retry`
+  reuses a beat verbatim rather than re-deciding it, and after a plan has been revised out from
+  under a scene the transcript is the only place left that says what each beat was building
+  toward. A VOICED move puts its step on the character's row rather than the narration's,
+  exactly as the move itself does.
+
+- **The campaign has a SPINE, and it CITES rather than restates.** `story_arcs` and
+  `arc_stages` (migration 031) hold a premise and the stretches a campaign moves through. A
+  stage has **no clock, no ladder and no counters** — `objectives` and `threats` are already an
+  intention with a ladder read from the player's side and the world's, and a third would give
+  this schema two words for one state, which is the failure it committed once with `fights`. A
+  stage's `intent` names them; they move on their own, and the stage is the sentence saying what
+  their moving amounts to.
+  `current_stage_id` is what makes an arc LIVE, and it is the column every reader keys on: a
+  spine with none tells the planner nothing, which is exactly the state of every campaign written
+  before this. `SetArc` REPLACES — `SetPlan`'s reason — and lands the campaign in the first
+  stage, because a stage list nobody has entered is one nothing can read a current stage from.
+  `AdvanceArc` closes the stage and moves on in ONE transaction, since a stage closed without the
+  campaign moving would be a spine with nothing live in it; reaching the end closes the ARC and
+  invents no further stage.
+  Migration 031 also **rebuilds `proposals`** — 026's precedent and its safety argument, nothing
+  references that table — for two new kinds. `quest` is an objective that does not exist yet, and
+  it is distinct from `objective`, which only ever CLOSES one. `stage` is the spine moving on,
+  and it is a proposal and never an application: `ObjectiveService.Close`'s rule one level up,
+  because advancing the arc is the largest claim anything here can make about a campaign.
 
 ## Architecture
 

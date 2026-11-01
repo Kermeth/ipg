@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	"ipg/internal/agents"
@@ -16,7 +17,8 @@ import (
 // declarations themselves; SessionService is one type across these files and worldtick.go
 // and rollup.go, exactly as CanonService and PlaceService are each spread over two.
 
-// Submit runs one turn: record the player's input, stream the Narrator's reply, record it.
+// Submit runs the first half of one turn: record the player's input, work out what kind of
+// thing it is, and either finish the beat or STOP and ask for a roll.
 //
 // Narration streams over EventNarrationDelta rather than being returned, so the first words
 // reach the screen while the rest is still generating — on local hardware that is the
@@ -25,10 +27,28 @@ import (
 // addressee names a character the player is deliberately speaking to, and is empty when they
 // are not. It overrides routing entirely rather than nudging it: the player pointing at
 // someone is a fact, not a hint, and a classifier is not entitled to overrule it.
+//
+// A skill check ENDS this call. The referee has committed to consequences for all three bands
+// before the dice — the oldest decision in this engine — so there is a real moment where the
+// stakes are known and the outcome is not, and that is the moment the player is asked. What
+// comes back is the turn they typed rather than a narration; the beat is finished by Roll or
+// by Decline. See roll.go.
 func (s *SessionService) Submit(ctx context.Context, campaignID, input, addressee string) (store.Turn, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
 		return store.Turn{}, apperr.New(apperr.CodeInvalidInput, "empty input")
+	}
+	// A beat is already in flight, waiting on a question the player has not answered. Refused
+	// for the reason a second Submit has always been refused while the queue is busy: two
+	// half-finished beats in one transcript. The queue itself cannot catch this one — nothing
+	// is running — which is why the check is here and in every other method that writes.
+	//
+	// BEFORE the model check, and deliberately. Both are true when the endpoint has gone away
+	// mid-check, and of the two only this one describes something the player can act on: the
+	// panel in front of them has a Withdraw button, and being told the model is unreachable
+	// while looking at it explains nothing about why they cannot type.
+	if err := refuseWhilePending(ctx, s.st, campaignID); err != nil {
+		return store.Turn{}, err
 	}
 	client := s.settings.koboldClient()
 	if client == nil {
@@ -41,10 +61,11 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 		if err != nil {
 			return err
 		}
-		in, scene, c, pc := tc.In, tc.Scene, tc.Campaign, tc.PC
+		scene := tc.Scene
 
 		// The player's turn is recorded before generation, so an aborted or failed
-		// narration still leaves what they said in the transcript.
+		// narration still leaves what they said in the transcript. It is also what makes a
+		// pending check safe to abandon: the line survives whatever happens to the beat.
 		if _, err := s.st.AppendTurn(runCtx, store.TurnDraft{
 			CampaignID: campaignID, SceneID: scene.ID,
 			Role: store.RolePlayer, Content: input,
@@ -98,175 +119,81 @@ func (s *SessionService) Submit(ctx context.Context, campaignID, input, addresse
 			}
 		}
 
-		band, rolled := rules.Miss, false
-		var roll *rules.Detail
 		if decision.Kind == agents.KindSkillCheck {
 			s.stage(campaignID, StageChecking)
-			res, err := s.resolveCheck(runCtx, campaignID, c, pc, tc.Place, tc.Cast, tc.Rail, input)
-			if err != nil {
-				// A failed check must not sink the turn: fall through and narrate, so the
-				// player gets prose rather than an error for an ordinary action.
-				s.emitRoll(nil)
-			} else {
-				in.Outcome, in.Aftermath = res.Readout, res.Aftermath
-				// The band travels beside the readout rather than inside it. As one token at
-				// the end of the arithmetic it was measurably not read: a MISS came back as a
-				// landed hit four times in five.
-				in.Band = res.Band.String()
-				if res.Detail != nil {
-					in.Actor, in.Target = res.Detail.Actor, res.Detail.Target
-				}
-				band, rolled, roll = res.Band, true, res.Detail
-				s.emitRoll(roll)
+			asked, err := s.askForRoll(runCtx, campaignID, tc, input)
+			if err == nil && asked {
+				// The beat stops here. Everything the referee decided is on a row, the
+				// player has the arithmetic in front of them, and the queue slot is
+				// released — see roll.go for why this is a row and not a blocked goroutine.
+				return nil
 			}
+			// A check that could not be planned must not sink the turn: fall through and
+			// narrate, so the player gets prose rather than an error for an ordinary action.
+			s.emitRoll(nil)
 		}
 
-		// Decide who answers. If the router named an NPC we can actually load, they speak;
-		// otherwise the Narrator does, rather than inventing a character to reply.
-		speakerRole := store.RoleNarrator
-		speakerName := ""
-		var npcIn *agents.NPCInput
-		if decision.Kind == agents.KindNPCTalk {
-			// Someone the story introduced and the player then spoke to. They have to exist
-			// before they can answer, and answering is what makes them worth existing.
-			//
-			// Someone the cast holds who is not in this scene is neither: they are elsewhere,
-			// and walkOn would hand their row straight back. See offstage.
-			if _, known := findByName(npcs, decision.Target); !known && decision.NewTarget != "" &&
-				!offstage(npcs, present, decision.NewTarget) {
-				if created, err := s.walkOn(runCtx, campaignID, decision.NewTarget); err == nil {
-					npcs = append(npcs, created)
-					decision.Target = created.Name
-				}
-			}
-			if npc, ok := findByName(npcs, decision.Target); ok {
-				if built, buildErr := s.npcInput(runCtx, campaignID, c, pc, npc, in, input); buildErr == nil {
-					npcIn = &built
-					speakerRole = store.RoleNPC
-					speakerName = npc.Name
-					s.emit(EventSpeaker, npc.Name)
-				}
-			}
-		}
-
-		// The Director runs only when the NARRATOR answers. An NPC already knows what they
-		// want from their own digest, and handing them a move would push them into narrating
-		// the world, which their prompt forbids — it also keeps the extra second off dialogue
-		// turns, which are the most frequent kind.
-		var plan beatPlan
-		if npcIn == nil {
-			s.stage(campaignID, StageDirecting)
-			plan = s.direct(runCtx, client, &in, tc, band, rolled, voiceSlots(tc.Turns) > 0)
-		}
-		// The move is stored on the turn that ENACTS it. A voiced move is made by the
-		// character, so putting its slug on the narration would tell the pacing rule the world
-		// pressed in a paragraph where nothing pressed at all.
-		move := plan.Move
-		if plan.NPCBeat != "" {
-			move = ""
-		}
-
-		s.stage(campaignID, StageNarrating)
-		text, err := s.generate(runCtx, campaignID, in, npcIn)
-		if err != nil {
-			// Keep whatever streamed before an abort: half a paragraph the player already
-			// read must not vanish from the transcript.
-			if text != "" {
-				narration, _ = s.st.AppendTurn(runCtx, store.TurnDraft{
-					CampaignID: campaignID, SceneID: scene.ID,
-					Role: speakerRole, Speaker: speakerName,
-					Content: text, Outcome: in.Outcome, Effects: in.Aftermath,
-					Move: move, Roll: roll,
-				})
-			}
-			return err
-		}
-
-		narration, err = s.st.AppendTurn(runCtx, store.TurnDraft{
-			CampaignID: campaignID, SceneID: scene.ID,
-			Role: speakerRole, Speaker: speakerName,
-			Content: text, Outcome: in.Outcome, Effects: in.Aftermath,
-			Move: move, Roll: roll,
-		})
-		if err != nil {
-			return apperr.Wrap(apperr.CodeStorage, err)
-		}
-
-		// A hard move on a beat with no dice in it is allowed to cost something.
-		//
-		// Guarded on `!rolled`, and that guard is the whole design: on a check the referee has
-		// already pre-committed a consequence for every band and resolveCheck has already
-		// applied it, so charging again here would make one missed roll cost twice for a
-		// reason nothing on screen explains. What it fixes is the other case — a scene where
-		// nobody rolls, where the world presses in prose and the sheet never moves. The move
-		// was chosen from a set Go computed, and PatienceLimit is what let a hard one be
-		// chosen at all after three soft beats.
-		//
-		// After the narration rather than before it: the move's gloss is what drove the prose,
-		// so the beat already describes this, and putting the tag on first would only mean the
-		// aftermath block claiming the dice decided something they had no part in.
-		if !rolled {
-			if slug := agents.MoveCondition(move); slug != "" {
-				s.applyMoveCost(runCtx, campaignID, c, pc, slug)
-			}
-		}
-
-		// A beat that showed the edge of something coming turns the screw on it.
-		//
-		// NOT inside the `!rolled` guard above, and the difference matters. That guard exists
-		// because on a check the referee has already pre-committed a cost against the player
-		// and charging again would make one missed roll cost twice for a reason nothing on
-		// screen explains. A clock is not a charge on the player: a partial success that
-		// still let the thing outside get closer is a perfectly honest beat, and refusing it
-		// would mean a scene full of dice was a scene in which nothing approached.
-		if agents.MoveWinds(move) {
-			s.windThreat(runCtx, campaignID, c.TurnCounter, 1, store.WoundByMove)
-		}
-
-		// The world has answered; now one of the people standing in it does, in their own
-		// turn, with their own name on it and their own digest behind it.
-		//
-		// This is the whole point of the split. The Narrator is denied every NPC's card,
-		// secrets, voice and memory on purpose, so a line it wrote for somebody was a line
-		// from the one agent that could not know what they know. That line now comes from the
-		// agent that does — and it costs a second generation, which is why voiceSlots budgets
-		// it and why nothing here may sink the turn.
-		if plan.Speaker != "" && npcIn == nil {
-			// Keyed on the row landing rather than on the error: an aborted answer still
-			// persists what streamed before the player stopped it, exactly as the narration
-			// does, and that row is the last thing that happened.
-			first := spokenLine{Name: plan.Speaker, Beat: plan.NPCBeat, Move: moveOf(plan), Happening: text}
-			if spoke, _ := s.voice(runCtx, campaignID, c, pc, first, tc); spoke.ID != "" {
-				narration = spoke
-			}
-		}
-
-		// And whoever that character named by name answers them back, while the budget lasts.
-		// This is the half that makes a room with three people in it sound like one — see
-		// SessionService.answerBack, and note that it costs no model call to decide.
-		if narration.Role == store.RoleNPC {
-			used := 0
-			if npcIn == nil {
-				used = 1 // the Director's speaker was itself unprompted
-			}
-			narration = s.answerBack(runCtx, campaignID, c, pc, tc, narration, text, used)
-		}
-		// Where the beat leaves them. Last, because it is a reading of prose that is already
-		// written and shown: nothing else in the turn waits on it, and the extra second lands
-		// after the player has everything to read.
-		//
-		// Only when the NARRATOR answered. An NPC's turn is a line they say, not an account
-		// of the world, and their prompt forbids narrating it — so a place name in their
-		// dialogue is somewhere they mentioned by definition.
-		if npcIn == nil {
-			s.followPlace(runCtx, client, campaignID, pc, scene, tc.Place, input, text)
-		}
-		return nil
+		narration, err = s.finishBeat(runCtx, campaignID, tc, decision, beatOutcome{})
+		return err
 	})
 	if err != nil {
 		return narration, err
 	}
 	return narration, nil
+}
+
+// askForRoll plans a check and puts the question to the player.
+//
+// Reports whether the beat should stop. It stops on success and only on success: a referee
+// that could not be reached, an answer that would not parse, or a request that could not be
+// built all mean there is no question worth asking, and the caller narrates instead — which
+// is exactly what a failed check has always done.
+//
+// The preview and the roll are built by the same function (checkRequest), at the same turn
+// index, from the same plan. That is the guarantee the whole feature rests on: what the player
+// is shown is what the dice will use.
+func (s *SessionService) askForRoll(
+	ctx context.Context, campaignID string, tc turnContext, input string,
+) (bool, error) {
+	// The player is attempting it and is not pinned: the referee may still hand the roll to
+	// somebody else, which is what makes "close this wound for me" the healer's check.
+	att := attempt{Actor: tc.PC, Text: input}
+
+	plan, err := s.planCheck(ctx, campaignID, tc.Campaign, tc.PC, tc.Place, tc.Cast, tc.Rail, att)
+	if err != nil {
+		return false, err
+	}
+	// The turn index the dice will come from, fixed now. tc.Campaign was read before the
+	// player's line was appended, so this is the counter as it stood when they typed — and it
+	// is written down rather than re-read later, because anything appended while the question
+	// is on screen would otherwise move the roll.
+	atTurn := tc.Campaign.TurnCounter
+
+	parts, err := s.checkRequest(ctx, campaignID, tc.Campaign, tc.PC, tc.Place, tc.Cast, tc.Rail, plan, att, atTurn)
+	if err != nil {
+		return false, err
+	}
+	planJSON, err := json.Marshal(plan)
+	if err != nil {
+		return false, apperr.Wrap(apperr.CodeInternal, err)
+	}
+	previewJSON, err := json.Marshal(rules.PreviewRoll(parts.Request))
+	if err != nil {
+		return false, apperr.Wrap(apperr.CodeInternal, err)
+	}
+
+	if _, err := s.st.SetPendingCheck(ctx, campaignID, store.NewPendingCheck{
+		SceneID: tc.Scene.ID, AtTurn: atTurn, Input: input,
+		PlanJSON: string(planJSON), PreviewJSON: string(previewJSON),
+	}); err != nil {
+		return false, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	// No stage is emitted for the waiting itself. Every stage the screen renders is a caption
+	// on a spinner, and there is no spinner here: the queue goes idle the moment this returns
+	// and the panel with the question on it IS the state. A stage nothing can display is a
+	// stage that lies to the next person who reads the list.
+	s.emitPending(campaignID, true)
+	return true, nil
 }
 
 // windThreat turns the screw on the nearest thing coming, and reports whether it arrived.

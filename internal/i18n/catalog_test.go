@@ -112,6 +112,21 @@ func TestCatalogsCoverEveryActionKind(t *testing.T) {
 	}
 }
 
+// Every register needs a label, for the same reason every action kind does. CampaignFields
+// renders `t("register." + code)` over rules.ValidRegisters(), so a register added in Go
+// without a translation puts the raw key in the picker — which is `mend`'s story again, one
+// closed vocabulary over.
+func TestCatalogsCoverEveryRegister(t *testing.T) {
+	for _, name := range catalogNames(t) {
+		cat := load(t, name)
+		for _, register := range rules.ValidRegisters() {
+			if _, ok := cat["register."+register]; !ok {
+				t.Errorf("%s has no translation for register.%s", name, register)
+			}
+		}
+	}
+}
+
 // An empty string renders as a blank label, which reads as a UI bug rather than a
 // missing translation.
 func TestNoEmptyTranslations(t *testing.T) {

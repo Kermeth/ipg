@@ -110,6 +110,9 @@ func (s *ItemService) Inventory(ctx context.Context, campaignID, ownerID string)
 	if c, err := s.st.Campaign(ctx, campaignID); err == nil {
 		lang = c.NarrativeLang
 	}
+	// Every condition, not the register's slice. This is a person choosing what an item grants
+	// from a picker, and CatalogSlugsFor exists to narrow what a MODEL is offered — the same
+	// split TraitVocabulary makes one catalog over.
 	slugs := rules.CatalogSlugs()
 	grants := make([]GrantOption, 0, len(slugs))
 	for _, slug := range slugs {

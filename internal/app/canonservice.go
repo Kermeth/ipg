@@ -38,6 +38,13 @@ type CanonView struct {
 	Contradictions []store.Contradiction `json:"contradictions"`
 	// Summaries are the campaign's memory of earlier scenes, newest last.
 	Summaries []store.Summary `json:"summaries"`
+	// Arc is the campaign's spine, the zero value when it has none.
+	//
+	// It belongs on this view rather than its own because it is CANON: authored, never
+	// decaying, never summarised away, and edited in the same tab as the world rules it sits
+	// beside. The whole of it reaches the screen — premise and every stage — unlike the
+	// planner and the chronicler, which are shown only the stage the campaign is in.
+	Arc store.StoryArc `json:"arc"`
 }
 
 // TenetInput adds an article to a faction's code.
@@ -105,12 +112,53 @@ func (s *CanonService) View(ctx context.Context, campaignID string) (CanonView, 
 		return CanonView{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
 
+	// Best-effort: a spine that cannot be read costs the World tab one panel, and failing the
+	// whole view over it would cost the author their canon.
+	arc, _, _ := s.st.Arc(ctx, campaignID)
+
 	return CanonView{
 		Rules: worldRules, Factions: factions, Preview: block,
 		RuleKinds: store.ValidRuleKinds(), GoalStatuses: store.ValidGoalStatuses(),
 		ActionKinds:    rules.ActionKinds(),
 		Contradictions: contradictions, Summaries: summaries,
+		Arc: arc,
 	}, nil
+}
+
+// SaveArc rewrites the spine's own two fields, which is the author editing what a model drafted.
+//
+// The stages are edited one at a time by SaveArcStage rather than replaced wholesale, because
+// replacing them would mean re-deciding which one the campaign is IN — and a player fixing a
+// typo in the premise must not silently move the story back to the beginning.
+func (s *CanonService) SaveArc(ctx context.Context, campaignID, arcID, title, premise string) (CanonView, error) {
+	if err := s.st.SetArcPremise(ctx, campaignID, arcID, title, premise); err != nil {
+		return CanonView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, campaignID)
+}
+
+// SaveArcStage rewrites one stage.
+func (s *CanonService) SaveArcStage(ctx context.Context, campaignID, stageID, intent, endsWhen string) (CanonView, error) {
+	if err := s.st.SetArcStage(ctx, campaignID, stageID, intent, endsWhen); err != nil {
+		return CanonView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, campaignID)
+}
+
+// AdvanceStage moves the campaign on to the next stretch of its arc, by hand.
+//
+// The player's own copy of what a stage proposal does. It exists because the chronicler will
+// sometimes miss a stretch ending — the whole prompt is biased toward "not yet", deliberately —
+// and a spine nobody can move except by waiting for a model to notice is a spine that stalls.
+func (s *CanonService) AdvanceStage(ctx context.Context, campaignID, stageID string) (CanonView, error) {
+	c, err := s.st.Campaign(ctx, campaignID)
+	if err != nil {
+		return CanonView{}, codedStorageErr(err)
+	}
+	if _, err := s.st.AdvanceArc(ctx, campaignID, stageID, c.TurnCounter); err != nil {
+		return CanonView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, campaignID)
 }
 
 // DismissContradiction marks a flagged continuity problem as reviewed.

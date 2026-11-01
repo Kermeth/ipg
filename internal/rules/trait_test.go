@@ -120,7 +120,11 @@ func TestNormalizeTraitRejectsConditionsAndJunk(t *testing.T) {
 // adversary set would mean the flag is not being parsed at all — which, since the flag only ever
 // removes slugs from one prompt, is a failure with no visible symptom.
 func TestTheTwoTraitVocabulariesPartitionTheCatalog(t *testing.T) {
-	all, person, adversary := TraitSlugs(), PersonTraitSlugs(), AdversaryTraitSlugs()
+	// PersonTraitSlugs takes a register now, and RegisterIntimate is what makes the two halves
+	// still partition the catalog: at RegisterStandard the intimate traits are in neither list,
+	// which is the point of that flag and not a hole in this one. The other side is covered by
+	// TestTheRegisterNarrowsWhatIsOfferedAndNotWhatIsLegal, in intimate_test.go.
+	all, person, adversary := TraitSlugs(), PersonTraitSlugs(RegisterIntimate), AdversaryTraitSlugs()
 	if len(person) == 0 {
 		t.Fatal("the reader would be offered no traits at all")
 	}

@@ -106,6 +106,7 @@ func (s *CharacterService) Infer(ctx context.Context, in InferInput) (Proposals,
 	out, err := s.read(ctx, readRequest{
 		client:      client,
 		lang:        c.NarrativeLang,
+		register:    c.Register,
 		campaignID:  in.CampaignID,
 		characterID: in.CharacterID,
 		name:        in.Name,
@@ -121,8 +122,12 @@ func (s *CharacterService) Infer(ctx context.Context, in InferInput) (Proposals,
 
 // readRequest is one reading, as both callers of the reader describe it.
 type readRequest struct {
-	client      *kobold.Client
-	lang        string
+	client *kobold.Client
+	lang   string
+	// register narrows the trait vocabulary the reader is offered. A permanent trait is the
+	// difficulty of the rest of the campaign, so the intimate slice is held back unless the
+	// campaign asked for it — see rules.PersonTraitSlugs.
+	register    string
 	campaignID  string
 	characterID string
 	name        string
@@ -166,7 +171,7 @@ func (s *CharacterService) read(ctx context.Context, req readRequest) (Proposals
 			Name:          req.name,
 			Card:          block.Text,
 			Existing:      existing,
-			Vocabulary:    rules.PersonTraitSlugs(),
+			Vocabulary:    rules.PersonTraitSlugs(req.register),
 			// The player has a long-term drive and nothing else: a short-term objective is
 			// the current scene's business, and the player's is theirs to decide.
 			WantShortTerm: req.kind != store.KindPC,

@@ -12,6 +12,18 @@ const (
 	DispositionMax = 3
 )
 
+// ClosenessRange bounds how close an NPC has become to the player.
+//
+// Unsigned, unlike disposition, because it measures a distance rather than a feeling: there is
+// no negative amount of having been through something together, and somebody who hates the
+// player can still be close to them. That combination is the point — the two axes are read as
+// two separate sentences in the digest, and a scene where a warm stranger and a hostile
+// intimate behave identically is the scene this column exists to stop.
+const (
+	ClosenessMin = 0
+	ClosenessMax = 3
+)
+
 // NPCState is what an NPC wants and how they feel about the player.
 //
 // Goals are a state machine rather than prose: a long-term drive that rarely changes, plus a
@@ -25,6 +37,14 @@ type NPCState struct {
 	NextStep          string `json:"nextStep"`
 	Disposition       int    `json:"disposition"`
 	DispositionReason string `json:"dispositionReason"`
+	// Closeness is 0..3 and reaches the dice through rules.BondRiders, worth at most +1 and only
+	// on an advance or a persuasion. A column rather than a tag, and rules.BondRiders carries the
+	// argument for why — the short version is that a target's tags invert, so a relationship
+	// stored as one would make its own subject harder to reach.
+	//
+	// No reason field beside it. DispositionReason already says why somebody feels what they
+	// feel, and the episodes the chronicler writes are the history of how they got here.
+	Closeness int `json:"closeness"`
 }
 
 // CreateNPC adds a non-player character to a campaign.
@@ -123,12 +143,12 @@ func (s *Store) DeleteCharacter(ctx context.Context, campaignID, id string) erro
 func (s *Store) NPCState(ctx context.Context, entityID string) (NPCState, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT entity_id, long_term_goal, short_term_goal, goal_status, next_step,
-		        disposition, disposition_reason
+		        disposition, disposition_reason, closeness
 		 FROM npc_state WHERE entity_id = ?`, entityID)
 
 	var st NPCState
 	err := row.Scan(&st.EntityID, &st.LongTermGoal, &st.ShortTermGoal, &st.GoalStatus,
-		&st.NextStep, &st.Disposition, &st.DispositionReason)
+		&st.NextStep, &st.Disposition, &st.DispositionReason, &st.Closeness)
 	if isNoRows(err) {
 		return NPCState{EntityID: entityID, GoalStatus: GoalActive}, nil
 	}
@@ -155,7 +175,7 @@ func (s *Store) NPCState(ctx context.Context, entityID string) (NPCState, error)
 func (s *Store) AllNPCStates(ctx context.Context, campaignID string) (map[string]NPCState, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT n.entity_id, n.long_term_goal, n.short_term_goal, n.goal_status, n.next_step,
-		        n.disposition, n.disposition_reason
+		        n.disposition, n.disposition_reason, n.closeness
 		 FROM npc_state n
 		 JOIN characters c ON c.id = n.entity_id
 		 WHERE c.campaign_id = ?`, campaignID)
@@ -168,7 +188,7 @@ func (s *Store) AllNPCStates(ctx context.Context, campaignID string) (map[string
 	for rows.Next() {
 		var st NPCState
 		if err := rows.Scan(&st.EntityID, &st.LongTermGoal, &st.ShortTermGoal, &st.GoalStatus,
-			&st.NextStep, &st.Disposition, &st.DispositionReason); err != nil {
+			&st.NextStep, &st.Disposition, &st.DispositionReason, &st.Closeness); err != nil {
 			return nil, fmt.Errorf("scanning npc state: %w", err)
 		}
 		out[st.EntityID] = st
@@ -200,28 +220,25 @@ func (s *Store) SetNPCState(ctx context.Context, st NPCState) error {
 	if !validGoalStatus(st.GoalStatus) {
 		return fmt.Errorf("unknown goal status %q", st.GoalStatus)
 	}
-	if st.Disposition < DispositionMin {
-		st.Disposition = DispositionMin
-	}
-	if st.Disposition > DispositionMax {
-		st.Disposition = DispositionMax
-	}
+	st.Disposition = min(max(st.Disposition, DispositionMin), DispositionMax)
+	st.Closeness = min(max(st.Closeness, ClosenessMin), ClosenessMax)
 
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO npc_state
 		   (entity_id, long_term_goal, short_term_goal, goal_status, next_step,
-		    disposition, disposition_reason)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		    disposition, disposition_reason, closeness)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(entity_id) DO UPDATE SET
 		   long_term_goal = excluded.long_term_goal,
 		   short_term_goal = excluded.short_term_goal,
 		   goal_status = excluded.goal_status,
 		   next_step = excluded.next_step,
 		   disposition = excluded.disposition,
-		   disposition_reason = excluded.disposition_reason`,
+		   disposition_reason = excluded.disposition_reason,
+		   closeness = excluded.closeness`,
 		st.EntityID, strings.TrimSpace(st.LongTermGoal), strings.TrimSpace(st.ShortTermGoal),
 		st.GoalStatus, strings.TrimSpace(st.NextStep),
-		st.Disposition, strings.TrimSpace(st.DispositionReason)); err != nil {
+		st.Disposition, strings.TrimSpace(st.DispositionReason), st.Closeness); err != nil {
 		return fmt.Errorf("saving npc state: %w", err)
 	}
 	return nil
@@ -230,13 +247,46 @@ func (s *Store) SetNPCState(ctx context.Context, st NPCState) error {
 // AdjustDisposition moves an NPC's feeling by a delta, clamped. Used by the chronicler,
 // which proposes changes it must not be able to apply without bound.
 func (s *Store) AdjustDisposition(ctx context.Context, entityID string, delta int, reason string) error {
+	return s.AdjustFeelings(ctx, entityID, delta, 0, reason)
+}
+
+// AdjustFeelings moves BOTH of an NPC's feelings about the player at once, clamped, leaving a
+// zero delta's column untouched.
+//
+// One call because a resolved roll moves both — rules.Result reports DispositionShift and
+// ClosenessShift together under one guard — and two calls were two read-modify-writes on the
+// same row, the second re-reading what the first had just written. It is also the only way the
+// pair lands atomically: between two separate upserts the row could be read half-moved.
+//
+// No reason argument for closeness, unlike disposition. Nothing writes a sentence about it: Go
+// moves it from a resolved roll and the sheet edits it by hand, and inventing prose for either
+// would mean writing it in the campaign's narrative language, which Go does nowhere in this app.
+func (s *Store) AdjustFeelings(ctx context.Context, entityID string, disposition, closeness int, reason string) error {
+	if disposition == 0 && closeness == 0 && reason == "" {
+		return nil
+	}
+	return s.adjustNPCState(ctx, entityID, func(st *NPCState) {
+		st.Disposition += disposition
+		st.Closeness += closeness
+		if reason != "" {
+			st.DispositionReason = reason
+		}
+	})
+}
+
+// AdjustCloseness moves how close an NPC has become by a delta, clamped. AdjustFeelings is what
+// a resolved roll calls; this is for a caller that has only the one number.
+func (s *Store) AdjustCloseness(ctx context.Context, entityID string, delta int) error {
+	return s.AdjustFeelings(ctx, entityID, 0, delta, "")
+}
+
+// adjustNPCState is the read-modify-write the Adjust helpers are. SetNPCState does the
+// clamping, so a mutator may move a field past a bound without checking.
+func (s *Store) adjustNPCState(ctx context.Context, entityID string, mut func(*NPCState)) error {
 	st, err := s.NPCState(ctx, entityID)
 	if err != nil {
 		return err
 	}
-	st.Disposition += delta
-	if reason != "" {
-		st.DispositionReason = reason
-	}
+	mut(&st)
 	return s.SetNPCState(ctx, st)
 }

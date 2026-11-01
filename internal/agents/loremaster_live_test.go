@@ -306,3 +306,59 @@ func TestLiveLoremasterProposesObjectives(t *testing.T) {
 		}
 	}
 }
+
+// The spine, against a real model.
+//
+//	IPG_KOBOLD_URL=http://localhost:5001 go test ./internal/agents/ -run LiveArc -v
+//
+// Asserted: the shape is usable — a premise, and stages in an order somebody could play. What
+// is NOT asserted is whether it is a GOOD story, which no assertion can reach; read the log.
+//
+// The one substantive check is that no stage carries a COUNT. A stage cites the objectives and
+// threats that carry it and keeps no score of its own — that is the whole reason this table has
+// no ladder — and a model asked for stages of a story will reach for "three of the five relics"
+// if the prompt lets it.
+func TestLiveArcHasNoCounters(t *testing.T) {
+	c := liveClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	in := LoreInput{
+		NarrativeLang: "en",
+		Name:          "The Drowned Ledger",
+		Brief:         "A debt older than the harbour.",
+		Notes: "The harbour town of Cassel runs on a ledger nobody has read in forty years. " +
+			"The harbourmaster says it names every family that owes; the guild says it burned. " +
+			"Kess's mother's name is supposed to be in it. The spring tides are the highest in " +
+			"a generation and the undercrofts are already taking water.",
+	}
+
+	start := time.Now()
+	lore, err := NewLoremaster(c).ReadArc(ctx, in)
+	took := time.Since(start)
+	if err != nil {
+		t.Fatalf("ReadArc: %v", err)
+	}
+	t.Logf("%q (%.1fs)\n  %s", lore.Arc.Title, took.Seconds(), lore.Arc.Premise)
+	for i, stage := range lore.Arc.Stages {
+		t.Logf("  %d. %s\n     ends when: %s", i+1, stage.Intent, stage.EndsWhen)
+	}
+
+	if strings.TrimSpace(lore.Arc.Premise) == "" {
+		t.Error("no premise: the spine says nothing about what is at stake")
+	}
+	if len(lore.Arc.Stages) < 2 {
+		t.Errorf("%d stages — a shape needs more than one stretch", len(lore.Arc.Stages))
+	}
+	if len(lore.Arc.Stages) > MaxArcStages {
+		t.Errorf("%d stages, over the cap of %d", len(lore.Arc.Stages), MaxArcStages)
+	}
+	// A stage keeps no score. The digits are the tell: "three of the five", "2 of 4", "half".
+	for i, stage := range lore.Arc.Stages {
+		for _, counter := range []string{" of the ", " of four", " of five", " of three", "half of"} {
+			if strings.Contains(strings.ToLower(stage.Intent), counter) {
+				t.Errorf("stage %d keeps its own score (%q): %q", i+1, counter, stage.Intent)
+			}
+		}
+	}
+}

@@ -112,6 +112,10 @@
         return t('proposals.itemEffect', { holder: p.holder });
       case 'objective':
         return t('proposals.objectiveEffect', { status: t(`objectiveStatus.${p.status}`) });
+      case 'quest':
+        return t('proposals.questEffect');
+      case 'stage':
+        return t('proposals.stageEffect');
       default:
         return '';
     }
@@ -134,9 +138,12 @@
         <li>
           <div class="row">
             <span class="kind">{t(`proposalKind.${p.kind}`)}</span>
-            {#if p.kind === 'objective'}
-              <!-- A close has nothing to edit: it names a quest that already exists, and the
-                   only question is whether the scene really settled it. -->
+            {#if p.kind === 'objective' || p.kind === 'stage'}
+              <!-- Neither has anything to edit. A close names a quest that already exists, and
+                   the only question is whether the scene really settled it. A stage names a
+                   stretch of the story the author already wrote, and which one is being closed
+                   is a fact about the campaign rather than a field — an editable one would let
+                   a click land on a stretch nobody was reading about. -->
               <span class="what">{p.name}</span>
             {:else}
               <input
@@ -149,6 +156,27 @@
               <span class="badge">{t('proposals.lost')}</span>
             {/if}
           </div>
+
+          {#if p.kind === 'quest'}
+            <!-- A quest arrives with why it matters and the first concrete move, both editable:
+                 they reach the Narrator's prompt on every turn as what the player is working
+                 on. It arrives with NO progress and no place, which is deliberate and is why
+                 there is nothing else here to edit. -->
+            <textarea
+              class="desc"
+              rows="2"
+              placeholder={t('proposals.detail')}
+              value={descs[p.id] ?? p.detail ?? ''}
+              oninput={(e) => (descs[p.id] = (e.currentTarget as HTMLTextAreaElement).value)}
+            ></textarea>
+            {#if p.nextStep}
+              <p class="note">{t('proposals.nextStep', { step: p.nextStep })}</p>
+            {/if}
+          {/if}
+
+          {#if p.kind === 'stage' && p.detail}
+            <p class="note">{p.detail}</p>
+          {/if}
 
           {#if p.kind === 'place'}
             <!-- A place arrives usable now rather than as a bare name. Both halves are shown
@@ -203,6 +231,12 @@
     font: inherit;
     font-size: 0.82rem;
     margin: 0.3rem 0 0.2rem;
+  }
+
+  .note {
+    margin: 0.2rem 0 0;
+    font-size: 0.78rem;
+    color: var(--fg-faint);
   }
 
   .conds {

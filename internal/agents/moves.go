@@ -78,6 +78,23 @@ type Move struct {
 	// approaching threat forever and never land it, because nothing recorded that the sign
 	// had been shown. This is what records it.
 	Winds bool
+	// Intimate marks a move that belongs to a scene between people who want each other. Held
+	// back unless the campaign's register asks for it — see AllowedMoves.
+	//
+	// It exists because nine of the original eleven moves are adversarial, and the Director is
+	// instructed to pick "the one that costs the player the most interesting thing right now".
+	// In a scene where nothing is being fought over, the cheapest honest answer to that
+	// question was show-a-sign-of-an-approaching-threat, which is how a tender beat acquired a
+	// monster. These are what it can reach for instead.
+	//
+	// They JOIN the eleven rather than replacing them: a campaign with intimate scenes in it is
+	// still a campaign, and a threat still has to be able to land in one.
+	//
+	// One of the six is deliberately voice: world. WorldMoves strips every voiced move whenever
+	// nobody is going to answer, so a set that was voiced end to end would narrow to nothing on
+	// exactly the beats where the Narrator is carrying the scene alone — and the fallback there
+	// is the unnarrowed set, which is to say the threats again.
+	Intimate bool
 }
 
 type moveEntry struct {
@@ -88,6 +105,7 @@ type moveEntry struct {
 	Bands     []string `json:"bands"`
 	Condition string   `json:"condition,omitempty"`
 	Winds     bool     `json:"winds,omitempty"`
+	Intimate  bool     `json:"intimate,omitempty"`
 }
 
 var moveCatalog = loadMoves()
@@ -142,10 +160,21 @@ func loadMoves() map[string]Move {
 		if e.Winds && e.Hardness != "soft" {
 			panic(fmt.Sprintf("moves: %s is not soft and winds a clock", slug))
 		}
+		// A ninth panic site, and the same argument as the eighth. An intimate move whose
+		// condition is not itself an intimate slug would be a beat that a standard campaign
+		// cannot make writing a tag a standard campaign is not offered — legal, invisible, and
+		// exactly the kind of half-wired vocabulary the catalog's own load guards exist to
+		// refuse.
+		if e.Intimate && e.Condition != "" {
+			if c, known := rules.Canonical(e.Condition); !known || !c.Intimate {
+				panic(fmt.Sprintf("moves: intimate move %s names condition %q, which is not an intimate one", slug, e.Condition))
+			}
+		}
 		out[slug] = Move{
 			Slug: slug, Label: e.Label, Gloss: e.Gloss,
 			Hard: e.Hardness == "hard", Voiced: e.Voice == "person", Bands: e.Bands,
 			Condition: rules.NormalizeSlug(e.Condition), Winds: e.Winds,
+			Intimate: e.Intimate,
 		}
 	}
 	return out
@@ -214,10 +243,30 @@ const PatienceLimit = 3
 // else, which is what keeps a bad roll costly at every pace: both of the rules it moves are
 // already gated away from a miss.
 func AllowedMoves(band string, recent []string, pace string) []string {
+	return AllowedMovesFor(band, recent, pace, rules.RegisterStandard)
+}
+
+// AllowedMovesFor is AllowedMoves narrowed by the campaign's register, and it does one thing: at
+// RegisterStandard the intimate moves are absent from the returned set, and therefore from the
+// Director's grammar, and therefore unemittable. That is this package's standing discipline —
+// remove the alternative rather than argue with it in words — and it is what makes the default
+// behaviour byte-identical to what every measurement in CLAUDE.md was taken against.
+//
+// AllowedMoves is the alias at the default register, CatalogSlugsFor's arrangement one package
+// over: exactly one caller in play varies (SessionService.direct), so the pacing and band tests
+// keep the three-argument shape they were written with rather than repeating a constant thirty
+// times — and adding a fifth knob cannot silently transpose with a fourth that is not there.
+func AllowedMovesFor(band string, recent []string, pace, register string) []string {
 	if !validBand(band) {
 		band = bandNone
 	}
 	pace = NormalizePace(pace)
+	// One predicate, used by the main loop and the fallback below. Two copies of the test could
+	// disagree, and the fallback disagreeing is precisely the failure this filter exists to stop:
+	// it would hand a standard campaign the intimate moves on the beats where narrowing emptied
+	// the set.
+	intimate := rules.IsIntimate(register)
+	offered := func(m Move) bool { return intimate || !m.Intimate }
 
 	patient := runOfSoft(recent) >= patienceFor(pace)
 	twoHard := runOf(recent, func(m Move) bool { return m.Hard }) >= reliefAfter(pace)
@@ -225,6 +274,9 @@ func AllowedMoves(band string, recent []string, pace string) []string {
 
 	var out []string
 	for slug, m := range moveCatalog {
+		if !offered(m) {
+			continue
+		}
 		if !slices.Contains(m.Bands, band) {
 			// A world that has been patient for three beats may press even with no dice
 			// behind it. This is the only route by which a hard move reaches an ordinary turn.
@@ -249,6 +301,9 @@ func AllowedMoves(band string, recent []string, pace string) []string {
 	// empty grammar is a turn that cannot be narrated.
 	if len(out) == 0 {
 		for slug, m := range moveCatalog {
+			if !offered(m) {
+				continue
+			}
 			if slices.Contains(m.Bands, band) {
 				out = append(out, slug)
 			}

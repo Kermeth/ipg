@@ -31,6 +31,7 @@
       name: '',
       brief: '',
       narrativeLang: 'en',
+      register: 'standard',
       characterName: '',
       persona: '',
       worldNotes: '',

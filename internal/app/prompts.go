@@ -104,6 +104,14 @@ type turnContext struct {
 	// Carried because the turn loop and resolveCheck computed it separately and identically,
 	// off two separate reads of the cast.
 	Rail []store.Character
+	// Plan is what this scene is FOR, the zero value when it has none — which is every
+	// campaign written before plans existed, and every close where the model was unreachable.
+	//
+	// Carried rather than read in direct() because the beat needs it twice over: the Director
+	// is offered its open steps, and finishBeat then stamps whichever one the answer named onto
+	// the turn and closes it. Two reads would be two chances for a step to be advanced against
+	// a plan that had been revised in between.
+	Plan store.ScenePlan
 	// Turns is this scene's recent transcript as rows, the same read the history and the
 	// present list are built from.
 	//
@@ -191,6 +199,10 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 	// storage hiccup costs the Narrator its sense of place for one turn and must not cost the
 	// turn. A scene set nowhere renders as nothing at all, which is how every campaign before
 	// migration 012 reads and how one that never names a place goes on reading.
+	// Best-effort, like the place below it: a scene whose plan cannot be read is a scene with
+	// no plan, which is a state the whole feature is built to degrade into.
+	plan, _, _ := s.st.Plan(ctx, scene.ID)
+
 	place, _, _ := s.st.ScenePlace(ctx, campaignID, scene.ID)
 	placeBlock := ""
 	if place.ID != "" {
@@ -201,6 +213,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 	return turnContext{
 		In: agents.NarratorInput{
 			NarrativeLang: c.NarrativeLang,
+			Register:      c.Register,
 			Canon:         block.Text,
 			Brief:         c.Brief,
 			StorySoFar:    strings.Join(story, "\n"),
@@ -217,7 +230,7 @@ func (s *SessionService) buildInput(ctx context.Context, campaignID, input strin
 			PlayerInput:   input,
 		},
 		Scene: scene, Campaign: c, PC: pc, Present: present, Absent: absent,
-		Place: place, Turns: history, Cast: cast, Rail: rail,
+		Place: place, Plan: plan, Turns: history, Cast: cast, Rail: rail,
 	}, nil
 }
 
@@ -248,6 +261,7 @@ func (s *SessionService) pressures(
 			Blocked:     state.GoalStatus == store.GoalBlocked,
 			NextStep:    state.NextStep,
 			Disposition: state.Disposition,
+			Closeness:   state.Closeness,
 		}
 		// A character whose short-term goal is done, abandoned or never written still wants
 		// what they have always wanted. Falling back to it keeps them a person with an aim
@@ -453,6 +467,7 @@ func (s *SessionService) npcInput(
 		NextStep:          state.NextStep,
 		Disposition:       state.Disposition,
 		DispositionReason: state.DispositionReason,
+		Closeness:         state.Closeness,
 		Tags:              tags,
 		Factions:          mf,
 		Episodes:          me,
@@ -465,6 +480,7 @@ func (s *SessionService) npcInput(
 
 	return agents.NPCInput{
 		NarrativeLang: c.NarrativeLang,
+		Register:      c.Register,
 		Canon:         narratorIn.Canon,
 		Digest:        digest.Text,
 		Name:          npc.Name,

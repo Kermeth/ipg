@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CastEntry, PlaceEntry, ThreatBadge } from '../../bindings/ipg/internal/app/models';
+  import type { CastEntry, PlaceEntry, PlanView, ThreatBadge } from '../../bindings/ipg/internal/app/models';
   import type { Scene, Place } from '../../bindings/ipg/internal/store/models';
   import { Scope, type Tag } from '../../bindings/ipg/internal/rules/models';
   import { t } from './i18n/index.svelte';
@@ -20,6 +20,7 @@
     paces = [],
     onPace = undefined,
     coming = [],
+    plan = undefined,
   }: {
     cast: CastEntry[];
     scene: Scene | undefined;
@@ -34,6 +35,10 @@
     // Correcting who the engine thinks is in the room. Undefined leaves the control out
     // entirely rather than drawing a dead one.
     onPresence?: ((entityId: string, here: boolean) => void) | undefined;
+    // What this scene is for. Its STEPS are deliberately not here and never will be — see
+    // PlanView in Go: a rail listing what the world means to do next is a spoiler with none of
+    // the details filed off.
+    plan?: PlanView | undefined;
     // The pace vocabulary, from Go. Never hardcoded here: a second copy of the list is one
     // that disagrees with agents.ValidPaces the first time either moves, and the wrong one
     // would be the one with a click on it.
@@ -178,6 +183,20 @@
     <p class="meta scene">
       {t('rail.sceneMeta', { title: scene?.title || t('rail.untitled'), n: turnCounter })}
     </p>
+
+    <!-- What the scene is for, in the planner's own sentence. Not what the world is about to
+         do: that is the part the player finds out by it happening. The count says the scene is
+         moving without saying what moved, which is the line a threat's clock already walks
+         two blocks up. -->
+    {#if plan?.intent}
+      <p class="intent">{plan.intent}</p>
+      {#if plan.endsWhen}
+        <p class="meta ends">{t('rail.endsWhen', { what: plan.endsWhen })}</p>
+      {/if}
+      {#if plan.total > 0}
+        <p class="meta ends">{t('rail.planProgress', { spent: plan.spent, total: plan.total })}</p>
+      {/if}
+    {/if}
 
     <!-- How hard the world may press here. Go picks it at every scene open from the rhythm of
          the ones behind it; this is the override, and it takes effect on the next beat rather
@@ -460,6 +479,13 @@
     flex: 1;
     min-width: 0;
     font-size: 0.78rem;
+  }
+
+  .intent {
+    margin: 0.35rem 0 0;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--fg-muted);
   }
 
   .meta.scene {

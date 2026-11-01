@@ -23,6 +23,10 @@ type Pressure struct {
 	NextStep string
 	// Disposition is their feeling toward the player, -3..3.
 	Disposition int
+	// Closeness is how far past strangers they and the player are, 0..3. A separate clause
+	// from the feeling because they are separate things: "distrusts Kess; is close to Kess" is
+	// a person worth writing a scene about, and folding the two into one word would lose it.
+	Closeness int
 }
 
 // Pressures renders the block, one line per character, in the order given.
@@ -69,10 +73,32 @@ func pressureLine(p Pressure, playerName string) string {
 	if feeling := dispositionToward(p.Disposition, playerName); feeling != "" {
 		clauses = append(clauses, feeling)
 	}
+	if near := closenessToward(p.Closeness, playerName); near != "" {
+		clauses = append(clauses, near)
+	}
 	if len(clauses) == 0 {
 		return ""
 	}
 	return fmt.Sprintf("%s — %s.", name, strings.Join(clauses, "; "))
+}
+
+// closenessToward renders how close somebody has become from outside them.
+//
+// Shares its bands with closenessWord through closenessBand, dispositionToward's arrangement
+// and its reason. Strangers render as nothing at all, exactly as a neutral feeling does:
+// almost everybody in a campaign is a stranger, and a clause saying so on every line of every
+// pressure block is prompt spent announcing the default.
+func closenessToward(v int, playerName string) string {
+	switch closenessBand(v) {
+	case bandFamiliar:
+		return "is no longer a stranger to " + playerName
+	case bandClose:
+		return "is close to " + playerName
+	case bandIntimate:
+		return "is intimate with " + playerName
+	default:
+		return ""
+	}
 }
 
 // dispositionToward renders a feeling from outside the character who holds it.

@@ -21,12 +21,23 @@ type SkillCheckInput struct {
 	// referee the block as prose would put 600 tokens of world on the shortest prompt in the
 	// app to restate a rule the engine is already enforcing.
 	//
-	// ActorName and ActorTags describe the player character: the default actor, and the one
-	// the prompt shows under the handle `actor`.
+	// ActorName and ActorTags describe WHOEVER IS ATTEMPTING THIS, and the prompt shows them
+	// under the handle `actor`.
+	//
+	// The player, on the overwhelming majority of turns. Not always: an NPC can be asked to do
+	// something, and — once a plan step says so — an NPC can act unprompted. The field is named
+	// for the ROLE rather than for the player because `actor` has to mean one thing.
+	//
+	// It has to, because `rules.OwnerActor` is also the string "actor": a consequence written
+	// `{"owner":"actor"}` resolves to `Request.Actor.ID`, whoever that turns out to be. While
+	// the prompt showed the PLAYER under this handle and an NPC could be the one acting, those
+	// two readings pointed at different people — so a referee doing what the prompt taught it
+	// and writing `owner: actor` to mean the player put the cost on the healer instead. Silently,
+	// with the character sheet as the only evidence.
 	ActorName string
 	ActorTags []rules.Tag
-	// ActorID is the player's store id, carried so an answer of `actor` can be resolved back
-	// to a real entity now that the player is a possible TARGET.
+	// ActorID is the attempter's store id, carried so an answer of `actor` can be resolved
+	// back to a real entity now that anybody present is a possible TARGET.
 	//
 	// Never rendered into the prompt — the "who is told what" rule that the referee sees no
 	// store ids is unchanged. It rides here for exactly the reason SceneEntity.ID does: the
@@ -35,7 +46,18 @@ type SkillCheckInput struct {
 	ActorID string
 	// Scene lists other entities present and the tags on them, so the agent can pick a
 	// target that already exists rather than inventing a new one every turn.
+	//
+	// It includes THE PLAYER when the player is not the one attempting — they are an ordinary
+	// entity from the referee's point of view once somebody else is holding the dice, and
+	// leaving them out would mean an NPC acting on the player had nobody to act on.
 	Scene []SceneEntity
+	// Pinned says Go decided who is attempting this, so the agent may not.
+	//
+	// It narrows the grammar's `actor` arm to the one handle, which is AllowedMoves' discipline:
+	// an actor the plan did not name is unemittable rather than merely discouraged. Set when a
+	// scene-plan step names somebody — the referee still decides the kind, the tags and all
+	// three bands, and only that one question is taken away from it.
+	Pinned bool
 	// Vocabulary is the slugs already in use plus the built-in catalog. Reusing an existing
 	// slug is the first defence against a model coining "hurt" beside "wounded".
 	Vocabulary []string
@@ -234,6 +256,10 @@ Something is being attempted. Decide four things.
 1. What kind of attempt it is. Pick the closest from the list; "other" is a real answer and
    a wrong box is worse than none, because the world's rules are attached to these. Use "mend"
    for tending, healing, repairing or calming — anything meant to take a condition off someone.
+   Use "seduce" for an advance on someone: reaching for them, closing the distance, a kiss,
+   undressing them, anything asking to be wanted back. It stays "seduce" even when somebody is
+   pulled, drawn or led somewhere in the middle of it — "move" is for crossing ground, not for
+   what is being asked of the person.
 
 2. WHO is attempting it, in "actor". Usually the acting character, and "actor" is the answer
    then. But when the player asks somebody else to do the thing — a healer to close a wound, a
@@ -308,12 +334,16 @@ func (s *SkillCheck) Plan(ctx context.Context, in SkillCheckInput) (CheckPlan, e
 	// unemittable rather than merely unlikely. With neither, the grammar is the package var,
 	// unchanged from every milestone before items existed.
 	grammar := SkillCheckGrammar
-	if len(in.Items) > 0 || len(in.Removable) > 0 {
+	// Pinned counts here too. Without it, an NPC-initiated check on a player carrying nothing
+	// would fall through to the frozen default grammar and the actor arm would be wide open
+	// again — the narrowing would work only for players who happened to own an item, which is
+	// the kind of gap that looks like a model being unreliable.
+	if len(in.Items) > 0 || len(in.Removable) > 0 || in.Pinned {
 		handles := make([]string, 0, len(in.Items))
 		for i := range in.Items {
 			handles = append(handles, handleForItem(i))
 		}
-		grammar = buildSkillCheckGrammar(handles, in.Removable)
+		grammar = buildSkillCheckGrammar(handles, in.Removable, in.Pinned)
 	}
 
 	var lastErr error
@@ -573,7 +603,7 @@ func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
 		// as one idea rather than two. They are the default actor and now also a possible
 		// TARGET, which is new: until somebody else could act, the player could only ever be
 		// the one acting.
-		section("The player character", fmt.Sprintf("%s (id: %s) — %s",
+		section(attemptHeading(in.Pinned), fmt.Sprintf("%s (id: %s) — %s",
 			in.ActorName, PlayerHandle, renderTags(in.ActorTags))),
 		section("Others present", strings.Join(scene, "\n")),
 		section("Where this is happening", placeConditionBlock(in.PlaceConditions)),
@@ -601,21 +631,35 @@ func (s *SkillCheck) systemPrompt(in SkillCheckInput) string {
 // character would be a second thing to get right.
 const PlayerHandle = "actor"
 
+// attemptHeading names the section the attempter is rendered under.
+//
+// "The player character" is kept verbatim for the unpinned case, which is every turn the player
+// takes, so the prompt every existing measurement was taken against is unchanged. When Go has
+// pinned somebody else the heading has to say what the section now is, because "the player
+// character" in front of a guard's name is worse than no heading at all.
+func attemptHeading(pinned bool) string {
+	if pinned {
+		return "Who is attempting this"
+	}
+	return "The player character"
+}
+
 // resolveTarget turns whatever the model answered into a real entity id, or "" for none.
 //
 // Accepts the handle it was offered, and falls back to the name or the real id, because a
 // model that ignores the handle reaches for the name — and refusing that would drop a
-// target the referee had correctly identified. `actor`, and the player's own name, resolve to
-// the player: they are a possible target now that somebody else can be doing the acting.
-func resolveTarget(answer string, scene []SceneEntity, playerID, playerName string) string {
+// target the referee had correctly identified. `actor`, and the attempter's own name, resolve
+// to the ATTEMPTER — which is the player on nearly every turn and is not always, and the one
+// meaning of that word is what stops a consequence landing on the wrong sheet.
+func resolveTarget(answer string, scene []SceneEntity, attempterID, attempterName string) string {
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
 		return ""
 	}
 	if strings.EqualFold(answer, PlayerHandle) ||
-		(playerName != "" && strings.EqualFold(answer, playerName)) ||
-		(playerID != "" && strings.EqualFold(answer, playerID)) {
-		return playerID
+		(attempterName != "" && strings.EqualFold(answer, attempterName)) ||
+		(attempterID != "" && strings.EqualFold(answer, attempterID)) {
+		return attempterID
 	}
 	for i, e := range scene {
 		if strings.EqualFold(answer, handleFor(i)) ||

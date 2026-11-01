@@ -178,6 +178,80 @@ The root `CLAUDE.md` holds the invariants that bind every package: rolls derive 
   attempted on somebody with something wrong with them, that was every heal rather than an edge
   case. `rules.Resolve` keys the sign on `req.Kind`, because the kind is exactly the question of
   whether this is being done TO somebody or FOR them, and the referee already answers it.
+- **`seduce` is a tenth action kind, and the argument that it is the right shape is that
+  `resolve.go` did not change.** An advance used to land in `KindOther`, which fires no rider
+  (`kind.go`) and moves no disposition (`feeling.go`) — so the one kind of scene the player was
+  actually playing was the one the engine could not see. It is NOT gated on the campaign
+  register: flirtation happens in every register, and an authored rider gating on `seduce` must
+  not go silently inert because somebody set the campaign back to standard, which is the
+  invisible no-op this vocabulary was closed to prevent in the first place.
+  **It does NOT take the `mend` inversion exception, and that is what made it free.** `Resolve`
+  sets `sign = 1` only for `mend`, because a patient is not an obstacle; somebody being seduced
+  IS what the roll is against, so inversion is correct and every polarity falls out of it —
+  `chaste` is **+1** (good for its owner, inverting to a penalty on the advance) and
+  `touch-starved` is **−1** (inverting to a help). What makes somebody hard to reach and how
+  they can be reached are ONE list with two signs, which is the adversary catalog's finding
+  arriving in a scene with no monster in it. `TestSeduceInvertsTheTargetsTags` pins it.
+  It also gained a gloss in the referee's prompt, and that was measured rather than guessed:
+  bare, *"I take Sera by the hand and draw her down onto the bench beside me"* came back
+  **`move` 5 of 6** — the model read the relocation and not what was being asked of her. The
+  gloss says outright that `move` is for crossing ground; **6/6 `seduce`** after, with the
+  negotiation and the blow controls **6/6** unmoved. `mend` carries a gloss two lines above it
+  for the identical reason, which is the precedent.
+- **The `intimate` flag is the fourth one-catalog-two-vocabularies split, and it spans TWO
+  catalogs where `adversary` spans one.** Conditions (`flustered`, `aroused`, `smitten`,
+  `undressed`, `at-ease`) and traits (`alluring`, `shameless`, `tender`, `chaste`,
+  `touch-starved`, `jealous`) both carry it, because both halves are needed and neither implies
+  the other: a condition is what a roll may WRITE onto somebody and a trait is what the reader
+  may find already true of them. `CatalogSlugsFor(register)` and `PersonTraitSlugs(register)`
+  are the narrowed views, offered to a MODEL; `CatalogSlugs()` and `TraitSlugs()` are the wide
+  ones, and they stay wide.
+  **`CatalogSlugs()` must keep meaning every condition**, which is not a stylistic preference:
+  `trait_test.go`, `item_test.go` and `place_test.go` walk it to assert that no condition is
+  permanent, that none sets `suppresses`, and that the trait and place catalogs stay disjoint
+  from it. Aliasing it to the standard slice — which is how the intimate flag first landed —
+  left every one of those load guards blind to exactly the five slugs the newest flag holds
+  back, which is the "fixture too thin" failure this repo has now made four times. A person
+  choosing by hand gets the wide list too, for the reason `TraitVocabulary` offers every trait.
+  There is no third answer, so every caller has to pick one and a default would be one of the
+  two chosen by accident.
+  **It decides what a MODEL is offered, never what is legal** — `Normalize`, `NormalizeOp` and
+  `NormalizeTrait` never read it, so a player in a standard campaign types `smitten` and it
+  resolves through the catalog with the catalog's polarity. One test in `intimate_test.go`
+  asserts both halves in one place. It panics at load anywhere but `tags/`
+  and `traits/`, `suppresses`' and `hinders`/`helps`' rule, and for their reason.
+  A PLACE is deliberately not one of the two: a room being private is not adult content, it is
+  `hinders`/`helps`, which already existed. `secluded` and `overlooked` are an ordinary
+  unflagged pair, and `crowded`, `packed`, `deafening`, `hushed` and `familiar-ground` simply
+  gained an opinion about `seduce` — nineteen entries to twenty-one and no new mechanism.
+- **Closeness is a COLUMN and not a tag, because tags invert.** A `lover` tag at +1 on an NPC
+  would make every roll aimed at them harder, which is exactly backwards: a relationship is not
+  an obstacle. That is the same reasoning that already keeps disposition off the `tags` table,
+  and it is the whole argument for `npc_state.closeness` (migration 028) existing at all.
+  It is a SECOND axis rather than more range on the first, because the two can disagree and the
+  disagreement is the point — somebody can distrust the player and still be close to them, and a
+  system where a warm stranger and a hostile intimate behave identically is what this ends.
+  Three things make it cheap. It reaches the dice as a synthesized rider (`BondRiders`, id
+  `bond:closeness`), so `Predicate.ActionKind` does the kind-scoping and **`Resolve` needed no
+  new branch and `Request` no new field** — `PlaceRiders`' shape exactly. `Always` must be false
+  on it, the trap `loremaster.go` names, and a test walks it. And it is worth **at most one
+  rung**, dead below closeness 2: `Band3`'s discipline for disposition, since a few good scenes
+  becoming a permanent +3 on every roll would be an answer rather than a modifier.
+  `SourceCloseness` is a **seventh** `Modifier.Source`, and `item.go`'s objection that "every
+  source is somewhere a ±1 can hide" is answered the way `SourceRoom` answered it: without one
+  this renders on the roll box as "world rule", claiming an author wrote it, and it is
+  kind-scoped, which is precisely the case `SourceRoom` was added for.
+  **`ClosenessShift` is reported by `Resolve`, as `Result.ClosenessShift`**, under the very same
+  `req.Target != nil && targetID != req.Actor.ID` guard as `DispositionShift` — one condition
+  covering both, because they answer the same question about the same person off the same band
+  and two copies of that rule are two things that can drift. That closeness lands in a store
+  column the engine has no field for is not a reason for the caller to decide when it moves.
+  **It is a ratchet.** Only `(seduce, Full)` moves it, and a miss returns zero
+  rather than −1 — a fumbled advance is embarrassing rather than a step backwards, and
+  `flustered` is the slug that carries the embarrassment. `persuade` reads the rider and does
+  not move it: talking somebody round is not getting closer to them. Nothing unattended brings
+  it down; the sheet is the only thing that can, deliberately, so no background pass can undo a
+  relationship the player built.
 - **A target's tags invert.** They are read from the actor's point of view, so `wounded(-1)`
   on a bandit gives the attacker **+1** and `armoured(+1)` gives **-1**. This is the single
   least obvious rule in the engine; see `TestTargetTagsInvert`.
@@ -239,3 +313,24 @@ The root `CLAUDE.md` holds the invariants that bind every package: rolls derive 
   to someone an hour ago, and a permanent one could never be healed. The split went on to four:
   `places/` and `items/` are the other two, each disjoint from these and from each other, and
   `normalizeOps` picks between all four by the op's OWNER.
+
+## Preview and Resolve are one code path
+
+`PreviewRoll` answers "what will this roll use" without rolling, so a check can stop and show
+the player what they are up against. The one thing that must never happen is for that answer to
+differ from what the roll then uses — the player would be reading a promise the dice do not
+keep, silently, at the exact moment they are being asked to trust the arithmetic.
+
+So it is not a second implementation. `assemble` is the dice-independent half of a resolution —
+the actor's tags at face value, the target's inverted (except on a `mend`), standing,
+disposition, the room's conditions and the riders they let fire — and **both `PreviewRoll` and
+`Resolve` call it**. `Resolve` is `assemble` plus `Roll(NewRNG(seed, turn), net)` plus the
+consequence branch for whichever band came up. `preview_test.go` asserts the two agree on
+modifiers, order, net, ignored slugs and fired rules across every source of a modifier there is,
+and it fails a fixture that produces none — agreement between two empty lists is agreement about
+nothing.
+
+The type is `Preview` and the function is `PreviewRoll` only because Go will not let a type and
+a constructor share a name; the type is what callers name. It takes no `(seed, turn)` and
+consumes nothing, so it can be rebuilt on every read of the play screen and on a restart without
+anything shifting.

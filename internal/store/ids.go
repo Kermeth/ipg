@@ -26,6 +26,19 @@ const (
 	prefixItem      = "itm"
 	prefixObjective = "obj"
 	prefixThreat    = "thr"
+	// The campaign's spine and the stages it moves through. A separate prefix from a plan's
+	// step, because the two are different lifetimes — a stage is authored canon and a step is
+	// spent within a scene — and a log line that cannot tell them apart is a log line.
+	prefixArc      = "arc"
+	prefixArcStage = "stg"
+	// A scene's plan, its steps and the log of what happened to it.
+	prefixPlan    = "pln"
+	prefixStep    = "stp"
+	prefixPlanLog = "plg"
+	// A check that has been asked for and not yet rolled. One row at a time per campaign, so
+	// the id is never seen by anybody — but it is prefixed anyway, because a bare hex string in
+	// a log is the one thing this list exists to prevent.
+	prefixPending = "pnd"
 )
 
 // newID returns a random, prefixed identifier such as "cmp_9f2c1a7b40de".

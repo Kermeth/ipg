@@ -188,5 +188,35 @@
     "polarity": 1,
     "scope": "campaign",
     "label": "trusted"
+  },
+  "flustered": {
+    "polarity": -1,
+    "scope": "scene",
+    "label": "flustered",
+    "intimate": true
+  },
+  "aroused": {
+    "polarity": -1,
+    "scope": "scene",
+    "label": "aroused",
+    "intimate": true
+  },
+  "undressed": {
+    "polarity": -1,
+    "scope": "scene",
+    "label": "undressed",
+    "intimate": true
+  },
+  "at-ease": {
+    "polarity": 1,
+    "scope": "scene",
+    "label": "at ease",
+    "intimate": true
+  },
+  "smitten": {
+    "polarity": -1,
+    "scope": "campaign",
+    "label": "smitten",
+    "intimate": true
   }
 }
