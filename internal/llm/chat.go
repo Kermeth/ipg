@@ -1,0 +1,228 @@
+package llm
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"ipg/internal/apperr"
+)
+
+// Message roles.
+const (
+	RoleSystem    = "system"
+	RoleUser      = "user"
+	RoleAssistant = "assistant"
+)
+
+// Message is one entry in a chat request. Name is optional; servers that support it use it
+// to tell group-chat speakers apart.
+type Message struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+	Name    string `json:"name,omitempty"`
+}
+
+// Samplers are pointers so that zero is sendable: temperature 0 is a real setting, and
+// omitting a field must mean "server default", not "zero".
+type Samplers struct {
+	Temperature       *float64 `json:"temperature,omitempty"`
+	TopP              *float64 `json:"top_p,omitempty"`
+	TopK              *int     `json:"top_k,omitempty"`
+	MinP              *float64 `json:"min_p,omitempty"`
+	FrequencyPenalty  *float64 `json:"frequency_penalty,omitempty"`
+	PresencePenalty   *float64 `json:"presence_penalty,omitempty"`
+	RepetitionPenalty *float64 `json:"repetition_penalty,omitempty"`
+	Seed              *int64   `json:"seed,omitempty"`
+}
+
+// ChatRequest targets /v1/chat/completions. The server applies the model's own chat template,
+// which matters for small instruct models: raw completion bypasses the template and was
+// measured returning an empty string for a plain instruction on KoboldCpp 1.119.
+type ChatRequest struct {
+	Messages  []Message
+	MaxTokens int
+	Samplers  Samplers
+	Stop      []string
+	// Grammar is GBNF, honoured by KoboldCpp and llama.cpp servers and ignored elsewhere.
+	// A grammar the server cannot parse is dropped SILENTLY, so output is parsed as untrusted
+	// text regardless.
+	Grammar string
+	// JSONSchema, when set, is sent as response_format json_schema for servers that support
+	// structured output. Same caveat as Grammar.
+	JSONSchema map[string]any
+	// Extra fields merged into the body last, for samplers a preset names that this struct
+	// does not: a preset is the user's to write.
+	Extra map[string]any
+}
+
+// body assembles the JSON payload for one call.
+func (c *Client) body(req ChatRequest, stream bool) ([]byte, error) {
+	m := map[string]any{}
+	for k, v := range req.Extra {
+		m[k] = v
+	}
+	// Samplers marshal through their tags so omitempty decides what is sent.
+	raw, err := json.Marshal(req.Samplers)
+	if err != nil {
+		return nil, err
+	}
+	var samplers map[string]any
+	if err := json.Unmarshal(raw, &samplers); err != nil {
+		return nil, err
+	}
+	for k, v := range samplers {
+		m[k] = v
+	}
+	m["messages"] = req.Messages
+	m["stream"] = stream
+	if c.cfg.ChatModel != "" {
+		m["model"] = c.cfg.ChatModel
+	}
+	if req.MaxTokens > 0 {
+		m["max_tokens"] = req.MaxTokens
+	}
+	if len(req.Stop) > 0 {
+		m["stop"] = req.Stop
+	}
+	if req.Grammar != "" {
+		m["grammar"] = req.Grammar
+	}
+	if req.JSONSchema != nil {
+		m["response_format"] = map[string]any{
+			"type":        "json_schema",
+			"json_schema": map[string]any{"name": "answer", "schema": req.JSONSchema, "strict": true},
+		}
+	}
+	return json.Marshal(m)
+}
+
+// Result is a finished generation.
+type Result struct {
+	Text string
+	// FinishReason is "stop", "length" and so on, as the server reported it. "length" means
+	// the answer was cut off by MaxTokens.
+	FinishReason string
+}
+
+// Chat runs a blocking chat completion.
+func (c *Client) Chat(ctx context.Context, req ChatRequest) (Result, error) {
+	body, err := c.body(req, false)
+	if err != nil {
+		return Result{}, apperr.Wrap(apperr.CodeInternal, err)
+	}
+	httpReq, err := c.newRequest(ctx, http.MethodPost, c.v1+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return Result{}, err
+	}
+	var out struct {
+		Choices []struct {
+			Message      Message `json:"message"`
+			Text         string  `json:"text"`
+			FinishReason string  `json:"finish_reason"`
+		} `json:"choices"`
+	}
+	if err := c.do(httpReq, &out); err != nil {
+		return Result{}, err
+	}
+	if len(out.Choices) == 0 {
+		return Result{}, apperr.New(apperr.CodeLLMBadResponse, "no choices in response")
+	}
+	ch := out.Choices[0]
+	text := ch.Message.Content
+	if text == "" {
+		text = ch.Text
+	}
+	return Result{Text: text, FinishReason: ch.FinishReason}, nil
+}
+
+// ChatStream runs a chat completion, calling onChunk with each content delta as it arrives.
+// Returning an error from onChunk stops consumption and closes the connection, which is how a
+// caller cuts a generation at a marker; that error is returned as is.
+//
+// A delta is a chunk, not a token: KoboldCpp sends several tokens per frame. Reasoning
+// deltas (reasoning_content, from thinking models) are not content and are not passed on.
+func (c *Client) ChatStream(ctx context.Context, req ChatRequest, onChunk func(string) error) (Result, error) {
+	body, err := c.body(req, true)
+	if err != nil {
+		return Result{}, apperr.Wrap(apperr.CodeInternal, err)
+	}
+	httpReq, err := c.newRequest(ctx, http.MethodPost, c.v1+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return Result{}, err
+	}
+	httpReq.Header.Set("Accept", "text/event-stream")
+
+	resp, err := c.send(httpReq)
+	if err != nil {
+		return Result{}, err
+	}
+	defer resp.Body.Close()
+
+	var text strings.Builder
+	var finish string
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if !strings.HasPrefix(line, "data:") {
+			continue // event:, id:, comments and keep-alives
+		}
+		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if payload == "" {
+			continue
+		}
+		if payload == "[DONE]" {
+			break
+		}
+		var ev struct {
+			Choices []struct {
+				Delta struct {
+					Content string `json:"content"`
+				} `json:"delta"`
+				Text         string  `json:"text"`
+				FinishReason *string `json:"finish_reason"`
+			} `json:"choices"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(payload), &ev); err != nil {
+			continue // tolerate shapes we do not know
+		}
+		if ev.Error != nil {
+			return Result{Text: text.String()}, apperr.New(apperr.CodeLLMBadStatus, "stream error: %s", ev.Error.Message)
+		}
+		if len(ev.Choices) == 0 {
+			continue
+		}
+		ch := ev.Choices[0]
+		if ch.FinishReason != nil && *ch.FinishReason != "" {
+			finish = *ch.FinishReason
+		}
+		chunk := ch.Delta.Content
+		if chunk == "" {
+			chunk = ch.Text
+		}
+		if chunk == "" {
+			continue
+		}
+		text.WriteString(chunk)
+		if err := onChunk(chunk); err != nil {
+			return Result{Text: text.String(), FinishReason: finish}, err
+		}
+	}
+	if err := sc.Err(); err != nil {
+		if ctx.Err() != nil {
+			return Result{Text: text.String()}, apperr.New(apperr.CodeLLMAborted, "stream cancelled")
+		}
+		return Result{Text: text.String()}, apperr.Wrap(apperr.CodeLLMBadResponse, err)
+	}
+	if ctx.Err() != nil {
+		return Result{Text: text.String()}, apperr.New(apperr.CodeLLMAborted, "stream cancelled")
+	}
+	return Result{Text: text.String(), FinishReason: finish}, nil
+}

@@ -4,16 +4,27 @@
   import { LOCALES, t, tError, locale, setLocale, isLocale } from './i18n/index.svelte';
   import Palettes from './Palettes.svelte';
 
-  let endpoint = $state('');
+  let baseUrl = $state('');
+  // Write-only: the saved key never comes back from Go, only whether one exists.
+  let apiKey = $state('');
+  let hasApiKey = $state(false);
+  let chatModel = $state('');
+  let embedModel = $state('');
+
   let status = $state<ConnectionStatus | null>(null);
   let checking = $state(false);
+
+  const models = $derived(status?.server.models ?? []);
 
   // Load persisted settings, then probe once so the screen opens with a real state
   // rather than an optimistic one.
   $effect(() => {
     void (async () => {
       const s = await SettingsService.GetSettings();
-      endpoint = s.endpoint;
+      baseUrl = s.baseUrl;
+      hasApiKey = s.hasApiKey;
+      chatModel = s.chatModel;
+      embedModel = s.embedModel;
       setLocale(s.uiLang);
       await check();
     })();
@@ -28,10 +39,20 @@
     }
   }
 
-  async function save() {
+  async function save(clearApiKey = false) {
     checking = true;
     try {
-      status = await SettingsService.SetEndpoint(endpoint);
+      status = await SettingsService.SaveConnection({
+        baseUrl,
+        apiKey,
+        clearApiKey,
+        chatModel,
+        embedModel,
+      });
+      const s = await SettingsService.GetSettings();
+      baseUrl = s.baseUrl;
+      hasApiKey = s.hasApiKey;
+      apiKey = '';
     } finally {
       checking = false;
     }
@@ -60,20 +81,69 @@
 
   <Palettes />
 
-  <label class="field">
-    <span class="label">{t('settings.endpoint')}</span>
-    <div class="row">
+  <form class="connection" onsubmit={(e) => { e.preventDefault(); void save(); }}>
+    <h3>{t('settings.connection')}</h3>
+
+    <label class="field">
+      <span class="label">{t('settings.baseUrl')}</span>
       <input
         type="url"
-        bind:value={endpoint}
+        bind:value={baseUrl}
         placeholder="http://localhost:5001"
         spellcheck="false"
         autocomplete="off"
       />
-      <button onclick={save} disabled={checking}>{t('settings.save')}</button>
+      <span class="hint">{t('settings.baseUrl.hint')}</span>
+    </label>
+
+    <label class="field">
+      <span class="label">{t('settings.apiKey')}</span>
+      <div class="row">
+        <input
+          type="password"
+          bind:value={apiKey}
+          placeholder={hasApiKey ? t('settings.apiKey.saved') : ''}
+          spellcheck="false"
+          autocomplete="off"
+        />
+        {#if hasApiKey}
+          <button type="button" class="ghost" onclick={() => save(true)} disabled={checking}>
+            {t('settings.apiKey.clear')}
+          </button>
+        {/if}
+      </div>
+      <span class="hint">{t('settings.apiKey.hint')}</span>
+    </label>
+
+    <div class="pair">
+      <label class="field">
+        <span class="label">{t('settings.chatModel')}</span>
+        <input
+          bind:value={chatModel}
+          list="ipg-models"
+          placeholder={t('settings.model.default')}
+          spellcheck="false"
+          autocomplete="off"
+        />
+      </label>
+      <label class="field">
+        <span class="label">{t('settings.embedModel')}</span>
+        <input
+          bind:value={embedModel}
+          list="ipg-models"
+          placeholder={t('settings.model.default')}
+          spellcheck="false"
+          autocomplete="off"
+        />
+      </label>
     </div>
-    <span class="hint">{t('settings.endpoint.hint')}</span>
-  </label>
+    <datalist id="ipg-models">
+      {#each models as m (m)}<option value={m}></option>{/each}
+    </datalist>
+    <span class="hint">{t('settings.model.hint')}</span>
+
+    <button type="submit" disabled={checking}>{t('settings.save')}</button>
+  </form>
 
   <div class="status" class:ok={status?.connected} class:bad={status && !status.connected}>
     {#if checking}
@@ -84,18 +154,23 @@
       <div class="status-body">
         <strong>{t('status.connected')}</strong>
         <dl>
-          <dt>{t('status.model')}</dt>
-          <dd>{status.model}</dd>
-          <dt>{t('status.context')}</dt>
-          <dd>{t('status.tokens', { n: status.maxContext })}</dd>
-          {#if status.version}
-            <dt>{t('status.version')}</dt>
-            <dd>{status.version}</dd>
+          <dt>{t('status.models')}</dt>
+          <dd>{models.join(', ')}</dd>
+          {#if status.server.maxContext}
+            <dt>{t('status.context')}</dt>
+            <dd>{t('status.tokens', { n: status.server.maxContext })}</dd>
           {/if}
+          {#if status.server.version}
+            <dt>{t('status.version')}</dt>
+            <dd>KoboldCpp {status.server.version}</dd>
+          {/if}
+          <dt>{t('status.embeddings')}</dt>
+          <dd class:muted={!status.server.embeddings}>
+            {status.server.embeddings
+              ? t('status.embeddings.on', { model: status.server.embedModel, dims: status.server.embedDims })
+              : t('status.embeddings.off')}
+          </dd>
         </dl>
-        <p class="embeddings">
-          {status.embeddings ? t('status.embeddings.on') : t('status.embeddings.off')}
-        </p>
       </div>
     {:else if status}
       <span class="dot bad"></span>
@@ -120,6 +195,32 @@
     margin: 0;
     font-size: 1.25rem;
     font-weight: 600;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  .connection {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+
+  button[type='submit'] {
+    align-self: start;
+  }
+
+  dd.muted {
+    color: var(--fg-faint);
   }
 
   .row {
@@ -215,5 +316,4 @@
   dd { margin: 0; font-variant-numeric: tabular-nums; }
 
   p { margin: 0; font-size: 0.9rem; line-height: 1.5; }
-  .embeddings { color: var(--fg-faint); font-size: 0.82rem; }
 </style>

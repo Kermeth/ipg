@@ -9,17 +9,23 @@ import "fmt"
 
 // Codes. Every value here needs a matching key in frontend/src/lib/i18n/*.json.
 const (
-	CodeKoboldUnreachable = "ERR_KOBOLD_UNREACHABLE"
-	CodeKoboldBadStatus   = "ERR_KOBOLD_BAD_STATUS"
-	CodeKoboldBadResponse = "ERR_KOBOLD_BAD_RESPONSE"
-	CodeKoboldAborted     = "ERR_KOBOLD_ABORTED"
-	CodeInvalidEndpoint   = "ERR_INVALID_ENDPOINT"
-	CodeStorage           = "ERR_STORAGE"
-	CodeNotFound          = "ERR_NOT_FOUND"
-	CodeInvalidInput      = "ERR_INVALID_INPUT"
-	CodeBusy              = "ERR_BUSY"
-	CodeNoModel           = "ERR_NO_MODEL"
-	CodeInternal          = "ERR_INTERNAL"
+	CodeLLMUnreachable = "ERR_LLM_UNREACHABLE"
+	CodeLLMBadStatus   = "ERR_LLM_BAD_STATUS"
+	CodeLLMBadResponse = "ERR_LLM_BAD_RESPONSE"
+	CodeLLMAborted     = "ERR_LLM_ABORTED"
+	// CodeLLMAuth means the endpoint refused the API key (401/403). Split from BAD_STATUS
+	// because its remedy is a different field on the same screen.
+	CodeLLMAuth = "ERR_LLM_AUTH"
+	// CodeNoEmbeddings means the endpoint answered but serves no embeddings model. KoboldCpp
+	// reports this as a 200 with an empty vector, so it is detected from the payload.
+	CodeNoEmbeddings    = "ERR_NO_EMBEDDINGS"
+	CodeInvalidEndpoint = "ERR_INVALID_ENDPOINT"
+	CodeStorage         = "ERR_STORAGE"
+	CodeNotFound        = "ERR_NOT_FOUND"
+	CodeInvalidInput    = "ERR_INVALID_INPUT"
+	CodeBusy            = "ERR_BUSY"
+	CodeNoModel         = "ERR_NO_MODEL"
+	CodeInternal        = "ERR_INTERNAL"
 	// CodeImageUnreadable covers anything a portrait cannot be made from: not an image,
 	// a format with no decoder, or a file too large to decode safely.
 	CodeImageUnreadable = "ERR_IMAGE_UNREADABLE"
@@ -43,10 +49,12 @@ const (
 // if a code has no translation in the UI catalogs.
 func AllCodes() []string {
 	return []string{
-		CodeKoboldUnreachable,
-		CodeKoboldBadStatus,
-		CodeKoboldBadResponse,
-		CodeKoboldAborted,
+		CodeLLMUnreachable,
+		CodeLLMBadStatus,
+		CodeLLMBadResponse,
+		CodeLLMAborted,
+		CodeLLMAuth,
+		CodeNoEmbeddings,
 		CodeInvalidEndpoint,
 		CodeStorage,
 		CodeNotFound,

@@ -32,7 +32,7 @@ it before non-trivial work. In short:
   rolls. A player roll stops the turn and asks; an NPC roll resolves on its own.
 - **Presets are SillyTavern chat-completion preset JSON.**
 
-Milestones: M0 strip and scaffold (**done**), M1 `internal/llm`, M2 world, cast and chat, M3
+Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat, M3
 presets, M4 map, M5 memory, M5b dice, M6 meanwhile and lore, M7 polish.
 
 ### Load-bearing constraints
@@ -53,6 +53,12 @@ presets, M4 map, M5 memory, M5b dice, M6 meanwhile and lore, M7 polish.
 - **An empty embedding vector means "no embeddings model".** KoboldCpp answers
   `/api/extra/embeddings` with 200, an empty vector and `"model":"inactive"`, so status codes are
   not a capability signal.
+- **Samplers are pointers.** Temperature 0 is a setting; an omitted field means "server
+  default". A preset's unknown samplers go through `ChatRequest.Extra`, and the configured model
+  always wins over an `Extra["model"]`.
+- **The API key is write-only from the UI.** `GetSettings` returns `hasApiKey`, never the key,
+  and a blank field on save keeps the stored one. It is stored in plain text in the local
+  SQLite settings table.
 - **Go returns error codes, never prose.** See `internal/apperr`; the frontend translates. Every
   code needs an `err.<CODE>` key in every catalog, and `internal/i18n` enforces it.
 
@@ -60,12 +66,14 @@ presets, M4 map, M5 memory, M5b dice, M6 meanwhile and lore, M7 polish.
 
 ```
 internal/app       bound services: thin adapters, one package (unexported helpers such as
-                   SettingsService.koboldClient must not become frontend API: Wails binds
+                   SettingsService.llmClient must not become frontend API: Wails binds
                    every exported method). Today: Settings, Theme, World.
 internal/store     SQLite (modernc.org/sqlite, pure Go, FTS5 included); migrations/*.sql
                    embedded and applied in order. Never edit a migration a DB has run.
-internal/llm       OpenAI-compatible client (M1). Holds CloseJSON today.
-internal/kobold    the old KoboldCpp-native client. Settings still uses it; M1 replaces it.
+internal/llm       OpenAI-compatible client: Chat, ChatStream, Embed, Models, Probe,
+                   TokenCount/Estimate, CloseJSON. Base URL accepted with or without /v1.
+                   KoboldCpp extras (version, true context, tokeniser, GBNF) light up when
+                   /api/extra/version answers; nothing else assumes KoboldCpp.
 internal/session   the single work queue
 internal/cards     SillyTavern V2/V3 card parsing (the hostile-input surface; see its CLAUDE.md)
 internal/theme     transcript palettes, hex-only validation. Pure.
@@ -97,8 +105,9 @@ Frontend (from `frontend/`): `npm run check` (svelte-check), `npm run test` (nod
 scaffolding behind `//go:build ios`, so the first two fail and gofmt reformats it. Format with
 explicit paths: `gofmt -w main.go internal/`.
 
-Live tests will be gated on `IPG_LLM_URL` (for example `http://localhost:5001`) and skip when it
-is unset.
+Live tests are gated on `IPG_LLM_URL` and skip when it is unset
+(`IPG_LLM_URL=http://localhost:5001 go test ./internal/llm/ -run Live -v`). `IPG_LLM_KEY`,
+`IPG_LLM_MODEL` and `IPG_LLM_EMBED_MODEL` are optional, for hosted endpoints.
 
 ## Architecture
 

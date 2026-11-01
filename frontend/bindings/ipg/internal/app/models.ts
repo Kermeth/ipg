@@ -3,22 +3,33 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as llm$0 from "../llm/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as theme$0 from "../theme/models.js";
 
 /**
- * ConnectionStatus reports whether KoboldCpp is reachable and what it is serving.
+ * ConnectionInput is what the settings screen saves. An empty APIKey keeps the stored one,
+ * so the field can stay blank on every later visit; ClearAPIKey removes it.
+ */
+export interface ConnectionInput {
+    "baseUrl": string;
+    "apiKey": string;
+    "clearApiKey": boolean;
+    "chatModel": string;
+    "embedModel": string;
+}
+
+/**
+ * ConnectionStatus reports whether the endpoint is reachable and what it serves.
  * 
- * Failure is returned as data, not as an error: an unreachable server is an ordinary state
- * the settings screen renders, and ErrorCode keeps translation on the frontend where it
- * belongs. Only programmer errors come back as a Go error.
+ * Failure is returned as data, not as an error: an unreachable server is an ordinary state the
+ * settings screen renders, and ErrorCode keeps translation on the frontend.
  */
 export interface ConnectionStatus {
     "connected": boolean;
-    "endpoint": string;
-    "model": string;
-    "maxContext": number;
-    "version": string;
-    "embeddings": boolean;
+    "baseUrl": string;
+    "server": llm$0.Info;
     "errorCode": string;
 }
 
@@ -40,9 +51,13 @@ export interface PaletteSet {
 }
 
 /**
- * Settings is the app-level configuration surfaced to the UI.
+ * Settings is the app-level configuration surfaced to the UI. The API key itself never
+ * crosses back over the bridge once saved: the screen only needs to know one is set.
  */
 export interface Settings {
-    "endpoint": string;
+    "baseUrl": string;
+    "hasApiKey": boolean;
+    "chatModel": string;
+    "embedModel": string;
     "uiLang": string;
 }

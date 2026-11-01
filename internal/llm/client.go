@@ -1,0 +1,307 @@
+// Package llm talks to an OpenAI-compatible endpoint: KoboldCpp locally, or anything else that
+// serves /v1/chat/completions, /v1/embeddings and /v1/models.
+//
+// A local server holds ONE model and generates sequentially, so callers serialise their own
+// work through internal/session. Nothing here assumes KoboldCpp, but when the server turns out
+// to be KoboldCpp (its /api/extra/version answers) a few extras light up: the real context
+// window, the model's own tokeniser, and GBNF grammars.
+package llm
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"ipg/internal/apperr"
+)
+
+// Config is what a client is built from. Models may be empty, in which case the request omits
+// the field and the server uses whatever it has loaded, which is the KoboldCpp case.
+type Config struct {
+	BaseURL    string
+	APIKey     string
+	ChatModel  string
+	EmbedModel string
+}
+
+// Client is safe for concurrent use; the server it talks to may not be.
+type Client struct {
+	cfg  Config
+	v1   string // base + "/v1"
+	root string // base without "/v1", where KoboldCpp's /api/extra routes live
+	http *http.Client
+}
+
+// New validates the base URL and builds a client. The URL may be given with or without a
+// trailing /v1: "http://localhost:5001" and "https://api.example.com/v1" both work.
+func New(cfg Config) (*Client, error) {
+	root, err := normaliseBase(cfg.BaseURL)
+	if err != nil {
+		return nil, err
+	}
+	cfg.BaseURL = root
+	cfg.APIKey = strings.TrimSpace(cfg.APIKey)
+	cfg.ChatModel = strings.TrimSpace(cfg.ChatModel)
+	cfg.EmbedModel = strings.TrimSpace(cfg.EmbedModel)
+	return &Client{
+		cfg:  cfg,
+		v1:   root + "/v1",
+		root: root,
+		// No global timeout: a generation legitimately runs for minutes on local hardware.
+		// Cancellation is the caller's ctx.
+		http: &http.Client{},
+	}, nil
+}
+
+// normaliseBase trims whitespace, trailing slashes and a trailing /v1.
+func normaliseBase(raw string) (string, error) {
+	e := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if e == "" {
+		return "", apperr.New(apperr.CodeInvalidEndpoint, "endpoint is empty")
+	}
+	u, err := url.Parse(e)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", apperr.New(apperr.CodeInvalidEndpoint, "not an absolute http(s) URL: %q", raw)
+	}
+	e = strings.TrimSuffix(e, "/v1")
+	return strings.TrimRight(e, "/"), nil
+}
+
+// Config returns the configuration the client was built with, base URL normalised.
+func (c *Client) Config() Config { return c.cfg }
+
+// ---------------------------------------------------------------- models
+
+// Models lists the ids the server offers. KoboldCpp lists the one loaded model (and the
+// embeddings model, when one is loaded, under its own id).
+func (c *Client) Models(ctx context.Context) ([]string, error) {
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := c.getJSON(ctx, c.v1+"/models", &out); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(out.Data))
+	for _, m := range out.Data {
+		if m.ID != "" {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids, nil
+}
+
+// ---------------------------------------------------------------- embeddings
+
+// Embedding is one batch answer.
+type Embedding struct {
+	Model   string
+	Vectors [][]float32 // same order as the input
+}
+
+// Embed returns one vector per input, in input order.
+//
+// An EMPTY vector is reported as ERR_NO_EMBEDDINGS rather than returned: KoboldCpp answers
+// 200 with "model":"inactive" and empty vectors when no embeddings model is loaded, so the
+// status code says nothing about capability.
+func (c *Client) Embed(ctx context.Context, inputs []string) (Embedding, error) {
+	if len(inputs) == 0 {
+		return Embedding{}, nil
+	}
+	req := map[string]any{"input": inputs}
+	if c.cfg.EmbedModel != "" {
+		req["model"] = c.cfg.EmbedModel
+	}
+	var out struct {
+		Model string `json:"model"`
+		Data  []struct {
+			Index     int       `json:"index"`
+			Embedding []float32 `json:"embedding"`
+		} `json:"data"`
+	}
+	if err := c.postJSON(ctx, c.v1+"/embeddings", req, &out); err != nil {
+		return Embedding{}, err
+	}
+	if out.Model == "inactive" {
+		return Embedding{}, apperr.New(apperr.CodeNoEmbeddings, "server reports no embeddings model")
+	}
+	if len(out.Data) != len(inputs) {
+		return Embedding{}, apperr.New(apperr.CodeLLMBadResponse,
+			"embeddings: %d vectors for %d inputs", len(out.Data), len(inputs))
+	}
+	vecs := make([][]float32, len(inputs))
+	dims := -1
+	for _, d := range out.Data {
+		if d.Index < 0 || d.Index >= len(vecs) || vecs[d.Index] != nil {
+			return Embedding{}, apperr.New(apperr.CodeLLMBadResponse, "embeddings: bad index %d", d.Index)
+		}
+		if len(d.Embedding) == 0 {
+			return Embedding{}, apperr.New(apperr.CodeNoEmbeddings, "server returned an empty vector")
+		}
+		if dims >= 0 && len(d.Embedding) != dims {
+			return Embedding{}, apperr.New(apperr.CodeLLMBadResponse, "embeddings: mixed dimensions")
+		}
+		dims = len(d.Embedding)
+		vecs[d.Index] = d.Embedding
+	}
+	return Embedding{Model: out.Model, Vectors: vecs}, nil
+}
+
+// ---------------------------------------------------------------- probing
+
+// Info describes the connected server. Everything beyond Models is best-effort.
+type Info struct {
+	Models []string `json:"models"`
+	// Kobold is true when /api/extra/version answered, which unlocks the extras below.
+	Kobold     bool   `json:"kobold"`
+	Version    string `json:"version"`
+	MaxContext int    `json:"maxContext"`
+	// Embeddings is known only from an actual embed call: see Embed.
+	Embeddings     bool   `json:"embeddings"`
+	EmbedDims      int    `json:"embedDims"`
+	EmbedModel     string `json:"embedModel"`
+	EmbedErrorCode string `json:"embedErrorCode"`
+}
+
+// Probe asks what the server serves. A failure to list models is the connection failing; a
+// failure to embed is recorded on Info and is not an error, since chat works without it.
+func (c *Client) Probe(ctx context.Context) (Info, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	var info Info
+	models, err := c.Models(ctx)
+	if err != nil {
+		return info, err
+	}
+	info.Models = models
+
+	var ver struct {
+		Version string `json:"version"`
+	}
+	if err := c.getJSON(ctx, c.root+"/api/extra/version", &ver); err == nil && ver.Version != "" {
+		info.Kobold = true
+		info.Version = ver.Version
+		var maxCtx struct {
+			Value int `json:"value"`
+		}
+		if err := c.getJSON(ctx, c.root+"/api/extra/true_max_context_length", &maxCtx); err == nil {
+			info.MaxContext = maxCtx.Value
+		}
+	}
+
+	emb, err := c.Embed(ctx, []string{"ping"})
+	if err != nil {
+		info.EmbedErrorCode = apperr.CodeOf(err)
+	} else {
+		info.Embeddings = true
+		info.EmbedDims = len(emb.Vectors[0])
+		info.EmbedModel = emb.Model
+	}
+	return info, nil
+}
+
+// TokenCount measures text with the loaded model's tokenizer when the server is KoboldCpp,
+// and falls back to Estimate otherwise. The bool reports whether the count is exact.
+func (c *Client) TokenCount(ctx context.Context, text string) (int, bool) {
+	var out struct {
+		Value int `json:"value"`
+	}
+	if err := c.postJSON(ctx, c.root+"/api/extra/tokencount", map[string]any{"prompt": text}, &out); err == nil && out.Value > 0 {
+		return out.Value, true
+	}
+	return Estimate(text), false
+}
+
+// Estimate approximates a token count at 3.5 characters a token. Measured English prose runs
+// nearer 4.5 on common tokenisers, so this over-counts, which is the safe direction for a
+// budget: a prompt that fits by this measure fits for real.
+func Estimate(text string) int {
+	n := len([]rune(text))
+	return (n*2 + 6) / 7
+}
+
+// ---------------------------------------------------------------- transport
+
+func (c *Client) newRequest(ctx context.Context, method, u string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.CodeInternal, err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.cfg.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	}
+	return req, nil
+}
+
+func (c *Client) getJSON(ctx context.Context, u string, out any) error {
+	req, err := c.newRequest(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	return c.do(req, out)
+}
+
+func (c *Client) postJSON(ctx context.Context, u string, in, out any) error {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return apperr.Wrap(apperr.CodeInternal, err)
+	}
+	req, err := c.newRequest(ctx, http.MethodPost, u, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	return c.do(req, out)
+}
+
+// send performs the request and maps transport and status failures to codes. The caller owns
+// the returned body.
+func (c *Client) send(req *http.Request) (*http.Response, error) {
+	resp, err := c.http.Do(req)
+	if err != nil {
+		if req.Context().Err() != nil {
+			if errors.Is(req.Context().Err(), context.DeadlineExceeded) {
+				return nil, apperr.New(apperr.CodeLLMUnreachable, "%s %s: timed out", req.Method, req.URL.Path)
+			}
+			return nil, apperr.New(apperr.CodeLLMAborted, "request cancelled")
+		}
+		return nil, apperr.Wrap(apperr.CodeLLMUnreachable, err)
+	}
+	if resp.StatusCode == http.StatusOK {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	code := apperr.CodeLLMBadStatus
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		code = apperr.CodeLLMAuth
+	}
+	return nil, apperr.New(code, "%s %s: %s: %s", req.Method, req.URL.Path, resp.Status,
+		strings.TrimSpace(string(snippet)))
+}
+
+func (c *Client) do(req *http.Request, out any) error {
+	resp, err := c.send(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if out == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return nil
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return apperr.New(apperr.CodeLLMBadResponse, "decoding %s: %v", req.URL.Path, err)
+	}
+	return nil
+}
