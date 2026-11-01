@@ -24,9 +24,12 @@ and the locale inside `lib/i18n/index.svelte.ts`) are the app's shared state. `.
 what makes a rune legal outside a component, and renaming one to `.ts` breaks it silently at
 build time.
 
-`Prose.svelte` / `prose.ts` (the transcript's prose parser, with tests) survive from `main`.
-The portrait cache, `Avatar` and `PortraitPicker` return with PortraitService in M2, via
-`git show main:frontend/src/lib/<file>`.
+A world opens on `WorldHome` (tabs: `Chat`, `Cast`). `Chat.svelte` owns the transcript, the
+composer and the presence rail, and listens to `chat.state` / `chat.stream`, dropping events
+for other worlds. `Message.svelte` draws one entry with flat props, because the reply being
+streamed is not a stored message yet. `Prose.svelte`/`prose.ts`, `Avatar`, `PortraitPicker`
+and the portrait cache survive from `main`. Shared `.btn`, `.icon-btn` and `.input` styles
+live in `public/style.css`.
 
 **Every visible string goes through `t()`**, and the catalogs are `frontend/src/lib/i18n/*.json`.
 `internal/i18n/catalog_test.go` enforces three things across *every* file in that directory:

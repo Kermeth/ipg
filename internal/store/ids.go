@@ -9,7 +9,10 @@ import (
 
 // ID prefixes keep ids self-describing in logs and prompts.
 const (
-	prefixWorld = "wld"
+	prefixWorld     = "wld"
+	prefixCharacter = "chr"
+	prefixScene     = "scn"
+	prefixMessage   = "msg"
 )
 
 // newID returns a random, prefixed identifier such as "wld_9f2c1a7b40de".

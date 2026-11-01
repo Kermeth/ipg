@@ -1,0 +1,264 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+// Message roles.
+const (
+	RolePlayer    = "player"
+	RoleCharacter = "character"
+	RoleNarrator  = "narrator"
+	RoleSystem    = "system"
+)
+
+// Scene is a stretch of play at one place.
+type Scene struct {
+	ID         string `json:"id"`
+	WorldID    string `json:"worldId"`
+	LocationID string `json:"locationId"`
+	StartedAt  int64  `json:"startedAt"`
+	EndedAt    *int64 `json:"endedAt"`
+}
+
+// Message is one entry in the transcript with every swipe it has had.
+type Message struct {
+	ID          string   `json:"id"`
+	WorldID     string   `json:"worldId"`
+	SceneID     string   `json:"sceneId"`
+	Idx         int      `json:"idx"`
+	Role        string   `json:"role"`
+	SpeakerID   string   `json:"speakerId"`
+	SpeakerName string   `json:"speakerName"`
+	Content     string   `json:"content"`
+	Swipes      []string `json:"swipes"`
+	ActiveSwipe int      `json:"activeSwipe"`
+	Hidden      bool     `json:"hidden"`
+	CreatedAt   int64    `json:"createdAt"`
+}
+
+// NewMessage is the input to AppendMessage. Swipes must hold at least one entry.
+type NewMessage struct {
+	WorldID     string
+	SceneID     string
+	Role        string
+	SpeakerID   string
+	SpeakerName string
+	Swipes      []string
+	ActiveSwipe int
+}
+
+// OpenScene returns the world's open scene, starting one if there is none.
+func (s *Store) OpenScene(ctx context.Context, worldID string) (Scene, error) {
+	var sc Scene
+	var loc sql.NullString
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, world_id, location_id, started_at FROM scenes WHERE world_id = ? AND ended_at IS NULL`,
+		worldID).Scan(&sc.ID, &sc.WorldID, &loc, &sc.StartedAt)
+	if err == nil {
+		sc.LocationID = loc.String
+		return sc, nil
+	}
+	if !isNoRows(err) {
+		return Scene{}, fmt.Errorf("reading open scene: %w", err)
+	}
+	if _, err := s.World(ctx, worldID); err != nil {
+		return Scene{}, err
+	}
+	id, err := newID(prefixScene)
+	if err != nil {
+		return Scene{}, err
+	}
+	sc = Scene{ID: id, WorldID: worldID, StartedAt: time.Now().Unix()}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO scenes (id, world_id, started_at) VALUES (?, ?, ?)`, sc.ID, sc.WorldID, sc.StartedAt); err != nil {
+		return Scene{}, fmt.Errorf("starting scene: %w", err)
+	}
+	return sc, nil
+}
+
+// PresentIDs lists who is currently present in a scene, in the order they joined.
+func (s *Store) PresentIDs(ctx context.Context, sceneID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT character_id FROM scene_presence WHERE scene_id = ? AND left_idx IS NULL ORDER BY joined_idx, rowid`,
+		sceneID)
+	if err != nil {
+		return nil, fmt.Errorf("listing presence: %w", err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// SetPresence brings a character into a scene or sends them out, measured against the world's
+// message counter so memory can later tell which messages they were there for. Idempotent.
+func (s *Store) SetPresence(ctx context.Context, worldID, sceneID, characterID string, present bool) error {
+	var counter int
+	if err := s.db.QueryRowContext(ctx, `SELECT message_counter FROM worlds WHERE id = ?`, worldID).Scan(&counter); err != nil {
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if present {
+		_, err := s.db.ExecContext(ctx,
+			`INSERT INTO scene_presence (scene_id, character_id, joined_idx)
+			 SELECT ?, ?, ? WHERE NOT EXISTS (
+			     SELECT 1 FROM scene_presence WHERE scene_id = ? AND character_id = ? AND left_idx IS NULL)
+			 ON CONFLICT DO NOTHING`,
+			sceneID, characterID, counter, sceneID, characterID)
+		if err != nil {
+			return fmt.Errorf("joining scene: %w", err)
+		}
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE scene_presence SET left_idx = ? WHERE scene_id = ? AND character_id = ? AND left_idx IS NULL`,
+		counter, sceneID, characterID)
+	if err != nil {
+		return fmt.Errorf("leaving scene: %w", err)
+	}
+	return nil
+}
+
+const messageColumns = `id, world_id, scene_id, idx, role, COALESCE(speaker_id, ''), speaker_name,
+	content, swipes, active_swipe, hidden, created_at`
+
+func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
+	var m Message
+	var swipes string
+	if err := row.Scan(&m.ID, &m.WorldID, &m.SceneID, &m.Idx, &m.Role, &m.SpeakerID, &m.SpeakerName,
+		&m.Content, &swipes, &m.ActiveSwipe, &m.Hidden, &m.CreatedAt); err != nil {
+		return Message{}, err
+	}
+	if json.Unmarshal([]byte(swipes), &m.Swipes) != nil || len(m.Swipes) == 0 {
+		m.Swipes = []string{m.Content}
+		m.ActiveSwipe = 0
+	}
+	return m, nil
+}
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// AppendMessage writes the next message in a world, taking the next index from the world's
+// counter in the same transaction.
+func (s *Store) AppendMessage(ctx context.Context, in NewMessage) (Message, error) {
+	if len(in.Swipes) == 0 {
+		return Message{}, fmt.Errorf("message has no text")
+	}
+	if in.ActiveSwipe < 0 || in.ActiveSwipe >= len(in.Swipes) {
+		in.ActiveSwipe = 0
+	}
+	id, err := newID(prefixMessage)
+	if err != nil {
+		return Message{}, err
+	}
+	swipes, _ := json.Marshal(in.Swipes)
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Message{}, err
+	}
+	defer tx.Rollback()
+	var idx int
+	if err := tx.QueryRowContext(ctx,
+		`UPDATE worlds SET message_counter = message_counter + 1, updated_at = ? WHERE id = ?
+		 RETURNING message_counter - 1`, time.Now().Unix(), in.WorldID).Scan(&idx); err != nil {
+		if isNoRows(err) {
+			return Message{}, ErrNotFound
+		}
+		return Message{}, fmt.Errorf("advancing counter: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO messages (id, world_id, scene_id, idx, role, speaker_id, speaker_name, content,
+		     swipes, active_swipe, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, in.WorldID, in.SceneID, idx, in.Role, nullable(in.SpeakerID), in.SpeakerName,
+		in.Swipes[in.ActiveSwipe], string(swipes), in.ActiveSwipe, time.Now().Unix()); err != nil {
+		return Message{}, fmt.Errorf("writing message: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Message{}, err
+	}
+	return s.Message(ctx, id)
+}
+
+// Message reads one message, or ErrNotFound.
+func (s *Store) Message(ctx context.Context, id string) (Message, error) {
+	m, err := scanMessage(s.db.QueryRowContext(ctx, `SELECT `+messageColumns+` FROM messages WHERE id = ?`, id))
+	if isNoRows(err) {
+		return Message{}, ErrNotFound
+	}
+	if err != nil {
+		return Message{}, fmt.Errorf("reading message: %w", err)
+	}
+	return m, nil
+}
+
+// SceneMessages returns a scene's transcript, oldest first.
+func (s *Store) SceneMessages(ctx context.Context, sceneID string) ([]Message, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+messageColumns+` FROM messages WHERE scene_id = ? ORDER BY idx`, sceneID)
+	if err != nil {
+		return nil, fmt.Errorf("listing messages: %w", err)
+	}
+	defer rows.Close()
+	out := []Message{}
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scanning message: %w", err)
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// SetSwipes replaces a message's swipes and which one is active; content follows the active one.
+func (s *Store) SetSwipes(ctx context.Context, id string, swipes []string, active int) (Message, error) {
+	if len(swipes) == 0 {
+		return Message{}, fmt.Errorf("message has no text")
+	}
+	if active < 0 || active >= len(swipes) {
+		return Message{}, fmt.Errorf("swipe %d out of range", active)
+	}
+	raw, _ := json.Marshal(swipes)
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE messages SET swipes = ?, active_swipe = ?, content = ? WHERE id = ?`,
+		string(raw), active, swipes[active], id)
+	if err != nil {
+		return Message{}, fmt.Errorf("updating swipes: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Message{}, ErrNotFound
+	}
+	return s.Message(ctx, id)
+}
+
+// DeleteMessage removes a message. The world's counter does not rewind.
+func (s *Store) DeleteMessage(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM messages WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("deleting message: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

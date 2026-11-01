@@ -13,6 +13,12 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+func init() {
+	// Registering events gives the binding generator their payload types.
+	application.RegisterEvent[app.ChatState](app.EventChatState)
+	application.RegisterEvent[app.ChatStream](app.EventChatStream)
+}
+
 func main() {
 	dbPath, err := store.DefaultPath()
 	if err != nil {
@@ -29,6 +35,11 @@ func main() {
 	settings := app.NewSettingsService(st)
 	themes := app.NewThemeService(st)
 	worlds := app.NewWorldService(st)
+	characters := app.NewCharacterService(st)
+	portraits := app.NewPortraitService(st)
+	// One queue for every model call in the app: the server generates one reply at a time.
+	queue := app.NewModelQueue()
+	chat := app.NewChatService(st, settings, queue)
 
 	wails := application.New(application.Options{
 		Name:        "ipg",
@@ -37,6 +48,9 @@ func main() {
 			application.NewService(settings),
 			application.NewService(themes),
 			application.NewService(worlds),
+			application.NewService(characters),
+			application.NewService(portraits),
+			application.NewService(chat),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

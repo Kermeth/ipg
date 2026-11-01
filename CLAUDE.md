@@ -32,7 +32,7 @@ it before non-trivial work. In short:
   rolls. A player roll stops the turn and asks; an NPC roll resolves on its own.
 - **Presets are SillyTavern chat-completion preset JSON.**
 
-Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat, M3
+Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat (**done**), M3
 presets, M4 map, M5 memory, M5b dice, M6 meanwhile and lore, M7 polish.
 
 ### Load-bearing constraints
@@ -59,6 +59,27 @@ presets, M4 map, M5 memory, M5b dice, M6 meanwhile and lore, M7 polish.
 - **The API key is write-only from the UI.** `GetSettings` returns `hasApiKey`, never the key,
   and a blank field on save keeps the stored one. It is stored in plain text in the local
   SQLite settings table.
+- **One model queue for the whole app** (`app.modelQueue`, built once in `main.go`), not one
+  per world: the server generates one reply at a time, so a second world's job would only
+  wait inside the server. Every transcript write refuses with `ERR_BUSY` while it runs,
+  because a generation in flight is reading the transcript.
+- **Message indexes never rewind.** `worlds.message_counter` hands out `messages.idx`;
+  deleting a message leaves a gap. Rolls (M5b) and presence (`scene_presence.joined_idx` /
+  `left_idx`) are measured against it.
+- **Presence is history, not a flag.** Leaving and rejoining makes a second `scene_presence`
+  row. Memory (M5) will derive event witnesses from these rows, so they are never overwritten.
+- **Who answers:** an explicit addressee (clicked face, `@Name`, or `"narrator"`) wins and
+  skips the pick, and addressing someone absent brings them into the scene. With nobody
+  present it is the narrator. Otherwise one short grammar-constrained pick call
+  (`prompt.BuildPick`), which falls back to the narrator on any failure.
+- **A reply is cut where it starts speaking for somebody else.** `prompt.Cutoff` runs on the
+  stream and stops it at the first line opening with another present name; stop sequences
+  are capped at 4 for OpenAI-style servers and 16 for KoboldCpp. `CleanReply` also drops the
+  speaker's own leading `Name:`.
+- **The prompt is a preset walked in order** (`internal/preset` + `prompt.Build`). Markers
+  are filled by the builder, history is budgeted newest-first by `llm.Estimate` (never one
+  tokeniser round trip per line), in-chat blocks are injected at depth, and adjacent
+  same-role messages are squashed because many local chat templates reject them.
 - **Go returns error codes, never prose.** See `internal/apperr`; the frontend translates. Every
   code needs an `err.<CODE>` key in every catalog, and `internal/i18n` enforces it.
 
@@ -67,23 +88,28 @@ presets, M4 map, M5 memory, M5b dice, M6 meanwhile and lore, M7 polish.
 ```
 internal/app       bound services: thin adapters, one package (unexported helpers such as
                    SettingsService.llmClient must not become frontend API: Wails binds
-                   every exported method). Today: Settings, Theme, World.
+                   every exported method). Settings, Theme, World, Character,
+                   Portrait, Chat (chatservice.go: view and edits; chatturn.go: send,
+                   regenerate, continue, pick, generate).
 internal/store     SQLite (modernc.org/sqlite, pure Go, FTS5 included); migrations/*.sql
                    embedded and applied in order. Never edit a migration a DB has run.
 internal/llm       OpenAI-compatible client: Chat, ChatStream, Embed, Models, Probe,
                    TokenCount/Estimate, CloseJSON. Base URL accepted with or without /v1.
                    KoboldCpp extras (version, true context, tokeniser, GBNF) light up when
                    /api/extra/version answers; nothing else assumes KoboldCpp.
+internal/preset    ST-shaped preset model and the built-in Default. Pure.
+internal/prompt    preset + cards + cast + history -> messages; macros; speaker pick;
+                   reply cleanup. Pure.
 internal/session   the single work queue
 internal/cards     SillyTavern V2/V3 card parsing (the hostile-input surface; see its CLAUDE.md)
 internal/theme     transcript palettes, hex-only validation. Pure.
-internal/portrait  image normalisation. Pure. Its service returns in M2.
+internal/portrait  image normalisation. Pure.
 internal/apperr    stable error codes
 internal/i18n      only the test guarding the frontend catalogs
 ```
 
-Planned, per the plan file: `preset`, `prompt`, `lore`, `world`, `memory` and `dice`, all pure
-with I/O behind narrow interfaces.
+Planned, per the plan file: `lore`, `world`, `memory` and `dice`, all pure with I/O behind
+narrow interfaces.
 
 ## Commands
 

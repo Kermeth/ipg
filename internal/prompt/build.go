@@ -1,0 +1,421 @@
+package prompt
+
+import (
+	"regexp"
+	"strings"
+
+	"ipg/internal/llm"
+	"ipg/internal/preset"
+)
+
+// Character is what the builder needs to know about one person.
+type Character struct {
+	ID          string
+	Name        string
+	Description string
+	Personality string
+	Scenario    string
+	MesExample  string
+	// Card prompts are used only when Honour is set; see internal/cards.
+	SystemPrompt string
+	PostHistory  string
+	Honour       bool
+}
+
+// NarratorName is how the narrator appears in transcripts and prompts.
+const NarratorName = "Narrator"
+
+// Narrator is the pseudo-character who answers when no one in particular is addressed.
+func Narrator() Character {
+	return Character{
+		Name: NarratorName,
+		Description: "The Narrator voices the world itself: places, weather, crowds, events, and " +
+			"every character who is present but has no card of their own. The Narrator describes " +
+			"what {{user}} perceives and how the world responds, and lets named characters speak " +
+			"for themselves.",
+	}
+}
+
+// Line is one history entry.
+type Line struct {
+	SpeakerID string
+	Name      string
+	// Role is a store role: player, character, narrator or system.
+	Role    string
+	Content string
+}
+
+// Store roles, mirrored so this package needs no import of internal/store.
+const (
+	LinePlayer    = "player"
+	LineCharacter = "character"
+	LineNarrator  = "narrator"
+	LineSystem    = "system"
+)
+
+// Input is everything one generation is built from.
+type Input struct {
+	Preset preset.Preset
+
+	WorldName        string
+	WorldDescription string
+	Location         string // empty until the map exists
+
+	Speaker   Character
+	Narrating bool // the speaker is the narrator
+	Player    Character
+	// Present is everyone in the scene except the player, the speaker included.
+	Present []Character
+
+	History []Line // oldest first
+	// Prefill, when set, is a partial reply to continue: sent as the final assistant message.
+	Prefill string
+
+	// MemoryRecall and MemoryRecent fill their markers (M5). LoreBefore and LoreAfter fill the
+	// world-info markers (M6).
+	MemoryRecall string
+	MemoryRecent string
+	LoreBefore   string
+	LoreAfter    string
+
+	ContextSize int
+	MaxTokens   int
+	// Count measures text in tokens. Defaults to llm.Estimate.
+	Count func(string) int
+}
+
+// Output is the assembled request.
+type Output struct {
+	Messages []llm.Message
+	// Stop lists "\nName:" for everyone but the speaker, most important first. Servers cap
+	// stop lists differently, so the caller decides how many to send.
+	Stop []string
+	// Others are the names the speaker must not write for, for CleanReply and Cutoff.
+	Others []string
+	// HistoryUsed and HistoryDropped report how much history fitted the budget.
+	HistoryUsed    int
+	HistoryDropped int
+	// Tokens is the estimated size of the prompt.
+	Tokens int
+}
+
+// perMessage approximates the chat template's overhead per message.
+const perMessage = 4
+
+// Build assembles the messages.
+func Build(in Input) Output {
+	count := in.Count
+	if count == nil {
+		count = llm.Estimate
+	}
+	vars := Vars{
+		"char":     in.Speaker.Name,
+		"user":     in.Player.Name,
+		"world":    in.WorldName,
+		"location": in.Location,
+	}
+	ex := func(s string) string { return strings.TrimSpace(Expand(s, vars)) }
+
+	// The default main prompt, for {{original}} inside a card's own system prompt.
+	vars["original"] = ""
+	for _, p := range in.Preset.Prompts {
+		if p.Identifier == "main" {
+			vars["original"] = Expand(p.Content, vars)
+		}
+	}
+
+	type block struct {
+		role    string
+		content string
+	}
+	var before, after []block // around the chat history
+	type injection struct {
+		block
+		depth int
+	}
+	var injections []injection
+	historyPlaced := false
+
+	for _, p := range in.Preset.Prompts {
+		if !p.Enabled {
+			continue
+		}
+		role := normaliseRole(p.Role)
+		if p.Identifier == preset.MarkerChatHistory {
+			historyPlaced = true
+			continue
+		}
+		var content string
+		if p.Marker {
+			content = in.marker(p.Identifier, ex)
+		} else {
+			content = p.Content
+			if in.Speaker.Honour {
+				if p.Identifier == "main" && strings.TrimSpace(in.Speaker.SystemPrompt) != "" {
+					content = in.Speaker.SystemPrompt
+				}
+				if p.Identifier == "postHistory" && strings.TrimSpace(in.Speaker.PostHistory) != "" {
+					content = in.Speaker.PostHistory
+				}
+			}
+			content = ex(content)
+		}
+		if content == "" {
+			continue
+		}
+		b := block{role, content}
+		switch {
+		case p.Position == preset.PositionInChat:
+			injections = append(injections, injection{b, max(p.Depth, 0)})
+		case historyPlaced:
+			after = append(after, b)
+		default:
+			before = append(before, b)
+		}
+	}
+
+	// History, mapped to roles from the speaker's point of view.
+	hist := make([]llm.Message, 0, len(in.History))
+	for _, l := range in.History {
+		hist = append(hist, in.historyMessage(l))
+	}
+
+	// Budget: everything that is not history first, then history newest-first.
+	size := func(m llm.Message) int { return count(m.Content) + perMessage }
+	fixed := 0
+	for _, b := range before {
+		fixed += count(b.content) + perMessage
+	}
+	for _, b := range after {
+		fixed += count(b.content) + perMessage
+	}
+	for _, j := range injections {
+		fixed += count(j.content) + perMessage
+	}
+	if in.Prefill != "" {
+		fixed += count(in.Prefill) + perMessage
+	}
+	ctx := in.ContextSize
+	if ctx <= 0 {
+		ctx = preset.DefaultContext
+	}
+	reply := in.MaxTokens
+	if reply <= 0 {
+		reply = preset.DefaultMaxTokens
+	}
+	room := ctx - reply - fixed
+	keep := 0
+	used := 0
+	for i := len(hist) - 1; i >= 0; i-- {
+		n := size(hist[i])
+		if used+n > room {
+			break
+		}
+		used += n
+		keep++
+	}
+	hist = hist[len(hist)-keep:]
+
+	// In-chat injections, counted from the end of the kept history.
+	for _, j := range injections {
+		at := len(hist) - j.depth
+		if at < 0 {
+			at = 0
+		}
+		msg := llm.Message{Role: j.role, Content: j.content}
+		hist = append(hist[:at], append([]llm.Message{msg}, hist[at:]...)...)
+	}
+
+	var msgs []llm.Message
+	for _, b := range before {
+		msgs = append(msgs, llm.Message{Role: b.role, Content: b.content})
+	}
+	msgs = append(msgs, hist...)
+	for _, b := range after {
+		msgs = append(msgs, llm.Message{Role: b.role, Content: b.content})
+	}
+	msgs = squash(msgs)
+	if in.Prefill != "" {
+		msgs = append(msgs, llm.Message{Role: llm.RoleAssistant, Content: in.Prefill})
+	}
+
+	others := in.others()
+	stop := make([]string, 0, len(others))
+	for _, n := range others {
+		stop = append(stop, "\n"+n+":")
+	}
+	return Output{
+		Messages:       msgs,
+		Stop:           stop,
+		Others:         others,
+		HistoryUsed:    keep,
+		HistoryDropped: len(in.History) - keep,
+		Tokens:         fixed + used,
+	}
+}
+
+// marker renders one marker block, or "" when there is nothing to say.
+func (in Input) marker(id string, ex func(string) string) string {
+	sp := in.Speaker
+	switch id {
+	case preset.MarkerCharDescription:
+		return ex(sp.Description)
+	case preset.MarkerCharPersonality:
+		if p := ex(sp.Personality); p != "" {
+			return sp.Name + "'s personality: " + p
+		}
+	case preset.MarkerScenario:
+		if s := ex(sp.Scenario); s != "" {
+			return "Scenario: " + s
+		}
+	case preset.MarkerPersonaDescription:
+		if d := ex(in.Player.Description); d != "" {
+			return "About " + in.Player.Name + ": " + d
+		}
+	case preset.MarkerWorldDescription:
+		if d := ex(in.WorldDescription); d != "" {
+			return "The world, " + in.WorldName + ": " + d
+		}
+	case preset.MarkerLocationDescription:
+		return ex(in.Location)
+	case preset.MarkerPresentCast:
+		return in.presentCast(ex)
+	case preset.MarkerDialogueExamples:
+		return dialogueExamples(ex(sp.MesExample))
+	case preset.MarkerMemoryRecall:
+		return strings.TrimSpace(in.MemoryRecall)
+	case preset.MarkerMemoryRecent:
+		return strings.TrimSpace(in.MemoryRecent)
+	case preset.MarkerWorldInfoBefore:
+		return strings.TrimSpace(in.LoreBefore)
+	case preset.MarkerWorldInfoAfter:
+		return strings.TrimSpace(in.LoreAfter)
+	}
+	return ""
+}
+
+// presentCast lists who else is in the scene, one line each.
+func (in Input) presentCast(ex func(string) string) string {
+	var lines []string
+	if in.Player.Name != "" {
+		lines = append(lines, "- "+in.Player.Name+" (played by the user)")
+	}
+	for _, c := range in.Present {
+		if c.ID == in.Speaker.ID && !in.Narrating {
+			continue
+		}
+		line := "- " + c.Name
+		if s := firstSentence(Expand(c.Description, Vars{"char": c.Name, "user": in.Player.Name})); s != "" {
+			line += ": " + s
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "Present in the scene:\n" + strings.Join(lines, "\n")
+}
+
+// historyMessage maps one line to a chat message from the speaker's point of view: their own
+// lines are the assistant's, everyone else speaks as the user with their name in front.
+func (in Input) historyMessage(l Line) llm.Message {
+	mine := (in.Narrating && l.Role == LineNarrator) ||
+		(!in.Narrating && l.Role == LineCharacter && l.SpeakerID != "" && l.SpeakerID == in.Speaker.ID)
+	if mine {
+		return llm.Message{Role: llm.RoleAssistant, Content: l.Content}
+	}
+	if l.Role == LineSystem {
+		return llm.Message{Role: llm.RoleSystem, Content: l.Content}
+	}
+	name := l.Name
+	if name == "" {
+		switch l.Role {
+		case LineNarrator:
+			name = NarratorName
+		case LinePlayer:
+			name = in.Player.Name
+		}
+	}
+	if name == "" {
+		return llm.Message{Role: llm.RoleUser, Content: l.Content}
+	}
+	return llm.Message{Role: llm.RoleUser, Content: name + ": " + l.Content}
+}
+
+// others is everyone the speaker must not write for: the player first, then the present cast,
+// then the narrator.
+func (in Input) others() []string {
+	var out []string
+	seen := map[string]bool{strings.ToLower(in.Speaker.Name): true}
+	add := func(n string) {
+		n = strings.TrimSpace(n)
+		if n == "" || seen[strings.ToLower(n)] {
+			return
+		}
+		seen[strings.ToLower(n)] = true
+		out = append(out, n)
+	}
+	add(in.Player.Name)
+	for _, c := range in.Present {
+		add(c.Name)
+	}
+	if !in.Narrating {
+		add(NarratorName)
+	}
+	return out
+}
+
+// squash merges adjacent messages with the same role. Many local chat templates reject or
+// mangle consecutive same-role turns and several system messages in a row.
+func squash(msgs []llm.Message) []llm.Message {
+	out := make([]llm.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if strings.TrimSpace(m.Content) == "" {
+			continue
+		}
+		if n := len(out); n > 0 && out[n-1].Role == m.Role {
+			out[n-1].Content += "\n\n" + m.Content
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func normaliseRole(r string) string {
+	switch strings.ToLower(strings.TrimSpace(r)) {
+	case llm.RoleUser:
+		return llm.RoleUser
+	case llm.RoleAssistant:
+		return llm.RoleAssistant
+	}
+	return llm.RoleSystem
+}
+
+var startMarker = regexp.MustCompile(`(?i)<\s*START\s*>`)
+
+// dialogueExamples formats a card's example dialogue, one block per <START>.
+func dialogueExamples(s string) string {
+	var parts []string
+	for _, p := range startMarker.Split(s, -1) {
+		if p = strings.TrimSpace(p); p != "" {
+			parts = append(parts, p)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Example dialogue (style reference only, not events that happened):\n" + strings.Join(parts, "\n\n")
+}
+
+// firstSentence takes a description's opening sentence, capped, for a one-line summary.
+func firstSentence(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if i := strings.IndexAny(s, ".!?"); i >= 0 {
+		s = s[:i+1]
+	}
+	if r := []rune(s); len(r) > 140 {
+		s = string(r[:140]) + "…"
+	}
+	return s
+}

@@ -1,0 +1,262 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { CharacterService } from '../../bindings/ipg/internal/app';
+  import type { Character, CharacterFields } from '../../bindings/ipg/internal/store/models';
+  import PortraitPicker from './PortraitPicker.svelte';
+  import { t, tError } from './i18n/index.svelte';
+  import { codeOf } from './errors';
+  import { markUnsaved } from './unsaved.svelte';
+
+  let {
+    character,
+    worldId,
+    onsaved,
+    ondeleted,
+  }: {
+    character: Character;
+    worldId: string;
+    onsaved: (c: Character) => void;
+    ondeleted: () => void;
+  } = $props();
+
+  function fieldsOf(c: Character): CharacterFields {
+    return {
+      name: c.name,
+      description: c.description,
+      personality: c.personality,
+      scenario: c.scenario,
+      firstMes: c.firstMes,
+      alternateGreetings: [...(c.alternateGreetings ?? [])],
+      mesExample: c.mesExample,
+      systemPrompt: c.systemPrompt,
+      postHistory: c.postHistory,
+      honourCardPrompts: c.honourCardPrompts,
+    };
+  }
+
+  let draft = $state<CharacterFields>(untrack(() => fieldsOf(character)));
+  let saved = $state(untrack(() => JSON.stringify(fieldsOf(character))));
+  let busy = $state(false);
+  let errorCode = $state('');
+
+  // A different character selected: start over from its stored card. Keyed on the id alone,
+  // so a portrait change (which hands down a new object) does not throw away typed edits.
+  $effect(() => {
+    void character.id;
+    untrack(() => {
+      draft = fieldsOf(character);
+      saved = JSON.stringify(fieldsOf(character));
+      errorCode = '';
+    });
+  });
+
+  const dirty = $derived(JSON.stringify(draft) !== saved);
+  $effect(() => {
+    markUnsaved(dirty);
+    return () => markUnsaved(false);
+  });
+
+  async function save() {
+    busy = true;
+    errorCode = '';
+    try {
+      const next = await CharacterService.Update(character.id, draft);
+      saved = JSON.stringify(fieldsOf(next));
+      onsaved(next);
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function makePlayer() {
+    try {
+      await CharacterService.SetPlayer(worldId, character.id);
+      onsaved({ ...character, isPlayer: true });
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
+
+  async function remove() {
+    if (!confirm(t('cast.confirmDelete', { name: character.name }))) return;
+    try {
+      await CharacterService.Delete(character.id);
+      markUnsaved(false);
+      ondeleted();
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
+
+  const hasCardPrompts = $derived(!!(draft.systemPrompt?.trim() || draft.postHistory?.trim()));
+</script>
+
+<section class="editor">
+  <div class="top">
+    <PortraitPicker
+      characterId={character.id}
+      name={character.name}
+      version={character.portraitVersion}
+      hasPortrait={character.hasPortrait}
+      onchange={(v) => onsaved({ ...character, portraitVersion: v, hasPortrait: v > 0 })}
+    />
+    <div class="ident">
+      <label class="field">
+        <span class="label">{t('cast.name')}</span>
+        <input class="input" bind:value={draft.name} />
+      </label>
+      <div class="badges">
+        {#if character.isPlayer}
+          <span class="badge">{t('cast.player')}</span>
+        {:else}
+          <button class="btn small ghost" onclick={makePlayer}>{t('cast.makePlayer')}</button>
+        {/if}
+      </div>
+    </div>
+  </div>
+
+  <label class="field">
+    <span class="label">{t('cast.description')}</span>
+    <textarea class="input" rows="7" bind:value={draft.description}></textarea>
+    <span class="hint">{character.isPlayer ? t('cast.description.playerHint') : t('cast.description.hint')}</span>
+  </label>
+
+  {#if !character.isPlayer}
+    <label class="field">
+      <span class="label">{t('cast.personality')}</span>
+      <textarea class="input" rows="2" bind:value={draft.personality}></textarea>
+    </label>
+    <label class="field">
+      <span class="label">{t('cast.scenario')}</span>
+      <textarea class="input" rows="2" bind:value={draft.scenario}></textarea>
+    </label>
+    <label class="field">
+      <span class="label">{t('cast.firstMes')}</span>
+      <textarea class="input" rows="4" bind:value={draft.firstMes}></textarea>
+      <span class="hint">{t('cast.firstMes.hint')}</span>
+    </label>
+
+    <div class="field">
+      <span class="label">{t('cast.greetings')}</span>
+      {#each draft.alternateGreetings ?? [] as _, i (i)}
+        <div class="greeting">
+          <textarea class="input" rows="2" bind:value={draft.alternateGreetings![i]}></textarea>
+          <button class="icon-btn" onclick={() => draft.alternateGreetings!.splice(i, 1)}
+            aria-label={t('cast.removeGreeting')}>×</button>
+        </div>
+      {/each}
+      <button class="btn small ghost add" onclick={() => (draft.alternateGreetings = [...(draft.alternateGreetings ?? []), ''])}>
+        {t('cast.addGreeting')}
+      </button>
+    </div>
+
+    <label class="field">
+      <span class="label">{t('cast.mesExample')}</span>
+      <textarea class="input mono" rows="5" bind:value={draft.mesExample}></textarea>
+      <span class="hint">{t('cast.mesExample.hint')}</span>
+    </label>
+
+    <details class="card-prompts" open={hasCardPrompts}>
+      <summary>{t('cast.cardPrompts')}</summary>
+      <p class="hint">{t('cast.cardPrompts.hint')}</p>
+      <label class="check">
+        <input type="checkbox" bind:checked={draft.honourCardPrompts} />
+        <span>{t('cast.honour')}</span>
+      </label>
+      <label class="field">
+        <span class="label">{t('cast.systemPrompt')}</span>
+        <textarea class="input mono" rows="3" bind:value={draft.systemPrompt}></textarea>
+      </label>
+      <label class="field">
+        <span class="label">{t('cast.postHistory')}</span>
+        <textarea class="input mono" rows="2" bind:value={draft.postHistory}></textarea>
+      </label>
+    </details>
+  {/if}
+
+  <div class="actions">
+    <button class="btn" onclick={save} disabled={busy || !dirty || !draft.name.trim()}>{t('cast.save')}</button>
+    <button class="btn danger" onclick={remove}>{t('cast.delete')}</button>
+    {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}
+  </div>
+</section>
+
+<style>
+  .editor {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    max-inline-size: 44rem;
+  }
+
+  .top {
+    display: flex;
+    gap: 1rem;
+    align-items: flex-start;
+  }
+
+  .ident {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--fg);
+    font-size: 0.8rem;
+  }
+
+  .greeting {
+    display: flex;
+    gap: 0.3rem;
+    align-items: flex-start;
+  }
+
+  .add {
+    align-self: start;
+  }
+
+  .mono {
+    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    font-size: 0.85rem;
+  }
+
+  .card-prompts {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .card-prompts[open] {
+    display: flex;
+  }
+
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.9rem;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+</style>

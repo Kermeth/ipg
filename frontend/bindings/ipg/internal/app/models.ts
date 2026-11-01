@@ -6,7 +6,72 @@
 import * as llm$0 from "../llm/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as store$0 from "../store/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as theme$0 from "../theme/models.js";
+
+/**
+ * CastEntry is a character with whether they are in the current scene.
+ */
+export interface CastEntry {
+    "id": string;
+    "worldId": string;
+    "name": string;
+    "description": string;
+    "personality": string;
+    "scenario": string;
+    "firstMes": string;
+    "alternateGreetings": string[] | null;
+    "mesExample": string;
+    "systemPrompt": string;
+    "postHistory": string;
+    "honourCardPrompts": boolean;
+    "hasCharacterBook": boolean;
+    "isPlayer": boolean;
+    "hasPortrait": boolean;
+    "portraitVersion": number;
+    "createdAt": number;
+    "updatedAt": number;
+    "present": boolean;
+}
+
+/**
+ * ChatState is what the model is doing and for which world. Stage says which part of a turn
+ * is running ("picking", "writing"), so a pick call is not shown as a stalled reply.
+ */
+export interface ChatState {
+    "worldId": string;
+
+    /**
+     * idle | thinking | narrating
+     */
+    "state": string;
+    "stage": string;
+}
+
+/**
+ * ChatStream carries one chunk of a reply being written. Reset starts a new reply bubble.
+ */
+export interface ChatStream {
+    "worldId": string;
+    "speakerId": string;
+    "speakerName": string;
+    "chunk": string;
+    "reset": boolean;
+}
+
+/**
+ * ChatView is everything the chat screen draws.
+ */
+export interface ChatView {
+    "world": store$0.World;
+    "sceneId": string;
+    "messages": store$0.Message[] | null;
+    "cast": CastEntry[] | null;
+    "playerId": string;
+    "busy": boolean;
+}
 
 /**
  * ConnectionInput is what the settings screen saves. An empty APIKey keeps the stored one,

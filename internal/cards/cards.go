@@ -1,17 +1,15 @@
-// Package cards reads a SillyTavern character card into this app's fixed shape.
+// Package cards reads a SillyTavern character card (V1, V2 or V3, as .json or inside a PNG).
 //
 // It is the only place in the project that parses a file somebody else wrote, and it is
-// treated accordingly: every length is bounded before anything is allocated, and several
-// fields of the format are dropped on purpose rather than mapped.
+// treated accordingly: every length is bounded before anything is allocated.
 //
-// The dropped ones are the point. An imported card is untrusted third-party text on its way
-// into a system prompt, and `system_prompt` and `post_history_instructions` are fields whose
-// literal purpose is to override the instructions this app gives its own agents. They are not
-// mapped anywhere and never will be. `character_book` is the tempting one — it is a lorebook,
-// and this app has canon — but canon is authored by the player, not imported from a stranger,
-// and a lorebook that silently joined it would be indistinguishable from something they wrote.
-// `tags` is gallery metadata ("female", "fantasy"), not character traits, and mapping it would
-// bypass the propose-then-accept review that exists so nothing reaches a sheet unread.
+// The card's own fields come back as SillyTavern names them, because this app is a
+// SillyTavern-style client and its prompt builder understands them directly. Two fields are
+// kept but QUARANTINED: `system_prompt` and `post_history_instructions` exist to override the
+// app's own instructions, so they are returned separately and the prompt builder only uses
+// them when the user switches that on for the character (default off). `character_book` is
+// returned raw for a later, reviewed lorebook import; it never reaches a prompt on its own.
+// `tags`, `creator_notes` and `extensions` are dropped.
 //
 // Pure: bytes in, a card out. No I/O, no clock.
 package cards
@@ -48,51 +46,49 @@ const (
 	maxJSON = 4 << 20
 )
 
-// Card is the eight authored fields, in this app's shape rather than SillyTavern's.
-type Card struct {
-	Appearance    string
-	Manner        string
-	Background    string
-	Beliefs       string
-	Fears         string
-	Relationships string
-	Secrets       string
-	Speech        string
-}
+// Field caps. Generous for real cards; a field past them is truncated, not refused.
+const (
+	maxField     = 32 << 10 // runes per text field
+	maxGreetings = 32
+	maxBookBytes = 1 << 20
+)
 
-// Imported is one card, ready to be reviewed and saved.
-type Imported struct {
-	Name    string
-	Persona string
-	Card    Card
-	// Notes is the card's own prose, assembled and labelled, for the composer to file.
-	//
-	// SillyTavern has three descriptive fields and this app has eight, so a direct mapping
-	// leaves five of them empty and puts a wall of text in Background. The same text as notes
-	// gives the composer something to sort, which is the one job it has. It is the SOURCE, not
-	// a ninth field: nothing reads it during play.
-	Notes string
+// Card is one imported character, in SillyTavern's own terms. Macros such as {{char}} and
+// {{user}} are kept: the prompt builder resolves them at send time.
+type Card struct {
+	Name               string
+	Description        string
+	Personality        string
+	Scenario           string
+	FirstMes           string
+	AlternateGreetings []string
+	MesExample         string
+	// Quarantined: see the package comment.
+	SystemPrompt            string
+	PostHistoryInstructions string
+	// CharacterBook is the embedded lorebook as raw JSON, or nil.
+	CharacterBook []byte
 	// Image is the PNG the card travelled in, for the portrait. Nil for a bare .json.
 	Image []byte
 }
 
 // Parse reads a SillyTavern card from a .json file or from a PNG carrying one.
-func Parse(data []byte) (Imported, error) {
+func Parse(data []byte) (Card, error) {
 	if len(data) == 0 {
-		return Imported{}, ErrNotACard
+		return Card{}, ErrNotACard
 	}
 	if len(data) > MaxInput {
-		return Imported{}, fmt.Errorf("%w: %d bytes is over the %d limit", ErrNotACard, len(data), MaxInput)
+		return Card{}, fmt.Errorf("%w: %d bytes is over the %d limit", ErrNotACard, len(data), MaxInput)
 	}
 
 	if bytes.HasPrefix(data, []byte(pngSignature)) {
 		meta, err := pngMetadata(data)
 		if err != nil {
-			return Imported{}, err
+			return Card{}, err
 		}
 		card, err := fromJSON(meta)
 		if err != nil {
-			return Imported{}, err
+			return Card{}, err
 		}
 		card.Image = data
 		return card, nil
@@ -236,27 +232,27 @@ func decodeBase64(raw []byte) ([]byte, error) {
 	return out, nil
 }
 
-// spec covers V1, V2 and V3 in one shape.
-//
-// Only the fields that are mapped appear here. Everything else in the format — system_prompt,
-// post_history_instructions, character_book, extensions, creator_notes, tags, scenario,
-// first_mes — is absent by design, and a field nobody decodes is a field nobody can be
-// surprised by. See the package comment.
+// spec covers V1, V2 and V3 in one shape. Fields nobody decodes cannot surprise anybody.
 type spec struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Personality string `json:"personality"`
-	MesExample  string `json:"mes_example"`
-	FirstMes    string `json:"first_mes"`
+	Name                    string          `json:"name"`
+	Description             string          `json:"description"`
+	Personality             string          `json:"personality"`
+	Scenario                string          `json:"scenario"`
+	FirstMes                string          `json:"first_mes"`
+	AlternateGreetings      []string        `json:"alternate_greetings"`
+	MesExample              string          `json:"mes_example"`
+	SystemPrompt            string          `json:"system_prompt"`
+	PostHistoryInstructions string          `json:"post_history_instructions"`
+	CharacterBook           json.RawMessage `json:"character_book"`
 }
 
 // fromJSON maps a card of any version.
 //
 // V2 and V3 wrap the character in "data"; V1 is flat. Detected by shape rather than by the
 // declared spec version, since the version string is frequently wrong and the shape is not.
-func fromJSON(data []byte) (Imported, error) {
+func fromJSON(data []byte) (Card, error) {
 	if len(data) > maxJSON {
-		return Imported{}, fmt.Errorf("%w: %d bytes of metadata", ErrNotACard, len(data))
+		return Card{}, fmt.Errorf("%w: %d bytes of metadata", ErrNotACard, len(data))
 	}
 	var envelope struct {
 		Data json.RawMessage `json:"data"`
@@ -271,103 +267,58 @@ func fromJSON(data []byte) (Imported, error) {
 
 	var raw spec
 	if err := json.Unmarshal(body, &raw); err != nil {
-		return Imported{}, fmt.Errorf("%w: %v", ErrNotACard, err)
+		return Card{}, fmt.Errorf("%w: %v", ErrNotACard, err)
 	}
-	name := clean(raw.Name, raw.Name)
+	name := strings.TrimSpace(collapse(raw.Name))
 	if name == "" {
-		return Imported{}, fmt.Errorf("%w: no name", ErrNotACard)
+		return Card{}, fmt.Errorf("%w: no name", ErrNotACard)
+	}
+	if r := []rune(name); len(r) > 120 {
+		name = string(r[:120])
 	}
 
-	description := clean(raw.Description, name)
-	// A blank Persona makes an imported character look broken in the cast list and in every
-	// prompt, so the opening sentence of the description stands in for one until the author
-	// writes better.
-	persona := firstSentence(description)
-
-	speech := clean(raw.MesExample, name)
-	if strings.TrimSpace(speech) == "" {
-		speech = clean(raw.FirstMes, name)
+	c := Card{
+		Name:                    name,
+		Description:             field(raw.Description),
+		Personality:             field(raw.Personality),
+		Scenario:                field(raw.Scenario),
+		FirstMes:                field(raw.FirstMes),
+		MesExample:              field(raw.MesExample),
+		SystemPrompt:            field(raw.SystemPrompt),
+		PostHistoryInstructions: field(raw.PostHistoryInstructions),
+		AlternateGreetings:      []string{},
 	}
-
-	manner := clean(raw.Personality, name)
-
-	return Imported{
-		Name:    name,
-		Persona: persona,
-		Notes:   sourceNotes(description, manner, speech),
-		Card: Card{
-			// SillyTavern's "personality" is literally a manner list — "brusque, secretive,
-			// loyal" — so it lands on Manner, not on the summary.
-			Manner: manner,
-			// "description" is the long body. Splitting it finer would be guesswork HERE, in a
-			// pure parser with no model — so it lands whole, and the same text also goes to
-			// Notes, where the composer can do the splitting properly if the author asks.
-			Background: description,
-			Speech:     speech,
-		},
-	}, nil
+	for _, g := range raw.AlternateGreetings {
+		if len(c.AlternateGreetings) == maxGreetings {
+			break
+		}
+		if g = field(g); g != "" {
+			c.AlternateGreetings = append(c.AlternateGreetings, g)
+		}
+	}
+	if book := bytes.TrimSpace(raw.CharacterBook); len(book) > 0 && len(book) <= maxBookBytes && !bytes.Equal(book, []byte("null")) {
+		c.CharacterBook = append([]byte(nil), book...)
+	}
+	return c, nil
 }
 
-// sourceNotes assembles the card's prose for the composer.
-//
-// Labelled, because the labels are most of the signal: handed "brusque, secretive, loyal" in a
-// paragraph a model files it as background, and handed "Personality: brusque, secretive,
-// loyal" it files it as manner. These are the same three fields the direct mapping uses and
-// no others — everything the package drops stays dropped, notes included, since a system
-// prompt smuggled in as an author's note is the same system prompt.
-func sourceNotes(description, personality, speech string) string {
-	var b strings.Builder
-	add := func(label, body string) {
-		if strings.TrimSpace(body) == "" {
-			return
-		}
-		if b.Len() > 0 {
-			b.WriteString("\n\n")
-		}
-		b.WriteString(label)
-		b.WriteString(":\n")
-		b.WriteString(body)
-	}
-	add("Description", description)
-	add("Personality", personality)
-	add("Example dialogue", speech)
-	return b.String()
-}
+// legacy is the pre-V2 spelling of the {{char}} and {{user}} macros.
+var legacy = regexp.MustCompile(`(?i)<(BOT|CHAR|USER)>`)
 
-var (
-	// macro matches {{char}}, {{user}}, {{original}} and every other templating token.
-	macro = regexp.MustCompile(`\{\{\s*([a-zA-Z_]+)\s*\}\}`)
-	// legacy is the pre-V2 spelling of the same two.
-	legacy = regexp.MustCompile(`<(BOT|CHAR|USER)>`)
-	// startMarker separates example dialogues. It is structure, not text.
-	startMarker = regexp.MustCompile(`(?i)<\s*START\s*>`)
-)
-
-// clean substitutes what can be substituted and removes what cannot.
-//
-// Raw macros in a prompt are noise at best: a model handed "{{user}} walks in" has been given
-// a template to fill rather than a fact, and will sometimes fill it.
-func clean(s, name string) string {
-	s = startMarker.ReplaceAllString(s, "\n")
+// field normalises one text field: legacy macros to modern ones, whitespace collapsed, and a
+// hard cap on length.
+func field(s string) string {
 	s = legacy.ReplaceAllStringFunc(s, func(m string) string {
 		if strings.EqualFold(m, "<USER>") {
-			return "the player"
+			return "{{user}}"
 		}
-		return name
+		return "{{char}}"
 	})
-	s = macro.ReplaceAllStringFunc(s, func(m string) string {
-		switch strings.ToLower(strings.Trim(m, "{} ")) {
-		case "char", "bot":
-			return name
-		case "user":
-			return "the player"
-		default:
-			// An unknown macro is dropped rather than kept: it means nothing here, and left
-			// in place it reads as a name.
-			return ""
-		}
-	})
-	return collapse(s)
+	s = collapse(s)
+	if r := []rune(s); len(r) > maxField {
+		s = string(r[:maxField])
+	}
+	return s
 }
 
 // collapse trims each line and drops runs of blank ones, so an imported field does not arrive
@@ -390,22 +341,4 @@ func collapse(s string) string {
 		out = append(out, line)
 	}
 	return strings.TrimSpace(strings.Join(out, "\n"))
-}
-
-// maxPersonaRunes keeps the stand-in summary to a line.
-const maxPersonaRunes = 120
-
-// firstSentence takes the opening sentence of a description, for the summary.
-func firstSentence(s string) string {
-	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
-	if s == "" {
-		return ""
-	}
-	if i := strings.IndexAny(s, ".!?"); i >= 0 && i+1 <= len(s) {
-		s = strings.TrimSpace(s[:i+1])
-	}
-	if r := []rune(s); len(r) > maxPersonaRunes {
-		s = strings.TrimSpace(string(r[:maxPersonaRunes])) + "…"
-	}
-	return s
 }

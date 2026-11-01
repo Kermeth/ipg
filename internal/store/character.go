@@ -1,0 +1,228 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Character is a card living in one world. The portrait bytes never travel with it: only
+// whether there is one and its version, which the frontend caches by.
+type Character struct {
+	ID                 string   `json:"id"`
+	WorldID            string   `json:"worldId"`
+	Name               string   `json:"name"`
+	Description        string   `json:"description"`
+	Personality        string   `json:"personality"`
+	Scenario           string   `json:"scenario"`
+	FirstMes           string   `json:"firstMes"`
+	AlternateGreetings []string `json:"alternateGreetings"`
+	MesExample         string   `json:"mesExample"`
+	SystemPrompt       string   `json:"systemPrompt"`
+	PostHistory        string   `json:"postHistory"`
+	HonourCardPrompts  bool     `json:"honourCardPrompts"`
+	HasCharacterBook   bool     `json:"hasCharacterBook"`
+	IsPlayer           bool     `json:"isPlayer"`
+	HasPortrait        bool     `json:"hasPortrait"`
+	PortraitVersion    int      `json:"portraitVersion"`
+	CreatedAt          int64    `json:"createdAt"`
+	UpdatedAt          int64    `json:"updatedAt"`
+}
+
+// CharacterFields is everything an author edits. The world, the player flag and the portrait
+// have their own writes.
+type CharacterFields struct {
+	Name               string   `json:"name"`
+	Description        string   `json:"description"`
+	Personality        string   `json:"personality"`
+	Scenario           string   `json:"scenario"`
+	FirstMes           string   `json:"firstMes"`
+	AlternateGreetings []string `json:"alternateGreetings"`
+	MesExample         string   `json:"mesExample"`
+	SystemPrompt       string   `json:"systemPrompt"`
+	PostHistory        string   `json:"postHistory"`
+	HonourCardPrompts  bool     `json:"honourCardPrompts"`
+}
+
+// normalise trims what should be trimmed and drops blank greetings.
+func (f CharacterFields) normalise() (CharacterFields, error) {
+	f.Name = strings.TrimSpace(f.Name)
+	if f.Name == "" {
+		return f, fmt.Errorf("character name is empty")
+	}
+	greetings := make([]string, 0, len(f.AlternateGreetings))
+	for _, g := range f.AlternateGreetings {
+		if g = strings.TrimSpace(g); g != "" {
+			greetings = append(greetings, g)
+		}
+	}
+	f.AlternateGreetings = greetings
+	return f, nil
+}
+
+const characterColumns = `id, world_id, name, description, personality, scenario, first_mes,
+	alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
+	character_book <> '', is_player, portrait IS NOT NULL, portrait_version, created_at, updated_at`
+
+func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
+	var c Character
+	var greetings string
+	err := row.Scan(&c.ID, &c.WorldID, &c.Name, &c.Description, &c.Personality, &c.Scenario,
+		&c.FirstMes, &greetings, &c.MesExample, &c.SystemPrompt, &c.PostHistory,
+		&c.HonourCardPrompts, &c.HasCharacterBook, &c.IsPlayer, &c.HasPortrait,
+		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt)
+	if err != nil {
+		return Character{}, err
+	}
+	if json.Unmarshal([]byte(greetings), &c.AlternateGreetings) != nil || c.AlternateGreetings == nil {
+		c.AlternateGreetings = []string{}
+	}
+	return c, nil
+}
+
+// CreateCharacter adds a character to a world. characterBook is the raw embedded lorebook from
+// an imported card, or empty.
+func (s *Store) CreateCharacter(ctx context.Context, worldID string, f CharacterFields, characterBook string) (Character, error) {
+	f, err := f.normalise()
+	if err != nil {
+		return Character{}, err
+	}
+	id, err := newID(prefixCharacter)
+	if err != nil {
+		return Character{}, err
+	}
+	greetings, _ := json.Marshal(f.AlternateGreetings)
+	now := time.Now().Unix()
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO characters (id, world_id, name, description, personality, scenario, first_mes,
+		     alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
+		     character_book, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, worldID, f.Name, f.Description, f.Personality, f.Scenario, f.FirstMes,
+		string(greetings), f.MesExample, f.SystemPrompt, f.PostHistory, f.HonourCardPrompts,
+		characterBook, now, now)
+	if err != nil {
+		if strings.Contains(err.Error(), "FOREIGN KEY") {
+			return Character{}, ErrNotFound
+		}
+		return Character{}, fmt.Errorf("creating character: %w", err)
+	}
+	return s.Character(ctx, id)
+}
+
+// UpdateCharacter rewrites a character's authored fields.
+func (s *Store) UpdateCharacter(ctx context.Context, id string, f CharacterFields) (Character, error) {
+	f, err := f.normalise()
+	if err != nil {
+		return Character{}, err
+	}
+	greetings, _ := json.Marshal(f.AlternateGreetings)
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE characters SET name = ?, description = ?, personality = ?, scenario = ?,
+		     first_mes = ?, alternate_greetings = ?, mes_example = ?, system_prompt = ?,
+		     post_history = ?, honour_card_prompts = ?, updated_at = ?
+		 WHERE id = ?`,
+		f.Name, f.Description, f.Personality, f.Scenario, f.FirstMes, string(greetings),
+		f.MesExample, f.SystemPrompt, f.PostHistory, f.HonourCardPrompts, time.Now().Unix(), id)
+	if err != nil {
+		return Character{}, fmt.Errorf("updating character: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Character{}, ErrNotFound
+	}
+	return s.Character(ctx, id)
+}
+
+// Character reads one character, or ErrNotFound.
+func (s *Store) Character(ctx context.Context, id string) (Character, error) {
+	c, err := scanCharacter(s.db.QueryRowContext(ctx,
+		`SELECT `+characterColumns+` FROM characters WHERE id = ?`, id))
+	if isNoRows(err) {
+		return Character{}, ErrNotFound
+	}
+	if err != nil {
+		return Character{}, fmt.Errorf("reading character: %w", err)
+	}
+	return c, nil
+}
+
+// Characters lists a world's cast, the player first and then by name.
+func (s *Store) Characters(ctx context.Context, worldID string) ([]Character, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+characterColumns+` FROM characters WHERE world_id = ?
+		 ORDER BY is_player DESC, name COLLATE NOCASE`, worldID)
+	if err != nil {
+		return nil, fmt.Errorf("listing characters: %w", err)
+	}
+	defer rows.Close()
+	out := []Character{}
+	for rows.Next() {
+		c, err := scanCharacter(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scanning character: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// DeleteCharacter removes a character. Their messages keep the speaker's name.
+func (s *Store) DeleteCharacter(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM characters WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("deleting character: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetPlayer makes one character the world's player, unsetting whoever was. The player is
+// never "present" in the NPC sense, so they leave the scene's presence list in the same
+// transaction.
+func (s *Store) SetPlayer(ctx context.Context, worldID, characterID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var owner string
+	if err := tx.QueryRowContext(ctx, `SELECT world_id FROM characters WHERE id = ?`, characterID).Scan(&owner); err != nil {
+		if err == sql.ErrNoRows {
+			return ErrNotFound
+		}
+		return err
+	}
+	if owner != worldID {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE characters SET is_player = 0 WHERE world_id = ? AND is_player = 1`, worldID); err != nil {
+		return fmt.Errorf("clearing player: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE characters SET is_player = 1 WHERE id = ?`, characterID); err != nil {
+		return fmt.Errorf("setting player: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE scene_presence SET left_idx = (SELECT message_counter FROM worlds WHERE id = ?)
+		 WHERE character_id = ? AND left_idx IS NULL`, worldID, characterID); err != nil {
+		return fmt.Errorf("removing player from presence: %w", err)
+	}
+	return tx.Commit()
+}
+
+// Player returns the world's player character, or ErrNotFound when none is set.
+func (s *Store) Player(ctx context.Context, worldID string) (Character, error) {
+	c, err := scanCharacter(s.db.QueryRowContext(ctx,
+		`SELECT `+characterColumns+` FROM characters WHERE world_id = ? AND is_player = 1`, worldID))
+	if isNoRows(err) {
+		return Character{}, ErrNotFound
+	}
+	if err != nil {
+		return Character{}, fmt.Errorf("reading player: %w", err)
+	}
+	return c, nil
+}

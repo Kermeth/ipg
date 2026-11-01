@@ -99,3 +99,84 @@ body {
 ::selection {
   background: color-mix(in srgb, var(--accent) 40%, transparent);
 }
+
+/* Buttons and inputs for the screens added in the rewrite. Components that predate these
+   still declare their own, which wins because scoped rules are more specific. */
+
+.btn {
+  padding-block: 0.5rem;
+  padding-inline: 0.95rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn.ghost {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--fg);
+  font-weight: 400;
+}
+
+.btn.ghost:hover:not(:disabled) {
+  border-color: var(--fg-faint);
+}
+
+.btn.danger {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--bad) 50%, var(--border));
+  color: var(--bad);
+  font-weight: 400;
+}
+
+.btn.small {
+  padding-block: 0.25rem;
+  padding-inline: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.icon-btn {
+  padding: 0.15rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-faint);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.icon-btn:hover:not(:disabled) {
+  color: var(--fg);
+  border-color: var(--border);
+}
+
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.input {
+  padding-block: 0.5rem;
+  padding-inline: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--fg);
+  font: inherit;
+  inline-size: 100%;
+}
+
+textarea.input {
+  resize: vertical;
+  line-height: 1.45;
+}

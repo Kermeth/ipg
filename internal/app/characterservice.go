@@ -1,0 +1,142 @@
+package app
+
+import (
+	"context"
+	"errors"
+
+	"ipg/internal/apperr"
+	"ipg/internal/cards"
+	"ipg/internal/portrait"
+	"ipg/internal/store"
+)
+
+// defaultPlayerName is who a world's player is until somebody renames them.
+const defaultPlayerName = "You"
+
+// CharacterService owns a world's cast: cards, the player, imports.
+type CharacterService struct {
+	st *store.Store
+}
+
+// NewCharacterService builds the service over an open store.
+func NewCharacterService(st *store.Store) *CharacterService { return &CharacterService{st: st} }
+
+// List returns a world's cast, the player first.
+func (s *CharacterService) List(ctx context.Context, worldID string) ([]store.Character, error) {
+	cs, err := s.st.Characters(ctx, worldID)
+	if err != nil {
+		return nil, codedStorageErr(err)
+	}
+	return cs, nil
+}
+
+// Get returns one character.
+func (s *CharacterService) Get(ctx context.Context, id string) (store.Character, error) {
+	c, err := s.st.Character(ctx, id)
+	if err != nil {
+		return store.Character{}, codedStorageErr(err)
+	}
+	return c, nil
+}
+
+// Create adds a character to a world.
+func (s *CharacterService) Create(ctx context.Context, worldID string, f store.CharacterFields) (store.Character, error) {
+	if blank(f.Name) {
+		return store.Character{}, apperr.New(apperr.CodeInvalidInput, "character name is empty")
+	}
+	c, err := s.st.CreateCharacter(ctx, worldID, f, "")
+	if err != nil {
+		return store.Character{}, codedStorageErr(err)
+	}
+	return c, nil
+}
+
+// Update rewrites a character's card.
+func (s *CharacterService) Update(ctx context.Context, id string, f store.CharacterFields) (store.Character, error) {
+	if blank(f.Name) {
+		return store.Character{}, apperr.New(apperr.CodeInvalidInput, "character name is empty")
+	}
+	c, err := s.st.UpdateCharacter(ctx, id, f)
+	if err != nil {
+		return store.Character{}, codedStorageErr(err)
+	}
+	return c, nil
+}
+
+// Delete removes a character. Their lines stay in the transcript under their name.
+func (s *CharacterService) Delete(ctx context.Context, id string) error {
+	if err := s.st.DeleteCharacter(ctx, id); err != nil {
+		return codedStorageErr(err)
+	}
+	return nil
+}
+
+// SetPlayer makes a character the one the user plays.
+func (s *CharacterService) SetPlayer(ctx context.Context, worldID, id string) error {
+	if err := s.st.SetPlayer(ctx, worldID, id); err != nil {
+		return codedStorageErr(err)
+	}
+	return nil
+}
+
+// Import reads a SillyTavern card (PNG or JSON, as a data URL) and adds it to the world, with
+// the card's picture as the portrait. A file that is not a card is ERR_NOT_A_CARD.
+//
+// The card's override prompts arrive quarantined: stored, shown on the sheet, and used only
+// once the user switches honourCardPrompts on (see internal/cards).
+func (s *CharacterService) Import(ctx context.Context, worldID, dataURL string) (store.Character, error) {
+	if len(dataURL) > maxDataURL {
+		return store.Character{}, apperr.New(apperr.CodeNotACard, "file too large")
+	}
+	raw, err := decodeDataURL(dataURL)
+	if err != nil {
+		return store.Character{}, apperr.New(apperr.CodeNotACard, "%v", err)
+	}
+	card, err := cards.Parse(raw)
+	if err != nil {
+		return store.Character{}, apperr.New(apperr.CodeNotACard, "%v", err)
+	}
+	c, err := s.st.CreateCharacter(ctx, worldID, store.CharacterFields{
+		Name:               card.Name,
+		Description:        card.Description,
+		Personality:        card.Personality,
+		Scenario:           card.Scenario,
+		FirstMes:           card.FirstMes,
+		AlternateGreetings: card.AlternateGreetings,
+		MesExample:         card.MesExample,
+		SystemPrompt:       card.SystemPrompt,
+		PostHistory:        card.PostHistoryInstructions,
+	}, string(card.CharacterBook))
+	if err != nil {
+		return store.Character{}, codedStorageErr(err)
+	}
+	// An unusable picture costs the portrait and nothing else.
+	if len(card.Image) > 0 {
+		if jpeg, err := portrait.Normalize(card.Image); err == nil {
+			if _, err := s.st.SetPortrait(ctx, c.ID, portrait.MIME, jpeg); err == nil {
+				c, _ = s.st.Character(ctx, c.ID)
+			}
+		}
+	}
+	return c, nil
+}
+
+// ensurePlayer returns the world's player, creating a plain one if none is set: nothing can be
+// said in a world without somebody to say it.
+func ensurePlayer(ctx context.Context, st *store.Store, worldID string) (store.Character, error) {
+	p, err := st.Player(ctx, worldID)
+	if err == nil {
+		return p, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return store.Character{}, err
+	}
+	c, err := st.CreateCharacter(ctx, worldID, store.CharacterFields{Name: defaultPlayerName}, "")
+	if err != nil {
+		return store.Character{}, err
+	}
+	if err := st.SetPlayer(ctx, worldID, c.ID); err != nil {
+		return store.Character{}, err
+	}
+	return st.Character(ctx, c.ID)
+}

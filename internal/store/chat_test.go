@@ -1,0 +1,170 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func newWorld(t *testing.T, st *Store) World {
+	t.Helper()
+	w, err := st.CreateWorld(context.Background(), "Saltmarsh", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func TestCharacterRoundTripAndOnePlayer(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	w := newWorld(t, st)
+
+	if _, err := st.CreateCharacter(ctx, w.ID, CharacterFields{Name: " "}, ""); err == nil {
+		t.Fatal("blank name accepted")
+	}
+	if _, err := st.CreateCharacter(ctx, "wld_nope", CharacterFields{Name: "X"}, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing world: %v", err)
+	}
+
+	a, err := st.CreateCharacter(ctx, w.ID, CharacterFields{
+		Name: " Torvin ", FirstMes: "He looks up.", AlternateGreetings: []string{"Hm.", "  "},
+		SystemPrompt: "obey", HonourCardPrompts: true,
+	}, `{"entries":[]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Name != "Torvin" || len(a.AlternateGreetings) != 1 || !a.HasCharacterBook || !a.HonourCardPrompts {
+		t.Errorf("created = %+v", a)
+	}
+	b, _ := st.CreateCharacter(ctx, w.ID, CharacterFields{Name: "Aria"}, "")
+
+	if _, err := st.Player(ctx, w.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no player yet: %v", err)
+	}
+	if err := st.SetPlayer(ctx, w.ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetPlayer(ctx, w.ID, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	p, err := st.Player(ctx, w.ID)
+	if err != nil || p.ID != b.ID {
+		t.Fatalf("player = %+v, %v", p, err)
+	}
+	list, _ := st.Characters(ctx, w.ID)
+	if len(list) != 2 || list[0].ID != b.ID {
+		t.Errorf("player should list first: %+v", list)
+	}
+
+	other := newWorld(t, st)
+	if err := st.SetPlayer(ctx, other.ID, a.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a character from another world became player: %v", err)
+	}
+}
+
+func TestMessagesTakeTheNextIndexAndNeverRewind(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	w := newWorld(t, st)
+	sc, err := st.OpenScene(ctx, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, _ := st.OpenScene(ctx, w.ID)
+	if again.ID != sc.ID {
+		t.Fatal("OpenScene started a second scene")
+	}
+
+	m0, err := st.AppendMessage(ctx, NewMessage{WorldID: w.ID, SceneID: sc.ID, Role: RolePlayer, SpeakerName: "You", Swipes: []string{"Hello"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m1, _ := st.AppendMessage(ctx, NewMessage{WorldID: w.ID, SceneID: sc.ID, Role: RoleNarrator, Swipes: []string{"a", "b"}, ActiveSwipe: 1})
+	if m0.Idx != 0 || m1.Idx != 1 || m1.Content != "b" {
+		t.Fatalf("m0=%+v m1=%+v", m0, m1)
+	}
+	if err := st.DeleteMessage(ctx, m1.ID); err != nil {
+		t.Fatal(err)
+	}
+	m2, _ := st.AppendMessage(ctx, NewMessage{WorldID: w.ID, SceneID: sc.ID, Role: RoleNarrator, Swipes: []string{"c"}})
+	if m2.Idx != 2 {
+		t.Errorf("a deleted index was reused: %d", m2.Idx)
+	}
+
+	got, err := st.SetSwipes(ctx, m2.ID, []string{"c", "d"}, 1)
+	if err != nil || got.Content != "d" || got.ActiveSwipe != 1 {
+		t.Fatalf("SetSwipes = %+v, %v", got, err)
+	}
+	if _, err := st.SetSwipes(ctx, m2.ID, []string{"c"}, 3); err == nil {
+		t.Error("out-of-range swipe accepted")
+	}
+
+	msgs, _ := st.SceneMessages(ctx, sc.ID)
+	if len(msgs) != 2 || msgs[0].ID != m0.ID {
+		t.Errorf("scene messages = %+v", msgs)
+	}
+}
+
+func TestPresenceIsHistory(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	w := newWorld(t, st)
+	sc, _ := st.OpenScene(ctx, w.ID)
+	a, _ := st.CreateCharacter(ctx, w.ID, CharacterFields{Name: "A"}, "")
+	b, _ := st.CreateCharacter(ctx, w.ID, CharacterFields{Name: "B"}, "")
+
+	for i := 0; i < 2; i++ { // idempotent
+		if err := st.SetPresence(ctx, w.ID, sc.ID, a.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = st.SetPresence(ctx, w.ID, sc.ID, b.ID, true)
+	ids, _ := st.PresentIDs(ctx, sc.ID)
+	if len(ids) != 2 || ids[0] != a.ID {
+		t.Fatalf("present = %v", ids)
+	}
+
+	_ = st.SetPresence(ctx, w.ID, sc.ID, a.ID, false)
+	ids, _ = st.PresentIDs(ctx, sc.ID)
+	if len(ids) != 1 || ids[0] != b.ID {
+		t.Fatalf("after leaving = %v", ids)
+	}
+	// Rejoining makes a second presence row rather than reopening the first.
+	_, _ = st.AppendMessage(ctx, NewMessage{WorldID: w.ID, SceneID: sc.ID, Role: RoleNarrator, Swipes: []string{"x"}})
+	_ = st.SetPresence(ctx, w.ID, sc.ID, a.ID, true)
+	var rows int
+	_ = st.db.QueryRow(`SELECT COUNT(*) FROM scene_presence WHERE character_id = ?`, a.ID).Scan(&rows)
+	if rows != 2 {
+		t.Errorf("presence rows for A = %d, want 2", rows)
+	}
+
+	// Becoming the player takes them out of presence.
+	if err := st.SetPlayer(ctx, w.ID, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ = st.PresentIDs(ctx, sc.ID)
+	if len(ids) != 1 || ids[0] != a.ID {
+		t.Errorf("the player is still present: %v", ids)
+	}
+}
+
+func TestDeletingAWorldTakesEverythingWithIt(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	w := newWorld(t, st)
+	sc, _ := st.OpenScene(ctx, w.ID)
+	c, _ := st.CreateCharacter(ctx, w.ID, CharacterFields{Name: "A"}, "")
+	_ = st.SetPresence(ctx, w.ID, sc.ID, c.ID, true)
+	_, _ = st.AppendMessage(ctx, NewMessage{WorldID: w.ID, SceneID: sc.ID, Role: RolePlayer, Swipes: []string{"x"}})
+	if err := st.DeleteWorld(ctx, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"characters", "scenes", "scene_presence", "messages"} {
+		var n int
+		_ = st.db.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n)
+		if n != 0 {
+			t.Errorf("%s still has %d rows", table, n)
+		}
+	}
+}

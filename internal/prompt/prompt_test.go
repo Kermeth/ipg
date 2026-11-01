@@ -1,0 +1,227 @@
+package prompt
+
+import (
+	"strings"
+	"testing"
+
+	"ipg/internal/llm"
+	"ipg/internal/preset"
+)
+
+func baseInput() Input {
+	torvin := Character{ID: "chr_t", Name: "Torvin", Description: "{{char}} is a greying smith who distrusts {{user}}.",
+		Personality: "brusque", Scenario: "A smoky forge", MesExample: "<START>\n{{user}}: hi\n{{char}}: Hm."}
+	sera := Character{ID: "chr_s", Name: "Sera", Description: "A guild clerk. She keeps ledgers."}
+	return Input{
+		Preset:           preset.Default(),
+		WorldName:        "Saltmarsh",
+		WorldDescription: "A drowned port.",
+		Speaker:          torvin,
+		Player:           Character{ID: "chr_p", Name: "Aria", Description: "A courier."},
+		Present:          []Character{torvin, sera},
+		History: []Line{
+			{SpeakerID: "chr_p", Name: "Aria", Role: LinePlayer, Content: "Can you mend this?"},
+			{SpeakerID: "chr_t", Name: "Torvin", Role: LineCharacter, Content: "Maybe."},
+			{SpeakerID: "chr_s", Name: "Sera", Role: LineCharacter, Content: "He can."},
+			{Role: LineNarrator, Content: "The forge hisses."},
+			{SpeakerID: "chr_p", Name: "Aria", Role: LinePlayer, Content: "Please?"},
+		},
+	}
+}
+
+func joined(msgs []llm.Message) string {
+	var b strings.Builder
+	for _, m := range msgs {
+		b.WriteString("[" + m.Role + "] " + m.Content + "\n")
+	}
+	return b.String()
+}
+
+func TestBuildExpandsMacrosAndPlacesMarkers(t *testing.T) {
+	out := Build(baseInput())
+	all := joined(out.Messages)
+	for _, want := range []string{
+		"You are Torvin in an ongoing",
+		"Torvin is a greying smith who distrusts Aria.",
+		"Torvin's personality: brusque",
+		"Scenario: A smoky forge",
+		"About Aria: A courier.",
+		"The world, Saltmarsh: A drowned port.",
+		"- Sera: A guild clerk.",
+		"Example dialogue",
+		"Aria: hi",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q in:\n%s", want, all)
+		}
+	}
+	if strings.Contains(all, "{{") {
+		t.Errorf("unexpanded macro:\n%s", all)
+	}
+	// The speaker does not list themself as present.
+	if strings.Contains(all, "- Torvin") {
+		t.Errorf("speaker listed in the present cast:\n%s", all)
+	}
+}
+
+func TestHistoryRolesFollowTheSpeaker(t *testing.T) {
+	out := Build(baseInput())
+	var roles []string
+	for _, m := range out.Messages {
+		roles = append(roles, m.Role)
+	}
+	// system (squashed) / user Aria / assistant Torvin / user (Sera + narrator + Aria + reminder? no: reminder is system)
+	got := joined(out.Messages)
+	if !strings.Contains(got, "[assistant] Maybe.") {
+		t.Errorf("own line not assistant:\n%s", got)
+	}
+	if !strings.Contains(got, "Sera: He can.") || !strings.Contains(got, "Narrator: The forge hisses.") {
+		t.Errorf("others not prefixed:\n%s", got)
+	}
+	// Adjacent same-role messages are squashed, so roles alternate.
+	for i := 1; i < len(roles); i++ {
+		if roles[i] == roles[i-1] {
+			t.Errorf("adjacent %s messages at %d:\n%s", roles[i], i, got)
+		}
+	}
+	// The post-history reminder is injected at depth 0: after the last history line.
+	last := out.Messages[len(out.Messages)-1]
+	if last.Role != llm.RoleSystem || !strings.Contains(last.Content, "Reply as Torvin only") {
+		t.Errorf("last message = %+v", last)
+	}
+}
+
+func TestNarratorOwnsNarration(t *testing.T) {
+	in := baseInput()
+	in.Speaker = Narrator()
+	in.Narrating = true
+	out := Build(in)
+	got := joined(out.Messages)
+	if !strings.Contains(got, "[assistant] The forge hisses.") {
+		t.Errorf("narration not the narrator's own:\n%s", got)
+	}
+	if !strings.Contains(got, "Torvin: Maybe.") {
+		t.Errorf("character line not prefixed for the narrator:\n%s", got)
+	}
+	for _, n := range out.Others {
+		if n == NarratorName {
+			t.Error("the narrator is told not to write for itself")
+		}
+	}
+}
+
+func TestStopsAndOthersPutThePlayerFirst(t *testing.T) {
+	out := Build(baseInput())
+	if len(out.Stop) == 0 || out.Stop[0] != "\nAria:" {
+		t.Errorf("stop = %q", out.Stop)
+	}
+	want := []string{"Aria", "Sera", NarratorName}
+	if strings.Join(out.Others, ",") != strings.Join(want, ",") {
+		t.Errorf("others = %v, want %v", out.Others, want)
+	}
+}
+
+func TestHistoryIsTrimmedOldestFirstUnderBudget(t *testing.T) {
+	in := baseInput()
+	in.History = nil
+	for i := 0; i < 200; i++ {
+		in.History = append(in.History, Line{SpeakerID: "chr_p", Name: "Aria", Role: LinePlayer,
+			Content: strings.Repeat("word ", 20) + string(rune('a'+i%26))})
+	}
+	in.ContextSize = 2000
+	in.MaxTokens = 300
+	out := Build(in)
+	if out.HistoryDropped == 0 || out.HistoryUsed == 0 {
+		t.Fatalf("used=%d dropped=%d", out.HistoryUsed, out.HistoryDropped)
+	}
+	if out.Tokens > in.ContextSize-in.MaxTokens {
+		t.Errorf("prompt %d tokens exceeds room %d", out.Tokens, in.ContextSize-in.MaxTokens)
+	}
+	// The newest line always survives.
+	if !strings.Contains(joined(out.Messages), in.History[199].Content) {
+		t.Error("newest line dropped")
+	}
+}
+
+func TestCardPromptsOnlyWhenHonoured(t *testing.T) {
+	in := baseInput()
+	in.Speaker.SystemPrompt = "CARD MAIN {{original}}"
+	in.Speaker.PostHistory = "CARD POST"
+	if got := joined(Build(in).Messages); strings.Contains(got, "CARD") {
+		t.Errorf("card prompts used without consent:\n%s", got)
+	}
+	in.Speaker.Honour = true
+	got := joined(Build(in).Messages)
+	if !strings.Contains(got, "CARD MAIN You are Torvin") || !strings.Contains(got, "CARD POST") {
+		t.Errorf("honoured card prompts missing:\n%s", got)
+	}
+}
+
+func TestPrefillIsTheLastAssistantMessage(t *testing.T) {
+	in := baseInput()
+	in.Prefill = "He sets down the hammer and"
+	out := Build(in)
+	last := out.Messages[len(out.Messages)-1]
+	if last.Role != llm.RoleAssistant || last.Content != in.Prefill {
+		t.Errorf("last = %+v", last)
+	}
+}
+
+func TestDisabledBlocksAreSkipped(t *testing.T) {
+	in := baseInput()
+	for i := range in.Preset.Prompts {
+		if in.Preset.Prompts[i].Identifier == preset.MarkerDialogueExamples {
+			in.Preset.Prompts[i].Enabled = false
+		}
+	}
+	if strings.Contains(joined(Build(in).Messages), "Example dialogue") {
+		t.Error("disabled block rendered")
+	}
+}
+
+func TestExpandLeavesUnknownMacros(t *testing.T) {
+	if got := Expand("{{ CHAR }} and {{random::a,b}} and {{mood}}", Vars{"char": "T"}); got != "T and {{random::a,b}} and {{mood}}" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestCleanReply(t *testing.T) {
+	others := []string{"Aria", "Sera"}
+	for in, want := range map[string]string{
+		"Torvin: Maybe later.":                       "Maybe later.",
+		"**Torvin:** Maybe.":                         "Maybe.",
+		"He grunts.\nAria: Thanks!\nTorvin: Sure.":   "He grunts.",
+		"He grunts.\n\n**Sera:** No.":                "He grunts.",
+		"  \n\nHe grunts. Aria: is a name mid-line.": "He grunts. Aria: is a name mid-line.",
+	} {
+		if got := CleanReply(in, "Torvin", others); got != want {
+			t.Errorf("CleanReply(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if Cutoff("fine so far", others) != -1 {
+		t.Error("false cutoff")
+	}
+}
+
+func TestPickGrammarAndParse(t *testing.T) {
+	in := baseInput()
+	req := BuildPick(PickInput{PlayerName: "Aria", Candidates: in.Present, Recent: in.History})
+	if req.Grammar != `root ::= "Torvin" | "Sera" | "Narrator"` {
+		t.Errorf("grammar = %q", req.Grammar)
+	}
+	for answer, want := range map[string]int{
+		"Sera":                   1,
+		" narrator.":             2,
+		"I think Torvin should.": 0,
+		"Torvin, or maybe Sera":  0,
+		"nobody":                 -1,
+		`"Sera"`:                 1,
+	} {
+		if got := ParsePick(answer, req.Names); got != want {
+			t.Errorf("ParsePick(%q) = %d, want %d", answer, got, want)
+		}
+	}
+	if gbnfLiteral(`a "b" \c`) != `"a \"b\" \\c"` {
+		t.Errorf("literal = %s", gbnfLiteral(`a "b" \c`))
+	}
+}
