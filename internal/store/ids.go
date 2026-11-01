@@ -9,13 +9,16 @@ import (
 
 // ID prefixes keep ids self-describing in logs and prompts.
 const (
-	prefixWorld     = "wld"
-	prefixCharacter = "chr"
-	prefixScene     = "scn"
-	prefixMessage   = "msg"
-	prefixPreset    = "pst"
-	prefixLocation  = "loc"
-	prefixTracker   = "trk"
+	prefixWorld      = "wld"
+	prefixCharacter  = "chr"
+	prefixScene      = "scn"
+	prefixMessage    = "msg"
+	prefixPreset     = "pst"
+	prefixLocation   = "loc"
+	prefixTracker    = "trk"
+	prefixWindow     = "win"
+	prefixEvent      = "evt"
+	prefixSuggestion = "sug"
 )
 
 // newID returns a random, prefixed identifier such as "wld_9f2c1a7b40de".

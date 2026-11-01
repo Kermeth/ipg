@@ -1,0 +1,588 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"time"
+
+	"ipg/internal/apperr"
+	"ipg/internal/llm"
+	"ipg/internal/memory"
+	"ipg/internal/prompt"
+	"ipg/internal/store"
+	"ipg/internal/world"
+)
+
+// Memory works the way VectFox does. In the background, windows of chat are extracted into
+// events, each recording who witnessed it, and embedded. Every turn, the speaker's witnessed
+// events are searched (embeddings and FTS5, fused by RRF and re-ranked) to fill the recall
+// block, their latest events fill the recent block, and raw messages that events cover are
+// ghosted out of the history beyond the most recent few.
+
+const memoryOptionsKey = "memory.options"
+
+// Extraction windows.
+const (
+	windowSize     = 8 // messages (not counting journeys) per window
+	extractContext = 2 // already-remembered lines shown ahead of a window
+	// windowsPerRun bounds one background run, so a long unread backlog is worked off a few
+	// windows per reply rather than in one long job.
+	windowsPerRun = 3
+	recentMax     = 20
+	// backgroundTimeout bounds one background run (tracker pass, extraction, embedding).
+	backgroundTimeout = 5 * time.Minute
+)
+
+// StageRemembering is the stage shown while events are extracted.
+const StageRemembering = "remembering"
+
+// MemoryOptions tune memory. Options are app-wide.
+type MemoryOptions struct {
+	// Auto extracts in the background after replies.
+	Auto bool `json:"auto"`
+	// KeepRecent is how many latest messages always stay in the prompt verbatim; older ones
+	// are left out once events cover them.
+	KeepRecent   int `json:"keepRecent"`
+	RecallBudget int `json:"recallBudget"`
+	RecentBudget int `json:"recentBudget"`
+	TopK         int `json:"topK"`
+}
+
+func defaultMemoryOptions() MemoryOptions {
+	return MemoryOptions{Auto: true, KeepRecent: 30, RecallBudget: 1200, RecentBudget: 700, TopK: 8}
+}
+
+func loadMemoryOptions(ctx context.Context, st *store.Store) MemoryOptions {
+	o := defaultMemoryOptions()
+	if raw, err := st.Setting(ctx, memoryOptionsKey, ""); err == nil && raw != "" {
+		_ = json.Unmarshal([]byte(raw), &o)
+	}
+	return o.clamped()
+}
+
+func (o MemoryOptions) clamped() MemoryOptions {
+	o.KeepRecent = min(max(o.KeepRecent, 4), 200)
+	o.RecallBudget = min(max(o.RecallBudget, 0), 4000)
+	o.RecentBudget = min(max(o.RecentBudget, 0), 4000)
+	o.TopK = min(max(o.TopK, 1), 30)
+	return o
+}
+
+func saveMemoryOptions(ctx context.Context, st *store.Store, o MemoryOptions) error {
+	raw, _ := json.Marshal(o.clamped())
+	return st.SetSetting(ctx, memoryOptionsKey, string(raw))
+}
+
+// EventMemory says a world's memory changed in the background.
+const EventMemory = "memory.updated"
+
+// MemoryUpdated is the payload of EventMemory.
+type MemoryUpdated struct {
+	WorldID string `json:"worldId"`
+}
+
+// memoryEngine holds what memory keeps between calls: each world's embeddings in memory, so a
+// turn's dense search is a scan over floats rather than a table read.
+type memoryEngine struct {
+	mu    sync.Mutex
+	cache map[string]vecCache
+}
+
+type vecCache struct {
+	model string
+	vecs  map[string][]float32
+}
+
+func newMemoryEngine() *memoryEngine { return &memoryEngine{cache: map[string]vecCache{}} }
+
+func (m *memoryEngine) vectors(ctx context.Context, st *store.Store, worldID, model string) map[string][]float32 {
+	m.mu.Lock()
+	c, ok := m.cache[worldID]
+	m.mu.Unlock()
+	if ok && c.model == model {
+		return c.vecs
+	}
+	vecs, err := st.Vectors(ctx, worldID, model)
+	if err != nil {
+		return nil
+	}
+	m.mu.Lock()
+	m.cache[worldID] = vecCache{model: model, vecs: vecs}
+	m.mu.Unlock()
+	return vecs
+}
+
+func (m *memoryEngine) invalidate(worldID string) {
+	m.mu.Lock()
+	delete(m.cache, worldID)
+	m.mu.Unlock()
+}
+
+// embedKey names the embedding model vectors are stored under.
+func embedKey(model string) string {
+	if model = strings.TrimSpace(model); model != "" {
+		return model
+	}
+	return "default"
+}
+
+// scheduleBackground starts the after-reply work: the tracker pass, then extraction and
+// embedding. All of it gives way to anything the user does.
+func (s *ChatService) scheduleBackground(worldID string) {
+	ctx := context.Background()
+	topts, mopts := loadTrackerOptions(ctx, s.st), loadMemoryOptions(ctx, s.st)
+	if !topts.Auto && !mopts.Auto {
+		return
+	}
+	s.queue.runBackground(worldID, backgroundTimeout, func(ctx context.Context) error {
+		if topts.Auto {
+			_ = s.track(ctx, worldID, topts.kinds())
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+		}
+		if mopts.Auto {
+			for range windowsPerRun {
+				did, err := s.extractNext(ctx, worldID, false)
+				if err != nil || !did {
+					break
+				}
+			}
+			if ctx.Err() == nil {
+				s.embedMissing(ctx, worldID)
+			}
+		}
+		return nil
+	})
+}
+
+// extractNext extracts one window: a dirty one first, then the next unread one. A window is
+// full at windowSize messages; a scene that has ended is extracted whatever is left of it,
+// and flush does the same for the open scene. It reports whether it did anything.
+func (s *ChatService) extractNext(ctx context.Context, worldID string, flush bool) (bool, error) {
+	sc, err := s.load(ctx, worldID)
+	if err != nil {
+		return false, err
+	}
+	windows, err := s.st.Windows(ctx, worldID)
+	if err != nil {
+		return false, codedStorageErr(err)
+	}
+	for _, w := range windows {
+		if !w.Dirty {
+			continue
+		}
+		var in []store.Message
+		for _, m := range sc.msgs {
+			if m.Idx >= w.FromIdx && m.Idx <= w.ToIdx {
+				in = append(in, m)
+			}
+		}
+		if len(in) == 0 {
+			s.mem.invalidate(worldID)
+			return true, codedStorageErr(s.st.DeleteWindow(ctx, w.ID))
+		}
+		return true, s.extractWindow(ctx, sc, w.ID, w.SceneID, in)
+	}
+
+	cursor, err := s.st.ExtractedIdx(ctx, worldID)
+	if err != nil {
+		return false, codedStorageErr(err)
+	}
+	var pending []store.Message
+	for _, m := range sc.msgs {
+		if m.Idx > cursor {
+			pending = append(pending, m)
+		}
+	}
+	if len(pending) == 0 {
+		return false, nil
+	}
+	sceneID := pending[0].SceneID
+	var win []store.Message
+	lines := 0
+	for _, m := range pending {
+		if m.SceneID != sceneID || lines == windowSize {
+			break
+		}
+		win = append(win, m)
+		if remembered(m) {
+			lines++
+		}
+	}
+	ended := sceneID != sc.sceneID || len(win) < len(pending) && pending[len(win)].SceneID != sceneID
+	if lines == 0 {
+		if ended || flush {
+			return true, codedStorageErr(s.st.SkipTo(ctx, worldID, win[len(win)-1].Idx))
+		}
+		return false, nil
+	}
+	if lines < windowSize && !ended && !flush {
+		return false, nil
+	}
+	return true, s.extractWindow(ctx, sc, "", sceneID, win)
+}
+
+// remembered reports whether a message is story to extract (journeys are context only).
+func remembered(m store.Message) bool { return m.Role != store.RoleSystem && !m.Hidden }
+
+// extractWindow runs one extraction and saves its events, replacing windowID's when set.
+func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sceneID string, win []store.Message) error {
+	worldID := sc.world.ID
+	client := s.settings.llmClient()
+	if client == nil {
+		return apperr.New(apperr.CodeNoModel, "no endpoint configured")
+	}
+	from, to, last := win[0].Idx, win[len(win)-1].Idx, win[len(win)-1]
+
+	names := map[string]string{}
+	ids := map[string]string{}
+	for _, c := range sc.cast {
+		names[c.ID] = c.Name
+		ids[strings.ToLower(c.Name)] = c.ID
+	}
+	witnessIDs := []string{sc.player.ID}
+	present := []string{sc.player.Name}
+	inRange, err := s.st.WitnessesInRange(ctx, worldID, from, to)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	for _, id := range inRange {
+		if n, ok := names[id]; ok && id != sc.player.ID {
+			witnessIDs = append(witnessIDs, id)
+			present = append(present, n)
+		}
+	}
+
+	var location, locationID string
+	if scn, err := s.st.Scene(ctx, sceneID); err == nil && scn.LocationID != "" {
+		if l, err := s.st.Location(ctx, scn.LocationID); err == nil {
+			location, locationID = l.Name, l.ID
+		}
+	}
+	locs, err := s.st.Locations(ctx, worldID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	in := prompt.ExtractInput{PlayerName: sc.player.Name, Location: location, Present: present, Window: toLines(win)}
+	if last.Clock >= 0 {
+		in.Now = world.At(last.Clock, sc.world.CalendarStart).String()
+	}
+	for _, c := range sc.cast {
+		in.KnownPeople = append(in.KnownPeople, c.Name)
+	}
+	for _, l := range locs {
+		in.KnownPlaces = append(in.KnownPlaces, l.Name)
+	}
+	var before []store.Message
+	for _, m := range sc.msgs {
+		if m.Idx < from && remembered(m) {
+			before = append(before, m)
+		}
+	}
+	if len(before) > extractContext {
+		before = before[len(before)-extractContext:]
+	}
+	in.Context = toLines(before)
+
+	s.queue.stage(worldID, StageRemembering)
+	msgs, grammar := prompt.BuildExtract(in)
+	t := 0.3
+	res, err := client.Chat(ctx, llm.ChatRequest{
+		Messages:  msgs,
+		MaxTokens: prompt.ExtractMaxTokens,
+		Samplers:  llm.Samplers{Temperature: &t},
+		Grammar:   grammar,
+	})
+	if err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return apperr.New(apperr.CodeLLMAborted, "extraction stopped")
+	}
+	// An answer that cannot be read saves an empty window rather than blocking every later
+	// window behind one that will never parse.
+	x, _ := prompt.ParseExtract(res.Text, in)
+
+	events := make([]store.NewEvent, 0, len(x.Events))
+	for _, e := range x.Events {
+		wit := witnessIDs
+		if len(e.Witnesses) > 0 {
+			wit = []string{sc.player.ID}
+			for _, n := range e.Witnesses {
+				if id, ok := ids[strings.ToLower(n)]; ok && id != sc.player.ID {
+					wit = append(wit, id)
+				}
+			}
+		}
+		events = append(events, store.NewEvent{
+			SceneID: sceneID, LocationID: locationID, FromIdx: from, ToIdx: to, Clock: last.Clock,
+			Kind: e.Kind, Importance: e.Importance, Text: e.Text, Characters: e.Characters,
+			Keywords: e.Keywords, Persist: e.Persist, Origin: store.OriginChat, Witnesses: wit,
+		})
+	}
+	if _, err := s.st.SaveWindow(ctx, worldID, windowID, sceneID, from, to, events); err != nil {
+		return codedStorageErr(err)
+	}
+	for _, p := range x.NewPeople {
+		_ = s.st.AddSuggestion(ctx, worldID, "person", p.Name, p.Note, last.ID)
+	}
+	for _, p := range x.NewPlaces {
+		_ = s.st.AddSuggestion(ctx, worldID, "place", p.Name, p.Note, last.ID)
+	}
+	s.mem.invalidate(worldID)
+	s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
+	return nil
+}
+
+// embedMissing embeds events that have no vector from the server's current embeddings model.
+// Best-effort: without an embeddings model, memory runs on keyword search alone.
+func (s *ChatService) embedMissing(ctx context.Context, worldID string) {
+	client := s.settings.llmClient()
+	if client == nil {
+		return
+	}
+	info, _ := s.settings.serverInfo(ctx)
+	if !info.Embeddings {
+		return
+	}
+	model := embedKey(info.EmbedModel)
+	did := false
+	for range 8 {
+		missing, err := s.st.MissingVectors(ctx, worldID, model, 16)
+		if err != nil || len(missing) == 0 || ctx.Err() != nil {
+			break
+		}
+		texts := make([]string, len(missing))
+		for i, m := range missing {
+			texts[i] = m[1]
+		}
+		emb, err := client.Embed(ctx, texts)
+		if err != nil || len(emb.Vectors) != len(missing) {
+			break
+		}
+		for i, m := range missing {
+			_ = s.st.SetVector(ctx, m[0], model, emb.Vectors[i])
+		}
+		did = true
+	}
+	if did {
+		s.mem.invalidate(worldID)
+		s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
+	}
+}
+
+// covered reports, for a world's windows, whether a message index has been remembered by a
+// clean window.
+func coveredBy(windows []store.Window) func(int) bool {
+	return func(idx int) bool {
+		for _, w := range windows {
+			if !w.Dirty && idx >= w.FromIdx && idx <= w.ToIdx {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// ghost leaves out of the history the messages events already cover, except the latest keep,
+// which always stay verbatim. It returns what is left and how many were left out.
+func ghost(history []store.Message, covered func(int) bool, keep int) ([]store.Message, int) {
+	cut := len(history) - keep
+	out := make([]store.Message, 0, len(history))
+	dropped := 0
+	for i, m := range history {
+		if i < cut && covered(m.Idx) {
+			dropped++
+			continue
+		}
+		out = append(out, m)
+	}
+	return out, dropped
+}
+
+// recallScope is who is remembering: their witnessed events are the only candidates.
+type recallScope struct {
+	// ids are the characters whose memories count (the speaker, or for the narrator everyone
+	// present).
+	ids map[string]bool
+	// name is the rememberer, or "" for the narrator.
+	name string
+}
+
+// RecallHit is one ranked event in a debug query.
+type RecallHit struct {
+	memory.Scored
+	// Section is where it went: recent, pinned, recall, or unused (ranked but over the
+	// budget or top K).
+	Section string `json:"section"`
+}
+
+// recallResult is the two memory blocks and how they were made.
+type recallResult struct {
+	recall, recent string
+	query, fts     string
+	dense          bool
+	hits           []RecallHit
+}
+
+// recallBlocks searches a scope's memories for what is relevant to query and renders the
+// recall and recent blocks. firstVisible is the oldest message index still in the prompt
+// verbatim: events entirely after it are already there to read.
+func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallScope, query string, firstVisible int, o MemoryOptions) recallResult {
+	res := recallResult{query: query}
+	evs, err := s.st.Events(ctx, sc.world.ID)
+	if err != nil || len(evs) == 0 {
+		return res
+	}
+	now := 0
+	if n := len(sc.msgs); n > 0 {
+		now = sc.msgs[n-1].Idx
+	}
+	byID := map[string]store.Event{}
+	cands := map[string]memory.Candidate{}
+	var mine []store.Event // witnessed and not visible, oldest first
+	for _, e := range evs {
+		// An extracted event entirely within the visible history is already there to read.
+		// Hand-written and off-screen events have no messages behind them, so they always count.
+		if e.Origin == store.OriginChat && e.FromIdx >= firstVisible {
+			continue
+		}
+		witnessed := false
+		for _, w := range e.Witnesses {
+			witnessed = witnessed || scope.ids[w]
+		}
+		if !witnessed {
+			continue
+		}
+		byID[e.ID] = e
+		mine = append(mine, e)
+	}
+	if len(mine) == 0 {
+		return res
+	}
+	item := func(e store.Event) memory.Item {
+		it := memory.Item{ID: e.ID, Text: e.Text, Ago: now - e.ToIdx}
+		if e.Clock >= 0 {
+			it.When = world.At(e.Clock, sc.world.CalendarStart).Short()
+		}
+		return it
+	}
+
+	// Recent: the latest witnessed events, always.
+	recent := mine
+	if len(recent) > recentMax {
+		recent = recent[len(recent)-recentMax:]
+	}
+	items := make([]memory.Item, len(recent))
+	for i, e := range recent {
+		items[i] = item(e)
+	}
+	heading := "Recent events, oldest first:"
+	if scope.name != "" {
+		heading = "What " + scope.name + " saw happen recently, oldest first:"
+	}
+	var kept int
+	res.recent, kept = memory.RenderRecent(heading, items, o.RecentBudget, llm.Estimate)
+	used := map[string]bool{}
+	for _, e := range recent[len(recent)-kept:] {
+		used[e.ID] = true
+		res.hits = append(res.hits, RecallHit{Scored: memory.Scored{ID: e.ID}, Section: "recent"})
+	}
+
+	// Recall: pinned first, then the best of a hybrid search over the rest.
+	var picked []store.Event
+	for _, e := range mine {
+		if e.Pinned && !used[e.ID] {
+			picked = append(picked, e)
+			used[e.ID] = true
+			res.hits = append(res.hits, RecallHit{Scored: memory.Scored{ID: e.ID}, Section: "pinned"})
+		}
+	}
+	for _, e := range mine {
+		if !used[e.ID] {
+			cands[e.ID] = memory.Candidate{ID: e.ID, Importance: e.Importance, Persist: e.Persist, ToIdx: e.ToIdx}
+		}
+	}
+	pool := o.TopK * 4
+	res.fts = memory.FTSQuery(query, 24)
+	sparse, _ := s.st.SearchEvents(ctx, sc.world.ID, res.fts, pool*4)
+	var dense []string
+	if client := s.settings.llmClient(); client != nil && strings.TrimSpace(query) != "" && len(cands) > 0 {
+		if info, _ := s.settings.serverInfo(ctx); info.Embeddings {
+			if emb, err := client.Embed(ctx, []string{query}); err == nil && len(emb.Vectors) == 1 {
+				vecs := s.mem.vectors(ctx, s.st, sc.world.ID, embedKey(info.EmbedModel))
+				dense = memory.Nearest(emb.Vectors[0], vecs, cands, pool)
+				res.dense = len(vecs) > 0
+			}
+		}
+	}
+	ranked := memory.Rank(cands, dense, sparse, now, memory.DefaultWeights())
+	top := 0
+	for _, r := range ranked {
+		if top < o.TopK {
+			picked = append(picked, byID[r.ID])
+			top++
+			res.hits = append(res.hits, RecallHit{Scored: r, Section: "recall"})
+		} else {
+			res.hits = append(res.hits, RecallHit{Scored: r, Section: "unused"})
+		}
+	}
+	items = make([]memory.Item, len(picked))
+	for i, e := range picked {
+		items[i] = item(e)
+	}
+	heading = "Memories from earlier in the story that matter now:"
+	if scope.name != "" {
+		heading = scope.name + " remembers (from earlier, relevant to now):"
+	}
+	var fitted int
+	res.recall, fitted = memory.RenderRecall(heading, items, o.RecallBudget, llm.Estimate)
+	// Whatever did not fit the budget was not used after all.
+	n := 0
+	for i := range res.hits {
+		if sec := res.hits[i].Section; sec == "pinned" || sec == "recall" {
+			if n >= fitted {
+				res.hits[i].Section = "unused"
+			}
+			n++
+		}
+	}
+	return res
+}
+
+// queryText is what recall searches with: the last few lines of the conversation.
+func queryText(history []store.Message) string {
+	var parts []string
+	for i := len(history) - 1; i >= 0 && len(parts) < 3; i-- {
+		if remembered(history[i]) {
+			parts = append(parts, history[i].Content)
+		}
+	}
+	for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
+		parts[i], parts[j] = parts[j], parts[i]
+	}
+	q := strings.Join(parts, "\n")
+	if r := []rune(q); len(r) > 1500 {
+		q = string(r[len(r)-1500:])
+	}
+	return q
+}
+
+// scopeFor is who remembers for a generation: the speaker, the player when writing for them,
+// or for the narrator everyone present.
+func scopeFor(sc scene, sp speaker, mode genMode) recallScope {
+	switch {
+	case mode == genImpersonate:
+		return recallScope{ids: map[string]bool{sc.player.ID: true}, name: sc.player.Name}
+	case sp.char != nil:
+		return recallScope{ids: map[string]bool{sp.char.ID: true}, name: sp.char.Name}
+	}
+	ids := map[string]bool{sc.player.ID: true}
+	for _, c := range sc.present {
+		ids[c.ID] = true
+	}
+	return recallScope{ids: ids}
+}

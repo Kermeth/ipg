@@ -33,7 +33,7 @@ it before non-trivial work. In short:
 - **Presets are SillyTavern chat-completion preset JSON.**
 
 Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat (**done**), M3
-native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory, M5b dice,
+native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory (**done**), M5b dice,
 M6 meanwhile and lore, M7 polish.
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
@@ -85,6 +85,24 @@ recent events ~700, lore ~600, history ~9k.
   not passes and are never undone. A pre-empted pass applies nothing and the next one rereads
   what it missed. The prompt gets the state through the `trackers` marker under
   `prompt.StoryStateHeader`.
+- **Memory is windows of events, witness-scoped.** The background run after a reply (tracker
+  pass, then up to `windowsPerRun` extractions, then embedding) extracts a window once a scene
+  has `windowSize` (8) story messages past `worlds.extracted_idx`; an ended scene, or "Remember
+  now" (`flush`), extracts whatever is left. Windows never cross scenes. Event witnesses default
+  to everyone present for any message of the window (`WitnessesInRange`, from
+  `scene_presence`) plus the player; the extractor may only narrow them. `retrack` marks
+  windows holding a changed message dirty, and dirty windows are re-extracted first, in place.
+  An unparseable extraction saves an **empty** window rather than blocking every later one.
+- **Recall runs on every generation, inside `buildPlan`** (so the preview shows it). Ghosting
+  first: messages covered by clean windows and older than `KeepRecent` leave the history.
+  Candidates are events the rememberer witnessed (the speaker; for the narrator, the player
+  and everyone present; for impersonation, the player), excluding chat events wholly inside
+  the visible history (hand-written events always count). The recent block takes the latest
+  candidates; recall takes pinned ones, then the top K of a hybrid search over the rest: FTS5
+  bm25 (`memory.FTSQuery`, quoted terms joined by OR) and cosine over the world's vectors
+  (cached in `memoryEngine`, keyed by embedding model), fused by RRF and re-ranked
+  (`memory.Rank`, VectFox weights). Without an embeddings model it is keyword search alone.
+  Vectors from another model count as missing and are re-embedded in the background.
 - **One model queue for the whole app** (`app.modelQueue`, built once in `main.go`), not one
   per world: the server generates one reply at a time, so a second world's job would only
   wait inside the server. Every transcript write refuses with `ERR_BUSY` while it runs,
@@ -151,8 +169,10 @@ internal/app       bound services: thin adapters, one package (unexported helper
                    Portrait, Preset, Chat (chatservice.go: view and edits; chatturn.go:
                    send, regenerate, continue, impersonate, preview, pick, generate;
                    scene.go: presence/position, travel, clock; trackers.go: the
-                   tracker pass, undo, options, hand edits), Map (locations,
-                   connections, placing characters).
+                   tracker pass, undo, options, hand edits; memory.go: extraction,
+                   embedding, ghosting, recall), Map (locations, connections,
+                   placing characters), Memory (the Memory screen: events, options,
+                   debug query, suggestions; the work lives on ChatService).
 internal/store     SQLite (modernc.org/sqlite, pure Go, FTS5 included); migrations/*.sql
                    embedded and applied in order. Never edit a migration a DB has run.
 internal/llm       OpenAI-compatible client: Chat, ChatStream, Embed, Models, Probe,
@@ -164,7 +184,10 @@ internal/preset    preset model (sections, pick-one groups), the built-in module
 internal/prompt    preset + cards + cast + history -> messages; macros (card macros,
                    comments, trim); speaker pick; character drafting; think splitting;
                    reply cleanup; the tracker pass (BuildTracker, ParseTracker,
-                   ApplyItems, TrackerBlock). Pure.
+                   ApplyItems, TrackerBlock); extraction (BuildExtract, ParseExtract).
+                   Pure.
+internal/memory    RRF + re-rank, cosine/nearest, FTS5 query building, rendering of the
+                   recall and recent blocks. Pure.
 internal/session   the single work queue
 internal/cards     SillyTavern V2/V3 card parsing (the hostile-input surface; see its CLAUDE.md)
 internal/world     story clock (At, Duration, calendar dates) and the map graph (Distances
@@ -175,7 +198,7 @@ internal/apperr    stable error codes
 internal/i18n      only the test guarding the frontend catalogs
 ```
 
-Planned, per the plan file: `lore`, `memory` and `dice`, all pure with I/O behind
+Planned, per the plan file: `lore` and `dice`, all pure with I/O behind
 narrow interfaces.
 
 ## Commands

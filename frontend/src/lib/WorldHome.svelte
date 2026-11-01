@@ -4,6 +4,7 @@
   import Chat from './Chat.svelte';
   import Cast from './Cast.svelte';
   import MapView from './Map.svelte';
+  import Memory from './Memory.svelte';
   import Presets from './Presets.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
@@ -11,7 +12,7 @@
 
   let { worldId, onBack }: { worldId: string; onBack: () => void } = $props();
 
-  type Tab = 'chat' | 'map' | 'cast' | 'preset';
+  type Tab = 'chat' | 'map' | 'cast' | 'memory' | 'preset';
   let tab = $state<Tab>('chat');
   let world = $state<World | null>(null);
   let errorCode = $state('');
@@ -43,6 +44,7 @@
       <button class:active={tab === 'chat'} onclick={() => go('chat')}>{t('nav.chat')}</button>
       <button class:active={tab === 'map'} onclick={() => go('map')}>{t('nav.map')}</button>
       <button class:active={tab === 'cast'} onclick={() => go('cast')}>{t('nav.cast')}</button>
+      <button class:active={tab === 'memory'} onclick={() => go('memory')}>{t('nav.memory')}</button>
       <button class:active={tab === 'preset'} onclick={() => go('preset')}>{t('nav.preset')}</button>
     </nav>
   </div>
@@ -53,6 +55,8 @@
     <MapView {worldId} onplay={() => go('chat')} />
   {:else if tab === 'cast'}
     <Cast {worldId} />
+  {:else if tab === 'memory'}
+    <Memory {worldId} />
   {:else}
     <Presets />
   {/if}

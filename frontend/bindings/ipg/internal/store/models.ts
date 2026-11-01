@@ -112,6 +112,22 @@ export interface Message {
 }
 
 /**
+ * Suggestion is somebody or somewhere the story mentioned with no card or map entry.
+ */
+export interface Suggestion {
+    "id": string;
+
+    /**
+     * person | place
+     */
+    "kind": string;
+    "name": string;
+    "note": string;
+    "messageId": string;
+    "status": string;
+}
+
+/**
  * World is one setting the player plays in: its map, cast, lore and memory hang off it.
  */
 export interface World {

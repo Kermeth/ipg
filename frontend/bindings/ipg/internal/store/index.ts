@@ -8,5 +8,6 @@ export type {
     Connection,
     Location,
     Message,
+    Suggestion,
     World
 } from "./models.js";

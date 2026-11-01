@@ -149,6 +149,52 @@ export interface ConnectionStatus {
 }
 
 /**
+ * DebugHit is one ranked event.
+ */
+export interface DebugHit {
+    "id": string;
+
+    /**
+     * DenseRank and SparseRank are 1-based positions in each list, 0 when absent.
+     */
+    "denseRank": number;
+    "sparseRank": number;
+    "rrf": number;
+    "recency": number;
+    "score": number;
+
+    /**
+     * Section is where it went: recent, pinned, recall, or unused (ranked but over the
+     * budget or top K).
+     */
+    "section": string;
+    "event": EventView;
+}
+
+/**
+ * DebugQuery shows how recall would rank for a speaker.
+ */
+export interface DebugQuery {
+    /**
+     * Query is what was searched: the given text, or the latest lines of the chat.
+     */
+    "query": string;
+    "fts": string;
+
+    /**
+     * Dense is true when embeddings took part.
+     */
+    "dense": boolean;
+
+    /**
+     * Hits are the ranked events with their scores and where each went.
+     */
+    "hits": DebugHit[] | null;
+    "recall": string;
+    "recent": string;
+}
+
+/**
  * Destination is somewhere the player could go from the current scene.
  */
 export interface Destination {
@@ -165,6 +211,53 @@ export interface Destination {
      * Adjacent is true when one way leads straight there.
      */
     "adjacent": boolean;
+}
+
+/**
+ * EventInput is an event written or edited by hand.
+ */
+export interface EventInput {
+    "text": string;
+    "kind": string;
+    "importance": number;
+    "persist": boolean;
+    "pinned": boolean;
+    "witnesses": string[] | null;
+}
+
+/**
+ * EventView is an event with names for its ids.
+ */
+export interface EventView {
+    "id": string;
+    "worldId": string;
+    "windowId": string;
+    "sceneId": string;
+    "locationId": string;
+    "fromIdx": number;
+    "toIdx": number;
+    "clock": number;
+    "kind": string;
+    "importance": number;
+    "text": string;
+    "characters": string[] | null;
+    "keywords": string[] | null;
+    "persist": boolean;
+    "pinned": boolean;
+    "origin": string;
+
+    /**
+     * Witnesses are character ids.
+     */
+    "witnesses": string[] | null;
+    "createdAt": number;
+    "witnessNames": string[] | null;
+    "locationName": string;
+
+    /**
+     * When is the story time it happened, or "".
+     */
+    "when": string;
 }
 
 /**
@@ -189,6 +282,68 @@ export interface MapView {
      * HereID is where the current scene takes place, or "".
      */
     "hereId": string;
+}
+
+/**
+ * MemoryOptions tune memory. Options are app-wide.
+ */
+export interface MemoryOptions {
+    /**
+     * Auto extracts in the background after replies.
+     */
+    "auto": boolean;
+
+    /**
+     * KeepRecent is how many latest messages always stay in the prompt verbatim; older ones
+     * are left out once events cover them.
+     */
+    "keepRecent": number;
+    "recallBudget": number;
+    "recentBudget": number;
+    "topK": number;
+}
+
+/**
+ * MemoryStatus says how far memory has got.
+ */
+export interface MemoryStatus {
+    "events": number;
+
+    /**
+     * Unread counts messages extraction has not read yet.
+     */
+    "unread": number;
+
+    /**
+     * Embeddings is true when the server has an embeddings model; without one, recall runs on
+     * keyword search alone.
+     */
+    "embeddings": boolean;
+    "embedModel": string;
+    "embedded": number;
+    "running": boolean;
+}
+
+/**
+ * MemoryUpdated is the payload of EventMemory.
+ */
+export interface MemoryUpdated {
+    "worldId": string;
+}
+
+/**
+ * MemoryView is everything the Memory screen draws.
+ */
+export interface MemoryView {
+    "options": MemoryOptions;
+    "status": MemoryStatus;
+
+    /**
+     * Events, newest first.
+     */
+    "events": EventView[] | null;
+    "suggestions": store$0.Suggestion[] | null;
+    "characters": CastEntry[] | null;
 }
 
 /**
@@ -258,6 +413,11 @@ export interface PromptPreview {
     "maxTokens": number;
     "historyUsed": number;
     "historyDropped": number;
+
+    /**
+     * Ghosted counts older messages left out because memory covers them.
+     */
+    "ghosted": number;
     "blocks": prompt$0.BlockCost[] | null;
 }
 

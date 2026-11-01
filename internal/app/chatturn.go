@@ -38,6 +38,8 @@ type scene struct {
 	clock    world.Clock
 	// states holds tracked state by character id.
 	states map[string]store.CharacterState
+	// windows are the memory extraction windows, for ghosting.
+	windows []store.Window
 }
 
 func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
@@ -84,6 +86,9 @@ func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
 		}
 	}
 	if sc.states, err = s.st.States(ctx, worldID); err != nil {
+		return sc, codedStorageErr(err)
+	}
+	if sc.windows, err = s.st.Windows(ctx, worldID); err != nil {
 		return sc, codedStorageErr(err)
 	}
 	// History spans scenes: until memory (M5) summarises the past, a journey must not wipe it.
@@ -162,7 +167,7 @@ func (s *ChatService) Send(ctx context.Context, worldID, text, addressee string)
 	if err != nil {
 		return ChatView{}, err
 	}
-	s.scheduleTracking(worldID)
+	s.scheduleBackground(worldID)
 	return s.View(ctx, worldID)
 }
 
@@ -302,7 +307,7 @@ func (s *ChatService) Regenerate(ctx context.Context, worldID string) (ChatView,
 	if err != nil {
 		return ChatView{}, err
 	}
-	s.scheduleTracking(worldID)
+	s.scheduleBackground(worldID)
 	return s.View(ctx, worldID)
 }
 
@@ -338,7 +343,7 @@ func (s *ChatService) Continue(ctx context.Context, worldID string) (ChatView, e
 	if err != nil {
 		return ChatView{}, err
 	}
-	s.scheduleTracking(worldID)
+	s.scheduleBackground(worldID)
 	return s.View(ctx, worldID)
 }
 
@@ -394,6 +399,9 @@ type genPlan struct {
 	// writer is whose name the reply is cleaned against: the speaker, or the player when
 	// impersonating.
 	writer string
+	// ghosted counts history messages left out because events cover them.
+	ghosted int
+	memory  recallResult
 }
 
 // buildPlan assembles the prompt and request. The preview uses exactly this, so what it shows
@@ -446,6 +454,16 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		in.Impersonate = true
 		in.Nudge = ps.ImpersonationPrompt
 	}
+	// Messages that memory covers leave the history (beyond the latest few); the memory
+	// blocks speak for them instead.
+	mopts := loadMemoryOptions(ctx, s.st)
+	history, ghosted := ghost(history, coveredBy(req.sc.windows), mopts.KeepRecent)
+	firstVisible := int(^uint(0) >> 1)
+	if len(history) > 0 {
+		firstVisible = history[0].Idx
+	}
+	mem := s.recallBlocks(ctx, req.sc, scopeFor(req.sc, req.sp, req.mode), queryText(req.history), firstVisible, mopts)
+	in.MemoryRecall, in.MemoryRecent = mem.recall, mem.recent
 	in.History = toLines(history)
 	// Budgeted by estimate, not by the server's tokeniser: exact counting is one round trip
 	// per message, and the estimate over-counts, which is the safe direction.
@@ -484,6 +502,8 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		contextSize: ctxSize,
 		maxTokens:   maxTokens,
 		writer:      writer,
+		ghosted:     ghosted,
+		memory:      mem,
 	}
 }
 
@@ -705,14 +725,16 @@ func (s *ChatService) lastSpeaker(sc scene) speaker {
 
 // PromptPreview is exactly what the next reply would send.
 type PromptPreview struct {
-	SpeakerName    string             `json:"speakerName"`
-	Messages       []llm.Message      `json:"messages"`
-	Tokens         int                `json:"tokens"`
-	ContextSize    int                `json:"contextSize"`
-	MaxTokens      int                `json:"maxTokens"`
-	HistoryUsed    int                `json:"historyUsed"`
-	HistoryDropped int                `json:"historyDropped"`
-	Blocks         []prompt.BlockCost `json:"blocks"`
+	SpeakerName    string        `json:"speakerName"`
+	Messages       []llm.Message `json:"messages"`
+	Tokens         int           `json:"tokens"`
+	ContextSize    int           `json:"contextSize"`
+	MaxTokens      int           `json:"maxTokens"`
+	HistoryUsed    int           `json:"historyUsed"`
+	HistoryDropped int           `json:"historyDropped"`
+	// Ghosted counts older messages left out because memory covers them.
+	Ghosted int                `json:"ghosted"`
+	Blocks  []prompt.BlockCost `json:"blocks"`
 }
 
 // Preview builds the prompt the next reply would use, without calling the model. addressee
@@ -741,6 +763,7 @@ func (s *ChatService) Preview(ctx context.Context, worldID, addressee string) (P
 		MaxTokens:      plan.maxTokens,
 		HistoryUsed:    plan.out.HistoryUsed,
 		HistoryDropped: plan.out.HistoryDropped,
+		Ghosted:        plan.ghosted,
 		Blocks:         plan.out.Blocks,
 	}, nil
 }

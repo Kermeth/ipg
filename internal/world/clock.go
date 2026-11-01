@@ -124,3 +124,14 @@ func Duration(minutes int) string {
 	}
 	return strings.Join(parts, " ")
 }
+
+// Short describes the moment without minutes, for dating memories: "Day 3, afternoon", or with
+// a calendar "14 March 1892, afternoon".
+func (c Clock) Short() string {
+	if c.Date != "" {
+		if t, err := time.Parse(DateLayout, c.Date); err == nil {
+			return fmt.Sprintf("%d %s %d, %s", t.Day(), t.Month(), t.Year(), c.Part)
+		}
+	}
+	return fmt.Sprintf("Day %d, %s", c.Day, c.Part)
+}

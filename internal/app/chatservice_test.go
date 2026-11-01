@@ -23,6 +23,25 @@ type fakeModel struct {
 	replies  []string // streamed, one per streaming call
 	picks    []string // non-streamed answers, one per blocking call
 	requests []map[string]any
+	// embedCalls counts embedding requests.
+	embedCalls int
+}
+
+// bagOfWords embeds text as word counts hashed into 64 dimensions.
+func bagOfWords(text string) []float32 {
+	v := make([]float32, 64)
+	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return r < 'a' || r > 'z' }) {
+		if len(w) < 3 {
+			continue
+		}
+		h := 0
+		for _, c := range w {
+			h = h*31 + int(c)
+		}
+		v[(h%64+64)%64]++
+	}
+	v[63] += 0.01 // never the zero vector
+	return v
 }
 
 func (f *fakeModel) serve(t *testing.T) *httptest.Server {
@@ -31,6 +50,22 @@ func (f *fakeModel) serve(t *testing.T) *httptest.Server {
 		switch r.URL.Path {
 		case "/v1/models":
 			fmt.Fprint(w, `{"data":[{"id":"m"}]}`)
+		case "/v1/embeddings":
+			// A deterministic bag of words: texts sharing words point the same way.
+			raw, _ := io.ReadAll(r.Body)
+			var body struct {
+				Input []string `json:"input"`
+			}
+			_ = json.Unmarshal(raw, &body)
+			f.mu.Lock()
+			f.embedCalls++
+			f.mu.Unlock()
+			data := []any{}
+			for i, text := range body.Input {
+				data = append(data, map[string]any{"index": i, "embedding": bagOfWords(text)})
+			}
+			out, _ := json.Marshal(map[string]any{"model": "fake-embed", "data": data})
+			w.Write(out)
 		case "/v1/chat/completions":
 			raw, _ := io.ReadAll(r.Body)
 			var body map[string]any
@@ -112,6 +147,11 @@ func newChatFixture(t *testing.T) *chatFixture {
 	// Background tracker passes would race the tests for the fake model's queued answers.
 	// Tracker tests turn them back on, or call UpdateTrackers directly.
 	if err := saveTrackerOptions(ctx, st, TrackerOptions{Time: true, Wardrobe: true, Relations: true, Presence: true}); err != nil {
+		t.Fatal(err)
+	}
+	mo := defaultMemoryOptions()
+	mo.Auto = false
+	if err := saveMemoryOptions(ctx, st, mo); err != nil {
 		t.Fatal(err)
 	}
 	f.world, err = st.CreateWorld(ctx, "Saltmarsh", "A drowned port.")

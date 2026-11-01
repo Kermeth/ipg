@@ -37,6 +37,7 @@
         <span>{t('preview.speaker', { name: preview.speakerName })}</span>
         <span>{t('preview.tokens', { n: preview.tokens, room })}</span>
         <span>{t('preview.history', { used: preview.historyUsed, dropped: preview.historyDropped })}</span>
+        {#if preview.ghosted}<span>{t('preview.ghosted', { n: preview.ghosted })}</span>{/if}
         <button class="icon-btn" onclick={() => (showBlocks = !showBlocks)}>{t('preview.blocks')}</button>
       </div>
       {#if showBlocks}

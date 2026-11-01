@@ -1,0 +1,207 @@
+package app
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+// fourExchanges sends four player lines with narrator replies: messages 0-7. Mira joins
+// before the third, so she is present for messages 4-7 only.
+func fourExchanges(t *testing.T, f *chatFixture) (mira, odo string) {
+	t.Helper()
+	m := f.npc(t, "Mira", "")
+	o := f.npc(t, "Odo", "")
+	f.model.replies = []string{"The rain falls.", "A bell rings.", "Mira leans close.", "She slips away."}
+	f.chat.Send(f.ctx, f.world.ID, "I wait at the chapel.", NarratorID)
+	f.chat.Send(f.ctx, f.world.ID, "I listen.", NarratorID)
+	f.chat.SetPresent(f.ctx, f.world.ID, m.ID, true)
+	f.chat.Send(f.ctx, f.world.ID, "Hello Mira.", NarratorID)
+	f.chat.Send(f.ctx, f.world.ID, "Tell me.", NarratorID)
+	return m.ID, o.ID
+}
+
+const extraction = `{"events": [
+	{"text": "You waited at the chapel in the rain.", "kind": "action", "importance": 2, "persist": false,
+	 "characters": ["You"], "witnesses": [], "keywords": ["chapel", "rain"]},
+	{"text": "Mira whispered to You that the smuggler's tunnel starts under the chapel altar.", "kind": "revelation",
+	 "importance": 9, "persist": true, "characters": ["Mira", "You"], "witnesses": ["Mira", "You"], "keywords": ["tunnel", "smuggler", "altar"]}],
+	"new_people": [{"name": "Father Aldric", "note": "the chapel's priest"}],
+	"new_places": [{"name": "The Smuggler's Tunnel", "note": "under the altar"}]}`
+
+func TestExtractionRecordsWitnessesAndSuggestions(t *testing.T) {
+	f := newChatFixture(t)
+	mira, odo := fourExchanges(t, f)
+	ms := NewMemoryService(f.chat)
+
+	f.model.picks = []string{extraction}
+	v, err := ms.ExtractNow(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := f.model.lastRequest()
+	if g, _ := req["grammar"].(string); !strings.Contains(g, `wname ::= "\"You\"" | "\"Mira\""`) {
+		t.Errorf("witness names in grammar = %q", g)
+	}
+	if len(v.Events) != 2 || v.Status.Unread != 0 {
+		t.Fatalf("events = %d unread = %d", len(v.Events), v.Status.Unread)
+	}
+	// Newest first; both span the window 0-7, so Mira (there for 4-7) witnessed both.
+	tunnel := v.Events[0]
+	if !strings.Contains(tunnel.Text, "tunnel") || tunnel.FromIdx != 0 || tunnel.ToIdx != 7 || !tunnel.Persist {
+		t.Errorf("tunnel event = %+v", tunnel.Event)
+	}
+	if len(tunnel.WitnessNames) != 2 || containsID(tunnel.Witnesses, odo) || !containsID(tunnel.Witnesses, mira) {
+		t.Errorf("witnesses = %v", tunnel.WitnessNames)
+	}
+	if !v.Status.Embeddings || v.Status.Embedded != 2 {
+		t.Errorf("embedding status = %+v", v.Status)
+	}
+	if len(v.Suggestions) != 2 {
+		t.Fatalf("suggestions = %+v", v.Suggestions)
+	}
+	for _, g := range v.Suggestions {
+		if g.Kind == "place" {
+			v, err = ms.AddSuggestedPlace(f.ctx, f.world.ID, g.ID)
+		}
+	}
+	if err != nil || len(v.Suggestions) != 1 || v.Suggestions[0].Name != "Father Aldric" {
+		t.Errorf("after adding the place: %v %+v", err, v.Suggestions)
+	}
+}
+
+func containsID(ids []string, id string) bool {
+	for _, x := range ids {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRecallIsWitnessScopedHybridAndGhosts(t *testing.T) {
+	f := newChatFixture(t)
+	mira, odo := fourExchanges(t, f)
+	ms := NewMemoryService(f.chat)
+	f.model.picks = []string{extraction}
+	if _, err := ms.ExtractNow(f.ctx, f.world.ID); err != nil {
+		t.Fatal(err)
+	}
+	mo := loadMemoryOptions(f.ctx, f.st)
+	mo.KeepRecent = 4
+	saveMemoryOptions(f.ctx, f.st, mo)
+
+	// Mira saw the whisper; Odo was never there. Both events fit the recent block, so there is
+	// nothing left over for the search to rank.
+	d, err := ms.Debug(f.ctx, f.world.ID, mira, "Where does the tunnel start?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(d.Recent, "Mira whispered") || d.FTS == "" {
+		t.Errorf("mira's recall: dense=%v fts=%q recent=%q recall=%q", d.Dense, d.FTS, d.Recent, d.Recall)
+	}
+	if d, _ := ms.Debug(f.ctx, f.world.ID, odo, "Where does the tunnel start?"); len(d.Hits) != 0 || d.Recent != "" || d.Recall != "" {
+		t.Errorf("odo recalled what he never saw: %+v", d)
+	}
+
+	// Four more messages: the first eight are covered and beyond the four kept, so they leave
+	// the prompt, and the memory blocks speak for them.
+	f.model.replies = []string{"Odo arrives.", "Odo shrugs."}
+	f.chat.SetPresent(f.ctx, f.world.ID, odo, true)
+	f.chat.Send(f.ctx, f.world.ID, "Odo, hello.", NarratorID)
+	f.chat.Send(f.ctx, f.world.ID, "Any news?", NarratorID)
+	p, err := f.chat.Preview(f.ctx, f.world.ID, mira)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, _ := json.Marshal(p.Messages)
+	if p.Ghosted != 8 || strings.Contains(string(all), "I wait at the chapel.") {
+		t.Errorf("ghosted = %d; prompt = %s", p.Ghosted, all)
+	}
+	if !strings.Contains(string(all), "What Mira saw happen recently") || !strings.Contains(string(all), "smuggler's tunnel") {
+		t.Errorf("mira's prompt has no memory: %s", all)
+	}
+	// Odo joined after the window: his prompt carries none of it.
+	p, _ = f.chat.Preview(f.ctx, f.world.ID, odo)
+	all, _ = json.Marshal(p.Messages)
+	if strings.Contains(string(all), "tunnel") {
+		t.Errorf("odo's prompt leaked mira's secret: %s", all)
+	}
+	// Recall ranks the tunnel first for a query about it, past the recent block, when the
+	// recent budget is too small to hold it.
+	mo.RecentBudget = 0
+	saveMemoryOptions(f.ctx, f.st, mo)
+	d, _ = ms.Debug(f.ctx, f.world.ID, mira, "the tunnel under the altar")
+	if len(d.Hits) == 0 || !strings.Contains(d.Hits[0].Event.Text, "tunnel") || d.Hits[0].Section != "recall" ||
+		d.Hits[0].DenseRank != 1 || d.Hits[0].SparseRank != 1 || !strings.Contains(d.Recall, "Mira remembers") {
+		t.Errorf("ranked = %+v recall = %q", d.Hits, d.Recall)
+	}
+}
+
+func TestEditingARememberedMessageReextracts(t *testing.T) {
+	f := newChatFixture(t)
+	fourExchanges(t, f)
+	ms := NewMemoryService(f.chat)
+	f.model.picks = []string{extraction}
+	ms.ExtractNow(f.ctx, f.world.ID)
+
+	cv, _ := f.chat.View(f.ctx, f.world.ID)
+	if _, err := f.chat.Edit(f.ctx, f.world.ID, cv.Messages[1].ID, "Thunder."); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := ms.View(f.ctx, f.world.ID)
+	if v.Status.Unread != 8 {
+		t.Errorf("dirty window should count as unread: %d", v.Status.Unread)
+	}
+	f.model.picks = []string{`{"events": [{"text": "Thunder rolled over the chapel.", "kind": "other", "importance": 3, "persist": false, "characters": [], "witnesses": [], "keywords": []}], "new_people": [], "new_places": []}`}
+	v, err := ms.ExtractNow(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Events) != 1 || !strings.Contains(v.Events[0].Text, "Thunder") || v.Status.Unread != 0 {
+		t.Errorf("after re-extraction: %+v", v.Events)
+	}
+}
+
+func TestHandEditedEventsAndBackgroundExtraction(t *testing.T) {
+	f := newChatFixture(t)
+	mira, _ := fourExchanges(t, f)
+	ms := NewMemoryService(f.chat)
+	mo := loadMemoryOptions(f.ctx, f.st)
+	mo.Auto = true
+	saveMemoryOptions(f.ctx, f.st, mo)
+
+	// The window is full after the fourth exchange: the next reply's background run extracts it.
+	f.model.replies = []string{"Silence."}
+	f.model.picks = []string{extraction}
+	f.chat.Send(f.ctx, f.world.ID, "Go on.", NarratorID)
+	f.chat.queue.idle()
+	v, _ := ms.View(f.ctx, f.world.ID)
+	if len(v.Events) != 2 || v.Status.Unread != 2 {
+		t.Fatalf("background extraction: %d events, %d unread", len(v.Events), v.Status.Unread)
+	}
+
+	v, err := ms.AddEvent(f.ctx, f.world.ID, EventInput{Text: "  Mira owes You ten silver. ", Kind: "nonsense", Importance: 40, Pinned: true, Witnesses: []string{mira}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := v.Events[0]
+	if e.Text != "Mira owes You ten silver." || e.Kind != "other" || e.Importance != 10 || e.Origin != "manual" || strings.Join(e.WitnessNames, ",") != "Mira" {
+		t.Errorf("manual event = %+v", e)
+	}
+	d, _ := ms.Debug(f.ctx, f.world.ID, mira, "weather")
+	pinned := false
+	for _, h := range d.Hits {
+		pinned = pinned || (h.ID == e.ID && (h.Section == "pinned" || h.Section == "recent"))
+	}
+	if !pinned {
+		t.Errorf("a pinned hand-written event was not recalled: %+v", d.Hits)
+	}
+	v, _ = ms.UpdateEvent(f.ctx, f.world.ID, e.ID, EventInput{Text: "Mira owes You twenty silver.", Kind: "decision", Importance: 6, Pinned: true, Witnesses: []string{mira}})
+	if v.Events[0].Text != "Mira owes You twenty silver." {
+		t.Errorf("updated = %+v", v.Events[0])
+	}
+	if v, _ = ms.DeleteEvent(f.ctx, f.world.ID, e.ID); len(v.Events) != 2 {
+		t.Errorf("after delete: %d events", len(v.Events))
+	}
+}

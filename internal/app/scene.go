@@ -218,6 +218,8 @@ func (s *ChatService) Travel(ctx context.Context, worldID, locationID string, co
 	}); err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
+	// The scene that ended is remembered whatever is left of it.
+	s.scheduleBackground(worldID)
 	return s.View(ctx, worldID)
 }
 

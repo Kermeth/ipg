@@ -342,3 +342,24 @@ func (s *Store) HasMessages(ctx context.Context, worldID string) (bool, error) {
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages WHERE world_id = ?)`, worldID).Scan(&ok)
 	return ok, err
 }
+
+// Scene reads one scene, or ErrNotFound.
+func (s *Store) Scene(ctx context.Context, id string) (Scene, error) {
+	var sc Scene
+	var loc sql.NullString
+	var ended sql.NullInt64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, world_id, location_id, started_at, ended_at FROM scenes WHERE id = ?`, id).
+		Scan(&sc.ID, &sc.WorldID, &loc, &sc.StartedAt, &ended)
+	if isNoRows(err) {
+		return Scene{}, ErrNotFound
+	}
+	if err != nil {
+		return Scene{}, fmt.Errorf("reading scene: %w", err)
+	}
+	sc.LocationID = loc.String
+	if ended.Valid {
+		sc.EndedAt = &ended.Int64
+	}
+	return sc, nil
+}

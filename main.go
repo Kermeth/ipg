@@ -18,6 +18,7 @@ func init() {
 	application.RegisterEvent[app.ChatState](app.EventChatState)
 	application.RegisterEvent[app.ChatStream](app.EventChatStream)
 	application.RegisterEvent[app.TrackersUpdated](app.EventTrackers)
+	application.RegisterEvent[app.MemoryUpdated](app.EventMemory)
 }
 
 func main() {
@@ -43,6 +44,7 @@ func main() {
 	queue := app.NewModelQueue()
 	chat := app.NewChatService(st, settings, queue)
 	maps := app.NewMapService(st, queue)
+	memories := app.NewMemoryService(chat)
 
 	wails := application.New(application.Options{
 		Name:        "ipg",
@@ -56,6 +58,7 @@ func main() {
 			application.NewService(presets),
 			application.NewService(chat),
 			application.NewService(maps),
+			application.NewService(memories),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

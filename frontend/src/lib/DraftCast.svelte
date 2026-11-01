@@ -8,19 +8,26 @@
   // Turning somebody the story introduced into a character: name who, let the model draft a
   // card from the transcript, review it, add them to the scene. Nothing is stored until the
   // last step.
+  // bringIn adds them to the scene once saved (from the chat); from the Memory screen they may
+  // be anywhere, so it is off there and ondone gets null.
   let {
     worldId,
     messageId,
+    initialWho = '',
+    bringIn = true,
     onclose,
     ondone,
   }: {
     worldId: string;
     messageId: string;
+    initialWho?: string;
+    bringIn?: boolean;
     onclose: () => void;
-    ondone: (view: ChatView) => void;
+    ondone: (view: ChatView | null) => void;
   } = $props();
 
-  let who = $state('');
+  // svelte-ignore state_referenced_locally
+  let who = $state(initialWho);
   let draft = $state<CharacterFields | null>(null);
   let busy = $state(false);
   let errorCode = $state('');
@@ -45,7 +52,7 @@
     errorCode = '';
     try {
       const c = await CharacterService.Create(worldId, draft);
-      ondone(await ChatService.SetPresent(worldId, c.id, true));
+      ondone(bringIn ? await ChatService.SetPresent(worldId, c.id, true) : null);
     } catch (err) {
       errorCode = codeOf(err);
       busy = false;

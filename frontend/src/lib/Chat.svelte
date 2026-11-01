@@ -25,6 +25,8 @@
   let showTrackers = $state(false);
   // True while the background tracker pass runs; it never locks the composer.
   let tracking = $state(false);
+  // Which background work it is: the tracker pass or memory.
+  let bgStage = $state('');
   let text = $state('');
   // Who the next message is addressed to: a character id, NARRATOR, or '' to let the app pick.
   let addressee = $state('');
@@ -48,6 +50,7 @@
       if (!d || d.worldId !== id) return;
       if (d.background) {
         tracking = d.state !== 'idle';
+        if (d.stage) bgStage = d.stage;
         return;
       }
       qstate = d.state ?? 'idle';
@@ -156,6 +159,7 @@
     if (stage === 'picking') return t('chat.picking');
     if (stage === 'drafting') return t('draft.drafting');
     if (stage === 'tracking') return t('trackers.running');
+    if (stage === 'remembering') return t('memory.running');
     if (impersonating) return t('chat.impersonating');
     if (qstate === 'narrating' || live?.text) return t('chat.writing', { name: live?.speakerName || t('portrait.narrator') });
     return t('chat.thinking');
@@ -234,7 +238,7 @@
         messageId={casting}
         onclose={() => (casting = '')}
         ondone={(v) => {
-          view = v;
+          if (v) view = v;
           casting = '';
         }}
       />
@@ -250,7 +254,7 @@
             <button class="icon-btn" onclick={() => (addressee = '')} aria-label={t('chat.clearAddressee')}>×</button>
           </span>
         {:else if tracking}
-          <span class="hint">{t('trackers.running')}</span>
+          <span class="hint">{bgStage === 'remembering' ? t('memory.running') : t('trackers.running')}</span>
         {:else}
           <span class="hint">{t('chat.autoHint')}</span>
         {/if}

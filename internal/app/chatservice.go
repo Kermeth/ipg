@@ -17,12 +17,13 @@ type ChatService struct {
 	st       *store.Store
 	settings *SettingsService
 	queue    *modelQueue
+	mem      *memoryEngine
 }
 
 // NewChatService builds the service. The queue is shared with every other service that calls
 // the model.
 func NewChatService(st *store.Store, settings *SettingsService, queue *modelQueue) *ChatService {
-	return &ChatService{st: st, settings: settings, queue: queue}
+	return &ChatService{st: st, settings: settings, queue: queue, mem: newMemoryEngine()}
 }
 
 // ServiceStartup captures the app handle used to emit streaming events.
@@ -211,7 +212,7 @@ func (s *ChatService) Swipe(ctx context.Context, worldID, messageID string, inde
 	if _, err := s.st.SetSwipes(ctx, m.ID, m.Swipes, index); err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
-	s.scheduleTracking(worldID)
+	s.scheduleBackground(worldID)
 	return s.View(ctx, worldID)
 }
 
@@ -235,7 +236,7 @@ func (s *ChatService) Edit(ctx context.Context, worldID, messageID, text string)
 	if _, err := s.st.SetSwipes(ctx, m.ID, swipes, m.ActiveSwipe); err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
-	s.scheduleTracking(worldID)
+	s.scheduleBackground(worldID)
 	return s.View(ctx, worldID)
 }
 

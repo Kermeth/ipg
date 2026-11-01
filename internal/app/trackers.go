@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
-	"time"
 
 	"ipg/internal/apperr"
 	"ipg/internal/llm"
@@ -18,9 +17,6 @@ import (
 // The pass runs in the background: anything the user does stops it.
 
 const trackerOptionsKey = "trackers.options"
-
-// trackerTimeout bounds one background pass.
-const trackerTimeout = 90 * time.Second
 
 // trackerBefore is how many already-read lines the pass sees ahead of the new ones.
 const trackerBefore = 2
@@ -233,20 +229,13 @@ func (s *ChatService) UpdateTrackers(ctx context.Context, worldID string) (Track
 	return s.Trackers(ctx, worldID)
 }
 
-// scheduleTracking starts a background pass after a reply, if automatic updates are on.
-func (s *ChatService) scheduleTracking(worldID string) {
-	opts := loadTrackerOptions(context.Background(), s.st)
-	if !opts.Auto {
-		return
-	}
-	s.queue.runBackground(worldID, trackerTimeout, func(ctx context.Context) error {
-		return s.track(ctx, worldID, opts.kinds())
-	})
-}
-
 // retrack undoes the latest pass when it read m, because m is about to change (a new swipe,
-// a continuation, an edit or a deletion). The next pass reads it again.
+// a continuation, an edit or a deletion). The next pass reads it again. Memory windows holding
+// m are marked for extraction again in the same breath.
 func (s *ChatService) retrack(ctx context.Context, worldID string, m store.Message) error {
+	if err := s.st.MarkWindowsDirty(ctx, worldID, m.Idx); err != nil {
+		return err
+	}
 	ups, err := s.st.TrackerUpdates(ctx, worldID, 1)
 	if err != nil || len(ups) == 0 || ups[0].MessageID != m.ID {
 		return err
