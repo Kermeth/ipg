@@ -6,6 +6,7 @@
   import Avatar from './Avatar.svelte';
   import DraftCast from './DraftCast.svelte';
   import PromptPreview from './PromptPreview.svelte';
+  import SceneBar from './SceneBar.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -166,11 +167,21 @@
 
 <div class="chat">
   <div class="main">
+    {#if view}
+      <SceneBar {worldId} {view} {busy} {act} onarrive={() => act(() => ChatService.Send(worldId, '', NARRATOR))} />
+    {/if}
     <div class="transcript" bind:this={scroller}>
       {#if messages.length === 0 && !live}
         <p class="empty">{t('chat.empty')}</p>
       {/if}
       {#each messages as m, i (m.id)}
+        {#if m.role === 'system'}
+          <div class="divider">
+            <span>{m.content}</span>
+            <button class="icon-btn" disabled={busy} onclick={() => act(() => ChatService.Delete(worldId, m.id))}
+              aria-label={t('chat.delete')}>×</button>
+          </div>
+        {:else}
         <Message
           role={m.role}
           speakerId={m.speakerId}
@@ -188,6 +199,7 @@
           ondelete={() => act(() => ChatService.Delete(worldId, m.id))}
           oncast={() => (casting = m.id)}
         />
+        {/if}
       {/each}
       {#if live}
         <Message
@@ -278,7 +290,10 @@
         <div class="who-row away">
           <span class="who static">
             <Avatar characterId={c.id} version={c.portraitVersion} name={c.name} size="sm" />
-            <span>{c.name}</span>
+            <span class="who-text">
+              <span>{c.name}</span>
+              <span class="where">{c.locationName || t('scene.offstage')}</span>
+            </span>
           </span>
           <button class="icon-btn" disabled={busy} onclick={() => togglePresent(c)} title={t('chat.bringIn')}>+</button>
         </div>
@@ -415,5 +430,47 @@
 
   .away {
     opacity: 0.6;
+  }
+
+  .who-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+  }
+
+  .where {
+    font-size: 0.75rem;
+    color: var(--fg-faint);
+  }
+
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-block: 0.6rem;
+    font-size: 0.82rem;
+    font-style: italic;
+    color: var(--fg-muted);
+  }
+
+  .divider::before,
+  .divider::after {
+    content: '';
+    flex: 1;
+    border-block-start: 1px solid var(--border);
+  }
+
+  .divider span {
+    max-inline-size: 70%;
+    text-align: center;
+  }
+
+  .divider .icon-btn {
+    order: 3;
+    opacity: 0;
+  }
+
+  .divider:hover .icon-btn {
+    opacity: 1;
   }
 </style>

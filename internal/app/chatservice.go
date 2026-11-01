@@ -9,6 +9,7 @@ import (
 	"ipg/internal/apperr"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
+	"ipg/internal/world"
 )
 
 // ChatService runs play in a world: the transcript, who is present, and every generation.
@@ -30,10 +31,12 @@ func (s *ChatService) ServiceStartup(_ context.Context, _ application.ServiceOpt
 	return nil
 }
 
-// CastEntry is a character with whether they are in the current scene.
+// CastEntry is a character with whether they are in the current scene and where they are.
 type CastEntry struct {
 	store.Character
 	Present bool `json:"present"`
+	// LocationName names LocationID, or is "" when offstage.
+	LocationName string `json:"locationName"`
 }
 
 // ChatView is everything the chat screen draws.
@@ -44,6 +47,10 @@ type ChatView struct {
 	Cast     []CastEntry     `json:"cast"`
 	PlayerID string          `json:"playerId"`
 	Busy     bool            `json:"busy"`
+	// Location is where the scene takes place, or null before the map says.
+	Location     *store.Location `json:"location"`
+	Clock        world.Clock     `json:"clock"`
+	Destinations []Destination   `json:"destinations"`
 }
 
 // View returns the chat screen's state, creating the player and the scene if needed.
@@ -60,33 +67,57 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 	if err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
-	msgs, err := s.st.SceneMessages(ctx, sc.ID)
+	msgs, err := s.st.WorldMessages(ctx, worldID)
 	if err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
-	cast, err := s.castOf(ctx, worldID, sc.ID)
+	cast, err := castOf(ctx, s.st, worldID, sc.ID)
 	if err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
-	return ChatView{
-		World:    w,
-		SceneID:  sc.ID,
-		Messages: msgs,
-		Cast:     cast,
-		PlayerID: player.ID,
-		Busy:     s.queue.q.Busy(),
-	}, nil
+	locs, err := s.st.Locations(ctx, worldID)
+	if err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
+	conns, err := s.st.Connections(ctx, worldID)
+	if err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
+	v := ChatView{
+		World:        w,
+		SceneID:      sc.ID,
+		Messages:     msgs,
+		Cast:         cast,
+		PlayerID:     player.ID,
+		Busy:         s.queue.q.Busy(),
+		Clock:        world.At(w.Clock, w.CalendarStart),
+		Destinations: destinations(sc.LocationID, locs, conns),
+	}
+	for i := range locs {
+		if locs[i].ID == sc.LocationID {
+			v.Location = &locs[i]
+		}
+	}
+	return v, nil
 }
 
-// castOf lists the world's characters with their presence in a scene.
-func (s *ChatService) castOf(ctx context.Context, worldID, sceneID string) ([]CastEntry, error) {
-	chars, err := s.st.Characters(ctx, worldID)
+// castOf lists the world's characters with their presence in a scene and where they are.
+func castOf(ctx context.Context, st *store.Store, worldID, sceneID string) ([]CastEntry, error) {
+	chars, err := st.Characters(ctx, worldID)
 	if err != nil {
 		return nil, err
 	}
-	present, err := s.st.PresentIDs(ctx, sceneID)
+	present, err := st.PresentIDs(ctx, sceneID)
 	if err != nil {
 		return nil, err
+	}
+	locs, err := st.Locations(ctx, worldID)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for _, l := range locs {
+		names[l.ID] = l.Name
 	}
 	in := map[string]bool{}
 	for _, id := range present {
@@ -94,7 +125,7 @@ func (s *ChatService) castOf(ctx context.Context, worldID, sceneID string) ([]Ca
 	}
 	out := make([]CastEntry, 0, len(chars))
 	for _, c := range chars {
-		out = append(out, CastEntry{Character: c, Present: in[c.ID] && !c.IsPlayer})
+		out = append(out, CastEntry{Character: c, Present: in[c.ID] && !c.IsPlayer, LocationName: names[c.LocationID]})
 	}
 	return out, nil
 }
@@ -107,9 +138,10 @@ func (s *ChatService) refuseWhileBusy() error {
 	return nil
 }
 
-// SetPresent brings a character into the scene or sends them out. The first character to
-// arrive in an empty scene greets with their card's first message, and its alternate
-// greetings become swipes, as SillyTavern does.
+// SetPresent brings a character into the scene or sends them out (offstage, when the scene
+// has a location). The first character to arrive in a world with an empty transcript greets
+// with their card's first message, and its alternate greetings become swipes, as SillyTavern
+// does.
 func (s *ChatService) SetPresent(ctx context.Context, worldID, characterID string, present bool) (ChatView, error) {
 	if err := s.refuseWhileBusy(); err != nil {
 		return ChatView{}, err
@@ -125,7 +157,11 @@ func (s *ChatService) SetPresent(ctx context.Context, worldID, characterID strin
 	if err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
-	if err := s.st.SetPresence(ctx, worldID, sc.ID, characterID, present); err != nil {
+	move := leaveScene
+	if present {
+		move = joinScene
+	}
+	if err := move(ctx, s.st, worldID, sc, characterID); err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
 	if present {
@@ -136,13 +172,13 @@ func (s *ChatService) SetPresent(ctx context.Context, worldID, characterID strin
 	return s.View(ctx, worldID)
 }
 
-// greet posts a character's first message when the scene has nothing in it yet.
+// greet posts a character's first message when the world's transcript is empty. A card's
+// greeting opens a story; it would make no sense on arriving in a later scene.
 func (s *ChatService) greet(ctx context.Context, worldID, sceneID string, c store.Character) error {
 	if strings.TrimSpace(c.FirstMes) == "" {
 		return nil
 	}
-	msgs, err := s.st.SceneMessages(ctx, sceneID)
-	if err != nil || len(msgs) > 0 {
+	if has, err := s.st.HasMessages(ctx, worldID); err != nil || has {
 		return err
 	}
 	player, err := ensurePlayer(ctx, s.st, worldID)

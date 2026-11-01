@@ -26,10 +26,12 @@ type Character struct {
 	HonourCardPrompts  bool     `json:"honourCardPrompts"`
 	HasCharacterBook   bool     `json:"hasCharacterBook"`
 	IsPlayer           bool     `json:"isPlayer"`
-	HasPortrait        bool     `json:"hasPortrait"`
-	PortraitVersion    int      `json:"portraitVersion"`
-	CreatedAt          int64    `json:"createdAt"`
-	UpdatedAt          int64    `json:"updatedAt"`
+	// LocationID is where the character is on the map, or "" when offstage.
+	LocationID      string `json:"locationId"`
+	HasPortrait     bool   `json:"hasPortrait"`
+	PortraitVersion int    `json:"portraitVersion"`
+	CreatedAt       int64  `json:"createdAt"`
+	UpdatedAt       int64  `json:"updatedAt"`
 }
 
 // CharacterFields is everything an author edits. The world, the player flag and the portrait
@@ -65,14 +67,14 @@ func (f CharacterFields) normalise() (CharacterFields, error) {
 
 const characterColumns = `id, world_id, name, description, personality, scenario, first_mes,
 	alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
-	character_book <> '', is_player, portrait IS NOT NULL, portrait_version, created_at, updated_at`
+	character_book <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, portrait_version, created_at, updated_at`
 
 func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	var c Character
 	var greetings string
 	err := row.Scan(&c.ID, &c.WorldID, &c.Name, &c.Description, &c.Personality, &c.Scenario,
 		&c.FirstMes, &greetings, &c.MesExample, &c.SystemPrompt, &c.PostHistory,
-		&c.HonourCardPrompts, &c.HasCharacterBook, &c.IsPlayer, &c.HasPortrait,
+		&c.HonourCardPrompts, &c.HasCharacterBook, &c.IsPlayer, &c.LocationID, &c.HasPortrait,
 		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		return Character{}, err

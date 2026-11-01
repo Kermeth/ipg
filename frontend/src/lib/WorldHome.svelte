@@ -3,6 +3,7 @@
   import type { World } from '../../bindings/ipg/internal/store/models';
   import Chat from './Chat.svelte';
   import Cast from './Cast.svelte';
+  import MapView from './Map.svelte';
   import Presets from './Presets.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
@@ -10,7 +11,7 @@
 
   let { worldId, onBack }: { worldId: string; onBack: () => void } = $props();
 
-  type Tab = 'chat' | 'cast' | 'preset';
+  type Tab = 'chat' | 'map' | 'cast' | 'preset';
   let tab = $state<Tab>('chat');
   let world = $state<World | null>(null);
   let errorCode = $state('');
@@ -40,6 +41,7 @@
     <h2>{world?.name ?? ''}</h2>
     <nav class="tabs">
       <button class:active={tab === 'chat'} onclick={() => go('chat')}>{t('nav.chat')}</button>
+      <button class:active={tab === 'map'} onclick={() => go('map')}>{t('nav.map')}</button>
       <button class:active={tab === 'cast'} onclick={() => go('cast')}>{t('nav.cast')}</button>
       <button class:active={tab === 'preset'} onclick={() => go('preset')}>{t('nav.preset')}</button>
     </nav>
@@ -47,6 +49,8 @@
   {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
   {#if tab === 'chat'}
     <Chat {worldId} />
+  {:else if tab === 'map'}
+    <MapView {worldId} onplay={() => go('chat')} />
   {:else if tab === 'cast'}
     <Cast {worldId} />
   {:else}

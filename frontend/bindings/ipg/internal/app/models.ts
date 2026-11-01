@@ -16,9 +16,12 @@ import * as store$0 from "../store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as theme$0 from "../theme/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as world$0 from "../world/models.js";
 
 /**
- * CastEntry is a character with whether they are in the current scene.
+ * CastEntry is a character with whether they are in the current scene and where they are.
  */
 export interface CastEntry {
     "id": string;
@@ -35,11 +38,21 @@ export interface CastEntry {
     "honourCardPrompts": boolean;
     "hasCharacterBook": boolean;
     "isPlayer": boolean;
+
+    /**
+     * LocationID is where the character is on the map, or "" when offstage.
+     */
+    "locationId": string;
     "hasPortrait": boolean;
     "portraitVersion": number;
     "createdAt": number;
     "updatedAt": number;
     "present": boolean;
+
+    /**
+     * LocationName names LocationID, or is "" when offstage.
+     */
+    "locationName": string;
 }
 
 /**
@@ -81,6 +94,27 @@ export interface ChatView {
     "cast": CastEntry[] | null;
     "playerId": string;
     "busy": boolean;
+
+    /**
+     * Location is where the scene takes place, or null before the map says.
+     */
+    "location": store$0.Location | null;
+    "clock": world$0.Clock;
+    "destinations": Destination[] | null;
+}
+
+/**
+ * ClockInput sets the story time by hand.
+ */
+export interface ClockInput {
+    "day": number;
+    "hour": number;
+    "minute": number;
+
+    /**
+     * CalendarStart is the date of day 1 (YYYY-MM-DD), or "" for numbered days.
+     */
+    "calendarStart": string;
 }
 
 /**
@@ -106,6 +140,49 @@ export interface ConnectionStatus {
     "baseUrl": string;
     "server": llm$0.Info;
     "errorCode": string;
+}
+
+/**
+ * Destination is somewhere the player could go from the current scene.
+ */
+export interface Destination {
+    "id": string;
+    "name": string;
+
+    /**
+     * Minutes is the quickest journey there; meaningless when Reachable is false.
+     */
+    "minutes": number;
+    "reachable": boolean;
+
+    /**
+     * Adjacent is true when one way leads straight there.
+     */
+    "adjacent": boolean;
+}
+
+/**
+ * LocationInput is a new location.
+ */
+export interface LocationInput {
+    "name": string;
+    "description": string;
+    "x": number;
+    "y": number;
+}
+
+/**
+ * MapView is everything the map screen draws.
+ */
+export interface MapView {
+    "locations": store$0.Location[] | null;
+    "connections": store$0.Connection[] | null;
+    "characters": CastEntry[] | null;
+
+    /**
+     * HereID is where the current scene takes place, or "".
+     */
+    "hereId": string;
 }
 
 /**

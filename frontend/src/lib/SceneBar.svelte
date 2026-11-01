@@ -1,0 +1,248 @@
+<script lang="ts">
+  import { ChatService } from '../../bindings/ipg/internal/app';
+  import type { ChatView } from '../../bindings/ipg/internal/app/models';
+  import { t, locale } from './i18n/index.svelte';
+  import { calendarLabel, hhmm, shortDuration, untilNext } from './clock';
+
+  // Where and when the scene is, with travel and the clock beside it. Every change returns a
+  // fresh view through act(), so errors land in the chat's status row.
+  let {
+    worldId,
+    view,
+    busy,
+    act,
+    onarrive,
+  }: {
+    worldId: string;
+    view: ChatView;
+    busy: boolean;
+    act: (call: () => Promise<ChatView>) => Promise<void>;
+    onarrive: () => void;
+  } = $props();
+
+  let panel = $state<'' | 'travel' | 'clock'>('');
+  // Travel panel.
+  let companions = $state<Record<string, boolean>>({});
+  let narrate = $state(true);
+  // Clock panel.
+  let day = $state(1);
+  let time = $state('08:00');
+  let calendar = $state('');
+
+  const clock = $derived(view.clock);
+  const present = $derived((view.cast ?? []).filter((c) => c.present));
+  const dests = $derived(view.destinations ?? []);
+  const placed = $derived(view.location != null);
+  const dateLabel = $derived(calendarLabel(clock.date, locale()));
+
+  function open(next: 'travel' | 'clock') {
+    if (panel === next) {
+      panel = '';
+      return;
+    }
+    panel = next;
+    if (next === 'travel') {
+      companions = Object.fromEntries(present.map((c) => [c.id, true]));
+    } else {
+      day = clock.day;
+      time = hhmm(clock);
+      calendar = clock.calendarStart ?? '';
+    }
+  }
+
+  async function go(id: string) {
+    const with_ = Object.entries(companions).filter(([, on]) => on).map(([cid]) => cid);
+    const wasPlaced = placed;
+    panel = '';
+    await act(() => ChatService.Travel(worldId, id, with_));
+    if (wasPlaced && narrate) onarrive();
+  }
+
+  async function advance(minutes: number) {
+    await act(() => ChatService.AdvanceClock(worldId, minutes));
+  }
+
+  async function setClock() {
+    const [h, m] = time.split(':').map((n) => parseInt(n, 10));
+    panel = '';
+    await act(() => ChatService.SetClock(worldId, {
+      day: Math.max(1, Math.floor(day)), hour: h || 0, minute: m || 0, calendarStart: calendar,
+    }));
+  }
+</script>
+
+<div class="bar">
+  <button class="chip" class:open={panel === 'travel'} onclick={() => open('travel')} disabled={busy}
+    title={t('scene.travelHint')}>
+    <span class="label">{t('scene.place')}</span>
+    <span>{view.location?.name ?? t('scene.nowhere')}</span>
+  </button>
+  <button class="chip" class:open={panel === 'clock'} onclick={() => open('clock')} title={t('scene.clockHint')}>
+    <span class="label">{t('scene.time')}</span>
+    <span>{dateLabel ?? t('scene.day', { n: clock.day })} · {hhmm(clock)} · {t(`clock.${clock.part}`)}</span>
+  </button>
+</div>
+
+{#if panel === 'travel'}
+  <div class="panel">
+    {#if dests.length === 0 && !placed}
+      <p class="hint">{t('scene.noMap')}</p>
+    {:else if dests.length === 0}
+      <p class="hint">{t('scene.noOtherPlaces')}</p>
+    {:else}
+      <p class="hint">{placed ? t('scene.travelIntro') : t('scene.placeIntro')}</p>
+      <ul class="dests">
+        {#each dests as d (d.id)}
+          <li>
+            <button class="dest" onclick={() => go(d.id)}>
+              <span>{d.name}</span>
+              {#if placed}
+                <span class="mins">{d.reachable ? shortDuration(d.minutes) : t('scene.noRoute')}</span>
+              {/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+      {#if placed && present.length > 0}
+        <div class="with">
+          <span class="label">{t('scene.companions')}</span>
+          {#each present as c (c.id)}
+            <label><input type="checkbox" bind:checked={companions[c.id]} /> {c.name}</label>
+          {/each}
+        </div>
+      {/if}
+      {#if placed}
+        <label class="narrate"><input type="checkbox" bind:checked={narrate} /> {t('scene.narrateArrival')}</label>
+      {/if}
+    {/if}
+  </div>
+{:else if panel === 'clock'}
+  <div class="panel">
+    <div class="quick">
+      <button class="btn small ghost" onclick={() => advance(10)}>+10 min</button>
+      <button class="btn small ghost" onclick={() => advance(60)}>+1 h</button>
+      <button class="btn small ghost" onclick={() => advance(8 * 60)}>+8 h</button>
+      <button class="btn small ghost" onclick={() => advance(untilNext(clock.minutes, 8))}>{t('clock.nextMorning')}</button>
+      <button class="btn small ghost" onclick={() => advance(untilNext(clock.minutes, 20))}>{t('clock.nextEvening')}</button>
+      <button class="btn small ghost" onclick={() => advance(-10)}>−10 min</button>
+    </div>
+    <div class="set">
+      <label class="field">
+        <span class="label">{t('clock.day')}</span>
+        <input class="input" type="number" min="1" bind:value={day} />
+      </label>
+      <label class="field">
+        <span class="label">{t('clock.timeOfDay')}</span>
+        <input class="input" type="time" bind:value={time} />
+      </label>
+      <label class="field">
+        <span class="label">{t('clock.calendar')}</span>
+        <input class="input" type="date" bind:value={calendar} />
+      </label>
+      <button class="btn small" onclick={setClock}>{t('clock.set')}</button>
+    </div>
+    <p class="hint">{t('clock.calendarHint')}</p>
+  </div>
+{/if}
+
+<style>
+  .bar {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg-raised);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.86rem;
+    cursor: pointer;
+  }
+
+  .chip.open {
+    border-color: var(--accent);
+  }
+
+  .chip:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--fg-faint);
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-raised);
+  }
+
+  .dests {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .dest {
+    display: inline-flex;
+    gap: 0.5rem;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.88rem;
+    cursor: pointer;
+  }
+
+  .dest:hover {
+    border-color: var(--accent);
+  }
+
+  .mins {
+    color: var(--fg-faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .with,
+  .quick,
+  .set {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.88rem;
+  }
+
+  .set {
+    align-items: end;
+  }
+
+  .set .input {
+    inline-size: 9rem;
+  }
+
+  .narrate {
+    font-size: 0.88rem;
+  }
+</style>

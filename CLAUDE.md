@@ -33,7 +33,7 @@ it before non-trivial work. In short:
 - **Presets are SillyTavern chat-completion preset JSON.**
 
 Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat (**done**), M3
-native modular preset (**done**), M4 map and scene, M4b tracker update pass, M5 memory, M5b dice,
+native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass, M5 memory, M5b dice,
 M6 meanwhile and lore, M7 polish.
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
@@ -73,6 +73,23 @@ recent events ~700, lore ~600, history ~9k.
 - **Message indexes never rewind.** `worlds.message_counter` hands out `messages.idx`;
   deleting a message leaves a gap. Rolls (M5b) and presence (`scene_presence.joined_idx` /
   `left_idx`) are measured against it.
+- **Presence and position move together.** A character present in a scene is at the scene's
+  location (`characters.location_id`); one sent out goes offstage (NULL). Placing someone on
+  the map where the scene is brings them in. `joinScene` / `leaveScene` in `app/scene.go` are
+  the only way to change presence. A scene with no location (a chat begun before the map)
+  leaves positions alone. Rejoining at the same message index reopens the old presence row,
+  because the primary key includes `joined_idx`.
+- **Travel ends the scene.** `ChatService.Travel` closes every presence, opens a scene at the
+  destination, moves the player and chosen companions, brings in whoever lives there, advances
+  the clock by the shortest path (`world.Distance`; unreachable costs no time) and writes a
+  `system` line. Travelling from a scene with no location only sets its location. **History
+  spans scenes** (`WorldMessages`), so a journey never wipes context; memory (M5) will thin it.
+  A card's greeting fires only on an empty *world* transcript, never on arriving somewhere.
+- **The clock is app state.** `worlds.clock` is minutes since 00:00 on day 1 (new worlds start
+  at 08:00), with an optional `calendar_start` date. `world.At` breaks it down; the frontend
+  only formats. Every message records the clock it was written at (`messages.clock`, -1 when
+  older than the clock). The prompt gets it through the `trackers` marker ("[Story state]":
+  time, place, who is here) and the location marker carries the description and the ways on.
 - **Presence is history, not a flag.** Leaving and rejoining makes a second `scene_presence`
   row. Memory (M5) will derive event witnesses from these rows, so they are never overwritten.
 - **Who answers:** an explicit addressee (clicked face, `@Name`, or `"narrator"`) wins and
@@ -113,7 +130,9 @@ internal/app       bound services: thin adapters, one package (unexported helper
                    SettingsService.llmClient must not become frontend API: Wails binds
                    every exported method). Settings, Theme, World, Character,
                    Portrait, Preset, Chat (chatservice.go: view and edits; chatturn.go:
-                   send, regenerate, continue, impersonate, preview, pick, generate).
+                   send, regenerate, continue, impersonate, preview, pick, generate;
+                   scene.go: presence/position, travel, clock), Map (locations,
+                   connections, placing characters).
 internal/store     SQLite (modernc.org/sqlite, pure Go, FTS5 included); migrations/*.sql
                    embedded and applied in order. Never edit a migration a DB has run.
 internal/llm       OpenAI-compatible client: Chat, ChatStream, Embed, Models, Probe,
@@ -127,13 +146,15 @@ internal/prompt    preset + cards + cast + history -> messages; macros (card mac
                    reply cleanup. Pure.
 internal/session   the single work queue
 internal/cards     SillyTavern V2/V3 card parsing (the hostile-input surface; see its CLAUDE.md)
+internal/world     story clock (At, Duration, calendar dates) and the map graph (Distances
+                   by Dijkstra, Neighbours). Pure.
 internal/theme     transcript palettes, hex-only validation. Pure.
 internal/portrait  image normalisation. Pure.
 internal/apperr    stable error codes
 internal/i18n      only the test guarding the frontend catalogs
 ```
 
-Planned, per the plan file: `lore`, `world`, `memory` and `dice`, all pure with I/O behind
+Planned, per the plan file: `lore`, `memory` and `dice`, all pure with I/O behind
 narrow interfaces.
 
 ## Commands

@@ -17,9 +17,15 @@ type World struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Seed        uint64 `json:"seed"`
-	CreatedAt   int64  `json:"createdAt"`
-	UpdatedAt   int64  `json:"updatedAt"`
+	// Clock is story time in minutes since 00:00 on day 1; CalendarStart is the date of day 1
+	// (YYYY-MM-DD) or "".
+	Clock         int    `json:"clock"`
+	CalendarStart string `json:"calendarStart"`
+	CreatedAt     int64  `json:"createdAt"`
+	UpdatedAt     int64  `json:"updatedAt"`
 }
+
+const worldColumns = `id, name, description, seed, clock, calendar_start, created_at, updated_at`
 
 // CreateWorld inserts a world with a fresh seed.
 func (s *Store) CreateWorld(ctx context.Context, name, description string) (World, error) {
@@ -36,11 +42,11 @@ func (s *Store) CreateWorld(ctx context.Context, name, description string) (Worl
 		return World{}, err
 	}
 	now := time.Now().Unix()
-	w := World{ID: id, Name: name, Description: strings.TrimSpace(description), Seed: seed, CreatedAt: now, UpdatedAt: now}
+	w := World{ID: id, Name: name, Description: strings.TrimSpace(description), Seed: seed, Clock: 8 * 60, CreatedAt: now, UpdatedAt: now}
 	// SQLite integers are signed 64-bit; the seed round-trips through int64 bit-for-bit.
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO worlds (id, name, description, seed, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		w.ID, w.Name, w.Description, int64(w.Seed), w.CreatedAt, w.UpdatedAt)
+		`INSERT INTO worlds (id, name, description, seed, clock, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		w.ID, w.Name, w.Description, int64(w.Seed), w.Clock, w.CreatedAt, w.UpdatedAt)
 	if err != nil {
 		return World{}, fmt.Errorf("creating world: %w", err)
 	}
@@ -50,7 +56,7 @@ func (s *Store) CreateWorld(ctx context.Context, name, description string) (Worl
 // Worlds lists every world, most recently updated first.
 func (s *Store) Worlds(ctx context.Context) ([]World, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, description, seed, created_at, updated_at FROM worlds ORDER BY updated_at DESC, name`)
+		`SELECT `+worldColumns+` FROM worlds ORDER BY updated_at DESC, name`)
 	if err != nil {
 		return nil, fmt.Errorf("listing worlds: %w", err)
 	}
@@ -59,7 +65,7 @@ func (s *Store) Worlds(ctx context.Context) ([]World, error) {
 	for rows.Next() {
 		var w World
 		var seed int64
-		if err := rows.Scan(&w.ID, &w.Name, &w.Description, &seed, &w.CreatedAt, &w.UpdatedAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.Description, &seed, &w.Clock, &w.CalendarStart, &w.CreatedAt, &w.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scanning world: %w", err)
 		}
 		w.Seed = uint64(seed)
@@ -73,8 +79,8 @@ func (s *Store) World(ctx context.Context, id string) (World, error) {
 	var w World
 	var seed int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, name, description, seed, created_at, updated_at FROM worlds WHERE id = ?`, id).
-		Scan(&w.ID, &w.Name, &w.Description, &seed, &w.CreatedAt, &w.UpdatedAt)
+		`SELECT `+worldColumns+` FROM worlds WHERE id = ?`, id).
+		Scan(&w.ID, &w.Name, &w.Description, &seed, &w.Clock, &w.CalendarStart, &w.CreatedAt, &w.UpdatedAt)
 	if isNoRows(err) {
 		return World{}, ErrNotFound
 	}
@@ -113,4 +119,16 @@ func (s *Store) DeleteWorld(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// SetClock sets a world's story time and calendar. The caller validates calendarStart.
+func (s *Store) SetClock(ctx context.Context, id string, minutes int, calendarStart string) error {
+	return s.affectOne(ctx, "setting clock",
+		`UPDATE worlds SET clock = ?, calendar_start = ? WHERE id = ?`, max(minutes, 0), calendarStart, id)
+}
+
+// AdvanceClock moves a world's story time on by minutes (never below zero).
+func (s *Store) AdvanceClock(ctx context.Context, id string, minutes int) error {
+	return s.affectOne(ctx, "advancing clock",
+		`UPDATE worlds SET clock = MAX(clock + ?, 0) WHERE id = ?`, minutes, id)
 }

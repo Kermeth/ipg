@@ -20,6 +20,11 @@ export interface Character {
     "honourCardPrompts": boolean;
     "hasCharacterBook": boolean;
     "isPlayer": boolean;
+
+    /**
+     * LocationID is where the character is on the map, or "" when offstage.
+     */
+    "locationId": string;
     "hasPortrait": boolean;
     "portraitVersion": number;
     "createdAt": number;
@@ -44,6 +49,29 @@ export interface CharacterFields {
 }
 
 /**
+ * Connection is an undirected way between two locations, stored with A < B.
+ */
+export interface Connection {
+    "a": string;
+    "b": string;
+    "minutes": number;
+}
+
+/**
+ * Location is a place on a world's map.
+ */
+export interface Location {
+    "id": string;
+    "worldId": string;
+    "name": string;
+    "description": string;
+    "x": number;
+    "y": number;
+    "createdAt": number;
+    "updatedAt": number;
+}
+
+/**
  * Message is one entry in the transcript with every swipe it has had.
  */
 export interface Message {
@@ -63,6 +91,11 @@ export interface Message {
      * Reasoning is what a thinking model wrote before its latest generation here.
      */
     "reasoning": string;
+
+    /**
+     * Clock is the story time it was written at, or -1 from before the clock existed.
+     */
+    "clock": number;
     "createdAt": number;
 }
 
@@ -74,6 +107,13 @@ export interface World {
     "name": string;
     "description": string;
     "seed": number;
+
+    /**
+     * Clock is story time in minutes since 00:00 on day 1; CalendarStart is the date of day 1
+     * (YYYY-MM-DD) or "".
+     */
+    "clock": number;
+    "calendarStart": string;
     "createdAt": number;
     "updatedAt": number;
 }

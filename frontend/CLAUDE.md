@@ -24,8 +24,12 @@ and the locale inside `lib/i18n/index.svelte.ts`) are the app's shared state. `.
 what makes a rune legal outside a component, and renaming one to `.ts` breaks it silently at
 build time.
 
-A world opens on `WorldHome` (tabs: `Chat`, `Cast`, `Preset`; presets are global even though
-the tab sits in a world). `tokens.ts` mirrors `llm.Estimate` so the preset meter agrees with Go. `Chat.svelte` owns the transcript, the
+A world opens on `WorldHome` (tabs: `Chat`, `Map`, `Cast`, `Preset`; presets are global even
+though the tab sits in a world). `Map.svelte` draws locations in a fixed 1000×640 SVG space
+(positions are stored in it) with drag to move and a side panel for editing, ways and who is
+where. `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
+opens the clock. `clock.ts` only formats and does arithmetic; Go owns the breakdown.
+`system` messages (journeys) render as dividers in `Chat.svelte`, not as `Message`s. `tokens.ts` mirrors `llm.Estimate` so the preset meter agrees with Go. `Chat.svelte` owns the transcript, the
 composer and the presence rail, and listens to `chat.state` / `chat.stream`, dropping events
 for other worlds. `Message.svelte` draws one entry with flat props, because the reply being
 streamed is not a stored message yet. `Prose.svelte`/`prose.ts`, `Avatar`, `PortraitPicker`

@@ -11,6 +11,7 @@ import (
 	"ipg/internal/preset"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
+	"ipg/internal/world"
 )
 
 // NarratorID addresses the narrator explicitly in Send.
@@ -26,10 +27,15 @@ var errCut = errors.New("reply crossed into another speaker")
 type scene struct {
 	world   store.World
 	sceneID string
+	open    store.Scene
 	player  store.Character
 	cast    []store.Character // everyone, player included
 	present []store.Character // present NPCs, in join order
-	msgs    []store.Message
+	msgs    []store.Message   // the world's whole transcript
+	// location is where the scene is, or nil; exits are the ways on from it.
+	location *store.Location
+	exits    []prompt.Exit
+	clock    world.Clock
 }
 
 func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
@@ -47,6 +53,22 @@ func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
 		return sc, codedStorageErr(err)
 	}
 	sc.sceneID = open.ID
+	sc.open = open
+	sc.clock = world.At(w.Clock, w.CalendarStart)
+	if open.LocationID != "" {
+		if l, err := s.st.Location(ctx, open.LocationID); err == nil {
+			sc.location = &l
+			locs, err := s.st.Locations(ctx, worldID)
+			if err != nil {
+				return sc, codedStorageErr(err)
+			}
+			conns, err := s.st.Connections(ctx, worldID)
+			if err != nil {
+				return sc, codedStorageErr(err)
+			}
+			sc.exits = exitsOf(open.LocationID, locs, conns)
+		}
+	}
 	if sc.cast, err = s.st.Characters(ctx, worldID); err != nil {
 		return sc, codedStorageErr(err)
 	}
@@ -59,7 +81,8 @@ func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
 			sc.present = append(sc.present, c)
 		}
 	}
-	if sc.msgs, err = s.st.SceneMessages(ctx, open.ID); err != nil {
+	// History spans scenes: until memory (M5) summarises the past, a journey must not wipe it.
+	if sc.msgs, err = s.st.WorldMessages(ctx, worldID); err != nil {
 		return sc, codedStorageErr(err)
 	}
 	return sc, nil
@@ -154,7 +177,7 @@ func (s *ChatService) chooseSpeaker(ctx context.Context, sc *scene, addressee st
 		return speaker{}, apperr.New(apperr.CodeNotFound, "no such character to address")
 	}
 	if !isPresent(sc.present, c.ID) {
-		if err := s.st.SetPresence(ctx, sc.world.ID, sc.sceneID, c.ID, true); err != nil {
+		if err := joinScene(ctx, s.st, sc.world.ID, sc.open, c.ID); err != nil {
 			return speaker{}, codedStorageErr(err)
 		}
 		sc.present = append(sc.present, c)
@@ -384,6 +407,12 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		Player:           toPromptChar(req.sc.player),
 		ContextSize:      ctxSize,
 		MaxTokens:        maxTokens,
+		Now:              req.sc.clock.String(),
+	}
+	if l := req.sc.location; l != nil {
+		in.Location = l.Name
+		in.LocationDescription = l.Description
+		in.Exits = req.sc.exits
 	}
 	switch req.mode {
 	case genContinue:

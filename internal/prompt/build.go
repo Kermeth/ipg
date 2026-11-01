@@ -36,6 +36,14 @@ func Narrator() Character {
 	}
 }
 
+// Exit is a way on from the current location.
+type Exit struct {
+	Name    string
+	Minutes int
+	// Took is how long the journey takes, in words.
+	Took string
+}
+
 // Line is one history entry.
 type Line struct {
 	SpeakerID string
@@ -59,7 +67,13 @@ type Input struct {
 
 	WorldName        string
 	WorldDescription string
-	Location         string // empty until the map exists
+	// Location is where the scene takes place ("" when the map does not say), with its
+	// description and the ways on from it.
+	Location            string
+	LocationDescription string
+	Exits               []Exit
+	// Now is the story time in words ("Day 2, 14:20 (afternoon)"), or "".
+	Now string
 
 	Speaker   Character
 	Narrating bool // the speaker is the narrator
@@ -327,13 +341,13 @@ func (in Input) marker(id string, ex func(string) string) string {
 			return "The world, " + in.WorldName + ": " + d
 		}
 	case preset.MarkerLocationDescription:
-		return ex(in.Location)
+		return in.locationBlock(ex)
 	case preset.MarkerPresentCast:
 		return in.presentCast(ex)
 	case preset.MarkerDialogueExamples:
 		return dialogueExamples(ex(sp.MesExample))
 	case preset.MarkerTrackers:
-		return strings.TrimSpace(in.Trackers)
+		return in.trackerBlock()
 	case preset.MarkerMemoryRecall:
 		return strings.TrimSpace(in.MemoryRecall)
 	case preset.MarkerMemoryRecent:
@@ -344,6 +358,59 @@ func (in Input) marker(id string, ex func(string) string) string {
 		return strings.TrimSpace(in.LoreAfter)
 	}
 	return ""
+}
+
+// locationBlock describes where the scene is and the ways on from there.
+func (in Input) locationBlock(ex func(string) string) string {
+	if in.Location == "" {
+		return ""
+	}
+	s := "Current location: " + in.Location
+	if d := ex(in.LocationDescription); d != "" {
+		s += "\n" + d
+	}
+	if len(in.Exits) > 0 {
+		ways := make([]string, len(in.Exits))
+		for i, e := range in.Exits {
+			ways[i] = e.Name
+			if e.Took != "" {
+				ways[i] += " (" + e.Took + ")"
+			}
+		}
+		s += "\nWays on from here: " + strings.Join(ways, ", ") + "."
+	}
+	return s
+}
+
+// trackerBlock is the app's compact story state: time, place and who is here, then whatever
+// else the trackers hold. The app owns these facts; the model only reads them.
+func (in Input) trackerBlock() string {
+	var lines []string
+	if in.Now != "" {
+		lines = append(lines, "Time: "+in.Now)
+	}
+	if in.Location != "" {
+		lines = append(lines, "Place: "+in.Location)
+	}
+	if in.Now != "" || in.Location != "" {
+		names := []string{}
+		if in.Player.Name != "" {
+			names = append(names, in.Player.Name)
+		}
+		for _, c := range in.Present {
+			names = append(names, c.Name)
+		}
+		if len(names) > 0 {
+			lines = append(lines, "Here: "+strings.Join(names, ", "))
+		}
+	}
+	if t := strings.TrimSpace(in.Trackers); t != "" {
+		lines = append(lines, t)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "[Story state]\n" + strings.Join(lines, "\n")
 }
 
 // presentCast lists who else is in the scene, one line each.

@@ -3,6 +3,7 @@
 
 import * as CharacterService from "./characterservice.js";
 import * as ChatService from "./chatservice.js";
+import * as MapService from "./mapservice.js";
 import * as PortraitService from "./portraitservice.js";
 import * as PresetService from "./presetservice.js";
 import * as SettingsService from "./settingsservice.js";
@@ -11,6 +12,7 @@ import * as WorldService from "./worldservice.js";
 export {
     CharacterService,
     ChatService,
+    MapService,
     PortraitService,
     PresetService,
     SettingsService,
@@ -23,8 +25,12 @@ export type {
     ChatState,
     ChatStream,
     ChatView,
+    ClockInput,
     ConnectionInput,
     ConnectionStatus,
+    Destination,
+    LocationInput,
+    MapView,
     PaletteSet,
     PresetImport,
     PresetSummary,

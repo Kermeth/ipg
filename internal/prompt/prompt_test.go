@@ -234,3 +234,25 @@ func TestFormatRuleIsLast(t *testing.T) {
 		t.Errorf("last message = %q", last.Content)
 	}
 }
+
+func TestLocationAndStoryState(t *testing.T) {
+	in := baseInput()
+	in.Location = "The Forge"
+	in.LocationDescription = "Hot and loud; {{char}} works here."
+	in.Exits = []Exit{{Name: "Market", Minutes: 10, Took: "10 minutes"}, {Name: "Docks", Took: "1 hour"}}
+	in.Now = "Day 2, 14:20 (afternoon)"
+	all := joined(Build(in).Messages)
+	for _, want := range []string{
+		"Current location: The Forge\nHot and loud; Torvin works here.",
+		"Ways on from here: Market (10 minutes), Docks (1 hour).",
+		"[Story state]\nTime: Day 2, 14:20 (afternoon)\nPlace: The Forge\nHere: Aria, Torvin, Sera",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q in:\n%s", want, all)
+		}
+	}
+	// Without a map or clock there is no state block at all.
+	if all := joined(Build(baseInput()).Messages); strings.Contains(all, "[Story state]") || strings.Contains(all, "Current location") {
+		t.Errorf("empty state rendered:\n%s", all)
+	}
+}

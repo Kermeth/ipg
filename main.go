@@ -41,6 +41,7 @@ func main() {
 	// One queue for every model call in the app: the server generates one reply at a time.
 	queue := app.NewModelQueue()
 	chat := app.NewChatService(st, settings, queue)
+	maps := app.NewMapService(st, queue)
 
 	wails := application.New(application.Options{
 		Name:        "ipg",
@@ -53,6 +54,7 @@ func main() {
 			application.NewService(portraits),
 			application.NewService(presets),
 			application.NewService(chat),
+			application.NewService(maps),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

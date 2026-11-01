@@ -4,6 +4,8 @@
 export type {
     Character,
     CharacterFields,
+    Connection,
+    Location,
     Message,
     World
 } from "./models.js";

@@ -26,6 +26,13 @@ export function Abort(): $CancellablePromise<void> {
 }
 
 /**
+ * AdvanceClock moves story time on by minutes (back, if negative).
+ */
+export function AdvanceClock(worldID: string, minutes: number): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(1494798698, worldID, minutes);
+}
+
+/**
  * Continue extends the last reply where it stopped.
  */
 export function Continue(worldID: string): $CancellablePromise<$models.ChatView> {
@@ -92,9 +99,17 @@ export function Send(worldID: string, text: string, addressee: string): $Cancell
 }
 
 /**
- * SetPresent brings a character into the scene or sends them out. The first character to
- * arrive in an empty scene greets with their card's first message, and its alternate
- * greetings become swipes, as SillyTavern does.
+ * SetClock sets the story time and calendar.
+ */
+export function SetClock(worldID: string, $in: $models.ClockInput): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(3242219116, worldID, $in);
+}
+
+/**
+ * SetPresent brings a character into the scene or sends them out (offstage, when the scene
+ * has a location). The first character to arrive in a world with an empty transcript greets
+ * with their card's first message, and its alternate greetings become swipes, as SillyTavern
+ * does.
  */
 export function SetPresent(worldID: string, characterID: string, present: boolean): $CancellablePromise<$models.ChatView> {
     return $Call.ByID(4013044781, worldID, characterID, present);
@@ -105,6 +120,19 @@ export function SetPresent(worldID: string, characterID: string, present: boolea
  */
 export function Swipe(worldID: string, messageID: string, index: number): $CancellablePromise<$models.ChatView> {
     return $Call.ByID(1353911512, worldID, messageID, index);
+}
+
+/**
+ * Travel takes the player to a location. Companions (present characters) go along; everyone
+ * else present stays where they were, and whoever is at the destination is there to meet
+ * them. The scene ends and a new one opens, story time moves on by the quickest journey (none
+ * if no way leads there), and a line in the transcript marks the move.
+ * 
+ * When the current scene has no location yet, this only says where it is: no new scene, no
+ * time, no line. That is how a chat begun before the map gets placed on it.
+ */
+export function Travel(worldID: string, locationID: string, companions: string[] | null): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(647332086, worldID, locationID, companions);
 }
 
 /**

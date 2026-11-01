@@ -40,7 +40,9 @@ type Message struct {
 	Hidden      bool     `json:"hidden"`
 	// Reasoning is what a thinking model wrote before its latest generation here.
 	Reasoning string `json:"reasoning"`
-	CreatedAt int64  `json:"createdAt"`
+	// Clock is the story time it was written at, or -1 from before the clock existed.
+	Clock     int   `json:"clock"`
+	CreatedAt int64 `json:"createdAt"`
 }
 
 // NewMessage is the input to AppendMessage. Swipes must hold at least one entry.
@@ -84,6 +86,52 @@ func (s *Store) OpenScene(ctx context.Context, worldID string) (Scene, error) {
 	return sc, nil
 }
 
+// StartScene ends the world's open scene, closing everyone's presence in it, and opens a new
+// one at locationID ("" for nowhere in particular).
+func (s *Store) StartScene(ctx context.Context, worldID, locationID string) (Scene, error) {
+	id, err := newID(prefixScene)
+	if err != nil {
+		return Scene{}, err
+	}
+	now := time.Now().Unix()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Scene{}, err
+	}
+	defer tx.Rollback()
+	var counter int
+	if err := tx.QueryRowContext(ctx, `SELECT message_counter FROM worlds WHERE id = ?`, worldID).Scan(&counter); err != nil {
+		if isNoRows(err) {
+			return Scene{}, ErrNotFound
+		}
+		return Scene{}, err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE scene_presence SET left_idx = ?
+		 WHERE left_idx IS NULL AND scene_id IN (SELECT id FROM scenes WHERE world_id = ? AND ended_at IS NULL)`,
+		counter, worldID); err != nil {
+		return Scene{}, fmt.Errorf("closing presence: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE scenes SET ended_at = ? WHERE world_id = ? AND ended_at IS NULL`, now, worldID); err != nil {
+		return Scene{}, fmt.Errorf("ending scene: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO scenes (id, world_id, location_id, started_at) VALUES (?, ?, ?, ?)`,
+		id, worldID, nullable(locationID), now); err != nil {
+		return Scene{}, fmt.Errorf("starting scene: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Scene{}, err
+	}
+	return Scene{ID: id, WorldID: worldID, LocationID: locationID, StartedAt: now}, nil
+}
+
+// SetSceneLocation says where a scene is taking place.
+func (s *Store) SetSceneLocation(ctx context.Context, sceneID, locationID string) error {
+	return s.affectOne(ctx, "locating scene", `UPDATE scenes SET location_id = ? WHERE id = ?`, nullable(locationID), sceneID)
+}
+
 // PresentIDs lists who is currently present in a scene, in the order they joined.
 func (s *Store) PresentIDs(ctx context.Context, sceneID string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
@@ -119,7 +167,9 @@ func (s *Store) SetPresence(ctx context.Context, worldID, sceneID, characterID s
 			`INSERT INTO scene_presence (scene_id, character_id, joined_idx)
 			 SELECT ?, ?, ? WHERE NOT EXISTS (
 			     SELECT 1 FROM scene_presence WHERE scene_id = ? AND character_id = ? AND left_idx IS NULL)
-			 ON CONFLICT DO NOTHING`,
+			 ON CONFLICT (scene_id, character_id, joined_idx) DO UPDATE SET left_idx = NULL`,
+			// A conflict means they left and came back with no message in between: reopening
+			// that row loses nothing, since they were away for no part of the transcript.
 			sceneID, characterID, counter, sceneID, characterID)
 		if err != nil {
 			return fmt.Errorf("joining scene: %w", err)
@@ -136,13 +186,13 @@ func (s *Store) SetPresence(ctx context.Context, worldID, sceneID, characterID s
 }
 
 const messageColumns = `id, world_id, scene_id, idx, role, COALESCE(speaker_id, ''), speaker_name,
-	content, swipes, active_swipe, hidden, reasoning, created_at`
+	content, swipes, active_swipe, hidden, reasoning, COALESCE(clock, -1), created_at`
 
 func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var m Message
 	var swipes string
 	if err := row.Scan(&m.ID, &m.WorldID, &m.SceneID, &m.Idx, &m.Role, &m.SpeakerID, &m.SpeakerName,
-		&m.Content, &swipes, &m.ActiveSwipe, &m.Hidden, &m.Reasoning, &m.CreatedAt); err != nil {
+		&m.Content, &swipes, &m.ActiveSwipe, &m.Hidden, &m.Reasoning, &m.Clock, &m.CreatedAt); err != nil {
 		return Message{}, err
 	}
 	if json.Unmarshal([]byte(swipes), &m.Swipes) != nil || len(m.Swipes) == 0 {
@@ -190,10 +240,10 @@ func (s *Store) AppendMessage(ctx context.Context, in NewMessage) (Message, erro
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO messages (id, world_id, scene_id, idx, role, speaker_id, speaker_name, content,
-		     swipes, active_swipe, reasoning, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		     swipes, active_swipe, reasoning, clock, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT clock FROM worlds WHERE id = ?), ?)`,
 		id, in.WorldID, in.SceneID, idx, in.Role, nullable(in.SpeakerID), in.SpeakerName,
-		in.Swipes[in.ActiveSwipe], string(swipes), in.ActiveSwipe, in.Reasoning, time.Now().Unix()); err != nil {
+		in.Swipes[in.ActiveSwipe], string(swipes), in.ActiveSwipe, in.Reasoning, in.WorldID, time.Now().Unix()); err != nil {
 		return Message{}, fmt.Errorf("writing message: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -216,8 +266,16 @@ func (s *Store) Message(ctx context.Context, id string) (Message, error) {
 
 // SceneMessages returns a scene's transcript, oldest first.
 func (s *Store) SceneMessages(ctx context.Context, sceneID string) ([]Message, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+messageColumns+` FROM messages WHERE scene_id = ? ORDER BY idx`, sceneID)
+	return s.messages(ctx, `SELECT `+messageColumns+` FROM messages WHERE scene_id = ? ORDER BY idx`, sceneID)
+}
+
+// WorldMessages returns a world's whole transcript across scenes, oldest first.
+func (s *Store) WorldMessages(ctx context.Context, worldID string) ([]Message, error) {
+	return s.messages(ctx, `SELECT `+messageColumns+` FROM messages WHERE world_id = ? ORDER BY idx`, worldID)
+}
+
+func (s *Store) messages(ctx context.Context, query string, arg any) ([]Message, error) {
+	rows, err := s.db.QueryContext(ctx, query, arg)
 	if err != nil {
 		return nil, fmt.Errorf("listing messages: %w", err)
 	}
@@ -276,4 +334,11 @@ func (s *Store) DeleteMessage(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// HasMessages reports whether a world's transcript has anything in it.
+func (s *Store) HasMessages(ctx context.Context, worldID string) (bool, error) {
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages WHERE world_id = ?)`, worldID).Scan(&ok)
+	return ok, err
 }

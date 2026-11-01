@@ -1,0 +1,51 @@
+/** Story-time helpers. Go breaks the clock down (world.At); this only formats and does arithmetic. */
+
+export const MINUTES_PER_DAY = 24 * 60;
+
+export interface ClockParts {
+  minutes: number;
+  day: number;
+  hour: number;
+  minute: number;
+  part: string;
+  date: string;
+}
+
+export function hhmm(c: { hour: number; minute: number }): string {
+  return `${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}`;
+}
+
+/**
+ * The date label: a calendar date in the UI's language when the world has a calendar,
+ * otherwise null so the caller shows "Day N". Dates are parsed as UTC so no time zone
+ * shifts them a day.
+ */
+export function calendarLabel(date: string, locale: string): string | null {
+  if (!date) return null;
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+  }).format(d);
+}
+
+/** Minutes to add to reach the next given hour (tomorrow if it has passed today). */
+export function untilNext(minutes: number, hour: number): number {
+  const today = minutes % MINUTES_PER_DAY;
+  let delta = hour * 60 - today;
+  if (delta <= 0) delta += MINUTES_PER_DAY;
+  return delta;
+}
+
+/** A journey time, short: "25 min", "1 h 30 min", "2 d 3 h". */
+export function shortDuration(minutes: number): string {
+  if (minutes <= 0) return '0 min';
+  const d = Math.floor(minutes / MINUTES_PER_DAY);
+  const h = Math.floor((minutes % MINUTES_PER_DAY) / 60);
+  const m = minutes % 60;
+  const parts: string[] = [];
+  if (d) parts.push(`${d} d`);
+  if (h) parts.push(`${h} h`);
+  if (m && !d) parts.push(`${m} min`);
+  return parts.join(' ');
+}
