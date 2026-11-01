@@ -21,7 +21,7 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
-// Store wraps the campaign database.
+// Store wraps the app database.
 type Store struct {
 	db *sql.DB
 }
@@ -36,7 +36,10 @@ func DefaultPath() (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("creating %s: %w", dir, err)
 	}
-	return filepath.Join(dir, "ipg.db"), nil
+	// Not ipg.db: that file belongs to the TTRPG engine on main, whose schema_migrations already
+	// records versions 1..31. Opening it here would skip this schema's 001 as "applied" and run
+	// the app against tables it has never heard of.
+	return filepath.Join(dir, "ipg-rp.db"), nil
 }
 
 // Open opens (creating if needed) the database at path and applies the schema.
@@ -47,7 +50,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("opening %s: %w", path, err)
 	}
 	// The driver serialises access anyway, and a single connection avoids
-	// "database is locked" between the player turn and background chronicle work.
+	// "database is locked" between a turn and background memory extraction.
 	db.SetMaxOpenConns(1)
 
 	// Connection settings, applied here rather than in a migration: PRAGMA journal_mode
@@ -55,16 +58,8 @@ func Open(path string) (*Store, error) {
 	for _, pragma := range []string{
 		`PRAGMA journal_mode = WAL`,
 		`PRAGMA foreign_keys = ON`,
-		// The standard pairing for WAL, and it is a trade rather than a free setting. At
-		// SQLite's default of FULL every commit fsyncs, and a single turn commits many small
-		// transactions — the player's line, the tags a check applied, the reply, the roll,
-		// the audit rows. NORMAL fsyncs at checkpoints instead.
-		//
-		// What it risks is the LAST transaction on a power loss or a hard kill, never a
-		// corrupt database: WAL's integrity does not depend on this. Losing the final turn of
-		// a campaign to a power cut is a cost this app can pay — the turn is reproducible from
-		// (seed, turn) and the player is sitting in front of it — and it is not a cost worth
-		// paying an fsync per row for on every turn of every campaign.
+		// The standard pairing for WAL: fsync at checkpoints rather than on every commit. It
+		// risks the LAST transaction on a power loss, never a corrupt database.
 		`PRAGMA synchronous = NORMAL`,
 	} {
 		if _, err := db.Exec(pragma); err != nil {
@@ -86,9 +81,6 @@ func Open(path string) (*Store, error) {
 // Numbered files rather than one re-applied schema, because CREATE TABLE IF NOT EXISTS
 // cannot alter a table that already exists: without this, any change to an existing table
 // would silently skip every database that already had it.
-//
-// Migration 001 is the original schema and is entirely IF NOT EXISTS, so a database created
-// before versioning existed applies it as a no-op and continues from 002.
 func (s *Store) migrate() error {
 	if _, err := s.db.Exec(
 		`CREATE TABLE IF NOT EXISTS schema_migrations (

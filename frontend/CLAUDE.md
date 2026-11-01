@@ -19,16 +19,14 @@ Svelte 5 + TypeScript + Vite, with no libraries and no router. `npm run check` t
 ## Architecture
 
 **The frontend has no libraries and no router.** Svelte 5 runes only: `App.svelte` switches on
-a `view` string and a `campaignTab` string, and three module-level runes — the palette in
-`lib/theme.svelte.ts`, the cache in `lib/portraits.svelte.ts` and the locale inside
-`lib/i18n/index.svelte.ts` — are the whole of the app's shared state. `.svelte.ts` is what makes
-a rune legal outside a component — renaming one to `.ts` breaks it silently at build time.
+a `view` string and an `openWorld` id. Module-level runes (the palette in `lib/theme.svelte.ts`
+and the locale inside `lib/i18n/index.svelte.ts`) are the app's shared state. `.svelte.ts` is
+what makes a rune legal outside a component, and renaming one to `.ts` breaks it silently at
+build time.
 
-The play screen is four components, not one: `Play.svelte` owns the campaign's state and the
-events, `Turn.svelte` draws one entry in the transcript, `Roll.svelte` takes a roll apart and
-`StateRail.svelte` shows the engine beside the prose. `Turn.svelte` takes flat props rather
-than a `store.Turn`, because the line currently streaming is not a `Turn` yet — it has a role,
-a speaker and text — and a second copy of that markup for the live case is how the two drift.
+`Prose.svelte` / `prose.ts` (the transcript's prose parser, with tests) survive from `main`.
+The portrait cache, `Avatar` and `PortraitPicker` return with PortraitService in M2, via
+`git show main:frontend/src/lib/<file>`.
 
 **Every visible string goes through `t()`**, and the catalogs are `frontend/src/lib/i18n/*.json`.
 `internal/i18n/catalog_test.go` enforces three things across *every* file in that directory:

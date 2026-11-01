@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"ipg/internal/apperr"
-	"ipg/internal/rules"
 )
 
 const catalogDir = "../../frontend/src/lib/i18n"
@@ -89,39 +88,6 @@ func TestCatalogsCoverEveryErrorCode(t *testing.T) {
 		for _, code := range apperr.AllCodes() {
 			if _, ok := cat["err."+code]; !ok {
 				t.Errorf("%s has no translation for err.%s", name, code)
-			}
-		}
-	}
-}
-
-// Every action kind needs a label too, for the same reason every error code does: the roll box
-// renders `t("actionKind." + detail.kind)` and the rule editor offers the vocabulary as a
-// picker, so a kind added in Go without a translation shows the raw key on screen.
-//
-// The vocabulary is closed and lives in internal/rules, which is why this can be checked at all
-// — and `mend` was added to it long after these catalogs were written, which is what this
-// guards against happening again silently.
-func TestCatalogsCoverEveryActionKind(t *testing.T) {
-	for _, name := range catalogNames(t) {
-		cat := load(t, name)
-		for _, kind := range rules.ActionKinds() {
-			if _, ok := cat["actionKind."+kind]; !ok {
-				t.Errorf("%s has no translation for actionKind.%s", name, kind)
-			}
-		}
-	}
-}
-
-// Every register needs a label, for the same reason every action kind does. CampaignFields
-// renders `t("register." + code)` over rules.ValidRegisters(), so a register added in Go
-// without a translation puts the raw key in the picker — which is `mend`'s story again, one
-// closed vocabulary over.
-func TestCatalogsCoverEveryRegister(t *testing.T) {
-	for _, name := range catalogNames(t) {
-		cat := load(t, name)
-		for _, register := range rules.ValidRegisters() {
-			if _, ok := cat["register."+register]; !ok {
-				t.Errorf("%s has no translation for register.%s", name, register)
 			}
 		}
 	}

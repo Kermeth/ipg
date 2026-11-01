@@ -39,8 +39,7 @@ export function SetEndpoint(endpoint: string): $CancellablePromise<$models.Conne
 }
 
 /**
- * SetUILanguage persists the interface language. Unlike a campaign's narrative language,
- * this is global and may change at any time.
+ * SetUILanguage persists the interface language. It is global and may change at any time.
  */
 export function SetUILanguage(lang: string): $CancellablePromise<void> {
     return $Call.ByID(1971189327, lang);

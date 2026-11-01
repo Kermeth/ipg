@@ -49,31 +49,17 @@ type SettingsService struct {
 	mu     sync.RWMutex
 	client *kobold.Client
 
-	// The last Health answer, and which client gave it. Health is THREE sequential HTTP
-	// round trips (kobold.Client.Health) behind a 5s deadline, and PlayView.View called it
-	// uncached — so every turn, retry, edit, delete, travel, presence toggle and pace change
-	// paid for it, on the tail of the request, after the last token, which is exactly where
-	// the player reads a pause as the app still working. With an endpoint that is wrong
-	// rather than merely quiet it was worse than three round trips: it was up to five seconds
-	// of timeout on the end of every one of those actions.
-	//
-	// Keyed on the client pointer as well as the clock so a SetEndpoint cannot be answered
-	// from the previous server's cache, which is the one staleness a user would actually be
-	// looking at when it mattered.
+	// The last Health answer, and which client gave it. Health is several sequential round
+	// trips behind a deadline, so anything reading it on its own schedule reads the cache.
+	// Keyed on the client pointer so a SetEndpoint is never answered from the old server.
 	info     kobold.Info
 	infoErr  error
 	infoAt   time.Time
 	infoFrom *kobold.Client
 }
 
-// healthTTL is how long a Health answer stands before it is asked again.
-//
-// Sized against a turn rather than against a clock: a turn is ~10s, so this is a handful of
-// them, and the cost of being wrong is small in both directions. A server that has died reports
-// connected for up to a minute — but the player learns it died from their own turn failing,
-// which is immediate and specific, not from a status pill going grey. A server that has come
-// back reports unreachable for up to a minute, and the settings screen's own button is a forced
-// refresh for exactly that.
+// healthTTL is how long a Health answer stands before it is asked again. The settings screen's
+// button is a forced refresh, so a server that came back is never more than one click away.
 const healthTTL = 60 * time.Second
 
 // NewSettingsService builds the service over an open store.
@@ -108,10 +94,7 @@ func (s *SettingsService) koboldClient() *kobold.Client {
 
 // serverInfo answers what the server is serving, from cache when it is fresh.
 //
-// The read path for anything that wants the model name, the context window or simply whether
-// KoboldCpp is up, on a schedule it does not control — PlayView.View above all. Callers that
-// need the truth right now (SetEndpoint, CheckConnection) call probe directly, which refreshes
-// this on the way past.
+// Callers that need the truth right now (SetEndpoint, CheckConnection) call probe directly.
 func (s *SettingsService) serverInfo(ctx context.Context) (kobold.Info, error) {
 	c := s.koboldClient()
 	if c == nil {
@@ -153,8 +136,7 @@ func (s *SettingsService) GetSettings(ctx context.Context) (Settings, error) {
 	return Settings{Endpoint: endpoint, UILang: lang}, nil
 }
 
-// SetUILanguage persists the interface language. Unlike a campaign's narrative language,
-// this is global and may change at any time.
+// SetUILanguage persists the interface language. It is global and may change at any time.
 func (s *SettingsService) SetUILanguage(ctx context.Context, lang string) error {
 	if lang == "" {
 		return apperr.New(apperr.CodeInvalidInput, "language is empty")

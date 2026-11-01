@@ -33,9 +33,6 @@ const (
 	// means the app is waiting on the PLAYER and the answer is to roll or withdraw. Telling
 	// somebody to wait for themselves is the kind of message that makes an app feel broken.
 	CodePendingRoll = "ERR_PENDING_ROLL"
-	// CodeNotATrait means the slug names a condition. Conditions are what play does to a
-	// character; traits are what they are made of, and only the second can be authored.
-	CodeNotATrait = "ERR_NOT_A_TRAIT"
 	// CodeNotACard means the file is neither a character card nor an image carrying one.
 	// Distinct from ERR_INVALID_INPUT because "that value is not valid" tells someone who
 	// picked the wrong file nothing at all.
@@ -60,7 +57,6 @@ func AllCodes() []string {
 		CodeImageUnreadable,
 		CodeNothingToRetry,
 		CodePendingRoll,
-		CodeNotATrait,
 		CodeNotACard,
 	}
 }
