@@ -22,3 +22,13 @@ export interface Info {
     "embedModel": string;
     "embedErrorCode": string;
 }
+
+/**
+ * Message is one entry in a chat request. Name is optional; servers that support it use it
+ * to tell group-chat speakers apart.
+ */
+export interface Message {
+    "role": string;
+    "content": string;
+    "name"?: string;
+}

@@ -168,3 +168,36 @@ func TestDeletingAWorldTakesEverythingWithIt(t *testing.T) {
 		}
 	}
 }
+
+func TestPresetsAndReasoning(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	p, err := st.CreatePreset(ctx, " Mine ", `{"name":"Mine"}`, 1)
+	if err != nil || p.Name != "Mine" || p.BuiltinVersion != 1 {
+		t.Fatalf("create = %+v, %v", p, err)
+	}
+	if _, err := st.UpdatePreset(ctx, p.ID, "Renamed", `{}`, 0); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := st.Presets(ctx)
+	if len(list) != 1 || list[0].Name != "Renamed" || list[0].Data != `{}` || list[0].BuiltinVersion != 0 {
+		t.Errorf("list = %+v", list)
+	}
+	if err := st.DeletePreset(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Preset(ctx, p.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("after delete: %v", err)
+	}
+
+	w := newWorld(t, st)
+	sc, _ := st.OpenScene(ctx, w.ID)
+	m, _ := st.AppendMessage(ctx, NewMessage{WorldID: w.ID, SceneID: sc.ID, Role: RoleNarrator, Swipes: []string{"x"}, Reasoning: "plan"})
+	if m.Reasoning != "plan" {
+		t.Errorf("reasoning = %q", m.Reasoning)
+	}
+	_ = st.SetReasoning(ctx, m.ID, "replan")
+	if got, _ := st.Message(ctx, m.ID); got.Reasoning != "replan" {
+		t.Errorf("after SetReasoning = %q", got.Reasoning)
+	}
+}

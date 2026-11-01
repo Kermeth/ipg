@@ -77,6 +77,15 @@ type Input struct {
 	MemoryRecent string
 	LoreBefore   string
 	LoreAfter    string
+	// Trackers is the app's compact state block (time, scene, wardrobe, relationships).
+	Trackers string
+
+	// Nudge, when set, is a final instruction after everything else: the preset's continue
+	// nudge, or its impersonation prompt.
+	Nudge string
+	// Impersonate writes the player's next turn instead of the speaker's: the speaker's
+	// post-history reminder is dropped and the reply must not write for anyone else.
+	Impersonate bool
 
 	ContextSize int
 	MaxTokens   int
@@ -97,6 +106,15 @@ type Output struct {
 	HistoryDropped int
 	// Tokens is the estimated size of the prompt.
 	Tokens int
+	// Blocks is what each preset block cost, in prompt order, for the preview.
+	Blocks []BlockCost
+}
+
+// BlockCost is one rendered preset block's estimated size.
+type BlockCost struct {
+	Identifier string `json:"identifier"`
+	Name       string `json:"name"`
+	Tokens     int    `json:"tokens"`
 }
 
 // perMessage approximates the chat template's overhead per message.
@@ -115,6 +133,25 @@ func Build(in Input) Output {
 		"location": in.Location,
 	}
 	ex := func(s string) string { return strings.TrimSpace(Expand(s, vars)) }
+	// Card macros, for presets that place the card themselves instead of using markers.
+	vars["description"] = ex(in.Speaker.Description)
+	vars["personality"] = ex(in.Speaker.Personality)
+	vars["scenario"] = ex(in.Speaker.Scenario)
+	vars["persona"] = ex(in.Player.Description)
+	vars["mesexamples"] = dialogueExamples(ex(in.Speaker.MesExample))
+	var group, notChar []string
+	if in.Player.Name != "" {
+		group = append(group, in.Player.Name)
+		notChar = append(notChar, in.Player.Name)
+	}
+	for _, c := range in.Present {
+		group = append(group, c.Name)
+		if c.ID != in.Speaker.ID || in.Narrating {
+			notChar = append(notChar, c.Name)
+		}
+	}
+	vars["group"] = strings.Join(group, ", ")
+	vars["notchar"] = strings.Join(notChar, ", ")
 
 	// The default main prompt, for {{original}} inside a card's own system prompt.
 	vars["original"] = ""
@@ -134,6 +171,7 @@ func Build(in Input) Output {
 		depth int
 	}
 	var injections []injection
+	var costs []BlockCost
 	historyPlaced := false
 
 	for _, p := range in.Preset.Prompts {
@@ -160,9 +198,13 @@ func Build(in Input) Output {
 			}
 			content = ex(content)
 		}
+		if in.Impersonate && p.Identifier == "postHistory" {
+			continue
+		}
 		if content == "" {
 			continue
 		}
+		costs = append(costs, BlockCost{p.Identifier, p.Name, count(content) + perMessage})
 		b := block{role, content}
 		switch {
 		case p.Position == preset.PositionInChat:
@@ -194,6 +236,10 @@ func Build(in Input) Output {
 	}
 	if in.Prefill != "" {
 		fixed += count(in.Prefill) + perMessage
+	}
+	nudge := ex(in.Nudge)
+	if nudge != "" {
+		fixed += count(nudge) + perMessage
 	}
 	ctx := in.ContextSize
 	if ctx <= 0 {
@@ -234,6 +280,9 @@ func Build(in Input) Output {
 	for _, b := range after {
 		msgs = append(msgs, llm.Message{Role: b.role, Content: b.content})
 	}
+	if nudge != "" {
+		msgs = append(msgs, llm.Message{Role: llm.RoleSystem, Content: nudge})
+	}
 	msgs = squash(msgs)
 	if in.Prefill != "" {
 		msgs = append(msgs, llm.Message{Role: llm.RoleAssistant, Content: in.Prefill})
@@ -251,6 +300,7 @@ func Build(in Input) Output {
 		HistoryUsed:    keep,
 		HistoryDropped: len(in.History) - keep,
 		Tokens:         fixed + used,
+		Blocks:         costs,
 	}
 }
 
@@ -282,6 +332,8 @@ func (in Input) marker(id string, ex func(string) string) string {
 		return in.presentCast(ex)
 	case preset.MarkerDialogueExamples:
 		return dialogueExamples(ex(sp.MesExample))
+	case preset.MarkerTrackers:
+		return strings.TrimSpace(in.Trackers)
 	case preset.MarkerMemoryRecall:
 		return strings.TrimSpace(in.MemoryRecall)
 	case preset.MarkerMemoryRecent:
@@ -346,6 +398,23 @@ func (in Input) historyMessage(l Line) llm.Message {
 // then the narrator.
 func (in Input) others() []string {
 	var out []string
+	if in.Impersonate {
+		// Writing as the player: everyone else is off limits, the speaker included.
+		seen := map[string]bool{strings.ToLower(in.Player.Name): true}
+		add := func(n string) {
+			n = strings.TrimSpace(n)
+			if n != "" && !seen[strings.ToLower(n)] {
+				seen[strings.ToLower(n)] = true
+				out = append(out, n)
+			}
+		}
+		add(in.Speaker.Name)
+		for _, c := range in.Present {
+			add(c.Name)
+		}
+		add(NarratorName)
+		return out
+	}
 	seen := map[string]bool{strings.ToLower(in.Speaker.Name): true}
 	add := func(n string) {
 		n = strings.TrimSpace(n)

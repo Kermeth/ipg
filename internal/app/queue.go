@@ -24,12 +24,16 @@ type ChatState struct {
 }
 
 // ChatStream carries one chunk of a reply being written. Reset starts a new reply bubble.
+// Reasoning marks a chunk of thinking rather than reply; Impersonate marks a turn written for
+// the player, which goes to the composer rather than the transcript.
 type ChatStream struct {
 	WorldID     string `json:"worldId"`
 	SpeakerID   string `json:"speakerId"`
 	SpeakerName string `json:"speakerName"`
 	Chunk       string `json:"chunk"`
 	Reset       bool   `json:"reset"`
+	Reasoning   bool   `json:"reasoning"`
+	Impersonate bool   `json:"impersonate"`
 }
 
 // Stages.

@@ -43,6 +43,8 @@ const (
 	// Distinct from ERR_INVALID_INPUT because "that value is not valid" tells someone who
 	// picked the wrong file nothing at all.
 	CodeNotACard = "ERR_NOT_A_CARD"
+	// CodeNotAPreset means the file is not a chat-completion preset.
+	CodeNotAPreset = "ERR_NOT_A_PRESET"
 )
 
 // AllCodes lists every code. Kept in sync by TestCatalogsCoverEveryErrorCode, which fails
@@ -66,6 +68,7 @@ func AllCodes() []string {
 		CodeNothingToRetry,
 		CodePendingRoll,
 		CodeNotACard,
+		CodeNotAPreset,
 	}
 }
 

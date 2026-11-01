@@ -6,6 +6,12 @@
 import * as llm$0 from "../llm/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as preset$0 from "../preset/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as prompt$0 from "../prompt/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -52,6 +58,8 @@ export interface ChatState {
 
 /**
  * ChatStream carries one chunk of a reply being written. Reset starts a new reply bubble.
+ * Reasoning marks a chunk of thinking rather than reply; Impersonate marks a turn written for
+ * the player, which goes to the composer rather than the transcript.
  */
 export interface ChatStream {
     "worldId": string;
@@ -59,6 +67,8 @@ export interface ChatStream {
     "speakerName": string;
     "chunk": string;
     "reset": boolean;
+    "reasoning": boolean;
+    "impersonate": boolean;
 }
 
 /**
@@ -113,6 +123,59 @@ export interface PaletteSet {
      * so the UI can never show a dangling choice.
      */
     "activeId": string;
+}
+
+/**
+ * PresetImport is the result of importing a SillyTavern preset.
+ */
+export interface PresetImport {
+    "view": PresetView;
+    "warnings": preset$0.Warning[] | null;
+}
+
+/**
+ * PresetSummary is one row of the preset list.
+ */
+export interface PresetSummary {
+    "id": string;
+    "name": string;
+    "active": boolean;
+
+    /**
+     * Outdated means this preset was seeded from an older built-in and can be reset to the
+     * current one.
+     */
+    "outdated": boolean;
+}
+
+/**
+ * PresetView is one preset for the editor.
+ */
+export interface PresetView {
+    "id": string;
+    "name": string;
+    "active": boolean;
+
+    /**
+     * Outdated means this preset was seeded from an older built-in and can be reset to the
+     * current one.
+     */
+    "outdated": boolean;
+    "preset": preset$0.Preset;
+}
+
+/**
+ * PromptPreview is exactly what the next reply would send.
+ */
+export interface PromptPreview {
+    "speakerName": string;
+    "messages": llm$0.Message[] | null;
+    "tokens": number;
+    "contextSize": number;
+    "maxTokens": number;
+    "historyUsed": number;
+    "historyDropped": number;
+    "blocks": prompt$0.BlockCost[] | null;
 }
 
 /**

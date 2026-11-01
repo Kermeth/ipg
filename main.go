@@ -37,6 +37,7 @@ func main() {
 	worlds := app.NewWorldService(st)
 	characters := app.NewCharacterService(st)
 	portraits := app.NewPortraitService(st)
+	presets := app.NewPresetService(st)
 	// One queue for every model call in the app: the server generates one reply at a time.
 	queue := app.NewModelQueue()
 	chat := app.NewChatService(st, settings, queue)
@@ -50,6 +51,7 @@ func main() {
 			application.NewService(worlds),
 			application.NewService(characters),
 			application.NewService(portraits),
+			application.NewService(presets),
 			application.NewService(chat),
 		},
 		Assets: application.AssetOptions{

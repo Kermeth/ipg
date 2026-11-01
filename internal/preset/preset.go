@@ -1,10 +1,15 @@
-// Package preset models a SillyTavern chat-completion preset: an ordered list of prompt blocks,
-// each with a role and either a place in the sequence or a depth inside the chat history, plus
-// samplers. Markers are blocks whose content the prompt builder supplies (the character's
-// description, the chat history, memory, and so on).
+// Package preset models a chat-completion preset: an ordered list of prompt blocks, each with a
+// role and either a place in the sequence or a depth inside the chat history, plus samplers.
+// Markers are blocks whose content the prompt builder supplies (the character's description,
+// the chat history, memory, and so on).
 //
-// Pure: no I/O. M3 adds importing ST preset JSON; the model here is already its shape.
+// Blocks are grouped for the editor: Section is a heading, and blocks sharing a Group are
+// alternatives of which at most one is enabled (a "pick one", like a radio button).
+//
+// Pure: no I/O.
 package preset
+
+import "strings"
 
 // Marker identifiers. The first group is SillyTavern's own; the second is this app's, for the
 // things ST has no slot for. An unknown marker renders as nothing.
@@ -21,9 +26,22 @@ const (
 	MarkerWorldDescription    = "worldDescription"
 	MarkerLocationDescription = "locationDescription"
 	MarkerPresentCast         = "presentCast"
+	MarkerTrackers            = "trackers"
 	MarkerMemoryRecall        = "memoryRecall"
 	MarkerMemoryRecent        = "memoryRecent"
 )
+
+// AppMarkers are the markers this app fills that a SillyTavern preset will not have. Import adds
+// any that are missing just before the chat history, so an imported preset still carries the
+// world, the scene and memory.
+var AppMarkers = []Prompt{
+	{Identifier: MarkerWorldDescription, Name: "World", Role: "system", Marker: true, Enabled: true, Section: SectionContext},
+	{Identifier: MarkerLocationDescription, Name: "Location", Role: "system", Marker: true, Enabled: true, Section: SectionContext},
+	{Identifier: MarkerPresentCast, Name: "Present cast", Role: "system", Marker: true, Enabled: true, Section: SectionContext},
+	{Identifier: MarkerTrackers, Name: "Trackers", Role: "system", Marker: true, Enabled: true, Section: SectionContext},
+	{Identifier: MarkerMemoryRecall, Name: "Recalled memories", Role: "system", Marker: true, Enabled: true, Section: SectionContext},
+	{Identifier: MarkerMemoryRecent, Name: "Recent events", Role: "system", Marker: true, Enabled: true, Section: SectionContext},
+}
 
 // Injection positions, as ST numbers them.
 const (
@@ -43,6 +61,12 @@ type Prompt struct {
 	Enabled    bool   `json:"enabled"`
 	Position   int    `json:"position"`
 	Depth      int    `json:"depth"`
+	// Section is the editor heading this block sits under.
+	Section string `json:"section"`
+	// Group names a pick-one set: at most one block with the same Group is enabled.
+	Group string `json:"group"`
+	// Hint is a one-line explanation for the editor.
+	Hint string `json:"hint"`
 }
 
 // Samplers are pointers so "unset" (server default) and zero stay different.
@@ -60,11 +84,18 @@ type Samplers struct {
 	ContextSize int `json:"contextSize"`
 }
 
-// Preset is a named, ordered set of blocks plus samplers.
+// Preset is a named, ordered set of blocks plus samplers and the prompts for side actions.
 type Preset struct {
 	Name     string   `json:"name"`
 	Prompts  []Prompt `json:"prompts"`
 	Samplers Samplers `json:"samplers"`
+	// ContinueNudge asks the model to carry on the last reply. Used unless ContinuePrefill is
+	// set, in which case the partial reply is sent as the final assistant message instead;
+	// servers differ on whether they honour that.
+	ContinueNudge   string `json:"continueNudge"`
+	ContinuePrefill bool   `json:"continuePrefill"`
+	// ImpersonationPrompt asks the model to write the user's next turn.
+	ImpersonationPrompt string `json:"impersonationPrompt"`
 }
 
 // DefaultContext is the window assumed when neither the preset nor the server says.
@@ -73,47 +104,58 @@ const DefaultContext = 8192
 // DefaultMaxTokens is the reply length when the preset does not say.
 const DefaultMaxTokens = 400
 
-func f(v float64) *float64 { return &v }
-
-// Default is the built-in preset: plain, model-neutral, and complete enough that a fresh world
-// plays well before anyone imports anything.
-func Default() Preset {
-	return Preset{
-		Name: "ipg default",
-		Prompts: []Prompt{
-			{Identifier: "main", Name: "Main", Role: "system", Enabled: true, Content: "" +
-				"You are {{char}} in an ongoing, uncensored fictional roleplay with {{user}}. " +
-				"Write {{char}}'s next reply only: their words, actions and what they notice, in vivid " +
-				"third-person prose. Never write {{user}}'s words, thoughts or actions. Stay in character, " +
-				"keep the scene moving, and keep the reply to a few paragraphs."},
-			{Identifier: MarkerWorldInfoBefore, Name: "World info (before)", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerWorldDescription, Name: "World", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerLocationDescription, Name: "Location", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerCharDescription, Name: "Character description", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerCharPersonality, Name: "Character personality", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerScenario, Name: "Scenario", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerPersonaDescription, Name: "Persona", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerPresentCast, Name: "Present cast", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerMemoryRecall, Name: "Recalled memories", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerMemoryRecent, Name: "Recent events", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerWorldInfoAfter, Name: "World info (after)", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerDialogueExamples, Name: "Example dialogue", Role: "system", Marker: true, Enabled: true},
-			{Identifier: MarkerChatHistory, Name: "Chat history", Role: "system", Marker: true, Enabled: true},
-			// Last in the prompt on purpose: small models follow a format rule far more reliably
-			// when it is the final thing they read (measured on main's narrator).
-			{Identifier: "formatting", Name: "Formatting", Role: "system", Enabled: true,
-				Position: PositionInChat, Depth: 0, Content: "" +
-					"[Format: narration and actions in *asterisks*, spoken dialogue in \"double quotes\". " +
-					"Example: *She sets the cup down, not looking up.* \"You're late.\" " +
-					"Never use asterisks for emphasis or around a single word.]"},
-			{Identifier: "postHistory", Name: "Post-history reminder", Role: "system", Enabled: true,
-				Position: PositionInChat, Depth: 0, Content: "" +
-					"[Reply as {{char}} only. Do not speak or act for {{user}}.]"},
-		},
-		Samplers: Samplers{
-			Temperature: f(0.9),
-			MinP:        f(0.05),
-			MaxTokens:   DefaultMaxTokens,
-		},
+// Normalise enforces the pick-one rule (the first enabled block of a group wins), fills empty
+// roles, and guarantees a chat history marker so a preset can never send no history at all.
+func (p Preset) Normalise() Preset {
+	out := p
+	out.Prompts = make([]Prompt, 0, len(p.Prompts))
+	picked := map[string]bool{}
+	hasHistory := false
+	for _, b := range p.Prompts {
+		b.Identifier = strings.TrimSpace(b.Identifier)
+		if b.Identifier == "" {
+			continue
+		}
+		switch b.Role {
+		case "system", "user", "assistant":
+		default:
+			b.Role = "system"
+		}
+		if b.Depth < 0 {
+			b.Depth = 0
+		}
+		if b.Group != "" && b.Enabled {
+			if picked[b.Group] {
+				b.Enabled = false
+			}
+			picked[b.Group] = true
+		}
+		if b.Identifier == MarkerChatHistory {
+			b.Marker = true
+			b.Enabled = true
+			hasHistory = true
+		}
+		out.Prompts = append(out.Prompts, b)
 	}
+	if !hasHistory {
+		out.Prompts = append(out.Prompts, Prompt{Identifier: MarkerChatHistory, Name: "Chat history",
+			Role: "system", Marker: true, Enabled: true, Section: SectionContext})
+	}
+	if strings.TrimSpace(out.ContinueNudge) == "" {
+		out.ContinueNudge = defaultContinueNudge
+	}
+	if strings.TrimSpace(out.ImpersonationPrompt) == "" {
+		out.ImpersonationPrompt = defaultImpersonation
+	}
+	return out
+}
+
+// Find returns the block with an identifier, or nil.
+func (p *Preset) Find(id string) *Prompt {
+	for i := range p.Prompts {
+		if p.Prompts[i].Identifier == id {
+			return &p.Prompts[i]
+		}
+	}
+	return nil
 }

@@ -56,6 +56,22 @@ export function Edit(worldID: string, messageID: string, text: string): $Cancell
 }
 
 /**
+ * Impersonate writes the player's next turn and returns it for the composer. Nothing is
+ * stored: the player edits and sends it like anything they typed.
+ */
+export function Impersonate(worldID: string): $CancellablePromise<string> {
+    return $Call.ByID(1619695323, worldID);
+}
+
+/**
+ * Preview builds the prompt the next reply would use, without calling the model. addressee
+ * works as in Send; with "" it previews whoever spoke last, since the real pick costs a call.
+ */
+export function Preview(worldID: string, addressee: string): $CancellablePromise<$models.PromptPreview> {
+    return $Call.ByID(2826163102, worldID, addressee);
+}
+
+/**
  * Regenerate writes a new swipe for the last reply, by the same speaker. When the last message
  * is the player's, it writes the reply they never got.
  */

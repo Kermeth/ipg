@@ -7,7 +7,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"ipg/internal/apperr"
-	"ipg/internal/preset"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
 )
@@ -228,6 +227,3 @@ func (s *ChatService) messageIn(ctx context.Context, worldID, id string) (store.
 	}
 	return m, nil
 }
-
-// activePreset is the preset generations use. M3 makes it selectable.
-func (s *ChatService) activePreset(context.Context, string) preset.Preset { return preset.Default() }

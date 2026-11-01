@@ -33,7 +33,14 @@ it before non-trivial work. In short:
 - **Presets are SillyTavern chat-completion preset JSON.**
 
 Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat (**done**), M3
-presets, M4 map, M5 memory, M5b dice, M6 meanwhile and lore, M7 polish.
+native modular preset (**done**), M4 map and scene, M4b tracker update pass, M5 memory, M5b dice,
+M6 meanwhile and lore, M7 polish.
+
+**The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
+(time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
+writes.** Their SillyTavern preset (Sola V3 Flame, ~22k tokens of instructions) is inspiration
+only. Budget at 16k: reply ~700, preset ~2k, card+cast ~1.2k, trackers ~300, recall ~1.2k,
+recent events ~700, lore ~600, history ~9k.
 
 ### Load-bearing constraints
 
@@ -80,6 +87,22 @@ presets, M4 map, M5 memory, M5b dice, M6 meanwhile and lore, M7 polish.
   are filled by the builder, history is budgeted newest-first by `llm.Estimate` (never one
   tokeniser round trip per line), in-chat blocks are injected at depth, and adjacent
   same-role messages are squashed because many local chat templates reject them.
+- **Presets are global, stored whole as JSON, and the active one drives every generation.**
+  The built-in (`preset.Default`, version `preset.BuiltinVersion`) is seeded on first use as an
+  ordinary editable preset; bump the version whenever `Default` changes so stored copies show
+  as outdated. `Preset.Normalise` enforces pick-one groups and a chat-history marker on every
+  save. A broken preset row falls back to the built-in rather than failing a turn.
+- **ST import carries what the app can run and says what it cannot** (`preset.Import`):
+  prompt order (character 100001), sections from `══` headings, groups from `[PICK 1: X]`
+  and the `↓`/`↑` pairs, samplers, continue/impersonation prompts. The reply length is capped
+  at 1200 and the preset's context size is ignored. ST variable macros (`setvar`/`getvar`/`if`)
+  are **not** run, by decision; affected blocks are reported as a warning. The app's own
+  markers are inserted before the chat history.
+- **Reasoning is never story.** `<think>`-style blocks (and `reasoning_content` deltas) are split
+  off while streaming (`prompt.ThinkFilter`, `SplitThink`), stored in `messages.reasoning`,
+  shown collapsed, and never sent back to the model.
+- **The preview is the real builder.** `ChatService.Preview` and every generation go through
+  `buildPlan`, so the preview cannot drift from what is sent.
 - **Go returns error codes, never prose.** See `internal/apperr`; the frontend translates. Every
   code needs an `err.<CODE>` key in every catalog, and `internal/i18n` enforces it.
 
@@ -89,16 +112,18 @@ presets, M4 map, M5 memory, M5b dice, M6 meanwhile and lore, M7 polish.
 internal/app       bound services: thin adapters, one package (unexported helpers such as
                    SettingsService.llmClient must not become frontend API: Wails binds
                    every exported method). Settings, Theme, World, Character,
-                   Portrait, Chat (chatservice.go: view and edits; chatturn.go: send,
-                   regenerate, continue, pick, generate).
+                   Portrait, Preset, Chat (chatservice.go: view and edits; chatturn.go:
+                   send, regenerate, continue, impersonate, preview, pick, generate).
 internal/store     SQLite (modernc.org/sqlite, pure Go, FTS5 included); migrations/*.sql
                    embedded and applied in order. Never edit a migration a DB has run.
 internal/llm       OpenAI-compatible client: Chat, ChatStream, Embed, Models, Probe,
                    TokenCount/Estimate, CloseJSON. Base URL accepted with or without /v1.
                    KoboldCpp extras (version, true context, tokeniser, GBNF) light up when
                    /api/extra/version answers; nothing else assumes KoboldCpp.
-internal/preset    ST-shaped preset model and the built-in Default. Pure.
-internal/prompt    preset + cards + cast + history -> messages; macros; speaker pick;
+internal/preset    preset model (sections, pick-one groups), the built-in modules, ST import.
+                   Pure.
+internal/prompt    preset + cards + cast + history -> messages; macros (card macros,
+                   comments, trim); speaker pick; character drafting; think splitting;
                    reply cleanup. Pure.
 internal/session   the single work queue
 internal/cards     SillyTavern V2/V3 card parsing (the hostile-input surface; see its CLAUDE.md)

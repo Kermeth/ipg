@@ -38,7 +38,9 @@ type Message struct {
 	Swipes      []string `json:"swipes"`
 	ActiveSwipe int      `json:"activeSwipe"`
 	Hidden      bool     `json:"hidden"`
-	CreatedAt   int64    `json:"createdAt"`
+	// Reasoning is what a thinking model wrote before its latest generation here.
+	Reasoning string `json:"reasoning"`
+	CreatedAt int64  `json:"createdAt"`
 }
 
 // NewMessage is the input to AppendMessage. Swipes must hold at least one entry.
@@ -50,6 +52,7 @@ type NewMessage struct {
 	SpeakerName string
 	Swipes      []string
 	ActiveSwipe int
+	Reasoning   string
 }
 
 // OpenScene returns the world's open scene, starting one if there is none.
@@ -133,13 +136,13 @@ func (s *Store) SetPresence(ctx context.Context, worldID, sceneID, characterID s
 }
 
 const messageColumns = `id, world_id, scene_id, idx, role, COALESCE(speaker_id, ''), speaker_name,
-	content, swipes, active_swipe, hidden, created_at`
+	content, swipes, active_swipe, hidden, reasoning, created_at`
 
 func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var m Message
 	var swipes string
 	if err := row.Scan(&m.ID, &m.WorldID, &m.SceneID, &m.Idx, &m.Role, &m.SpeakerID, &m.SpeakerName,
-		&m.Content, &swipes, &m.ActiveSwipe, &m.Hidden, &m.CreatedAt); err != nil {
+		&m.Content, &swipes, &m.ActiveSwipe, &m.Hidden, &m.Reasoning, &m.CreatedAt); err != nil {
 		return Message{}, err
 	}
 	if json.Unmarshal([]byte(swipes), &m.Swipes) != nil || len(m.Swipes) == 0 {
@@ -187,10 +190,10 @@ func (s *Store) AppendMessage(ctx context.Context, in NewMessage) (Message, erro
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO messages (id, world_id, scene_id, idx, role, speaker_id, speaker_name, content,
-		     swipes, active_swipe, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		     swipes, active_swipe, reasoning, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, in.WorldID, in.SceneID, idx, in.Role, nullable(in.SpeakerID), in.SpeakerName,
-		in.Swipes[in.ActiveSwipe], string(swipes), in.ActiveSwipe, time.Now().Unix()); err != nil {
+		in.Swipes[in.ActiveSwipe], string(swipes), in.ActiveSwipe, in.Reasoning, time.Now().Unix()); err != nil {
 		return Message{}, fmt.Errorf("writing message: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -249,6 +252,18 @@ func (s *Store) SetSwipes(ctx context.Context, id string, swipes []string, activ
 		return Message{}, ErrNotFound
 	}
 	return s.Message(ctx, id)
+}
+
+// SetReasoning records the reasoning behind a message's latest generation.
+func (s *Store) SetReasoning(ctx context.Context, id, reasoning string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE messages SET reasoning = ? WHERE id = ?`, reasoning, id)
+	if err != nil {
+		return fmt.Errorf("updating reasoning: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // DeleteMessage removes a message. The world's counter does not rewind.

@@ -253,7 +253,10 @@ func TestChatStreamDeliversChunksAndFinishReason(t *testing.T) {
 	srv := f.start(t)
 
 	var got []string
-	res, err := client(t, srv, Config{}).ChatStream(context.Background(), ChatRequest{}, func(s string) error {
+	var thought string
+	res, err := client(t, srv, Config{}).ChatStream(context.Background(), ChatRequest{
+		OnReasoning: func(s string) { thought += s },
+	}, func(s string) error {
 		got = append(got, s)
 		return nil
 	})
@@ -265,6 +268,9 @@ func TestChatStreamDeliversChunksAndFinishReason(t *testing.T) {
 	}
 	if res.Text != "\n\nThe tavern is loud." || res.FinishReason != "length" {
 		t.Errorf("result = %+v", res)
+	}
+	if thought != "thinking..." {
+		t.Errorf("reasoning = %q", thought)
 	}
 	if f.lastBody["stream"] != true {
 		t.Error("stream flag not set")

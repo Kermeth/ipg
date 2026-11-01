@@ -4,6 +4,7 @@
 import * as CharacterService from "./characterservice.js";
 import * as ChatService from "./chatservice.js";
 import * as PortraitService from "./portraitservice.js";
+import * as PresetService from "./presetservice.js";
 import * as SettingsService from "./settingsservice.js";
 import * as ThemeService from "./themeservice.js";
 import * as WorldService from "./worldservice.js";
@@ -11,6 +12,7 @@ export {
     CharacterService,
     ChatService,
     PortraitService,
+    PresetService,
     SettingsService,
     ThemeService,
     WorldService
@@ -24,5 +26,9 @@ export type {
     ConnectionInput,
     ConnectionStatus,
     PaletteSet,
+    PresetImport,
+    PresetSummary,
+    PresetView,
+    PromptPreview,
     Settings
 } from "./models.js";

@@ -57,6 +57,9 @@ type ChatRequest struct {
 	// Extra fields merged into the body last, for samplers a preset names that this struct
 	// does not: a preset is the user's to write.
 	Extra map[string]any
+	// OnReasoning, when set, receives reasoning deltas from servers that send thinking in a
+	// separate reasoning_content field. Inline <think> tags arrive as content instead.
+	OnReasoning func(string)
 }
 
 // body assembles the JSON payload for one call.
@@ -144,7 +147,8 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (Result, error) {
 // caller cuts a generation at a marker; that error is returned as is.
 //
 // A delta is a chunk, not a token: KoboldCpp sends several tokens per frame. Reasoning
-// deltas (reasoning_content, from thinking models) are not content and are not passed on.
+// deltas (reasoning_content, from thinking models) are not content: they go to
+// req.OnReasoning when set, and are dropped otherwise.
 func (c *Client) ChatStream(ctx context.Context, req ChatRequest, onChunk func(string) error) (Result, error) {
 	body, err := c.body(req, true)
 	if err != nil {
@@ -181,7 +185,9 @@ func (c *Client) ChatStream(ctx context.Context, req ChatRequest, onChunk func(s
 		var ev struct {
 			Choices []struct {
 				Delta struct {
-					Content string `json:"content"`
+					Content          string `json:"content"`
+					ReasoningContent string `json:"reasoning_content"`
+					Reasoning        string `json:"reasoning"`
 				} `json:"delta"`
 				Text         string  `json:"text"`
 				FinishReason *string `json:"finish_reason"`
@@ -202,6 +208,11 @@ func (c *Client) ChatStream(ctx context.Context, req ChatRequest, onChunk func(s
 		ch := ev.Choices[0]
 		if ch.FinishReason != nil && *ch.FinishReason != "" {
 			finish = *ch.FinishReason
+		}
+		if req.OnReasoning != nil {
+			if r := ch.Delta.ReasoningContent + ch.Delta.Reasoning; r != "" {
+				req.OnReasoning(r)
+			}
 		}
 		chunk := ch.Delta.Content
 		if chunk == "" {

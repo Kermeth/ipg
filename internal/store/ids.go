@@ -13,6 +13,7 @@ const (
 	prefixCharacter = "chr"
 	prefixScene     = "scn"
 	prefixMessage   = "msg"
+	prefixPreset    = "pst"
 )
 
 // newID returns a random, prefixed identifier such as "wld_9f2c1a7b40de".

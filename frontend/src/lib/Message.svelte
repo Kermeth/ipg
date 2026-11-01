@@ -11,6 +11,7 @@
     speakerName = '',
     portraitVersion = 0,
     content,
+    reasoning = '',
     live = false,
     swipeIndex = 0,
     swipeCount = 1,
@@ -27,6 +28,8 @@
     speakerName?: string;
     portraitVersion?: number;
     content: string;
+    // What a thinking model wrote before replying. Shown collapsed; never part of the story.
+    reasoning?: string;
     live?: boolean;
     swipeIndex?: number;
     swipeCount?: number;
@@ -99,6 +102,12 @@
         <span class="hint">{t('chat.editHint')}</span>
       </div>
     {:else}
+      {#if reasoning}
+        <details class="thoughts">
+          <summary>{t('chat.thoughts')}</summary>
+          <p>{reasoning}</p>
+        </details>
+      {/if}
       <Prose text={content} {live} />
     {/if}
   </div>
@@ -162,6 +171,20 @@
     font-variant-numeric: tabular-nums;
     min-inline-size: 2.2rem;
     text-align: center;
+  }
+
+  .thoughts {
+    font-size: 0.85rem;
+    color: var(--fg-faint);
+  }
+
+  .thoughts summary {
+    cursor: pointer;
+  }
+
+  .thoughts p {
+    margin: 0.3rem 0 0.4rem;
+    white-space: pre-wrap;
   }
 
   .edit-actions {

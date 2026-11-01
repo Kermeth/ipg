@@ -58,6 +58,11 @@ export interface Message {
     "swipes": string[] | null;
     "activeSwipe": number;
     "hidden": boolean;
+
+    /**
+     * Reasoning is what a thinking model wrote before its latest generation here.
+     */
+    "reasoning": string;
     "createdAt": number;
 }
 

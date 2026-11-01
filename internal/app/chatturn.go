@@ -213,13 +213,13 @@ func (s *ChatService) reply(ctx context.Context, worldID string, sp speaker) err
 	if err != nil {
 		return err
 	}
-	text, err := s.generate(ctx, sc, sp, sc.msgs, "")
-	if text == "" {
+	res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs})
+	if res.text == "" {
 		return err
 	}
 	if _, werr := s.st.AppendMessage(ctx, store.NewMessage{
 		WorldID: worldID, SceneID: sc.sceneID, Role: sp.role(),
-		SpeakerID: sp.id(), SpeakerName: sp.name(), Swipes: []string{text},
+		SpeakerID: sp.id(), SpeakerName: sp.name(), Swipes: []string{res.text}, Reasoning: res.reasoning,
 	}); werr != nil {
 		return codedStorageErr(werr)
 	}
@@ -254,12 +254,15 @@ func (s *ChatService) Regenerate(ctx context.Context, worldID string) (ChatView,
 			return s.reply(ctx, worldID, sp)
 		}
 		sp := s.speakerOf(sc, last)
-		text, err := s.generate(ctx, sc, sp, sc.msgs[:len(sc.msgs)-1], "")
-		if text == "" {
+		res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs[:len(sc.msgs)-1]})
+		if res.text == "" {
 			return err
 		}
-		swipes := append(append([]string(nil), last.Swipes...), text)
+		swipes := append(append([]string(nil), last.Swipes...), res.text)
 		if _, werr := s.st.SetSwipes(ctx, last.ID, swipes, len(swipes)-1); werr != nil {
+			return codedStorageErr(werr)
+		}
+		if werr := s.st.SetReasoning(ctx, last.ID, res.reasoning); werr != nil {
 			return codedStorageErr(werr)
 		}
 		return keepPartial(err)
@@ -285,12 +288,12 @@ func (s *ChatService) Continue(ctx context.Context, worldID string) (ChatView, e
 			return apperr.New(apperr.CodeNothingToRetry, "last message is not a reply")
 		}
 		sp := s.speakerOf(sc, last)
-		more, err := s.generate(ctx, sc, sp, sc.msgs[:len(sc.msgs)-1], last.Content)
-		if more == "" {
+		res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs, mode: genContinue})
+		if res.text == "" {
 			return err
 		}
 		swipes := append([]string(nil), last.Swipes...)
-		swipes[last.ActiveSwipe] = joinContinuation(last.Content, more)
+		swipes[last.ActiveSwipe] = joinContinuation(last.Content, res.text)
 		if _, werr := s.st.SetSwipes(ctx, last.ID, swipes, last.ActiveSwipe); werr != nil {
 			return codedStorageErr(werr)
 		}
@@ -327,16 +330,39 @@ func (s *ChatService) speakerOf(sc scene, m store.Message) speaker {
 	return speaker{}
 }
 
-// generate streams one reply for sp over history, cleaning it as it goes. It returns whatever
-// text it has along with any error, so an abort keeps what was written.
-func (s *ChatService) generate(ctx context.Context, sc scene, sp speaker, history []store.Message, prefill string) (string, error) {
-	client := s.settings.llmClient()
-	if client == nil {
-		return "", apperr.New(apperr.CodeNoModel, "no endpoint configured")
-	}
-	s.queue.stage(sc.world.ID, StageWriting)
+// genMode says what a generation is for.
+type genMode int
 
-	ps := s.activePreset(ctx, sc.world.ID)
+const (
+	genReply genMode = iota
+	genContinue
+	genImpersonate
+)
+
+// genRequest is one generation to build: who writes, over which history, and why. For a
+// continuation, history includes the message being continued as its last entry.
+type genRequest struct {
+	sc      scene
+	sp      speaker
+	history []store.Message
+	mode    genMode
+}
+
+// genPlan is a built generation, ready to send or to preview.
+type genPlan struct {
+	out         prompt.Output
+	chat        llm.ChatRequest
+	contextSize int
+	maxTokens   int
+	// writer is whose name the reply is cleaned against: the speaker, or the player when
+	// impersonating.
+	writer string
+}
+
+// buildPlan assembles the prompt and request. The preview uses exactly this, so what it shows
+// is what would be sent.
+func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
+	ps := loadActivePreset(ctx, s.st)
 	info, _ := s.settings.serverInfo(ctx)
 	ctxSize := ps.Samplers.ContextSize
 	if ctxSize <= 0 {
@@ -350,26 +376,39 @@ func (s *ChatService) generate(ctx context.Context, sc scene, sp speaker, histor
 		maxTokens = preset.DefaultMaxTokens
 	}
 
+	history := req.history
 	in := prompt.Input{
 		Preset:           ps,
-		WorldName:        sc.world.Name,
-		WorldDescription: sc.world.Description,
-		Player:           toPromptChar(sc.player),
-		History:          toLines(history),
-		Prefill:          prefill,
+		WorldName:        req.sc.world.Name,
+		WorldDescription: req.sc.world.Description,
+		Player:           toPromptChar(req.sc.player),
 		ContextSize:      ctxSize,
 		MaxTokens:        maxTokens,
 	}
+	switch req.mode {
+	case genContinue:
+		if len(history) > 0 && ps.ContinuePrefill {
+			// The partial reply goes last as the assistant's own unfinished turn.
+			in.Prefill = history[len(history)-1].Content
+			history = history[:len(history)-1]
+		} else {
+			in.Nudge = ps.ContinueNudge
+		}
+	case genImpersonate:
+		in.Impersonate = true
+		in.Nudge = ps.ImpersonationPrompt
+	}
+	in.History = toLines(history)
 	// Budgeted by estimate, not by the server's tokeniser: exact counting is one round trip
 	// per message, and the estimate over-counts, which is the safe direction.
-	for _, c := range sc.present {
+	for _, c := range req.sc.present {
 		in.Present = append(in.Present, toPromptChar(c))
 	}
-	if sp.char == nil {
+	if req.sp.char == nil {
 		in.Speaker = prompt.Narrator()
 		in.Narrating = true
 	} else {
-		in.Speaker = toPromptChar(*sp.char)
+		in.Speaker = toPromptChar(*req.sp.char)
 	}
 	out := prompt.Build(in)
 
@@ -382,23 +421,79 @@ func (s *ChatService) generate(ctx context.Context, sc scene, sp speaker, histor
 	if len(stop) > limit {
 		stop = stop[:limit]
 	}
+	writer := req.sp.name()
+	if req.mode == genImpersonate {
+		writer = req.sc.player.Name
+	}
+	return genPlan{
+		out: out,
+		chat: llm.ChatRequest{
+			Messages:  out.Messages,
+			MaxTokens: maxTokens,
+			Samplers:  samplersOf(ps.Samplers),
+			Stop:      stop,
+		},
+		contextSize: ctxSize,
+		maxTokens:   maxTokens,
+		writer:      writer,
+	}
+}
 
-	s.queue.report(EventChatStream, ChatStream{WorldID: sc.world.ID, SpeakerID: sp.id(), SpeakerName: sp.name(), Reset: true})
-	var acc strings.Builder
+// genResult is a finished generation: the reply text and any reasoning written before it.
+type genResult struct {
+	text      string
+	reasoning string
+}
+
+// generate streams one generation, keeping reasoning out of the reply and cutting the reply
+// where it starts writing for somebody else. It returns whatever it has along with any error,
+// so an abort keeps what was written.
+func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, error) {
+	client := s.settings.llmClient()
+	if client == nil {
+		return genResult{}, apperr.New(apperr.CodeNoModel, "no endpoint configured")
+	}
+	worldID := req.sc.world.ID
+	s.queue.stage(worldID, StageWriting)
+	plan := s.buildPlan(ctx, req)
+
+	event := ChatStream{WorldID: worldID, SpeakerID: req.sp.id(), SpeakerName: req.sp.name(),
+		Impersonate: req.mode == genImpersonate}
+	if event.Impersonate {
+		event.SpeakerID, event.SpeakerName = req.sc.player.ID, req.sc.player.Name
+	}
+	send := func(e ChatStream) { s.queue.report(EventChatStream, e) }
+	reset := event
+	reset.Reset = true
+	send(reset)
+
+	var reply, reasoning strings.Builder
+	var filter prompt.ThinkFilter
 	first := true
-	res, err := client.ChatStream(ctx, llm.ChatRequest{
-		Messages:  out.Messages,
-		MaxTokens: maxTokens,
-		Samplers:  samplersOf(ps.Samplers),
-		Stop:      stop,
-	}, func(chunk string) error {
+	think := func(r string) {
+		if r == "" {
+			return
+		}
+		reasoning.WriteString(r)
+		e := event
+		e.Chunk, e.Reasoning = r, true
+		send(e)
+	}
+	plan.chat.OnReasoning = think
+	_, err := client.ChatStream(ctx, plan.chat, func(chunk string) error {
 		if first {
 			s.queue.q.Streaming()
 			first = false
 		}
-		acc.WriteString(chunk)
-		s.queue.report(EventChatStream, ChatStream{WorldID: sc.world.ID, SpeakerID: sp.id(), SpeakerName: sp.name(), Chunk: chunk})
-		if prompt.Cutoff(acc.String(), out.Others) >= 0 {
+		r, th := filter.Feed(chunk)
+		think(th)
+		if r != "" {
+			reply.WriteString(r)
+			e := event
+			e.Chunk = r
+			send(e)
+		}
+		if prompt.Cutoff(reply.String(), plan.out.Others) >= 0 {
 			return errCut
 		}
 		return nil
@@ -406,24 +501,28 @@ func (s *ChatService) generate(ctx context.Context, sc scene, sp speaker, histor
 	if errors.Is(err, errCut) {
 		err = nil
 	}
-	raw := res.Text
-	if raw == "" {
-		raw = acc.String()
-	}
+	r, th := filter.Flush()
+	reply.WriteString(r)
+	think(th)
+
+	// A reply whose opening think tag came from the chat template only shows the closing one.
+	extra, raw := prompt.SplitThink(reply.String())
+	think(extra)
+
 	var text string
-	if prefill != "" {
+	if req.mode == genContinue {
 		// A continuation must not have its first word mistaken for a speaker label.
 		text = strings.TrimRight(raw, " \t\r\n")
-		if i := prompt.Cutoff(text, out.Others); i >= 0 {
+		if i := prompt.Cutoff(text, plan.out.Others); i >= 0 {
 			text = text[:i]
 		}
 	} else {
-		text = prompt.CleanReply(raw, sp.name(), out.Others)
+		text = prompt.CleanReply(raw, plan.writer, plan.out.Others)
 	}
 	if text == "" && err == nil {
 		err = apperr.New(apperr.CodeLLMBadResponse, "empty reply")
 	}
-	return text, err
+	return genResult{text: text, reasoning: strings.TrimSpace(reasoning.String())}, err
 }
 
 // samplersOf maps a preset's samplers onto a request.
@@ -525,4 +624,75 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 		return nil
 	})
 	return out, err
+}
+
+// Impersonate writes the player's next turn and returns it for the composer. Nothing is
+// stored: the player edits and sends it like anything they typed.
+func (s *ChatService) Impersonate(ctx context.Context, worldID string) (string, error) {
+	var text string
+	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
+		sc, err := s.load(ctx, worldID)
+		if err != nil {
+			return err
+		}
+		res, err := s.generate(ctx, genRequest{sc: sc, sp: s.lastSpeaker(sc), history: sc.msgs, mode: genImpersonate})
+		text = res.text
+		if text == "" {
+			return err
+		}
+		return keepPartial(err)
+	})
+	return text, err
+}
+
+// lastSpeaker is whoever spoke last apart from the player, as the {{char}} of an impersonation.
+func (s *ChatService) lastSpeaker(sc scene) speaker {
+	for i := len(sc.msgs) - 1; i >= 0; i-- {
+		if r := sc.msgs[i].Role; r == store.RoleCharacter || r == store.RoleNarrator {
+			return s.speakerOf(sc, sc.msgs[i])
+		}
+	}
+	return speaker{}
+}
+
+// PromptPreview is exactly what the next reply would send.
+type PromptPreview struct {
+	SpeakerName    string             `json:"speakerName"`
+	Messages       []llm.Message      `json:"messages"`
+	Tokens         int                `json:"tokens"`
+	ContextSize    int                `json:"contextSize"`
+	MaxTokens      int                `json:"maxTokens"`
+	HistoryUsed    int                `json:"historyUsed"`
+	HistoryDropped int                `json:"historyDropped"`
+	Blocks         []prompt.BlockCost `json:"blocks"`
+}
+
+// Preview builds the prompt the next reply would use, without calling the model. addressee
+// works as in Send; with "" it previews whoever spoke last, since the real pick costs a call.
+func (s *ChatService) Preview(ctx context.Context, worldID, addressee string) (PromptPreview, error) {
+	sc, err := s.load(ctx, worldID)
+	if err != nil {
+		return PromptPreview{}, err
+	}
+	sp := s.lastSpeaker(sc)
+	switch addressee {
+	case "":
+	case NarratorID:
+		sp = speaker{}
+	default:
+		if c, ok := sc.find(addressee); ok && !c.IsPlayer {
+			sp = speaker{char: &c}
+		}
+	}
+	plan := s.buildPlan(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs})
+	return PromptPreview{
+		SpeakerName:    sp.name(),
+		Messages:       plan.out.Messages,
+		Tokens:         plan.out.Tokens,
+		ContextSize:    plan.contextSize,
+		MaxTokens:      plan.maxTokens,
+		HistoryUsed:    plan.out.HistoryUsed,
+		HistoryDropped: plan.out.HistoryDropped,
+		Blocks:         plan.out.Blocks,
+	}, nil
 }

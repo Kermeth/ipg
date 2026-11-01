@@ -5,6 +5,7 @@
   import Message from './Message.svelte';
   import Avatar from './Avatar.svelte';
   import DraftCast from './DraftCast.svelte';
+  import PromptPreview from './PromptPreview.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -15,7 +16,10 @@
   let view = $state<ChatView | null>(null);
   let qstate = $state('idle');
   let stage = $state('');
-  let live = $state<{ speakerId: string; speakerName: string; text: string } | null>(null);
+  let live = $state<{ speakerId: string; speakerName: string; text: string; reasoning: string } | null>(null);
+  // True while the model writes the player's turn into the composer.
+  let impersonating = $state(false);
+  let previewing = $state(false);
   let text = $state('');
   // Who the next message is addressed to: a character id, NARRATOR, or '' to let the app pick.
   let addressee = $state('');
@@ -47,8 +51,17 @@
     const offStream = Events.On('chat.stream', (e: any) => {
       const d = e.data;
       if (!d || d.worldId !== id) return;
-      if (d.reset || !live) live = { speakerId: d.speakerId, speakerName: d.speakerName, text: '' };
-      if (d.chunk) live.text += d.chunk;
+      if (d.impersonate) {
+        // Written for the player: it goes into the composer, not the transcript.
+        if (d.reset) text = '';
+        else if (d.chunk && !d.reasoning) text += d.chunk;
+        return;
+      }
+      if (d.reset || !live) live = { speakerId: d.speakerId, speakerName: d.speakerName, text: '', reasoning: '' };
+      if (d.chunk) {
+        if (d.reasoning) live.reasoning += d.chunk;
+        else live.text += d.chunk;
+      }
       scrollToEnd();
     });
     return () => {
@@ -128,8 +141,22 @@
   function stageLabel(): string {
     if (stage === 'picking') return t('chat.picking');
     if (stage === 'drafting') return t('draft.drafting');
+    if (impersonating) return t('chat.impersonating');
     if (qstate === 'narrating' || live?.text) return t('chat.writing', { name: live?.speakerName || t('portrait.narrator') });
     return t('chat.thinking');
+  }
+
+  async function impersonate() {
+    if (busy) return;
+    errorCode = '';
+    impersonating = true;
+    try {
+      text = await ChatService.Impersonate(worldId);
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      impersonating = false;
+    }
   }
 
   async function togglePresent(c: CastEntry) {
@@ -150,6 +177,7 @@
           speakerName={m.speakerName}
           portraitVersion={versionOf(m.speakerId)}
           content={m.content}
+          reasoning={m.reasoning}
           swipeIndex={m.activeSwipe}
           swipeCount={m.swipes?.length ?? 1}
           isLast={i === messages.length - 1}
@@ -168,6 +196,7 @@
           speakerName={live.speakerName}
           portraitVersion={versionOf(live.speakerId)}
           content={live.text}
+          reasoning={live.reasoning}
           live
         />
       {/if}
@@ -215,10 +244,17 @@
             disabled={messages.length === 0}>{t('chat.regenerate')}</button>
           <button class="btn ghost" onclick={() => act(() => ChatService.Continue(worldId))}
             disabled={messages.length === 0 || messages[messages.length - 1].role === 'player'}>{t('chat.continue')}</button>
+          <button class="btn ghost" onclick={impersonate} title={t('chat.impersonateHint')}>{t('chat.impersonate')}</button>
+          <span class="grow"></span>
+          <button class="btn ghost" onclick={() => (previewing = true)}>{t('chat.preview')}</button>
         {/if}
       </div>
     </div>
   </div>
+
+  {#if previewing}
+    <PromptPreview {worldId} addressee={addressee} onclose={() => (previewing = false)} />
+  {/if}
 
   <aside class="rail">
     <h3>{t('chat.scene')}</h3>
@@ -320,6 +356,10 @@
   .actions {
     display: flex;
     gap: 0.4rem;
+  }
+
+  .grow {
+    flex: 1;
   }
 
   .rail {
