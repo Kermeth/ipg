@@ -408,30 +408,7 @@ func (s *ChatService) embedMissing(ctx context.Context, worldID string) error {
 		return nil
 	}
 	model := embedKey(info.EmbedModel)
-	done := 0
-	var failed error
-	for range 8 {
-		missing, err := s.st.MissingVectors(ctx, worldID, model, 16)
-		if err != nil || len(missing) == 0 || ctx.Err() != nil {
-			break
-		}
-		texts := make([]string, len(missing))
-		for i, m := range missing {
-			texts[i] = m[1]
-		}
-		emb, err := client.Embed(ctx, texts)
-		if err != nil || len(emb.Vectors) != len(missing) {
-			failed = err
-			if failed == nil {
-				failed = apperr.New(apperr.CodeLLMBadResponse, "embeddings: wrong number of vectors")
-			}
-			break
-		}
-		for i, m := range missing {
-			_ = s.st.SetVector(ctx, m[0], model, emb.Vectors[i])
-		}
-		done += len(missing)
-	}
+	done, failed := s.embedEvents(ctx, client, worldID, model, embedBatchesPerRun, nil)
 	if done > 0 {
 		s.mem.invalidate(worldID)
 		s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
@@ -675,4 +652,67 @@ func scopeFor(sc scene, sp speaker, mode genMode) recallScope {
 		ids[c.ID] = true
 	}
 	return recallScope{ids: ids}
+}
+
+// embedBatchesPerRun bounds the embedding a background run does; "Embed missing now" has no limit.
+const embedBatchesPerRun = 8
+
+// embedBatch is how many texts go in one embeddings call.
+const embedBatch = 16
+
+// embedEvents embeds a world's events that have no vector from model.
+func (s *ChatService) embedEvents(ctx context.Context, client *llm.Client, worldID, model string, maxBatches int, progress func(int)) (int, error) {
+	return embedBatches(ctx, client, maxBatches,
+		func() ([][2]string, error) { return s.st.MissingVectors(ctx, worldID, model, embedBatch) },
+		func(id string, v []float32) error { return s.st.SetVector(ctx, id, model, v) },
+		progress)
+}
+
+// embedLoreEntries embeds a world's semantic lore entries that have no vector from model.
+func (s *ChatService) embedLoreEntries(ctx context.Context, client *llm.Client, worldID, model string, maxBatches int, progress func(int)) (int, error) {
+	return embedBatches(ctx, client, maxBatches,
+		func() ([][2]string, error) { return s.st.MissingLoreVectors(ctx, worldID, model, embedBatch) },
+		func(id string, v []float32) error { return s.st.SetLoreVector(ctx, id, model, v) },
+		progress)
+}
+
+// embedBatches embeds what missing lists, a batch at a time, saving each vector. It stops when
+// nothing is missing, after maxBatches (0 for no limit), on Stop, or at the first failed call,
+// and reports the running count after each batch.
+func embedBatches(ctx context.Context, client *llm.Client, maxBatches int, missing func() ([][2]string, error),
+	save func(id string, v []float32) error, progress func(int)) (int, error) {
+	done := 0
+	for batch := 0; maxBatches == 0 || batch < maxBatches; batch++ {
+		if ctx.Err() != nil {
+			return done, nil
+		}
+		list, err := missing()
+		if err != nil {
+			return done, codedStorageErr(err)
+		}
+		if len(list) == 0 {
+			return done, nil
+		}
+		texts := make([]string, len(list))
+		for i, m := range list {
+			texts[i] = m[1]
+		}
+		emb, err := client.Embed(ctx, texts)
+		if err != nil {
+			return done, err
+		}
+		if len(emb.Vectors) != len(list) {
+			return done, apperr.New(apperr.CodeLLMBadResponse, "embeddings: wrong number of vectors")
+		}
+		for i, m := range list {
+			if err := save(m[0], emb.Vectors[i]); err != nil {
+				return done, codedStorageErr(err)
+			}
+		}
+		done += len(list)
+		if progress != nil {
+			progress(done)
+		}
+	}
+	return done, nil
 }

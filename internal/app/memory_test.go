@@ -262,3 +262,42 @@ func TestLongChats(t *testing.T) {
 		t.Errorf("tracker unread = %d", tv.Unread)
 	}
 }
+
+func TestEmbedNowAndReembed(t *testing.T) {
+	f := newChatFixture(t)
+	fourExchanges(t, f)
+	ms := NewMemoryService(f.chat)
+	f.model.picks = []string{extraction}
+	ms.ExtractNow(f.ctx, f.world.ID)
+	ls := NewLoreService(f.chat)
+	bv, _ := ls.CreateBook(f.ctx, f.world.ID, "Lore")
+	ls.SaveEntry(f.ctx, f.world.ID, store.LoreEntry{LorebookID: bv.Books[0].ID, Content: "The chapel hides a tunnel.", Enabled: true, Semantic: true})
+
+	v, _ := ms.View(f.ctx, f.world.ID)
+	if v.Status.Embedded != 2 || v.Status.LoreEmbedded != 1 || v.Status.LoreSemantic != 1 {
+		t.Fatalf("status = %+v", v.Status)
+	}
+	calls := f.model.embedCalls
+	v, err := ms.Embed(f.ctx, f.world.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Status.Embedded != 2 || v.Status.LoreEmbedded != 1 || f.model.embedCalls-calls != 2 {
+		t.Errorf("after re-embedding: %+v, %d calls", v.Status, f.model.embedCalls-calls)
+	}
+	var last EmbedProgress
+	for _, e := range f.events {
+		if p, ok := e.(EmbedProgress); ok {
+			last = p
+		}
+	}
+	if last.Done != 3 || last.Total != 3 {
+		t.Errorf("progress = %+v", last)
+	}
+	// Nothing missing: no calls at all.
+	calls = f.model.embedCalls
+	ms.Embed(f.ctx, f.world.ID, false)
+	if f.model.embedCalls != calls {
+		t.Error("embedding with nothing missing still called the server")
+	}
+}

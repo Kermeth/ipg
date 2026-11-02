@@ -41,7 +41,10 @@ type MemoryStatus struct {
 	Embeddings bool   `json:"embeddings"`
 	EmbedModel string `json:"embedModel"`
 	Embedded   int    `json:"embedded"`
-	Running    bool   `json:"running"`
+	// LoreEmbedded of LoreSemantic lore entries that match by meaning have an embedding.
+	LoreEmbedded int  `json:"loreEmbedded"`
+	LoreSemantic int  `json:"loreSemantic"`
+	Running      bool `json:"running"`
 }
 
 // MemoryView is everything the Memory screen draws.
@@ -106,6 +109,7 @@ func (s *MemoryService) View(ctx context.Context, worldID string) (MemoryView, e
 		v.Status.Embeddings = true
 		v.Status.EmbedModel = embedKey(info.EmbedModel)
 		v.Status.Embedded, _, _ = c.st.VectorCount(ctx, worldID, v.Status.EmbedModel)
+		v.Status.LoreEmbedded, v.Status.LoreSemantic, _ = c.st.LoreVectorCount(ctx, worldID, v.Status.EmbedModel)
 	}
 	return v, nil
 }
@@ -366,4 +370,66 @@ func (s *MemoryService) eventIn(ctx context.Context, worldID, id string) error {
 		return apperr.New(apperr.CodeNotFound, "event not in world")
 	}
 	return nil
+}
+
+// EventEmbedProgress reports progress while "embed now" runs.
+const EventEmbedProgress = "embed.progress"
+
+// EmbedProgress is the payload of EventEmbedProgress.
+type EmbedProgress struct {
+	WorldID string `json:"worldId"`
+	Done    int    `json:"done"`
+	Total   int    `json:"total"`
+}
+
+// StageEmbedding is the stage shown while "embed now" runs.
+const StageEmbedding = "embedding"
+
+// Embed embeds every memory and semantic lore entry that has no embedding from the server's
+// model, reporting progress as it goes; with all set it first drops every embedding the world
+// has, so everything is made again. The user waits; Stop keeps what was done.
+func (s *MemoryService) Embed(ctx context.Context, worldID string, all bool) (MemoryView, error) {
+	c := s.chat
+	err := c.queue.run(ctx, worldID, func(ctx context.Context) error {
+		client := c.settings.llmClient()
+		if client == nil {
+			return apperr.New(apperr.CodeNoModel, "no endpoint configured")
+		}
+		info, _ := c.settings.serverInfo(ctx)
+		if !info.Embeddings {
+			return apperr.New(apperr.CodeNoEmbeddings, "the server has no embeddings model")
+		}
+		model := embedKey(info.EmbedModel)
+		if all {
+			if err := c.st.DeleteWorldVectors(ctx, worldID); err != nil {
+				return codedStorageErr(err)
+			}
+			c.mem.invalidate(worldID)
+		}
+		evDone, evTotal, err := c.st.VectorCount(ctx, worldID, model)
+		if err != nil {
+			return codedStorageErr(err)
+		}
+		loDone, loTotal, err := c.st.LoreVectorCount(ctx, worldID, model)
+		if err != nil {
+			return codedStorageErr(err)
+		}
+		total := (evTotal - evDone) + (loTotal - loDone)
+		c.queue.stage(worldID, StageEmbedding)
+		report := func(done int) {
+			c.queue.report(EventEmbedProgress, EmbedProgress{WorldID: worldID, Done: done, Total: total})
+		}
+		report(0)
+		events, err := c.embedEvents(ctx, client, worldID, model, 0, report)
+		c.mem.invalidate(worldID)
+		if err != nil {
+			return err
+		}
+		_, err = c.embedLoreEntries(ctx, client, worldID, model, 0, func(n int) { report(events + n) })
+		return err
+	})
+	if err != nil && apperr.CodeOf(err) != apperr.CodeLLMAborted {
+		return MemoryView{}, err
+	}
+	return s.View(ctx, worldID)
 }

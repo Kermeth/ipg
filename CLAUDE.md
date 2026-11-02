@@ -115,7 +115,10 @@ recent events ~700, lore ~600, history ~9k.
   bm25 (`memory.FTSQuery`, quoted terms joined by OR) and cosine over the world's vectors
   (cached in `memoryEngine`, keyed by embedding model), fused by RRF and re-ranked
   (`memory.Rank`, VectFox weights). Without an embeddings model it is keyword search alone.
-  Vectors from another model count as missing and are re-embedded in the background.
+  Vectors from another model count as missing and are re-embedded in the background
+  (`embedBatchesPerRun` batches per run); "Embed missing now" / "Re-embed everything"
+  (`MemoryService.Embed`) do it all at once with `embed.progress` events. Events and lore share
+  `embedBatches`.
 - **Meanwhile runs once per scene, as the last model call of the background run.** The
   background order is: tracker pass, extraction (which flushes the ended scene), meanwhile,
   embedding (events and lore). `worlds.meanwhile_scene` is the scene it last ran for; the

@@ -38,6 +38,7 @@ export type {
     DebugHit,
     DebugQuery,
     Destination,
+    EmbedProgress,
     EventInput,
     EventView,
     LocationInput,

@@ -15,6 +15,7 @@ declare module "@wailsio/runtime" {
             "activity.updated": app$0.ActivityUpdated;
             "chat.state": app$0.ChatState;
             "chat.stream": app$0.ChatStream;
+            "embed.progress": app$0.EmbedProgress;
             "map.updated": app$0.MapUpdated;
             "memory.updated": app$0.MemoryUpdated;
             "trackers.updated": app$0.TrackersUpdated;

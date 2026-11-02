@@ -280,6 +280,15 @@ export interface Destination {
 }
 
 /**
+ * EmbedProgress is the payload of EventEmbedProgress.
+ */
+export interface EmbedProgress {
+    "worldId": string;
+    "done": number;
+    "total": number;
+}
+
+/**
  * EventInput is an event written or edited by hand.
  */
 export interface EventInput {
@@ -472,6 +481,12 @@ export interface MemoryStatus {
     "embeddings": boolean;
     "embedModel": string;
     "embedded": number;
+
+    /**
+     * LoreEmbedded of LoreSemantic lore entries that match by meaning have an embedding.
+     */
+    "loreEmbedded": number;
+    "loreSemantic": number;
     "running": boolean;
 }
 

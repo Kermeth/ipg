@@ -121,24 +121,7 @@ func (s *ChatService) embedLore(ctx context.Context, worldID string) {
 	if !info.Embeddings {
 		return
 	}
-	model := embedKey(info.EmbedModel)
-	for range 8 {
-		missing, err := s.st.MissingLoreVectors(ctx, worldID, model, 16)
-		if err != nil || len(missing) == 0 || ctx.Err() != nil {
-			return
-		}
-		texts := make([]string, len(missing))
-		for i, m := range missing {
-			texts[i] = m[1]
-		}
-		emb, err := client.Embed(ctx, texts)
-		if err != nil || len(emb.Vectors) != len(missing) {
-			return
-		}
-		for i, m := range missing {
-			_ = s.st.SetLoreVector(ctx, m[0], model, emb.Vectors[i])
-		}
-	}
+	_, _ = s.embedLoreEntries(ctx, client, worldID, embedKey(info.EmbedModel), embedBatchesPerRun, nil)
 }
 
 // LoreService edits a world's lorebooks.

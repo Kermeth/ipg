@@ -398,3 +398,26 @@ func (s *Store) PlaceCounts(ctx context.Context, worldID string) (read, places, 
 		 WHERE b.world_id = ? AND b.enabled = 1 AND e.enabled = 1`, worldID).Scan(&read, &places, &total)
 	return
 }
+
+// LoreVectorCount reports how many of a world's semantic lore entries have an embedding from
+// model, of all of them (in enabled books).
+func (s *Store) LoreVectorCount(ctx context.Context, worldID, model string) (embedded, total int, err error) {
+	err = s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(v.entry_id IS NOT NULL), 0), COUNT(*)
+		 FROM lore_entries e JOIN lorebooks b ON b.id = e.lorebook_id
+		 LEFT JOIN lore_vectors v ON v.entry_id = e.id AND v.model = ?
+		 WHERE b.world_id = ? AND b.enabled = 1 AND e.semantic = 1`, model, worldID).Scan(&embedded, &total)
+	return
+}
+
+// DeleteWorldVectors drops every embedding of a world's events and lore, so they are made again.
+func (s *Store) DeleteWorldVectors(ctx context.Context, worldID string) error {
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM event_vectors WHERE event_id IN (SELECT id FROM events WHERE world_id = ?)`, worldID); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx,
+		`DELETE FROM lore_vectors WHERE entry_id IN (SELECT e.id FROM lore_entries e JOIN lorebooks b ON b.id = e.lorebook_id WHERE b.world_id = ?)`,
+		worldID)
+	return err
+}

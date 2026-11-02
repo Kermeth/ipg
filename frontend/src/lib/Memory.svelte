@@ -35,6 +35,18 @@
   let debug = $state<DebugQuery | null>(null);
   // A person suggestion being drafted into the cast.
   let drafting = $state<Suggestion | null>(null);
+  // Progress of "embed now", while it runs.
+  let progress = $state<{ done: number; total: number } | null>(null);
+  const missingEmbeddings = $derived(
+    view ? view.status.events - view.status.embedded + view.status.loreSemantic - view.status.loreEmbedded : 0,
+  );
+
+  async function embed(all: boolean) {
+    if (all && !confirm(t('memory.reembedConfirm'))) return;
+    progress = { done: 0, total: 0 };
+    await act(() => MemoryService.Embed(worldId, all));
+    progress = null;
+  }
 
   const events = $derived(view?.events ?? []);
   const cast = $derived(view?.characters ?? []);
@@ -57,9 +69,14 @@
       const d = e.data;
       if (d?.worldId === id && d.background && view) view.status.running = d.state !== 'idle';
     });
+    const offEmbed = Events.On('embed.progress', (e: any) => {
+      const d = e.data;
+      if (d?.worldId === id) progress = { done: d.done, total: d.total };
+    });
     return () => {
       off();
       offState();
+      offEmbed();
     };
   });
 
@@ -146,6 +163,10 @@
           · {view.status.embeddings
             ? t('memory.embedded', { n: view.status.embedded, total: view.status.events, model: view.status.embedModel })
             : t('memory.noEmbeddings')}
+          {#if view.status.embeddings && view.status.loreSemantic > 0}
+            · {t('memory.loreEmbedded', { n: view.status.loreEmbedded, total: view.status.loreSemantic })}
+          {/if}
+          {#if progress}· {t('memory.embedding', { done: progress.done, total: progress.total })}{/if}
           {#if view.status.running}· {t('memory.running')}{/if}
         </span>
       {/if}
@@ -154,6 +175,12 @@
       {#if working}
         <button class="btn small danger" onclick={() => ChatService.Abort()}>{t('chat.stop')}</button>
       {:else}
+        {#if view?.status.embeddings}
+          {#if missingEmbeddings > 0}
+            <button class="btn small ghost" onclick={() => embed(false)}>{t('memory.embedNow')}</button>
+          {/if}
+          <button class="btn small ghost" onclick={() => embed(true)}>{t('memory.reembed')}</button>
+        {/if}
         <button class="btn small" onclick={() => act(() => MemoryService.ExtractNow(worldId))}>{t('memory.extractNow')}</button>
       {/if}
     </div>

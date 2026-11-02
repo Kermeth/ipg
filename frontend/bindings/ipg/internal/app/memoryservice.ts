@@ -56,6 +56,15 @@ export function DismissSuggestion(worldID: string, id: string): $CancellableProm
 }
 
 /**
+ * Embed embeds every memory and semantic lore entry that has no embedding from the server's
+ * model, reporting progress as it goes; with all set it first drops every embedding the world
+ * has, so everything is made again. The user waits; Stop keeps what was done.
+ */
+export function Embed(worldID: string, all: boolean): $CancellablePromise<$models.MemoryView> {
+    return $Call.ByID(1677490672, worldID, all);
+}
+
+/**
  * ExtractNow remembers everything not yet remembered, the open scene's last few messages
  * included, then embeds what needs it. The user waits; Stop aborts it.
  */
