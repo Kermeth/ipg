@@ -335,4 +335,5 @@ at the root. The Taskfile builds the frontend before the Go build.
 - `bin/ipg.exe` cannot be replaced while the app is running.
 - The `-race` detector needs cgo, and there is no gcc here. Use `-count=N` for concurrency tests.
 - KoboldCpp SSE frames carry multi-token chunks. Never count callbacks as tokens.
-- The app icon (`build/appicon.png`) is still the Wails logo.
+- The app icon is drawn by `tools/appicon/main.go` (standard library, `//go:build ignore`); its header
+  has the commands that regenerate `build/appicon.png`, the `.ico`/`.icns` and the favicon.
