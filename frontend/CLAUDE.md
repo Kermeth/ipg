@@ -41,7 +41,9 @@ of message text so `Message.svelte` and `Chat.svelte` show them as chips, and hi
 streamed marker. `Chat.svelte` shows the pending roll panel (modifier parts, odds, Roll / Back
 off) and the manual roll popover (also `/roll <action>`). `Lore.svelte` is the Lore tab: books
 on the left with import and an activation test, the selected book's settings and entries on
-the right. A card with an embedded book offers "Add it to the world's lore" in its editor. `tokens.ts` mirrors `llm.Estimate` so the preset meter agrees with Go. `Chat.svelte` owns the transcript, the
+the right. A card with an embedded book offers "Add it to the world's lore" in its editor. The Map tab
+has the "Grow from lore" toggle and the place-reading status; `map.updated` reloads the map
+and shows a passing "Added to the map" note in the chat's status row. `tokens.ts` mirrors `llm.Estimate` so the preset meter agrees with Go. `Chat.svelte` owns the transcript, the
 composer and the presence rail, and listens to `chat.state` / `chat.stream`, dropping events
 for other worlds. `Message.svelte` draws one entry with flat props, because the reply being
 streamed is not a stored message yet. `Prose.svelte`/`prose.ts`, `Avatar`, `PortraitPicker`

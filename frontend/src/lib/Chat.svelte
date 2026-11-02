@@ -32,6 +32,9 @@
   let rollTags = $state<Record<string, boolean>>({});
   // True while the background tracker pass runs; it never locks the composer.
   let tracking = $state(false);
+  // Places just added to the map from lore, shown briefly.
+  let mapNote = $state('');
+  let mapNoteTimer: ReturnType<typeof setTimeout> | undefined;
   // Which background work it is: the tracker pass or memory.
   let bgStage = $state('');
   let text = $state('');
@@ -86,6 +89,16 @@
       scrollToEnd();
     });
     // Trackers move the clock and who is present, so the scene bar and rail reload.
+    const offMap = Events.On('map.updated', (e: any) => {
+      const d = e.data;
+      if (d?.worldId !== id) return;
+      if (d.added?.length) {
+        mapNote = t('map.added', { names: d.added.join(', ') });
+        clearTimeout(mapNoteTimer);
+        mapNoteTimer = setTimeout(() => (mapNote = ''), 8000);
+      }
+      if (qstate === 'idle') void refresh(id);
+    });
     const offTrackers = Events.On('trackers.updated', (e: any) => {
       if (e.data?.worldId === id && qstate === 'idle') void refresh(id);
     });
@@ -93,6 +106,8 @@
       offState();
       offStream();
       offTrackers();
+      offMap();
+      clearTimeout(mapNoteTimer);
     };
   });
 
@@ -354,6 +369,7 @@
         {:else}
           <span class="hint">{t('chat.autoHint')}</span>
         {/if}
+        {#if mapNote}<span class="map-note">🗺 {mapNote}</span>{/if}
         {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}
       </div>
       <textarea
@@ -667,6 +683,11 @@
 
   .roll-line:hover .icon-btn {
     opacity: 1;
+  }
+
+  .map-note {
+    color: var(--fg-muted);
+    font-size: 0.82rem;
   }
 
   .trackers-btn {

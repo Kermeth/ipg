@@ -353,6 +353,14 @@ export interface LorebookView {
 }
 
 /**
+ * MapUpdated is the payload of EventMap.
+ */
+export interface MapUpdated {
+    "worldId": string;
+    "added": string[] | null;
+}
+
+/**
  * MapView is everything the map screen draws.
  */
 export interface MapView {
@@ -364,6 +372,13 @@ export interface MapView {
      * HereID is where the current scene takes place, or "".
      */
     "hereId": string;
+
+    /**
+     * Grow is whether lore places are added as the story reaches them; Places says how far
+     * the lorebooks have been read for places.
+     */
+    "grow": boolean;
+    "places": PlaceStatus;
 }
 
 /**
@@ -461,6 +476,15 @@ export interface PendingRollView {
     "modifier": number;
     "parts": dice$0.Part[] | null;
     "odds": dice$0.Odds;
+}
+
+/**
+ * PlaceStatus says how far the place pass has read a world's lore.
+ */
+export interface PlaceStatus {
+    "read": number;
+    "places": number;
+    "total": number;
 }
 
 /**

@@ -15,8 +15,12 @@ type Location struct {
 	Description string  `json:"description"`
 	X           float64 `json:"x"`
 	Y           float64 `json:"y"`
-	CreatedAt   int64   `json:"createdAt"`
-	UpdatedAt   int64   `json:"updatedAt"`
+	// LoreEntryID links a place made from a lore entry; OriginMsg is the message that brought
+	// it onto the map (both empty for places made by hand).
+	LoreEntryID string `json:"loreEntryId"`
+	OriginMsg   string `json:"originMsg"`
+	CreatedAt   int64  `json:"createdAt"`
+	UpdatedAt   int64  `json:"updatedAt"`
 }
 
 // Connection is an undirected way between two locations, stored with A < B.
@@ -26,16 +30,22 @@ type Connection struct {
 	Minutes int    `json:"minutes"`
 }
 
-const locationColumns = `id, world_id, name, description, x, y, created_at, updated_at`
+const locationColumns = `id, world_id, name, description, x, y, lore_entry_id, origin_msg, created_at, updated_at`
 
 func scanLocation(row interface{ Scan(...any) error }) (Location, error) {
 	var l Location
-	err := row.Scan(&l.ID, &l.WorldID, &l.Name, &l.Description, &l.X, &l.Y, &l.CreatedAt, &l.UpdatedAt)
+	err := row.Scan(&l.ID, &l.WorldID, &l.Name, &l.Description, &l.X, &l.Y, &l.LoreEntryID, &l.OriginMsg, &l.CreatedAt, &l.UpdatedAt)
 	return l, err
 }
 
 // CreateLocation adds a place to a world's map.
 func (s *Store) CreateLocation(ctx context.Context, worldID, name, description string, x, y float64) (Location, error) {
+	return s.CreateLocationFrom(ctx, worldID, name, description, x, y, "", "")
+}
+
+// CreateLocationFrom adds a place made from a lore entry, remembering the entry and the message
+// that brought it onto the map.
+func (s *Store) CreateLocationFrom(ctx context.Context, worldID, name, description string, x, y float64, loreEntryID, originMsg string) (Location, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Location{}, fmt.Errorf("location name is empty")
@@ -46,8 +56,8 @@ func (s *Store) CreateLocation(ctx context.Context, worldID, name, description s
 	}
 	now := time.Now().Unix()
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO locations (`+locationColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, worldID, name, strings.TrimSpace(description), x, y, now, now); err != nil {
+		`INSERT INTO locations (`+locationColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, worldID, name, strings.TrimSpace(description), x, y, loreEntryID, originMsg, now, now); err != nil {
 		if strings.Contains(err.Error(), "FOREIGN KEY") {
 			return Location{}, ErrNotFound
 		}
@@ -193,4 +203,28 @@ func (s *Store) affectOne(ctx context.Context, what, query string, args ...any) 
 		return ErrNotFound
 	}
 	return nil
+}
+
+// LinkLocationLore ties a place made by hand to the lore entry about it.
+func (s *Store) LinkLocationLore(ctx context.Context, locationID, loreEntryID string) error {
+	return s.affectOne(ctx, "linking location", `UPDATE locations SET lore_entry_id = ? WHERE id = ?`, loreEntryID, locationID)
+}
+
+// LocationsFrom lists the places a message brought onto the map.
+func (s *Store) LocationsFrom(ctx context.Context, worldID, messageID string) ([]Location, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+locationColumns+` FROM locations WHERE world_id = ? AND origin_msg = ?`, worldID, messageID)
+	if err != nil {
+		return nil, fmt.Errorf("listing locations from message: %w", err)
+	}
+	defer rows.Close()
+	out := []Location{}
+	for rows.Next() {
+		l, err := scanLocation(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
 }

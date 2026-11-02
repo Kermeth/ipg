@@ -1,0 +1,186 @@
+package prompt
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"ipg/internal/llm"
+)
+
+// The place pass reads lorebook entries once and says which describe a place, what the map
+// should call it, which other places it lies near (with a travel time), and its rough
+// direction from the middle of the world. The map then grows from these as the story reaches
+// them, with no model call.
+
+// PlaceCandidate is one entry to read.
+type PlaceCandidate struct {
+	Title   string
+	Keys    []string
+	Content string
+}
+
+// PlaceAnswer is what the model said about one entry, by its index in the batch.
+type PlaceAnswer struct {
+	I     int        `json:"i"`
+	Place bool       `json:"place"`
+	Name  string     `json:"name"`
+	Near  []NearInfo `json:"near"`
+	Dir   string     `json:"dir"`
+}
+
+// NearInfo is a neighbouring place and how many minutes the way takes.
+type NearInfo struct {
+	Name    string `json:"name"`
+	Minutes int    `json:"minutes"`
+}
+
+// Directions a place can lie in, from the middle of the world; "" is the middle or unknown.
+var Directions = []string{"n", "ne", "e", "se", "s", "sw", "w", "nw", ""}
+
+// Limits on one batch.
+const (
+	PlacesBatch      = 12
+	PlacesMaxTokens  = 1400
+	placeContentCap  = 420
+	maxNear          = 4
+	defaultMinutes   = 120
+	maxPlaceMinutes  = 3 * 24 * 60
+	maxPlaceNameRune = 60
+)
+
+// BuildPlaces assembles one batch of the place pass.
+func BuildPlaces(worldName string, cands []PlaceCandidate) ([]llm.Message, string) {
+	system := strings.Join([]string{
+		"You read a roleplay world's lorebook and pick out the entries that describe a single place someone could travel to: " +
+			"a town, castle, village, ruin, forest, cave, valley, island, tower, temple site and the like. " +
+			"Not places: gods, peoples and races, history, factions, customs, items, and anything as large as a kingdom, " +
+			"country, continent or whole land (\"Kingdom of X\", a realm, a region of many towns): those contain places, " +
+			"they are not stops on a road. An entry mainly about something else (a race, a god) is not a place even if " +
+			"it mentions one.",
+		"For each entry answer, as JSON, by its number:",
+		"- place: true or false.",
+		"- name: for a place, the short name the map should show (\"Gludio\", not \"Gludio and Gludin\" or a sentence).",
+		"- near: for a place, up to 4 other places it is said to be near or connected to, by their names, each with " +
+			"the travel time in minutes on foot or horseback: a site just outside a town 30 to 90, neighbouring towns " +
+			"120 to 480, far regions more. Only what the text says or clearly implies; empty if unknown.",
+		"- dir: for a place, where it lies from the middle of the world: n, ne, e, se, s, sw, w, nw, or \"\" if the text does not say.",
+		"Non-places get place false, an empty name, no near and dir \"\".",
+	}, "\n")
+	var u strings.Builder
+	if worldName != "" {
+		u.WriteString("World: " + worldName + "\n\n")
+	}
+	for i, c := range cands {
+		content := strings.Join(strings.Fields(c.Content), " ")
+		if r := []rune(content); len(r) > placeContentCap {
+			content = string(r[:placeContentCap]) + "…"
+		}
+		keys := c.Keys
+		if len(keys) > 5 {
+			keys = keys[:5]
+		}
+		fmt.Fprintf(&u, "%d. %s (keys: %s)\n%s\n\n", i, c.Title, strings.Join(keys, ", "), content)
+	}
+	u.WriteString(`Answer with {"entries":[{"i":0,"place":...,"name":...,"near":[{"name":...,"minutes":...}],"dir":...}, ...]} covering every number.`)
+	return []llm.Message{
+		{Role: llm.RoleSystem, Content: system},
+		{Role: llm.RoleUser, Content: u.String()},
+	}, placesGrammar(len(cands))
+}
+
+func placesGrammar(n int) string {
+	idx := make([]string, n)
+	for i := range n {
+		idx[i] = fmt.Sprintf(`"%d"`, i)
+	}
+	dirs := make([]string, len(Directions))
+	for i, d := range Directions {
+		dirs[i] = gbnfLiteral(`"` + d + `"`)
+	}
+	return strings.Join([]string{
+		`root ::= "{" ws "\"entries\":" ws "[" ws ( entry ( "," ws entry )* )? ws "]" ws "}"`,
+		`entry ::= "{" ws "\"i\":" ws idx "," ws "\"place\":" ws bool "," ws "\"name\":" ws str "," ws "\"near\":" ws nears "," ws "\"dir\":" ws dir ws "}"`,
+		`idx ::= ` + strings.Join(idx, " | "),
+		`nears ::= "[" ws ( near ( "," ws near )* )? ws "]"`,
+		`near ::= "{" ws "\"name\":" ws str "," ws "\"minutes\":" ws num ws "}"`,
+		`dir ::= ` + strings.Join(dirs, " | "),
+		`bool ::= "true" | "false"`,
+		`num ::= [0-9] [0-9]? [0-9]? [0-9]?`,
+		`str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""`,
+		`ws ::= [ \t\n]*`,
+	}, "\n")
+}
+
+// ParsePlaces reads the answer as untrusted text: answers for unknown indexes are dropped, a
+// place needs a name (the entry's title stands in), directions outside the compass become "",
+// travel times are clamped, and a place is never near itself.
+func ParsePlaces(answer string, cands []PlaceCandidate) (map[int]PlaceAnswer, error) {
+	s := strings.TrimSpace(answer)
+	s = strings.TrimPrefix(s, "```json")
+	s = strings.TrimPrefix(s, "```")
+	s = strings.TrimSuffix(strings.TrimSpace(s), "```")
+	i := strings.Index(s, "{")
+	if i < 0 {
+		return nil, ErrNoTrackerAnswer
+	}
+	s = s[i:]
+	var raw struct {
+		Entries []PlaceAnswer `json:"entries"`
+	}
+	if err := json.Unmarshal([]byte(s), &raw); err != nil {
+		if j := strings.LastIndex(s, "}"); j >= 0 && json.Unmarshal([]byte(s[:j+1]), &raw) == nil {
+			err = nil
+		} else if json.Unmarshal([]byte(llm.CloseJSON(s)), &raw) == nil {
+			err = nil
+		}
+		if err != nil {
+			return nil, ErrNoTrackerAnswer
+		}
+	}
+	dirs := map[string]bool{}
+	for _, d := range Directions {
+		dirs[d] = true
+	}
+	out := map[int]PlaceAnswer{}
+	for _, a := range raw.Entries {
+		if a.I < 0 || a.I >= len(cands) {
+			continue
+		}
+		if _, seen := out[a.I]; seen {
+			continue
+		}
+		if !a.Place {
+			out[a.I] = PlaceAnswer{I: a.I}
+			continue
+		}
+		name := strings.Trim(strings.Join(strings.Fields(a.Name), " "), `"*.`)
+		if name == "" {
+			name = strings.TrimSpace(cands[a.I].Title)
+		}
+		if r := []rune(name); len(r) > maxPlaceNameRune {
+			name = string(r[:maxPlaceNameRune])
+		}
+		if name == "" {
+			out[a.I] = PlaceAnswer{I: a.I}
+			continue
+		}
+		p := PlaceAnswer{I: a.I, Place: true, Name: name, Dir: strings.ToLower(strings.TrimSpace(a.Dir))}
+		if !dirs[p.Dir] {
+			p.Dir = ""
+		}
+		for _, n := range a.Near {
+			nn := strings.Join(strings.Fields(n.Name), " ")
+			if nn == "" || strings.EqualFold(nn, name) || len(p.Near) == maxNear {
+				continue
+			}
+			m := n.Minutes
+			if m <= 0 {
+				m = defaultMinutes
+			}
+			p.Near = append(p.Near, NearInfo{Name: nn, Minutes: min(m, maxPlaceMinutes)})
+		}
+		out[a.I] = p
+	}
+	return out, nil
+}

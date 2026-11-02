@@ -27,6 +27,10 @@ type MapView struct {
 	Characters  []CastEntry        `json:"characters"`
 	// HereID is where the current scene takes place, or "".
 	HereID string `json:"hereId"`
+	// Grow is whether lore places are added as the story reaches them; Places says how far
+	// the lorebooks have been read for places.
+	Grow   bool        `json:"grow"`
+	Places PlaceStatus `json:"places"`
 }
 
 // LocationInput is a new location.
@@ -60,6 +64,10 @@ func (s *MapService) View(ctx context.Context, worldID string) (MapView, error) 
 		return MapView{}, codedStorageErr(err)
 	}
 	v.HereID = open.LocationID
+	v.Grow = loadMapGrow(ctx, s.st)
+	if v.Places, err = placeStatus(ctx, s.st, worldID); err != nil {
+		return MapView{}, err
+	}
 	return v, nil
 }
 
@@ -104,11 +112,18 @@ func (s *MapService) DeleteLocation(ctx context.Context, worldID, id string) (Ma
 	if err := s.refuseWhileBusy(); err != nil {
 		return MapView{}, err
 	}
-	if err := s.locationIn(ctx, worldID, id); err != nil {
-		return MapView{}, err
+	l, err := s.st.Location(ctx, id)
+	if err != nil || l.WorldID != worldID {
+		return MapView{}, apperr.New(apperr.CodeNotFound, "location not in world")
 	}
 	if err := s.st.DeleteLocation(ctx, id); err != nil {
 		return MapView{}, codedStorageErr(err)
+	}
+	// A lore place the user deletes stays deleted: the map never grows it back.
+	if l.LoreEntryID != "" {
+		if err := s.st.SetMapState(ctx, l.LoreEntryID, "removed"); err != nil {
+			return MapView{}, codedStorageErr(err)
+		}
 	}
 	return s.View(ctx, worldID)
 }
@@ -190,4 +205,16 @@ func (s *MapService) locationIn(ctx context.Context, worldID, id string) error {
 		return apperr.New(apperr.CodeNotFound, "location not in world")
 	}
 	return nil
+}
+
+// SetGrow turns growing the map from lore on or off (app-wide).
+func (s *MapService) SetGrow(ctx context.Context, worldID string, on bool) (MapView, error) {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	if err := s.st.SetSetting(ctx, mapGrowKey, v); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, worldID)
 }

@@ -28,7 +28,9 @@ type LoreHit struct {
 }
 
 // loreBlocks activates a world's lore against the latest messages.
-func (s *ChatService) loreBlocks(ctx context.Context, worldID string, history []store.Message, embed func() ([]float32, string)) loreResult {
+// skip is the lore entry of the place the scene is in: its text is already the place's
+// description, so it is not added twice.
+func (s *ChatService) loreBlocks(ctx context.Context, worldID string, history []store.Message, embed func() ([]float32, string), skip string) loreResult {
 	var res loreResult
 	books, err := s.st.Lorebooks(ctx, worldID)
 	if err != nil || len(books) == 0 {
@@ -41,7 +43,7 @@ func (s *ChatService) loreBlocks(ctx context.Context, worldID string, history []
 	byBook := map[string][]store.LoreEntry{}
 	semantic := false
 	for _, e := range entries {
-		if e.Enabled {
+		if e.Enabled && (skip == "" || e.ID != skip) {
 			byBook[e.LorebookID] = append(byBook[e.LorebookID], e)
 			semantic = semantic || e.Semantic
 		}
@@ -381,7 +383,11 @@ func (s *LoreService) Test(ctx context.Context, worldID, text string) (LoreTest,
 		history = []store.Message{{Content: text}}
 		query = text
 	}
-	r := s.chat.loreBlocks(ctx, worldID, history, s.chat.lazyEmbed(ctx, query))
+	skip := ""
+	if sc.location != nil {
+		skip = sc.location.LoreEntryID
+	}
+	r := s.chat.loreBlocks(ctx, worldID, history, s.chat.lazyEmbed(ctx, query), skip)
 	if r.hits == nil {
 		r.hits = []LoreHit{}
 	}
@@ -404,4 +410,36 @@ func trimList(in []string) []string {
 		}
 	}
 	return out
+}
+
+// PlaceStatus says how far the place pass has read a world's lore.
+type PlaceStatus struct {
+	Read   int `json:"read"`
+	Places int `json:"places"`
+	Total  int `json:"total"`
+}
+
+// ReadPlaces reads every lore entry not yet read as a place, then adds to the map whatever
+// the latest messages already mention. The user waits; Stop aborts it.
+func (s *LoreService) ReadPlaces(ctx context.Context, worldID string) (PlaceStatus, error) {
+	c := s.chat
+	err := c.queue.run(ctx, worldID, func(ctx context.Context) error {
+		if _, err := c.readPlaces(ctx, worldID, 40); err != nil {
+			return err
+		}
+		_, err := c.growMap(ctx, worldID)
+		return err
+	})
+	if err != nil {
+		return PlaceStatus{}, err
+	}
+	return placeStatus(ctx, c.st, worldID)
+}
+
+func placeStatus(ctx context.Context, st *store.Store, worldID string) (PlaceStatus, error) {
+	read, places, total, err := st.PlaceCounts(ctx, worldID)
+	if err != nil {
+		return PlaceStatus{}, codedStorageErr(err)
+	}
+	return PlaceStatus{Read: read, Places: places, Total: total}, nil
 }

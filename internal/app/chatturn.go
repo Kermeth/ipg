@@ -493,7 +493,11 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	embed := s.lazyEmbed(ctx, query)
 	mem := s.recallBlocks(ctx, req.sc, scopeFor(req.sc, req.sp, req.mode), query, embed, firstVisible, mopts)
 	in.MemoryRecall, in.MemoryRecent = mem.recall, mem.recent
-	lr := s.loreBlocks(ctx, req.sc.world.ID, req.history, embed)
+	skip := ""
+	if req.sc.location != nil {
+		skip = req.sc.location.LoreEntryID
+	}
+	lr := s.loreBlocks(ctx, req.sc.world.ID, req.history, embed, skip)
 	in.LoreBefore, in.LoreAfter = lr.before, lr.after
 	in.History = toLines(history)
 	// Budgeted by estimate, not by the server's tokeniser: exact counting is one round trip

@@ -59,3 +59,24 @@ func TestDistances(t *testing.T) {
 		t.Errorf("neighbours = %+v", n)
 	}
 }
+
+func TestPlace(t *testing.T) {
+	// Out from the middle in its direction when nothing near it is on the map.
+	p := Place("sw", nil, nil, nil, "gludio")
+	if p.X >= MapWidth/2 || p.Y <= MapHeight/2 {
+		t.Errorf("sw placed at %+v", p)
+	}
+	// Beside its neighbours, and clear of what is there.
+	a, b := Point{300, 300}, Point{340, 300}
+	p = Place("", []Point{a, b}, nil, []Point{a, b}, "x")
+	if d := nearest(p, []Point{a, b}); d < minGap || nearest(p, []Point{{320, 300}}) > 200 {
+		t.Errorf("near placed at %+v (gap %.0f)", p, d)
+	}
+	// The same key lands in the same spot; it stays on the canvas.
+	if Place("", nil, &Point{990, 630}, nil, "k") != Place("", nil, &Point{990, 630}, nil, "k") {
+		t.Error("not deterministic")
+	}
+	if q := Place("e", []Point{{980, 600}}, nil, nil, "edge"); q.X > MapWidth-mapMargin || q.Y > MapHeight-mapMargin {
+		t.Errorf("off the canvas: %+v", q)
+	}
+}

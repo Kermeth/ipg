@@ -110,6 +110,7 @@
       : {
           id: '', lorebookId: bookId, title: '', keys: [], secondaryKeys: [], logic: 'and_any', content: '',
           constant: false, enabled: true, position: 'before', order: 100, caseSensitive: false, wholeWords: true, semantic: false,
+          place: '', placeName: '',
         };
     keysText = (form.keys ?? []).join(', ');
     secondaryText = (form.secondaryKeys ?? []).join(', ');

@@ -68,6 +68,14 @@ export function List(worldID: string): $CancellablePromise<$models.LoreView> {
 }
 
 /**
+ * ReadPlaces reads every lore entry not yet read as a place, then adds to the map whatever
+ * the latest messages already mention. The user waits; Stop aborts it.
+ */
+export function ReadPlaces(worldID: string): $CancellablePromise<$models.PlaceStatus> {
+    return $Call.ByID(1648418704, worldID);
+}
+
+/**
  * SaveEntry creates an entry (empty id) or rewrites one, and returns the book's entries. A
  * semantic entry is embedded straight away when the server can.
  */

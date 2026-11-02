@@ -59,6 +59,13 @@ export function PlaceCharacter(worldID: string, characterID: string, locationID:
 }
 
 /**
+ * SetGrow turns growing the map from lore on or off (app-wide).
+ */
+export function SetGrow(worldID: string, on: boolean): $CancellablePromise<$models.MapView> {
+    return $Call.ByID(3510003271, worldID, on);
+}
+
+/**
  * UpdateLocation renames a place or rewrites its description.
  */
 export function UpdateLocation(worldID: string, id: string, name: string, description: string): $CancellablePromise<$models.MapView> {

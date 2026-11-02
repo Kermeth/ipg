@@ -19,6 +19,7 @@ func init() {
 	application.RegisterEvent[app.ChatStream](app.EventChatStream)
 	application.RegisterEvent[app.TrackersUpdated](app.EventTrackers)
 	application.RegisterEvent[app.MemoryUpdated](app.EventMemory)
+	application.RegisterEvent[app.MapUpdated](app.EventMap)
 }
 
 func main() {

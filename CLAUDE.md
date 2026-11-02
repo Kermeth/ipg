@@ -132,6 +132,20 @@ recent events ~700, lore ~600, history ~9k.
   Qwen3-Embedding). `ChatService.lazyEmbed` embeds the turn's query once, on first use, for
   both lore and memory recall. ST positions other than before/after the card are placed after,
   probability and recursion are not done; imports say so.
+- **The map grows from lore as the story reaches its places.** A place pass (`readPlaces`,
+  batches of `prompt.PlacesBatch`, background or "Read places now") records per lore entry
+  whether it is a single travelable place (kingdoms and regions are not), its map name, its
+  neighbours with minutes, and a compass direction; editing an entry's content resets it.
+  After each reply `growMap` (no model call) scans the latest `growScan` story messages with
+  `placeKeys` only (the place name and the keys containing it, so a race entry keyed with its
+  village does not grow the village on every mention of the race), creates the location from
+  the entry (`lore_entry_id`, `origin_msg`), places it with `world.Place`, and joins it to
+  neighbours on the map (the shorter time when two entries disagree). `retrack` removes places
+  a changed message brought (`ungrow`), unless someone is there; a place the user deletes is
+  marked `removed` and never grows back. A place already drawn by hand under one of its names
+  is linked instead. The current place's own lore entry is skipped in `loreBlocks`, since its
+  text is already the location description. Growth never writes to the transcript: it reports
+  `map.updated` and the chat shows a passing note.
 - **One model queue for the whole app** (`app.modelQueue`, built once in `main.go`), not one
   per world: the server generates one reply at a time, so a second world's job would only
   wait inside the server. Every transcript write refuses with `ERR_BUSY` while it runs,

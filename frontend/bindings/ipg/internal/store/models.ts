@@ -87,6 +87,13 @@ export interface Location {
     "description": string;
     "x": number;
     "y": number;
+
+    /**
+     * LoreEntryID links a place made from a lore entry; OriginMsg is the message that brought
+     * it onto the map (both empty for places made by hand).
+     */
+    "loreEntryId": string;
+    "originMsg": string;
     "createdAt": number;
     "updatedAt": number;
 }
@@ -109,6 +116,13 @@ export interface LoreEntry {
     "caseSensitive": boolean;
     "wholeWords": boolean;
     "semantic": boolean;
+
+    /**
+     * Place is '' until the background pass reads the entry, then "yes" or "no"; PlaceName
+     * is what the map calls it. Both are read-only here: SetPlaceInfo writes them.
+     */
+    "place": string;
+    "placeName": string;
 }
 
 /**

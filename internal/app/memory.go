@@ -135,7 +135,8 @@ func embedKey(model string) string {
 func (s *ChatService) scheduleBackground(worldID string) {
 	ctx := context.Background()
 	topts, mopts := loadTrackerOptions(ctx, s.st), loadMemoryOptions(ctx, s.st)
-	if !topts.Auto && !mopts.Auto {
+	grow := loadMapGrow(ctx, s.st)
+	if !topts.Auto && !mopts.Auto && !grow {
 		return
 	}
 	s.queue.runBackground(worldID, backgroundTimeout, func(ctx context.Context) error {
@@ -144,6 +145,9 @@ func (s *ChatService) scheduleBackground(worldID string) {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+		}
+		if grow {
+			_, _ = s.growMap(ctx, worldID)
 		}
 		if mopts.Auto {
 			for range windowsPerRun {
@@ -155,10 +159,15 @@ func (s *ChatService) scheduleBackground(worldID string) {
 			if mopts.Meanwhile && ctx.Err() == nil {
 				_, _ = s.meanwhile(ctx, worldID)
 			}
-			if ctx.Err() == nil {
-				s.embedMissing(ctx, worldID)
-				s.embedLore(ctx, worldID)
+		}
+		if grow && ctx.Err() == nil {
+			if n, _ := s.readPlaces(ctx, worldID, placeBatchesPerRun); n > 0 && ctx.Err() == nil {
+				_, _ = s.growMap(ctx, worldID)
 			}
+		}
+		if mopts.Auto && ctx.Err() == nil {
+			s.embedMissing(ctx, worldID)
+			s.embedLore(ctx, worldID)
 		}
 		return nil
 	})

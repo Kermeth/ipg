@@ -154,6 +154,9 @@ func newChatFixture(t *testing.T) *chatFixture {
 	if err := saveMemoryOptions(ctx, st, mo); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.SetSetting(ctx, mapGrowKey, "0"); err != nil {
+		t.Fatal(err)
+	}
 	f.world, err = st.CreateWorld(ctx, "Saltmarsh", "A drowned port.")
 	if err != nil {
 		t.Fatal(err)

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ChatService, MapService } from '../../bindings/ipg/internal/app';
+  import { Events } from '@wailsio/runtime';
+  import { ChatService, LoreService, MapService } from '../../bindings/ipg/internal/app';
   import type { MapView, CastEntry } from '../../bindings/ipg/internal/app/models';
   import type { Location, Connection } from '../../bindings/ipg/internal/store/models';
   import Avatar from './Avatar.svelte';
@@ -47,9 +48,30 @@
   const placeable = $derived(characters.filter((c) => !c.isPlayer && c.locationId !== selected));
   const offstage = $derived(characters.filter((c) => !c.isPlayer && !c.locationId));
 
+  // True while the lorebooks are being read for places.
+  let reading = $state(false);
+
   $effect(() => {
-    void refresh(worldId);
+    const id = worldId;
+    void refresh(id);
+    const off = Events.On('map.updated', (e: any) => {
+      if (e.data?.worldId === id && !drag) void refresh(id);
+    });
+    return () => off();
   });
+
+  async function readPlaces() {
+    reading = true;
+    errorCode = '';
+    try {
+      await LoreService.ReadPlaces(worldId);
+      await refresh();
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      reading = false;
+    }
+  }
 
   $effect(() => {
     markUnsaved(dirty);
@@ -197,6 +219,23 @@
     <div class="toolbar">
       <button class="btn small" onclick={addPlace}>{t('map.addPlace')}</button>
       <span class="hint">{t('map.hint')}</span>
+      <span class="grow"></span>
+      {#if map && map.places.total > 0}
+        <label class="grow-toggle" title={t('map.growHint')}>
+          <input type="checkbox" checked={map.grow}
+            onchange={(e) => act(() => MapService.SetGrow(worldId, e.currentTarget.checked))} />
+          {t('map.grow')}
+        </label>
+        {#if reading}
+          <span class="hint">{t('map.reading')}</span>
+          <button class="btn small danger" onclick={() => ChatService.Abort()}>{t('chat.stop')}</button>
+        {:else if map.places.read < map.places.total}
+          <span class="hint">{t('map.placesProgress', { read: map.places.read, total: map.places.total })}</span>
+          <button class="btn small ghost" onclick={readPlaces}>{t('map.readPlaces')}</button>
+        {:else}
+          <span class="hint">{t('map.placesKnown', { n: map.places.places })}</span>
+        {/if}
+      {/if}
       {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}
     </div>
     <svg bind:this={svg} viewBox="0 0 {W} {H}" role="presentation" onpointermove={move}
@@ -240,6 +279,7 @@
         <span class="label">{t('map.description')}</span>
         <textarea class="input" rows="5" bind:value={description} placeholder={t('map.descriptionHint')}></textarea>
       </label>
+      {#if current.loreEntryId}<p class="hint">{t('map.fromLore')}</p>{/if}
       <div class="row">
         <button class="btn small" disabled={!dirty} onclick={save}>{t('map.save')}</button>
         {#if current.id !== map?.hereId}
@@ -339,7 +379,12 @@
   .toolbar {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 0.8rem;
+  }
+
+  .grow-toggle {
+    font-size: 0.85rem;
   }
 
   svg {
