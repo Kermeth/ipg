@@ -34,7 +34,7 @@ it before non-trivial work. In short:
 
 Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat (**done**), M3
 native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory (**done**), M5b dice (**done**),
-M6 meanwhile and lore, M7 polish.
+M6 meanwhile and lore (**done**), M7 polish.
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -116,6 +116,22 @@ recent events ~700, lore ~600, history ~9k.
   (cached in `memoryEngine`, keyed by embedding model), fused by RRF and re-ranked
   (`memory.Rank`, VectFox weights). Without an embeddings model it is keyword search alone.
   Vectors from another model count as missing and are re-embedded in the background.
+- **Meanwhile runs once per scene, as the last model call of the background run.** The
+  background order is: tracker pass, extraction (which flushes the ended scene), meanwhile,
+  embedding (events and lore). `worlds.meanwhile_scene` is the scene it last ran for; the
+  first run only marks the scene so the next has a "since". It shows the model up to
+  `prompt.MaxOffstage` absent characters (most recently involved first) with their latest
+  witnessed events, and writes `origin = meanwhile` events witnessed only by them. Moves may go
+  anywhere **except the player's location**: nobody walks into the scene off-screen. It runs
+  only with memory's background mode on.
+- **Lore activates per book, and one query embedding serves the whole turn.** Each enabled book
+  scans its own `scan_depth` latest messages (`lore.Activate`: SillyTavern keys, secondary
+  logic, Unicode whole words, `/regex/flags` keys, constants first then highest order within
+  the book's budget, written in ascending order to the before/after world-info markers).
+  Semantic entries also activate at cosine >= the book's threshold (default 0.55, measured on
+  Qwen3-Embedding). `ChatService.lazyEmbed` embeds the turn's query once, on first use, for
+  both lore and memory recall. ST positions other than before/after the card are placed after,
+  probability and recursion are not done; imports say so.
 - **One model queue for the whole app** (`app.modelQueue`, built once in `main.go`), not one
   per world: the server generates one reply at a time, so a second world's job would only
   wait inside the server. Every transcript write refuses with `ERR_BUSY` while it runs,
@@ -185,7 +201,8 @@ internal/app       bound services: thin adapters, one package (unexported helper
                    tracker pass, undo, options, hand edits; memory.go: extraction,
                    embedding, ghosting, recall), Map (locations, connections,
                    placing characters; dice.go: settling rolls, ResolveRoll,
-                   RollManual), Memory (the Memory screen: events, options,
+                   RollManual; meanwhile.go; lore.go: activation and LoreService),
+                   Memory (the Memory screen: events, options,
                    debug query, suggestions; the work lives on ChatService).
 internal/store     SQLite (modernc.org/sqlite, pure Go, FTS5 included); migrations/*.sql
                    embedded and applied in order. Never edit a migration a DB has run.
@@ -202,6 +219,8 @@ internal/prompt    preset + cards + cast + history -> messages; macros (card mac
                    Pure.
 internal/memory    RRF + re-rank, cosine/nearest, FTS5 query building, rendering of the
                    recall and recent blocks. Pure.
+internal/lore      world-info activation and SillyTavern World Info / character_book
+                   import. Pure.
 internal/dice      2d6 bands, (seed, idx, ordinal) rolls, modifiers from difficulty and
                    capped strengths/weaknesses, odds, the roll marker and roll lines. Pure.
 internal/session   the single work queue
@@ -214,7 +233,7 @@ internal/apperr    stable error codes
 internal/i18n      only the test guarding the frontend catalogs
 ```
 
-Planned, per the plan file: `lore`, all pure with I/O behind
+All planned packages exist. all pure with I/O behind
 narrow interfaces.
 
 ## Commands
