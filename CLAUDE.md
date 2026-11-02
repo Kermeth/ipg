@@ -34,7 +34,7 @@ it before non-trivial work. In short:
 
 Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat (**done**), M3
 native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory (**done**), M5b dice (**done**),
-M6 meanwhile and lore (**done**), M7 polish.
+M6 meanwhile and lore (**done**), M7 polish (**done**: the lore-grown map, world export/import, long-chat paging, the activity log, embedding controls, the icon).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
