@@ -130,6 +130,9 @@ func (s *ChatService) Travel(ctx context.Context, worldID, locationID string, co
 	if open.LocationID == locationID {
 		return ChatView{}, apperr.New(apperr.CodeInvalidInput, "already there")
 	}
+	if err := s.st.ClearPendingRoll(ctx, worldID); err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
 	present, err := s.st.PresentIDs(ctx, open.ID)
 	if err != nil {
 		return ChatView{}, codedStorageErr(err)

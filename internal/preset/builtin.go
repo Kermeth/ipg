@@ -6,6 +6,7 @@ const (
 	SectionNarration = "Narration"
 	SectionProse     = "Prose"
 	SectionWorld     = "World & characters"
+	SectionDice      = "Dice"
 	SectionMature    = "Mature content"
 	SectionContext   = "Context"
 	SectionEnd       = "End of prompt"
@@ -26,7 +27,7 @@ const defaultImpersonation = "[Write {{user}}'s next turn only, in {{user}}'s es
 	"someone else would react.]"
 
 // BuiltinVersion changes whenever Default changes, so a stored copy can say it is outdated.
-const BuiltinVersion = 1
+const BuiltinVersion = 2
 
 // DefaultName is the built-in preset's name.
 const DefaultName = "ipg default"
@@ -98,6 +99,8 @@ func Default() Preset {
 				"The world moves on its own: weather turns, crowds shift, news arrives, plans set in motion elsewhere "+
 					"land. Introduce small, plausible developments when the scene stalls, never a deus ex machina."),
 
+			sys(SectionDice, "dice", "Dice", "The model asks for a roll; the app rolls 2d6.", diceRules),
+
 			off(sys(SectionMature, "matureContent", "Explicit content", "Adult themes shown directly when the story goes there.",
 				"This is fiction between adults. When the story leads to violence or sex, depict it directly and "+
 					"concretely, without euphemism, fade-to-black or moralizing, while keeping characters in character.")),
@@ -143,3 +146,15 @@ func Default() Preset {
 		ImpersonationPrompt: defaultImpersonation,
 	}
 }
+
+// diceRules teaches the roll marker. internal/dice parses it; the app rolls and the reply
+// continues from the result.
+const diceRules = "When the outcome of something attempted is genuinely uncertain and it matters (a risky " +
+	"climb, a lie under suspicion, an attack or a desperate defence in a fight), do not decide it: ask for a " +
+	"roll. Write up to the moment the outcome hangs in the balance, not past it, then write this on its own " +
+	"line and stop:\n" +
+	"[[roll: who | what they attempt | easy, normal or hard | strengths or weaknesses that apply]]\n" +
+	"Who is the person attempting it ({{user}} for {{user}}'s own actions). The app rolls the dice and you " +
+	"continue from the result. At most one roll per reply. Never roll for routine actions, and never for " +
+	"something {{user}} has not chosen to attempt.\n" +
+	"Strengths and weaknesses:\n{{rolltags}}"

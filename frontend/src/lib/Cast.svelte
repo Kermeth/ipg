@@ -45,6 +45,7 @@
         description: '', personality: '', scenario: '', firstMes: '',
         alternateGreetings: [], mesExample: '', systemPrompt: '', postHistory: '',
         honourCardPrompts: false,
+        strengths: [], weaknesses: [],
       });
       await refresh();
       selected = c.id;

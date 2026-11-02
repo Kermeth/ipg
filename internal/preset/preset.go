@@ -159,3 +159,43 @@ func (p *Preset) Find(id string) *Prompt {
 	}
 	return nil
 }
+
+// Merge adds to p every block of from that p lacks (by identifier), each placed before the
+// next block of from that p has, or before the chat history when none follows. Existing blocks
+// are left exactly as they are.
+func Merge(p, from Preset) Preset {
+	has := map[string]bool{}
+	for _, b := range p.Prompts {
+		has[b.Identifier] = true
+	}
+	for i, b := range from.Prompts {
+		if has[b.Identifier] {
+			continue
+		}
+		at := -1
+		for _, next := range from.Prompts[i+1:] {
+			if !has[next.Identifier] {
+				continue
+			}
+			for j, x := range p.Prompts {
+				if x.Identifier == next.Identifier {
+					at = j
+					break
+				}
+			}
+			break
+		}
+		if at < 0 {
+			at = len(p.Prompts)
+			for j, x := range p.Prompts {
+				if x.Identifier == MarkerChatHistory {
+					at = j
+					break
+				}
+			}
+		}
+		p.Prompts = append(p.Prompts[:at], append([]Prompt{b}, p.Prompts[at:]...)...)
+		has[b.Identifier] = true
+	}
+	return p
+}

@@ -363,3 +363,60 @@ func (s *Store) Scene(ctx context.Context, id string) (Scene, error) {
 	}
 	return sc, nil
 }
+
+// PendingRoll is a roll the player has been asked to make.
+type PendingRoll struct {
+	WorldID    string   `json:"worldId"`
+	MessageID  string   `json:"messageId"`
+	SpeakerID  string   `json:"speakerId"`
+	Action     string   `json:"action"`
+	Difficulty string   `json:"difficulty"`
+	Tags       []string `json:"tags"`
+}
+
+// SetPendingRoll records the roll a reply stopped at, replacing any other in the world.
+func (s *Store) SetPendingRoll(ctx context.Context, p PendingRoll) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO pending_rolls (world_id, message_id, speaker_id, action, difficulty, tags, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT (world_id) DO UPDATE SET message_id = excluded.message_id, speaker_id = excluded.speaker_id,
+		     action = excluded.action, difficulty = excluded.difficulty, tags = excluded.tags, created_at = excluded.created_at`,
+		p.WorldID, p.MessageID, p.SpeakerID, p.Action, p.Difficulty, jsonList(p.Tags), time.Now().Unix())
+	if err != nil {
+		return fmt.Errorf("recording pending roll: %w", err)
+	}
+	return nil
+}
+
+// PendingRollOf returns the world's pending roll, or ErrNotFound.
+func (s *Store) PendingRollOf(ctx context.Context, worldID string) (PendingRoll, error) {
+	var p PendingRoll
+	var tags string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT world_id, message_id, speaker_id, action, difficulty, tags FROM pending_rolls WHERE world_id = ?`, worldID).
+		Scan(&p.WorldID, &p.MessageID, &p.SpeakerID, &p.Action, &p.Difficulty, &tags)
+	if isNoRows(err) {
+		return PendingRoll{}, ErrNotFound
+	}
+	if err != nil {
+		return PendingRoll{}, err
+	}
+	p.Tags = parseList(tags)
+	return p, nil
+}
+
+// ClearPendingRoll drops the world's pending roll, if any.
+func (s *Store) ClearPendingRoll(ctx context.Context, worldID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM pending_rolls WHERE world_id = ?`, worldID)
+	return err
+}
+
+// NextIdx is the index the world's next message will take.
+func (s *Store) NextIdx(ctx context.Context, worldID string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT message_counter FROM worlds WHERE id = ?`, worldID).Scan(&n)
+	if isNoRows(err) {
+		return 0, ErrNotFound
+	}
+	return n, err
+}

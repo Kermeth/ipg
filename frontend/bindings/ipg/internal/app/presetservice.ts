@@ -20,6 +20,14 @@ import * as preset$0 from "../preset/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AddBuiltinBlocks brings blocks the built-in has gained into a preset seeded from an older
+ * one, each next to where the built-in has it, without touching anything the user changed.
+ */
+export function AddBuiltinBlocks(id: string): $CancellablePromise<$models.PresetView> {
+    return $Call.ByID(2438837315, id);
+}
+
+/**
  * Delete removes a preset. The last one cannot go: something must always be active.
  */
 export function Delete(id: string): $CancellablePromise<void> {

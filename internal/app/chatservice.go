@@ -48,6 +48,8 @@ type ChatView struct {
 	Cast     []CastEntry     `json:"cast"`
 	PlayerID string          `json:"playerId"`
 	Busy     bool            `json:"busy"`
+	// Pending is the roll the last reply is waiting on, or null.
+	Pending *PendingRollView `json:"pending"`
 	// Location is where the scene takes place, or null before the map says.
 	Location     *store.Location `json:"location"`
 	Clock        world.Clock     `json:"clock"`
@@ -98,6 +100,10 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 		if locs[i].ID == sc.LocationID {
 			v.Location = &locs[i]
 		}
+	}
+	if p, err := s.st.PendingRollOf(ctx, worldID); err == nil {
+		pv := pendingView(p, player)
+		v.Pending = &pv
 	}
 	return v, nil
 }

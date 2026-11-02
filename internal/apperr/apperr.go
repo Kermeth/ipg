@@ -91,7 +91,11 @@ func New(code, format string, args ...any) *Error {
 }
 
 // Wrap attaches a code to an existing error, passing nil through unchanged.
-func Wrap(code string, err error) *Error {
+//
+// It returns error, not *Error, so a nil err gives a true nil: a typed nil pointer converted
+// to error is non-nil, and `return apperr.Wrap(code, maybeNil)` would report success as a
+// failure.
+func Wrap(code string, err error) error {
 	if err == nil {
 		return nil
 	}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Avatar from './Avatar.svelte';
   import Prose from './Prose.svelte';
+  import { splitRolls, bandOf } from './dice';
   import { t } from './i18n/index.svelte';
 
   // Flat props rather than a store.Message, because the reply being streamed is not a message
@@ -108,7 +109,13 @@
           <p>{reasoning}</p>
         </details>
       {/if}
-      <Prose text={content} {live} />
+      {#each splitRolls(content) as seg, i (i)}
+        {#if seg.kind === 'roll'}
+          <div class="roll {bandOf(seg.text)}">🎲 {seg.text}</div>
+        {:else}
+          <Prose text={seg.text} {live} />
+        {/if}
+      {/each}
     {/if}
   </div>
 </article>
@@ -185,6 +192,29 @@
   .thoughts p {
     margin: 0.3rem 0 0.4rem;
     white-space: pre-wrap;
+  }
+
+  .roll {
+    align-self: flex-start;
+    margin-block: 0.2rem;
+    padding: 0.25rem 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-raised);
+    font-size: 0.86rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .roll.hit {
+    border-color: var(--ok);
+  }
+
+  .roll.partial {
+    border-color: color-mix(in srgb, var(--ok) 50%, var(--bad));
+  }
+
+  .roll.miss {
+    border-color: var(--bad);
   }
 
   .edit-actions {

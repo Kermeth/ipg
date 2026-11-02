@@ -121,6 +121,25 @@ func (s *PresetService) ResetToBuiltin(ctx context.Context, id string) (PresetVi
 	return s.view(ctx, id)
 }
 
+// AddBuiltinBlocks brings blocks the built-in has gained into a preset seeded from an older
+// one, each next to where the built-in has it, without touching anything the user changed.
+func (s *PresetService) AddBuiltinBlocks(ctx context.Context, id string) (PresetView, error) {
+	row, err := s.st.Preset(ctx, id)
+	if err != nil {
+		return PresetView{}, codedStorageErr(err)
+	}
+	p, err := decodePreset(row)
+	if err != nil {
+		return PresetView{}, apperr.Wrap(apperr.CodeInternal, err)
+	}
+	p = preset.Merge(p, preset.Default())
+	data, _ := json.Marshal(p.Normalise())
+	if _, err := s.st.UpdatePreset(ctx, id, row.Name, string(data), preset.BuiltinVersion); err != nil {
+		return PresetView{}, codedStorageErr(err)
+	}
+	return s.view(ctx, id)
+}
+
 // Delete removes a preset. The last one cannot go: something must always be active.
 func (s *PresetService) Delete(ctx context.Context, id string) error {
 	rows, err := ensurePresets(ctx, s.st)

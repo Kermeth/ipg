@@ -8,12 +8,14 @@
   import PromptPreview from './PromptPreview.svelte';
   import SceneBar from './SceneBar.svelte';
   import Trackers from './Trackers.svelte';
+  import { ROLL_PREFIX, bandOf, hidePartialMarker, rollCommand } from './dice';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
   let { worldId }: { worldId: string } = $props();
 
   const NARRATOR = 'narrator';
+  const DIFFS: Record<string, true> = { easy: true, normal: true, hard: true };
 
   let view = $state<ChatView | null>(null);
   let qstate = $state('idle');
@@ -23,6 +25,11 @@
   let impersonating = $state(false);
   let previewing = $state(false);
   let showTrackers = $state(false);
+  // The manual roll popover.
+  let rolling = $state(false);
+  let rollAction = $state('');
+  let rollDifficulty = $state('normal');
+  let rollTags = $state<Record<string, boolean>>({});
   // True while the background tracker pass runs; it never locks the composer.
   let tracking = $state(false);
   // Which background work it is: the tracker pass or memory.
@@ -41,6 +48,8 @@
   const npcs = $derived(cast.filter((c) => !c.isPlayer));
   const present = $derived(npcs.filter((c) => c.present));
   const byId = $derived(new Map(cast.map((c) => [c.id, c])));
+  const player = $derived(cast.find((c) => c.isPlayer));
+  const pending = $derived(view?.pending ?? null);
 
   $effect(() => {
     const id = worldId;
@@ -130,9 +139,41 @@
 
   async function send() {
     if (busy) return;
+    const command = rollCommand(text.trim());
+    if (command) {
+      text = '';
+      await rollThenReply(command, 'normal', []);
+      return;
+    }
     const { body, to } = resolveMention(text.trim());
     text = '';
     await act(() => ChatService.Send(worldId, body, to));
+  }
+
+  /** A manual roll goes into the transcript, then the story answers it. */
+  async function rollThenReply(action: string, difficulty: string, tags: string[]) {
+    errorCode = '';
+    try {
+      view = await ChatService.RollManual(worldId, action, difficulty, tags);
+      scrollToEnd();
+    } catch (e) {
+      errorCode = codeOf(e);
+      return;
+    }
+    await act(() => ChatService.Send(worldId, '', addressee));
+  }
+
+  function openRoll() {
+    rolling = !rolling;
+    rollAction = '';
+    rollDifficulty = 'normal';
+    rollTags = {};
+  }
+
+  async function manualRoll() {
+    const tags = Object.entries(rollTags).filter(([, on]) => on).map(([tag]) => tag);
+    rolling = false;
+    await rollThenReply(rollAction, rollDifficulty, tags);
   }
 
   function keydown(e: KeyboardEvent) {
@@ -193,7 +234,13 @@
         <p class="empty">{t('chat.empty')}</p>
       {/if}
       {#each messages as m, i (m.id)}
-        {#if m.role === 'system'}
+        {#if m.role === 'system' && m.content.startsWith(ROLL_PREFIX)}
+          <div class="roll-line">
+            <span class="roll {bandOf(m.content.slice(ROLL_PREFIX.length, -1))}">🎲 {m.content.slice(ROLL_PREFIX.length, -1)}</span>
+            <button class="icon-btn" disabled={busy} onclick={() => act(() => ChatService.Delete(worldId, m.id))}
+              aria-label={t('chat.delete')}>×</button>
+          </div>
+        {:else if m.role === 'system'}
           <div class="divider">
             <span>{m.content}</span>
             <button class="icon-btn" disabled={busy} onclick={() => act(() => ChatService.Delete(worldId, m.id))}
@@ -225,7 +272,7 @@
           speakerId={live.speakerId}
           speakerName={live.speakerName}
           portraitVersion={versionOf(live.speakerId)}
-          content={live.text}
+          content={hidePartialMarker(live.text)}
           reasoning={live.reasoning}
           live
         />
@@ -242,6 +289,55 @@
           casting = '';
         }}
       />
+    {/if}
+
+    {#if pending && !busy}
+      <div class="pending">
+        <div class="pending-head">
+          <strong>🎲 {t('dice.ask', { who: pending.who, action: pending.action })}</strong>
+          <span class="hint">{t(`dice.diff.${pending.difficulty}`)}</span>
+        </div>
+        <div class="parts">
+          {#each pending.parts ?? [] as p}
+            <span class="part" class:neg={p.value < 0}>{p.value > 0 ? '+' : ''}{p.value} {p.label in DIFFS ? t(`dice.diff.${p.label}`) : p.label}</span>
+          {/each}
+          <span class="hint">{t('dice.modifier', { n: pending.modifier >= 0 ? `+${pending.modifier}` : String(pending.modifier) })}</span>
+        </div>
+        <div class="odds" title={t('dice.oddsHint')}>
+          <span class="seg hit" style="flex: {pending.odds.hit}">{pending.odds.hit}%</span>
+          <span class="seg partial" style="flex: {pending.odds.partial}">{pending.odds.partial}%</span>
+          <span class="seg miss" style="flex: {pending.odds.miss}">{pending.odds.miss}%</span>
+        </div>
+        <div class="row">
+          <button class="btn" onclick={() => act(() => ChatService.ResolveRoll(worldId, true))}>{t('dice.roll')}</button>
+          <button class="btn ghost" onclick={() => act(() => ChatService.ResolveRoll(worldId, false))}>{t('dice.backOff')}</button>
+          <span class="hint">{t('dice.skipHint')}</span>
+        </div>
+      </div>
+    {/if}
+
+    {#if rolling && !busy}
+      <div class="pending">
+        <input class="input" bind:value={rollAction} placeholder={t('dice.whatAttempt')} />
+        <div class="row wrap">
+          <select class="input narrow" bind:value={rollDifficulty}>
+            <option value="easy">{t('dice.diff.easy')}</option>
+            <option value="normal">{t('dice.diff.normal')}</option>
+            <option value="hard">{t('dice.diff.hard')}</option>
+          </select>
+          {#each player?.strengths ?? [] as s}
+            <label class="tag-pick"><input type="checkbox" bind:checked={rollTags[s]} /> +1 {s}</label>
+          {/each}
+          {#each player?.weaknesses ?? [] as w}
+            <label class="tag-pick"><input type="checkbox" bind:checked={rollTags[w]} /> −1 {w}</label>
+          {/each}
+        </div>
+        <div class="row">
+          <button class="btn" disabled={!rollAction.trim()} onclick={manualRoll}>{t('dice.roll')}</button>
+          <button class="btn ghost" onclick={() => (rolling = false)}>{t('chat.cancel')}</button>
+          <span class="hint">{t('dice.manualHint')}</span>
+        </div>
+      </div>
     {/if}
 
     <div class="composer">
@@ -277,6 +373,7 @@
           <button class="btn ghost" onclick={() => act(() => ChatService.Continue(worldId))}
             disabled={messages.length === 0 || messages[messages.length - 1].role === 'player'}>{t('chat.continue')}</button>
           <button class="btn ghost" onclick={impersonate} title={t('chat.impersonateHint')}>{t('chat.impersonate')}</button>
+          <button class="btn ghost" class:on={rolling} onclick={openRoll} title={t('dice.manualHint')}>🎲</button>
           <span class="grow"></span>
           <button class="btn ghost" onclick={() => (previewing = true)}>{t('chat.preview')}</button>
         {/if}
@@ -457,6 +554,115 @@
 
   .away {
     opacity: 0.6;
+  }
+
+  .pending {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    background: var(--bg-raised);
+  }
+
+  .pending-head,
+  .parts,
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .row.wrap,
+  .parts {
+    flex-wrap: wrap;
+  }
+
+  .part {
+    padding: 0.05rem 0.5rem;
+    border: 1px solid var(--ok);
+    border-radius: 999px;
+    font-size: 0.8rem;
+  }
+
+  .part.neg {
+    border-color: var(--bad);
+  }
+
+  .odds {
+    display: flex;
+    overflow: hidden;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    text-align: center;
+    color: var(--bg);
+  }
+
+  .seg {
+    min-inline-size: 2.2rem;
+    padding-block: 0.1rem;
+  }
+
+  .seg.hit {
+    background: var(--ok);
+  }
+
+  .seg.partial {
+    background: color-mix(in srgb, var(--ok) 50%, var(--bad));
+  }
+
+  .seg.miss {
+    background: var(--bad);
+  }
+
+  .narrow {
+    inline-size: 8rem;
+  }
+
+  .tag-pick {
+    font-size: 0.85rem;
+  }
+
+  .btn.on {
+    border-color: var(--accent);
+  }
+
+  .roll-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    margin-block: 0.4rem;
+  }
+
+  .roll {
+    padding: 0.25rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-raised);
+    font-size: 0.86rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .roll.hit {
+    border-color: var(--ok);
+  }
+
+  .roll.partial {
+    border-color: color-mix(in srgb, var(--ok) 50%, var(--bad));
+  }
+
+  .roll.miss {
+    border-color: var(--bad);
+  }
+
+  .roll-line .icon-btn {
+    opacity: 0;
+  }
+
+  .roll-line:hover .icon-btn {
+    opacity: 1;
   }
 
   .trackers-btn {

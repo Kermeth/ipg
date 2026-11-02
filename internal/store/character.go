@@ -24,8 +24,11 @@ type Character struct {
 	SystemPrompt       string   `json:"systemPrompt"`
 	PostHistory        string   `json:"postHistory"`
 	HonourCardPrompts  bool     `json:"honourCardPrompts"`
-	HasCharacterBook   bool     `json:"hasCharacterBook"`
-	IsPlayer           bool     `json:"isPlayer"`
+	// Strengths and weaknesses add or take one from a roll they apply to.
+	Strengths        []string `json:"strengths"`
+	Weaknesses       []string `json:"weaknesses"`
+	HasCharacterBook bool     `json:"hasCharacterBook"`
+	IsPlayer         bool     `json:"isPlayer"`
 	// LocationID is where the character is on the map, or "" when offstage.
 	LocationID      string `json:"locationId"`
 	HasPortrait     bool   `json:"hasPortrait"`
@@ -47,6 +50,8 @@ type CharacterFields struct {
 	SystemPrompt       string   `json:"systemPrompt"`
 	PostHistory        string   `json:"postHistory"`
 	HonourCardPrompts  bool     `json:"honourCardPrompts"`
+	Strengths          []string `json:"strengths"`
+	Weaknesses         []string `json:"weaknesses"`
 }
 
 // normalise trims what should be trimmed and drops blank greetings.
@@ -62,19 +67,20 @@ func (f CharacterFields) normalise() (CharacterFields, error) {
 		}
 	}
 	f.AlternateGreetings = greetings
+	f.Strengths, f.Weaknesses = tags(f.Strengths), tags(f.Weaknesses)
 	return f, nil
 }
 
 const characterColumns = `id, world_id, name, description, personality, scenario, first_mes,
 	alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
-	character_book <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, portrait_version, created_at, updated_at`
+	strengths, weaknesses, character_book <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, portrait_version, created_at, updated_at`
 
 func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	var c Character
-	var greetings string
+	var greetings, strengths, weaknesses string
 	err := row.Scan(&c.ID, &c.WorldID, &c.Name, &c.Description, &c.Personality, &c.Scenario,
 		&c.FirstMes, &greetings, &c.MesExample, &c.SystemPrompt, &c.PostHistory,
-		&c.HonourCardPrompts, &c.HasCharacterBook, &c.IsPlayer, &c.LocationID, &c.HasPortrait,
+		&c.HonourCardPrompts, &strengths, &weaknesses, &c.HasCharacterBook, &c.IsPlayer, &c.LocationID, &c.HasPortrait,
 		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		return Character{}, err
@@ -82,6 +88,7 @@ func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	if json.Unmarshal([]byte(greetings), &c.AlternateGreetings) != nil || c.AlternateGreetings == nil {
 		c.AlternateGreetings = []string{}
 	}
+	c.Strengths, c.Weaknesses = parseList(strengths), parseList(weaknesses)
 	return c, nil
 }
 
@@ -101,11 +108,11 @@ func (s *Store) CreateCharacter(ctx context.Context, worldID string, f Character
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO characters (id, world_id, name, description, personality, scenario, first_mes,
 		     alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
-		     character_book, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		     strengths, weaknesses, character_book, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, worldID, f.Name, f.Description, f.Personality, f.Scenario, f.FirstMes,
 		string(greetings), f.MesExample, f.SystemPrompt, f.PostHistory, f.HonourCardPrompts,
-		characterBook, now, now)
+		jsonList(f.Strengths), jsonList(f.Weaknesses), characterBook, now, now)
 	if err != nil {
 		if strings.Contains(err.Error(), "FOREIGN KEY") {
 			return Character{}, ErrNotFound
@@ -125,10 +132,11 @@ func (s *Store) UpdateCharacter(ctx context.Context, id string, f CharacterField
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE characters SET name = ?, description = ?, personality = ?, scenario = ?,
 		     first_mes = ?, alternate_greetings = ?, mes_example = ?, system_prompt = ?,
-		     post_history = ?, honour_card_prompts = ?, updated_at = ?
+		     post_history = ?, honour_card_prompts = ?, strengths = ?, weaknesses = ?, updated_at = ?
 		 WHERE id = ?`,
 		f.Name, f.Description, f.Personality, f.Scenario, f.FirstMes, string(greetings),
-		f.MesExample, f.SystemPrompt, f.PostHistory, f.HonourCardPrompts, time.Now().Unix(), id)
+		f.MesExample, f.SystemPrompt, f.PostHistory, f.HonourCardPrompts,
+		jsonList(f.Strengths), jsonList(f.Weaknesses), time.Now().Unix(), id)
 	if err != nil {
 		return Character{}, fmt.Errorf("updating character: %w", err)
 	}
@@ -227,4 +235,22 @@ func (s *Store) Player(ctx context.Context, worldID string) (Character, error) {
 		return Character{}, fmt.Errorf("reading player: %w", err)
 	}
 	return c, nil
+}
+
+// tags trims dice tags, drops blanks and duplicates, and caps their number and length.
+func tags(in []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, t := range in {
+		t = strings.Join(strings.Fields(t), " ")
+		if r := []rune(t); len(r) > 40 {
+			t = string(r[:40])
+		}
+		if t == "" || seen[strings.ToLower(t)] || len(out) == 8 {
+			continue
+		}
+		seen[strings.ToLower(t)] = true
+		out = append(out, t)
+	}
+	return out
 }

@@ -20,6 +20,9 @@ type Character struct {
 	SystemPrompt string
 	PostHistory  string
 	Honour       bool
+	// Strengths and weaknesses count for dice rolls.
+	Strengths  []string
+	Weaknesses []string
 }
 
 // NarratorName is how the narrator appears in transcripts and prompts.
@@ -165,6 +168,7 @@ func Build(in Input) Output {
 		}
 	}
 	vars["group"] = strings.Join(group, ", ")
+	vars["rolltags"] = in.rollTags()
 	vars["notchar"] = strings.Join(notChar, ", ")
 
 	// The default main prompt, for {{original}} inside a card's own system prompt.
@@ -415,6 +419,33 @@ func (in Input) trackerBlock() string {
 		return ""
 	}
 	return StoryStateHeader + "\n" + strings.Join(lines, "\n")
+}
+
+// rollTags lists the dice strengths and weaknesses of the player and everyone present.
+func (in Input) rollTags() string {
+	var lines []string
+	add := func(c Character) {
+		var parts []string
+		if len(c.Strengths) > 0 {
+			parts = append(parts, "strengths: "+strings.Join(c.Strengths, ", "))
+		}
+		if len(c.Weaknesses) > 0 {
+			parts = append(parts, "weaknesses: "+strings.Join(c.Weaknesses, ", "))
+		}
+		if len(parts) > 0 {
+			lines = append(lines, "- "+c.Name+": "+strings.Join(parts, "; "))
+		}
+	}
+	if in.Player.Name != "" {
+		add(in.Player)
+	}
+	for _, c := range in.Present {
+		add(c)
+	}
+	if len(lines) == 0 {
+		return "- none noted"
+	}
+	return strings.Join(lines, "\n")
 }
 
 // presentCast lists who else is in the scene, one line each.

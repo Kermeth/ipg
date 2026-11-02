@@ -236,6 +236,10 @@ func (s *ChatService) retrack(ctx context.Context, worldID string, m store.Messa
 	if err := s.st.MarkWindowsDirty(ctx, worldID, m.Idx); err != nil {
 		return err
 	}
+	// Changing the transcript also moves on from any roll a reply was waiting on.
+	if err := s.st.ClearPendingRoll(ctx, worldID); err != nil {
+		return err
+	}
 	ups, err := s.st.TrackerUpdates(ctx, worldID, 1)
 	if err != nil || len(ups) == 0 || ups[0].MessageID != m.ID {
 		return err

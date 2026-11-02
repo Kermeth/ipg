@@ -185,3 +185,26 @@ func TestForegroundWorkPreemptsBackground(t *testing.T) {
 	q.runBackground("w", time.Minute, func(context.Context) error { t.Error("background started over a turn"); return nil })
 	close(block)
 }
+
+// Passes over nothing but journeys succeed quietly. (They once reported a failure: a nil
+// storage error wrapped into a non-nil one.)
+func TestPassesOverOnlyJourneysSucceed(t *testing.T) {
+	f := newChatFixture(t)
+	m := NewMapService(f.st, f.chat.queue)
+	ids := threePlaces(t, f, m)
+	f.chat.Travel(f.ctx, f.world.ID, ids["Tavern"], nil)
+	if _, err := f.chat.Travel(f.ctx, f.world.ID, ids["Market"], nil); err != nil {
+		t.Fatal(err)
+	}
+	v, err := f.chat.UpdateTrackers(f.ctx, f.world.ID)
+	if err != nil || v.Unread != 0 {
+		t.Errorf("tracker pass over a journey: %v unread=%d", err, v.Unread)
+	}
+	mv, err := NewMemoryService(f.chat).ExtractNow(f.ctx, f.world.ID)
+	if err != nil || mv.Status.Unread != 0 || len(mv.Events) != 0 {
+		t.Errorf("extraction over a journey: %v %+v", err, mv.Status)
+	}
+	if len(f.model.requests) != 0 {
+		t.Errorf("journeys cost %d model calls", len(f.model.requests))
+	}
+}

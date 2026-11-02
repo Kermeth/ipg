@@ -1,0 +1,179 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"ipg/internal/apperr"
+	"ipg/internal/dice"
+	"ipg/internal/store"
+)
+
+// Dice: the model writes [[roll: who | action | difficulty | tags]] and stops; Go rolls. An NPC's
+// roll resolves at once and the reply continues in the same turn. The player's roll becomes a
+// pending row and the turn ends; ResolveRoll continues the reply once they roll or back off.
+// A roll derives from (world seed, message index, 0), so the same message always rolls the same.
+
+// PendingRollView is the roll the player is asked to make, with its modifier and odds.
+type PendingRollView struct {
+	MessageID string `json:"messageId"`
+	dice.Check
+	Odds dice.Odds `json:"odds"`
+}
+
+func pendingView(p store.PendingRoll, player store.Character) PendingRollView {
+	c := dice.NewCheck(player.Name, p.Action, p.Difficulty, p.Tags, player.Strengths, player.Weaknesses)
+	return PendingRollView{MessageID: p.MessageID, Check: c, Odds: dice.OddsFor(c.Modifier)}
+}
+
+// settleRoll handles the roll a reply (message msgID, by sp) stopped at.
+func (s *ChatService) settleRoll(ctx context.Context, worldID, msgID string, sp speaker, m dice.Marker) error {
+	sc, err := s.load(ctx, worldID)
+	if err != nil {
+		return err
+	}
+	msg, err := s.st.Message(ctx, msgID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	who := strings.TrimSpace(m.Who)
+	switch {
+	case who == "" || strings.EqualFold(who, sc.player.Name) || strings.EqualFold(who, "you") ||
+		strings.EqualFold(who, "{{user}}") || strings.EqualFold(who, "user"):
+		// The player rolls for themselves: wait for them.
+		return codedStorageErr(s.st.SetPendingRoll(ctx, store.PendingRoll{
+			WorldID: worldID, MessageID: msgID, SpeakerID: sp.id(),
+			Action: m.Action, Difficulty: m.Difficulty, Tags: m.Tags,
+		}))
+	}
+	var strengths, weaknesses []string
+	for _, c := range sc.cast {
+		if strings.EqualFold(c.Name, who) {
+			if c.IsPlayer {
+				return codedStorageErr(s.st.SetPendingRoll(ctx, store.PendingRoll{
+					WorldID: worldID, MessageID: msgID, SpeakerID: sp.id(),
+					Action: m.Action, Difficulty: m.Difficulty, Tags: m.Tags,
+				}))
+			}
+			who, strengths, weaknesses = c.Name, c.Strengths, c.Weaknesses
+			break
+		}
+	}
+	// Someone in the cast, or someone the narrator voices without a card: roll for them now.
+	r := dice.Resolve(dice.NewCheck(who, m.Action, m.Difficulty, m.Tags, strengths, weaknesses), sc.world.Seed, msg.Idx, 0)
+	return s.continueAfterRoll(ctx, worldID, msgID, sp, r.Line(), resultNudge(r))
+}
+
+func resultNudge(r dice.Result) string {
+	return fmt.Sprintf("[The dice decided: %s tried to %s and rolled %d, %s, so %s. Continue {{char}}'s reply "+
+		"from exactly where it stopped, showing that outcome. Do not ask for another roll.]",
+		r.Who, r.Action, r.Total, dice.Label(r.Band), dice.Meaning(r.Band))
+}
+
+// continueAfterRoll writes the roll line into the message and continues the reply from it.
+func (s *ChatService) continueAfterRoll(ctx context.Context, worldID, msgID string, sp speaker, line, nudge string) error {
+	msg, err := s.st.Message(ctx, msgID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	text := strings.TrimSpace(msg.Content)
+	if text != "" {
+		text += "\n\n"
+	}
+	text += line
+	swipes := append([]string(nil), msg.Swipes...)
+	swipes[msg.ActiveSwipe] = text
+	if _, err := s.st.SetSwipes(ctx, msgID, swipes, msg.ActiveSwipe); err != nil {
+		return codedStorageErr(err)
+	}
+	sc, err := s.load(ctx, worldID)
+	if err != nil {
+		return err
+	}
+	res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs, mode: genContinue, noRoll: true, nudge: nudge})
+	if res.text != "" {
+		swipes[msg.ActiveSwipe] = text + "\n\n" + strings.TrimLeft(res.text, " \n")
+		if _, werr := s.st.SetSwipes(ctx, msgID, swipes, msg.ActiveSwipe); werr != nil {
+			return codedStorageErr(werr)
+		}
+	}
+	return keepPartial(err)
+}
+
+// ResolveRoll answers the roll the last reply is waiting on: roll it, or back off. Either way
+// the reply continues from the result.
+func (s *ChatService) ResolveRoll(ctx context.Context, worldID string, roll bool) (ChatView, error) {
+	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
+		p, err := s.st.PendingRollOf(ctx, worldID)
+		if err != nil {
+			return apperr.New(apperr.CodeNothingToRetry, "no roll is waiting")
+		}
+		if err := s.st.ClearPendingRoll(ctx, worldID); err != nil {
+			return codedStorageErr(err)
+		}
+		msg, err := s.st.Message(ctx, p.MessageID)
+		if err != nil {
+			return codedStorageErr(err)
+		}
+		sc, err := s.load(ctx, worldID)
+		if err != nil {
+			return err
+		}
+		sp := speaker{}
+		if c, ok := sc.find(p.SpeakerID); ok && !c.IsPlayer {
+			sp = speaker{char: &c}
+		}
+		if !roll {
+			return s.continueAfterRoll(ctx, worldID, msg.ID, sp, dice.BackOffLine(sc.player.Name, p.Action),
+				"[{{user}} holds back and does not attempt it after all. Continue {{char}}'s reply from exactly where "+
+					"it stopped, showing what happens instead. Do not ask for a roll.]")
+		}
+		pv := pendingView(p, sc.player)
+		r := dice.Resolve(pv.Check, sc.world.Seed, msg.Idx, 0)
+		return s.continueAfterRoll(ctx, worldID, msg.ID, sp, r.Line(), resultNudge(r))
+	})
+	if err != nil {
+		return ChatView{}, err
+	}
+	s.scheduleBackground(worldID)
+	return s.View(ctx, worldID)
+}
+
+// RollManual rolls for the player by hand, with the strengths and weaknesses they chose, and
+// records it in the transcript. The caller asks for a reply afterwards.
+func (s *ChatService) RollManual(ctx context.Context, worldID, action, difficulty string, tags []string) (ChatView, error) {
+	if err := s.refuseWhileBusy(); err != nil {
+		return ChatView{}, err
+	}
+	action = strings.Join(strings.Fields(action), " ")
+	if action == "" {
+		return ChatView{}, apperr.New(apperr.CodeInvalidInput, "say what you attempt")
+	}
+	if err := s.st.ClearPendingRoll(ctx, worldID); err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
+	player, err := ensurePlayer(ctx, s.st, worldID)
+	if err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
+	w, err := s.st.World(ctx, worldID)
+	if err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
+	sc, err := s.st.OpenScene(ctx, worldID)
+	if err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
+	idx, err := s.st.NextIdx(ctx, worldID)
+	if err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
+	r := dice.Resolve(dice.NewCheck(player.Name, action, difficulty, tags, player.Strengths, player.Weaknesses), w.Seed, idx, 0)
+	if _, err := s.st.AppendMessage(ctx, store.NewMessage{
+		WorldID: worldID, SceneID: sc.ID, Role: store.RoleSystem, Swipes: []string{r.Line()},
+	}); err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, worldID)
+}

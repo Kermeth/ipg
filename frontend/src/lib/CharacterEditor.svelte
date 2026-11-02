@@ -19,6 +19,10 @@
     ondeleted: () => void;
   } = $props();
 
+  function splitTags(s: string): string[] {
+    return s.split(',').map((x) => x.trim()).filter(Boolean);
+  }
+
   function fieldsOf(c: Character): CharacterFields {
     return {
       name: c.name,
@@ -31,6 +35,8 @@
       systemPrompt: c.systemPrompt,
       postHistory: c.postHistory,
       honourCardPrompts: c.honourCardPrompts,
+      strengths: [...(c.strengths ?? [])],
+      weaknesses: [...(c.weaknesses ?? [])],
     };
   }
 
@@ -122,6 +128,20 @@
     <textarea class="input" rows="7" bind:value={draft.description}></textarea>
     <span class="hint">{character.isPlayer ? t('cast.description.playerHint') : t('cast.description.hint')}</span>
   </label>
+
+  <div class="tags">
+    <label class="field">
+      <span class="label">{t('cast.strengths')}</span>
+      <input class="input" value={(draft.strengths ?? []).join(', ')} placeholder={t('cast.strengthsHint')}
+        onchange={(e) => (draft.strengths = splitTags(e.currentTarget.value))} />
+    </label>
+    <label class="field">
+      <span class="label">{t('cast.weaknesses')}</span>
+      <input class="input" value={(draft.weaknesses ?? []).join(', ')} placeholder={t('cast.weaknessesHint')}
+        onchange={(e) => (draft.weaknesses = splitTags(e.currentTarget.value))} />
+    </label>
+  </div>
+  <span class="hint">{t('cast.tagsHint')}</span>
 
   {#if !character.isPlayer}
     <label class="field">
@@ -258,5 +278,11 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
+  }
+
+  .tags {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
   }
 </style>

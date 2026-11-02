@@ -18,6 +18,12 @@ export interface Character {
     "systemPrompt": string;
     "postHistory": string;
     "honourCardPrompts": boolean;
+
+    /**
+     * Strengths and weaknesses add or take one from a roll they apply to.
+     */
+    "strengths": string[] | null;
+    "weaknesses": string[] | null;
     "hasCharacterBook": boolean;
     "isPlayer": boolean;
 
@@ -46,6 +52,8 @@ export interface CharacterFields {
     "systemPrompt": string;
     "postHistory": string;
     "honourCardPrompts": boolean;
+    "strengths": string[] | null;
+    "weaknesses": string[] | null;
 }
 
 /**

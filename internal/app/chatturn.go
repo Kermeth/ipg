@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"ipg/internal/apperr"
+	"ipg/internal/dice"
 	"ipg/internal/llm"
 	"ipg/internal/preset"
 	"ipg/internal/prompt"
@@ -142,6 +143,10 @@ func (sp speaker) role() string {
 func (s *ChatService) Send(ctx context.Context, worldID, text, addressee string) (ChatView, error) {
 	text = strings.TrimSpace(text)
 	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
+		// Saying something else is moving on from a roll the reply asked for.
+		if err := s.st.ClearPendingRoll(ctx, worldID); err != nil {
+			return codedStorageErr(err)
+		}
 		sc, err := s.load(ctx, worldID)
 		if err != nil {
 			return err
@@ -248,14 +253,18 @@ func (s *ChatService) reply(ctx context.Context, worldID string, sp speaker) err
 		return err
 	}
 	res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs})
-	if res.text == "" {
+	if res.text == "" && res.roll == nil {
 		return err
 	}
-	if _, werr := s.st.AppendMessage(ctx, store.NewMessage{
+	m, werr := s.st.AppendMessage(ctx, store.NewMessage{
 		WorldID: worldID, SceneID: sc.sceneID, Role: sp.role(),
 		SpeakerID: sp.id(), SpeakerName: sp.name(), Swipes: []string{res.text}, Reasoning: res.reasoning,
-	}); werr != nil {
+	})
+	if werr != nil {
 		return codedStorageErr(werr)
+	}
+	if res.roll != nil && err == nil {
+		return s.settleRoll(ctx, worldID, m.ID, sp, *res.roll)
 	}
 	return keepPartial(err)
 }
@@ -292,7 +301,7 @@ func (s *ChatService) Regenerate(ctx context.Context, worldID string) (ChatView,
 		}
 		sp := s.speakerOf(sc, last)
 		res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs[:len(sc.msgs)-1]})
-		if res.text == "" {
+		if res.text == "" && res.roll == nil {
 			return err
 		}
 		swipes := append(append([]string(nil), last.Swipes...), res.text)
@@ -301,6 +310,11 @@ func (s *ChatService) Regenerate(ctx context.Context, worldID string) (ChatView,
 		}
 		if werr := s.st.SetReasoning(ctx, last.ID, res.reasoning); werr != nil {
 			return codedStorageErr(werr)
+		}
+		// The new swipe sits at the same message index, so a roll it asks for comes out the
+		// same as before: regenerating never rerolls.
+		if res.roll != nil && err == nil {
+			return s.settleRoll(ctx, worldID, last.ID, sp, *res.roll)
 		}
 		return keepPartial(err)
 	})
@@ -329,14 +343,19 @@ func (s *ChatService) Continue(ctx context.Context, worldID string) (ChatView, e
 			return codedStorageErr(err)
 		}
 		sp := s.speakerOf(sc, last)
-		res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs, mode: genContinue})
-		if res.text == "" {
+		// A reply that already rolled may not ask again.
+		rolled := strings.Contains(last.Content, dice.RollPrefix)
+		res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs, mode: genContinue, noRoll: rolled})
+		if res.text == "" && res.roll == nil {
 			return err
 		}
 		swipes := append([]string(nil), last.Swipes...)
 		swipes[last.ActiveSwipe] = joinContinuation(last.Content, res.text)
 		if _, werr := s.st.SetSwipes(ctx, last.ID, swipes, last.ActiveSwipe); werr != nil {
 			return codedStorageErr(werr)
+		}
+		if res.roll != nil && err == nil {
+			return s.settleRoll(ctx, worldID, last.ID, sp, *res.roll)
 		}
 		return keepPartial(err)
 	})
@@ -388,6 +407,12 @@ type genRequest struct {
 	sp      speaker
 	history []store.Message
 	mode    genMode
+	// noRoll strips roll markers instead of obeying them: after a roll, and when writing for
+	// the player.
+	noRoll bool
+	// nudge, when set, replaces the preset's continue nudge (the roll result, for instance)
+	// and forces nudge mode over prefill.
+	nudge string
 }
 
 // genPlan is a built generation, ready to send or to preview.
@@ -443,7 +468,9 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	}
 	switch req.mode {
 	case genContinue:
-		if len(history) > 0 && ps.ContinuePrefill {
+		if req.nudge != "" {
+			in.Nudge = req.nudge
+		} else if len(history) > 0 && ps.ContinuePrefill {
 			// The partial reply goes last as the assistant's own unfinished turn.
 			in.Prefill = history[len(history)-1].Content
 			history = history[:len(history)-1]
@@ -478,8 +505,12 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	}
 	out := prompt.Build(in)
 
-	// OpenAI caps stop lists at four; KoboldCpp takes sixteen.
+	// OpenAI caps stop lists at four; KoboldCpp takes sixteen. "]]" ends a roll marker, so a
+	// reply that asks for a roll stops right there.
 	stop := out.Stop
+	if !req.noRoll && req.mode != genImpersonate {
+		stop = append([]string{"]]"}, stop...)
+	}
 	limit := 4
 	if info.Kobold {
 		limit = 16
@@ -511,6 +542,8 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 type genResult struct {
 	text      string
 	reasoning string
+	// roll is the roll the reply asked for, if it did; text is then the prose before it.
+	roll *dice.Marker
 }
 
 // generate streams one generation, keeping reasoning out of the reply and cutting the reply
@@ -548,6 +581,7 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 		send(e)
 	}
 	plan.chat.OnReasoning = think
+	rolls := !req.noRoll && req.mode != genImpersonate
 	_, err := client.ChatStream(ctx, plan.chat, func(chunk string) error {
 		if first {
 			s.queue.q.Streaming()
@@ -564,6 +598,11 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 		if prompt.Cutoff(reply.String(), plan.out.Others) >= 0 {
 			return errCut
 		}
+		if rolls {
+			if _, _, ok := dice.Split(reply.String()); ok && strings.Contains(reply.String(), "]]") {
+				return errCut
+			}
+		}
 		return nil
 	})
 	if errors.Is(err, errCut) {
@@ -576,6 +615,14 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 	// A reply whose opening think tag came from the chat template only shows the closing one.
 	extra, raw := prompt.SplitThink(reply.String())
 	think(extra)
+	var roll *dice.Marker
+	if rolls {
+		if before, m, ok := dice.Split(raw); ok {
+			raw, roll = before, &m
+		}
+	} else {
+		raw = dice.Strip(raw)
+	}
 
 	var text string
 	if req.mode == genContinue {
@@ -587,10 +634,10 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 	} else {
 		text = prompt.CleanReply(raw, plan.writer, plan.out.Others)
 	}
-	if text == "" && err == nil {
+	if text == "" && roll == nil && err == nil {
 		err = apperr.New(apperr.CodeLLMBadResponse, "empty reply")
 	}
-	return genResult{text: text, reasoning: strings.TrimSpace(reasoning.String())}, err
+	return genResult{text: text, reasoning: strings.TrimSpace(reasoning.String()), roll: roll}, err
 }
 
 // samplersOf maps a preset's samplers onto a request.
@@ -617,6 +664,8 @@ func toPromptChar(c store.Character) prompt.Character {
 		SystemPrompt: c.SystemPrompt,
 		PostHistory:  c.PostHistory,
 		Honour:       c.HonourCardPrompts,
+		Strengths:    c.Strengths,
+		Weaknesses:   c.Weaknesses,
 	}
 }
 
@@ -703,7 +752,7 @@ func (s *ChatService) Impersonate(ctx context.Context, worldID string) (string, 
 		if err != nil {
 			return err
 		}
-		res, err := s.generate(ctx, genRequest{sc: sc, sp: s.lastSpeaker(sc), history: sc.msgs, mode: genImpersonate})
+		res, err := s.generate(ctx, genRequest{sc: sc, sp: s.lastSpeaker(sc), history: sc.msgs, mode: genImpersonate, noRoll: true})
 		text = res.text
 		if text == "" {
 			return err

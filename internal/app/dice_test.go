@@ -1,0 +1,139 @@
+package app
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"ipg/internal/apperr"
+	"ipg/internal/dice"
+	"ipg/internal/store"
+)
+
+func TestNPCRollResolvesInTheSameTurn(t *testing.T) {
+	f := newChatFixture(t)
+	odo, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Odo", Strengths: []string{"brawling"}})
+	f.chat.SetPresent(f.ctx, f.world.ID, odo.ID, true)
+	f.model.replies = []string{
+		"*Odo swings at the thug.* [[roll: Odo | hit the thug | hard | brawling, luck]] He hits him squarely.",
+		"The blow lands. [[roll: Odo | again | easy]] Done.",
+	}
+	v, err := f.chat.Send(f.ctx, f.world.ID, "Watch out!", NarratorID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := v.Messages[len(v.Messages)-1]
+	w, _ := f.st.World(f.ctx, f.world.ID)
+	r := dice.Resolve(dice.NewCheck("Odo", "hit the thug", "hard", []string{"brawling"}, []string{"brawling"}, nil), w.Seed, m.Idx, 0)
+	want := "*Odo swings at the thug.*\n\n" + r.Line() + "\n\nThe blow lands.  Done."
+	if m.Content != want {
+		t.Errorf("content =\n%q\nwant\n%q", m.Content, want)
+	}
+	if r.Modifier != 0 || len(r.Parts) != 2 {
+		t.Errorf("check = %+v (hard -1, brawling +1)", r.Check)
+	}
+	if v.Pending != nil {
+		t.Errorf("an NPC roll left a pending roll: %+v", v.Pending)
+	}
+	first, last := f.model.requests[0], f.model.lastRequest()
+	if stop, _ := json.Marshal(first["stop"]); !strings.HasPrefix(string(stop), `["]]"`) {
+		t.Errorf("reply stop = %s", stop)
+	}
+	if stop, _ := json.Marshal(last["stop"]); strings.Contains(string(stop), `"]]"`) {
+		t.Errorf("continuation may not roll again, stop = %s", stop)
+	}
+	msgs, _ := json.Marshal(last["messages"])
+	if !strings.Contains(string(msgs), "The dice decided: Odo tried to hit the thug") {
+		t.Errorf("no result nudge: %s", msgs)
+	}
+}
+
+func TestPlayerRollWaitsAndNeverRerolls(t *testing.T) {
+	f := newChatFixture(t)
+	cv, _ := f.chat.View(f.ctx, f.world.ID)
+	f.chars.Update(f.ctx, cv.PlayerID, store.CharacterFields{Name: "You", Strengths: []string{"lockpicking"}, Weaknesses: []string{"impatient"}})
+
+	ask := "*The lock is old.* [[roll: You | pick the lock | normal | lockpicking]]"
+	f.model.replies = []string{ask, "The tumblers give."}
+	v, err := f.chat.Send(f.ctx, f.world.ID, "I pick the lock.", NarratorID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := v.Pending
+	if p == nil || p.Who != "You" || p.Action != "pick the lock" || p.Modifier != 1 || p.Odds.Hit != 28 {
+		t.Fatalf("pending = %+v", p)
+	}
+	if got := v.Messages[len(v.Messages)-1].Content; got != "*The lock is old.*" {
+		t.Errorf("reply before the roll = %q", got)
+	}
+	v, err = f.chat.ResolveRoll(f.ctx, f.world.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := v.Messages[len(v.Messages)-1].Content
+	if v.Pending != nil || !strings.Contains(first, "[🎲 You — pick the lock (normal): ") || !strings.HasSuffix(first, "The tumblers give.") {
+		t.Errorf("after rolling: %q pending=%v", first, v.Pending)
+	}
+	if _, err := f.chat.ResolveRoll(f.ctx, f.world.ID, true); apperr.CodeOf(err) != apperr.CodeNothingToRetry {
+		t.Errorf("resolving twice: %v", err)
+	}
+
+	// Regenerating the reply asks again, and the dice come out exactly the same.
+	f.model.replies = []string{ask, "Click."}
+	v, _ = f.chat.Regenerate(f.ctx, f.world.ID)
+	if v.Pending == nil {
+		t.Fatal("regenerated reply did not ask again")
+	}
+	v, _ = f.chat.ResolveRoll(f.ctx, f.world.ID, true)
+	second := v.Messages[len(v.Messages)-1].Content
+	line := func(s string) string { return s[strings.Index(s, dice.RollPrefix):strings.Index(s, "]")] }
+	if line(first) != line(second) {
+		t.Errorf("reroll: %q vs %q", line(first), line(second))
+	}
+
+	// Backing off continues without a roll; saying something else drops the roll.
+	f.model.replies = []string{ask, "You step away from the door."}
+	f.chat.Send(f.ctx, f.world.ID, "Again.", NarratorID)
+	v, _ = f.chat.ResolveRoll(f.ctx, f.world.ID, false)
+	if got := v.Messages[len(v.Messages)-1].Content; !strings.Contains(got, "[🎲 You backs off from: pick the lock]") {
+		t.Errorf("back off = %q", got)
+	}
+	f.model.replies = []string{ask, "Hm."}
+	f.chat.Send(f.ctx, f.world.ID, "Once more.", NarratorID)
+	f.model.replies = []string{"The street is quiet."}
+	if v, _ = f.chat.Send(f.ctx, f.world.ID, "Never mind, I leave.", NarratorID); v.Pending != nil {
+		t.Error("a new message did not drop the pending roll")
+	}
+}
+
+func TestManualRoll(t *testing.T) {
+	f := newChatFixture(t)
+	cv, _ := f.chat.View(f.ctx, f.world.ID)
+	f.chars.Update(f.ctx, cv.PlayerID, store.CharacterFields{Name: "You", Strengths: []string{"climbing"}})
+	v, err := f.chat.RollManual(f.ctx, f.world.ID, "  climb the   wall ", "easy", []string{"climbing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := v.Messages[0]
+	w, _ := f.st.World(f.ctx, f.world.ID)
+	r := dice.Resolve(dice.NewCheck("You", "climb the wall", "easy", []string{"climbing"}, []string{"climbing"}, nil), w.Seed, m.Idx, 0)
+	if m.Role != store.RoleSystem || m.Content != r.Line() || r.Modifier != 2 {
+		t.Errorf("manual roll = %q, want %q", m.Content, r.Line())
+	}
+	if _, err := f.chat.RollManual(f.ctx, f.world.ID, " ", "", nil); apperr.CodeOf(err) != apperr.CodeInvalidInput {
+		t.Errorf("empty action: %v", err)
+	}
+}
+
+func TestImpersonationNeverRolls(t *testing.T) {
+	f := newChatFixture(t)
+	f.model.replies = []string{"Hello.", "*I try the door.* [[roll: You | open it | hard]]"}
+	f.chat.Send(f.ctx, f.world.ID, "Hi.", NarratorID)
+	text, err := f.chat.Impersonate(f.ctx, f.world.ID)
+	if err != nil || text != "*I try the door.*" {
+		t.Errorf("impersonation = %q, %v", text, err)
+	}
+	if v, _ := f.chat.View(f.ctx, f.world.ID); v.Pending != nil {
+		t.Error("impersonation left a pending roll")
+	}
+}

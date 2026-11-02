@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as dice$0 from "../dice/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as llm$0 from "../llm/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -36,6 +39,12 @@ export interface CastEntry {
     "systemPrompt": string;
     "postHistory": string;
     "honourCardPrompts": boolean;
+
+    /**
+     * Strengths and weaknesses add or take one from a roll they apply to.
+     */
+    "strengths": string[] | null;
+    "weaknesses": string[] | null;
     "hasCharacterBook": boolean;
     "isPlayer": boolean;
 
@@ -100,6 +109,11 @@ export interface ChatView {
     "cast": CastEntry[] | null;
     "playerId": string;
     "busy": boolean;
+
+    /**
+     * Pending is the roll the last reply is waiting on, or null.
+     */
+    "pending": PendingRollView | null;
 
     /**
      * Location is where the scene takes place, or null before the map says.
@@ -364,6 +378,19 @@ export interface PaletteSet {
 }
 
 /**
+ * PendingRollView is the roll the player is asked to make, with its modifier and odds.
+ */
+export interface PendingRollView {
+    "messageId": string;
+    "who": string;
+    "action": string;
+    "difficulty": string;
+    "modifier": number;
+    "parts": dice$0.Part[] | null;
+    "odds": dice$0.Odds;
+}
+
+/**
  * PresetImport is the result of importing a SillyTavern preset.
  */
 export interface PresetImport {
@@ -460,6 +487,12 @@ export interface TrackedCharacter {
     "systemPrompt": string;
     "postHistory": string;
     "honourCardPrompts": boolean;
+
+    /**
+     * Strengths and weaknesses add or take one from a roll they apply to.
+     */
+    "strengths": string[] | null;
+    "weaknesses": string[] | null;
     "hasCharacterBook": boolean;
     "isPlayer": boolean;
 

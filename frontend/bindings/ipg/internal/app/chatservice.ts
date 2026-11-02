@@ -87,6 +87,22 @@ export function Regenerate(worldID: string): $CancellablePromise<$models.ChatVie
 }
 
 /**
+ * ResolveRoll answers the roll the last reply is waiting on: roll it, or back off. Either way
+ * the reply continues from the result.
+ */
+export function ResolveRoll(worldID: string, roll: boolean): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(1677496077, worldID, roll);
+}
+
+/**
+ * RollManual rolls for the player by hand, with the strengths and weaknesses they chose, and
+ * records it in the transcript. The caller asks for a reply afterwards.
+ */
+export function RollManual(worldID: string, action: string, difficulty: string, tags: string[] | null): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(4150954587, worldID, action, difficulty, tags);
+}
+
+/**
  * SaveState sets a character's trackers by hand. Hand edits are not tracker passes: they are
  * never undone by one.
  */

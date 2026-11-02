@@ -33,7 +33,7 @@ it before non-trivial work. In short:
 - **Presets are SillyTavern chat-completion preset JSON.**
 
 Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat (**done**), M3
-native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory (**done**), M5b dice,
+native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory (**done**), M5b dice (**done**),
 M6 meanwhile and lore, M7 polish.
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
@@ -52,8 +52,21 @@ recent events ~700, lore ~600, history ~9k.
   `internal/session.Queue`, which **refuses** a second job rather than queueing it. Never wait for
   user input inside a queue job: a pending player roll is a row, not a blocked goroutine.
 - **Go rolls the dice; the model only asks for a roll and narrates the result.** Rolls derive from
-  `(world seed, message idx, roll ordinal)`, with no persisted RNG state. Regenerating a reply
-  reuses the stored roll and never rerolls.
+  `(world seed, message idx, roll ordinal)`, with no persisted RNG state, so a regenerated
+  swipe (same message, same index) rolls the same dice: there is no rolls table to consult.
+  The built-in preset's Dice block teaches `[[roll: who | action | difficulty | tags]]`; "]]"
+  is the first stop sequence and the stream is cut once a complete marker appears
+  (`dice.Split` also accepts one missing its brackets, since servers drop the stop text).
+  One roll per generation: a continuation after a roll, and impersonation, run with
+  `noRoll` and strip markers. A player's roll (who is the player, "you", or blank) becomes a
+  `pending_rolls` row and the turn ends; `ResolveRoll` continues the reply from the result.
+  Anyone else rolls at once (an uncarded name rolls with no tags) and the reply continues in
+  the same queue job. The roll is written into the message as a line starting with
+  `dice.RollPrefix`, which the UI shows as a chip and the model and memory read as text. Any
+  other write to the transcript (Send, retrack, Travel) clears a pending roll.
+- **`apperr.Wrap` returns `error`, and `codedStorageErr(nil)` is nil.** A typed nil `*Error`
+  converted to `error` is non-nil; `return codedStorageErr(st.Write(...))` once reported
+  successful writes as failures.
 - **Structured model output is untrusted text**, whatever grammar or `response_format` was sent.
   GBNF failures on KoboldCpp are silent: an unparseable grammar is dropped and generation runs
   unconstrained. Parse tolerantly. `llm.CloseJSON` recovers truncated JSON.
@@ -171,7 +184,8 @@ internal/app       bound services: thin adapters, one package (unexported helper
                    scene.go: presence/position, travel, clock; trackers.go: the
                    tracker pass, undo, options, hand edits; memory.go: extraction,
                    embedding, ghosting, recall), Map (locations, connections,
-                   placing characters), Memory (the Memory screen: events, options,
+                   placing characters; dice.go: settling rolls, ResolveRoll,
+                   RollManual), Memory (the Memory screen: events, options,
                    debug query, suggestions; the work lives on ChatService).
 internal/store     SQLite (modernc.org/sqlite, pure Go, FTS5 included); migrations/*.sql
                    embedded and applied in order. Never edit a migration a DB has run.
@@ -188,6 +202,8 @@ internal/prompt    preset + cards + cast + history -> messages; macros (card mac
                    Pure.
 internal/memory    RRF + re-rank, cosine/nearest, FTS5 query building, rendering of the
                    recall and recent blocks. Pure.
+internal/dice      2d6 bands, (seed, idx, ordinal) rolls, modifiers from difficulty and
+                   capped strengths/weaknesses, odds, the roll marker and roll lines. Pure.
 internal/session   the single work queue
 internal/cards     SillyTavern V2/V3 card parsing (the hostile-input surface; see its CLAUDE.md)
 internal/world     story clock (At, Duration, calendar dates) and the map graph (Distances
@@ -198,7 +214,7 @@ internal/apperr    stable error codes
 internal/i18n      only the test guarding the frontend catalogs
 ```
 
-Planned, per the plan file: `lore` and `dice`, all pure with I/O behind
+Planned, per the plan file: `lore`, all pure with I/O behind
 narrow interfaces.
 
 ## Commands

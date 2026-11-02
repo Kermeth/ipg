@@ -198,7 +198,14 @@
       <button class="icon-btn" onclick={() => (warnings = [])}>×</button>
     </div>
   {/if}
-  {#if current?.outdated}<p class="hint">{t('preset.outdated')}</p>{/if}
+  {#if current?.outdated}
+    <p class="hint">
+      {t('preset.outdated')}
+      <button class="btn small ghost" disabled={busy} onclick={() => act(() => PresetService.AddBuiltinBlocks(current!.id))}>
+        {t('preset.addBuiltin')}
+      </button>
+    </p>
+  {/if}
 
   {#if draft}
     <div class="editor">
