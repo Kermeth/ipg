@@ -2,6 +2,11 @@ package app
 
 import (
 	"context"
+	"errors"
+	"os"
+	"strings"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"ipg/internal/apperr"
 	"ipg/internal/store"
@@ -62,4 +67,77 @@ func (s *WorldService) Delete(ctx context.Context, id string) error {
 		return codedStorageErr(err)
 	}
 	return nil
+}
+
+// ArchiveExtension is the file extension of an exported world.
+const ArchiveExtension = ".ipgworld.json"
+
+// exportBytes is a world's archive as JSON.
+func (s *WorldService) exportBytes(ctx context.Context, worldID string) ([]byte, string, error) {
+	w, err := s.st.World(ctx, worldID)
+	if err != nil {
+		return nil, "", codedStorageErr(err)
+	}
+	a, err := s.st.ExportWorld(ctx, worldID)
+	if err != nil {
+		return nil, "", codedStorageErr(err)
+	}
+	data, err := store.MarshalArchive(a)
+	if err != nil {
+		return nil, "", apperr.Wrap(apperr.CodeInternal, err)
+	}
+	return data, w.Name, nil
+}
+
+// Export asks where to save a world and writes it there. It returns the path, or "" when the
+// user cancelled. Embeddings, tracker undo history, presets and settings are not included.
+func (s *WorldService) Export(ctx context.Context, worldID string) (string, error) {
+	data, name, err := s.exportBytes(ctx, worldID)
+	if err != nil {
+		return "", err
+	}
+	app := application.Get()
+	if app == nil {
+		return "", apperr.New(apperr.CodeInternal, "no app")
+	}
+	path, err := app.Dialog.SaveFile().
+		SetFilename(fileSafe(name)+ArchiveExtension).
+		AddFilter("ipg world", "*.json").
+		PromptForSingleSelection()
+	if err != nil || path == "" {
+		return "", nil
+	}
+	if !strings.HasSuffix(strings.ToLower(path), ".json") {
+		path += ArchiveExtension
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return "", apperr.Wrap(apperr.CodeStorage, err)
+	}
+	return path, nil
+}
+
+// Import adds the world in an exported file as a new world, with fresh ids, and returns it.
+func (s *WorldService) Import(ctx context.Context, text string) (store.World, error) {
+	a, err := store.ParseArchive([]byte(text))
+	if err != nil {
+		return store.World{}, apperr.New(apperr.CodeNotAWorld, "%v", err)
+	}
+	id, err := s.st.ImportWorld(ctx, a)
+	if err != nil {
+		if errors.Is(err, store.ErrNotAnArchive) {
+			return store.World{}, apperr.New(apperr.CodeNotAWorld, "%v", err)
+		}
+		return store.World{}, codedStorageErr(err)
+	}
+	return s.Get(ctx, id)
+}
+
+// fileSafe makes a world name usable as a file name on every system.
+func fileSafe(name string) string {
+	r := strings.NewReplacer("<", "", ">", "", ":", "", "\"", "", "/", "", "\\", "", "|", "", "?", "", "*", "")
+	name = strings.TrimSpace(r.Replace(name))
+	if name == "" {
+		return "world"
+	}
+	return name
 }

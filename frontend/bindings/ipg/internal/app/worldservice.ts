@@ -29,10 +29,25 @@ export function Delete(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * Export asks where to save a world and writes it there. It returns the path, or "" when the
+ * user cancelled. Embeddings, tracker undo history, presets and settings are not included.
+ */
+export function Export(worldID: string): $CancellablePromise<string> {
+    return $Call.ByID(3142854852, worldID);
+}
+
+/**
  * Get returns one world.
  */
 export function Get(id: string): $CancellablePromise<store$0.World> {
     return $Call.ByID(2343418058, id);
+}
+
+/**
+ * Import adds the world in an exported file as a new world, with fresh ids, and returns it.
+ */
+export function Import(text: string): $CancellablePromise<store$0.World> {
+    return $Call.ByID(464192147, text);
 }
 
 /**

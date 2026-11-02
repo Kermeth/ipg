@@ -146,6 +146,14 @@ recent events ~700, lore ~600, history ~9k.
   is linked instead. The current place's own lore entry is skipped in `loreBlocks`, since its
   text is already the location description. Growth never writes to the transcript: it reports
   `map.updated` and the chat shows a passing note.
+- **A world exports as one JSON archive, read and written from the live schema**
+  (`store.ExportWorld` / `ImportWorld`, `archiveTables`). Every world table is listed with how
+  its rows belong to the world and which columns are ids; import gives every row a fresh id
+  (so an archive imports any number of times), keeps the seed, rebuilds `events_fts`, skips
+  columns this version lacks and defaults the ones the archive lacks. Embeddings, tracker undo
+  history, presets and settings are left out on purpose. **A migration that adds a table must
+  add it to `archiveTables` or to the left-out list**, or `TestArchiveCoversEveryTable` fails.
+  Connections are re-ordered on import to keep `a < b`.
 - **One model queue for the whole app** (`app.modelQueue`, built once in `main.go`), not one
   per world: the server generates one reply at a time, so a second world's job would only
   wait inside the server. Every transcript write refuses with `ERR_BUSY` while it runs,

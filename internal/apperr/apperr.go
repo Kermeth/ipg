@@ -47,6 +47,8 @@ const (
 	CodeNotAPreset = "ERR_NOT_A_PRESET"
 	// CodeNotALorebook means the file is not SillyTavern World Info or a character book.
 	CodeNotALorebook = "ERR_NOT_A_LOREBOOK"
+	// CodeNotAWorld means the file is not a world exported by this app (or one too new).
+	CodeNotAWorld = "ERR_NOT_A_WORLD"
 )
 
 // AllCodes lists every code. Kept in sync by TestCatalogsCoverEveryErrorCode, which fails
@@ -72,6 +74,7 @@ func AllCodes() []string {
 		CodeNotACard,
 		CodeNotAPreset,
 		CodeNotALorebook,
+		CodeNotAWorld,
 	}
 }
 

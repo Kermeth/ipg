@@ -41,6 +41,39 @@
     }
   }
 
+  let notice = $state('');
+  let fileInput: HTMLInputElement | undefined = $state();
+
+  async function exportWorld(w: World) {
+    errorCode = '';
+    notice = '';
+    try {
+      const path = await WorldService.Export(w.id);
+      if (path) notice = t('worlds.exported', { path });
+    } catch (err) {
+      errorCode = codeOf(err);
+    }
+  }
+
+  async function importWorld(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    errorCode = '';
+    notice = '';
+    busy = true;
+    try {
+      const w = await WorldService.Import(await file.text());
+      await refresh();
+      notice = t('worlds.imported', { name: w.name });
+    } catch (err) {
+      errorCode = codeOf(err);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function remove(w: World) {
     if (!confirm(t('worlds.confirmDelete', { name: w.name }))) return;
     try {
@@ -65,6 +98,9 @@
             <span class="name">{w.name}</span>
             {#if w.description}<span class="desc">{w.description}</span>{/if}
           </button>
+          <button class="ghost" onclick={() => exportWorld(w)} title={t('worlds.exportHint')}>
+            {t('worlds.export')}
+          </button>
           <button class="ghost" onclick={() => remove(w)} aria-label={t('worlds.delete')}>
             {t('worlds.delete')}
           </button>
@@ -72,6 +108,12 @@
       {/each}
     </ul>
   {/if}
+
+  <div class="import">
+    <button class="ghost" disabled={busy} onclick={() => fileInput?.click()}>{t('worlds.import')}</button>
+    <input type="file" accept=".json,application/json" hidden bind:this={fileInput} onchange={importWorld} />
+    {#if notice}<span class="notice">{notice}</span>{/if}
+  </div>
 
   <form class="create" onsubmit={create}>
     <h3>{t('worlds.new')}</h3>
@@ -165,4 +207,8 @@
   }
 
   .error { color: var(--bad); margin: 0; }
+
+  .import { display: flex; align-items: center; gap: 0.75rem; }
+  .import button.ghost { align-self: auto; }
+  .notice { color: var(--fg-muted); font-size: 0.9rem; word-break: break-all; }
 </style>
