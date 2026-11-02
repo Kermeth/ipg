@@ -238,7 +238,7 @@ func (s *MemoryService) ExtractNow(ctx context.Context, worldID string) (MemoryV
 				break
 			}
 		}
-		c.embedMissing(ctx, worldID)
+		_ = c.embedMissing(ctx, worldID)
 		return nil
 	})
 	if err != nil {

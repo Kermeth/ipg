@@ -27,6 +27,50 @@ import * as theme$0 from "../theme/models.js";
 import * as world$0 from "../world/models.js";
 
 /**
+ * ActivityEntry is one background step. Code says what happened (the frontend words it as
+ * activity.<code>, with N, M, From, To and Names); ErrorCode says why it failed.
+ */
+export interface ActivityEntry {
+    /**
+     * unix milliseconds
+     */
+    "at": number;
+    "kind": string;
+
+    /**
+     * done | failed | stopped
+     */
+    "status": string;
+    "code": string;
+    "n": number;
+    "m": number;
+    "from": number;
+    "to": number;
+    "names": string[] | null;
+    "errorCode": string;
+    "ms": number;
+}
+
+/**
+ * ActivityUpdated is the payload of EventActivity.
+ */
+export interface ActivityUpdated {
+    "worldId": string;
+}
+
+/**
+ * ActivityView is the activity drawer's state.
+ */
+export interface ActivityView {
+    /**
+     * Running is true while background work runs for this world; Stage says which.
+     */
+    "running": boolean;
+    "stage": string;
+    "entries": ActivityEntry[] | null;
+}
+
+/**
  * CastEntry is a character with whether they are in the current scene and where they are.
  */
 export interface CastEntry {

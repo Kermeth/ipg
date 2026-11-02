@@ -12,6 +12,7 @@ import type * as app$0 from "../../../../../ipg/internal/app/models.js";
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "activity.updated": app$0.ActivityUpdated;
             "chat.state": app$0.ChatState;
             "chat.stream": app$0.ChatStream;
             "map.updated": app$0.MapUpdated;

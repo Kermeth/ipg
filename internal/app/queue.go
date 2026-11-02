@@ -73,6 +73,8 @@ type modelQueue struct {
 	bgDone     chan struct{}
 	// fgWaiting counts foreground runs on their way in; no background job starts meanwhile.
 	fgWaiting int
+	// bgStage is the stage the background job last reported.
+	bgStage string
 }
 
 // yieldTimeout bounds how long a foreground run waits for a background job to stop. A job
@@ -144,7 +146,7 @@ func (m *modelQueue) runBackground(worldID string, timeout time.Duration, fn fun
 	go func() {
 		defer func() {
 			m.mu.Lock()
-			m.background, m.bgCancel, m.bgDone = false, nil, nil
+			m.background, m.bgCancel, m.bgDone, m.bgStage = false, nil, nil, ""
 			m.mu.Unlock()
 			cancel()
 			close(done)
@@ -203,6 +205,9 @@ func (m *modelQueue) idle() {
 func (m *modelQueue) stage(worldID, stage string) {
 	m.mu.Lock()
 	bg := m.background
+	if bg {
+		m.bgStage = stage
+	}
 	m.mu.Unlock()
 	m.report(EventChatState, ChatState{WorldID: worldID, State: string(m.q.State()), Stage: stage, Background: bg})
 }
@@ -221,4 +226,14 @@ func (m *modelQueue) backgroundFor(worldID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.background && m.worldID == worldID
+}
+
+// backgroundStage reports whether a background job runs for a world, and its stage.
+func (m *modelQueue) backgroundStage(worldID string) (bool, string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.background && m.worldID == worldID {
+		return true, m.bgStage
+	}
+	return false, ""
 }

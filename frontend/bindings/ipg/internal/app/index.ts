@@ -25,6 +25,9 @@ export {
 };
 
 export type {
+    ActivityEntry,
+    ActivityUpdated,
+    ActivityView,
     CastEntry,
     ChatState,
     ChatStream,

@@ -96,7 +96,13 @@ func (s *ChatService) readPlaces(ctx context.Context, worldID string, maxBatches
 				return read, codedStorageErr(err)
 			}
 			read++
+			if info.IsPlace {
+				noted(ctx, func(n *ActivityEntry) { n.M++ })
+			}
 		}
+	}
+	if read > 0 {
+		noted(ctx, func(n *ActivityEntry) { n.Code, n.N = "placesRead", read })
 	}
 	return read, nil
 }
@@ -218,6 +224,7 @@ func (s *ChatService) growMap(ctx context.Context, worldID string) ([]string, er
 	}
 	if len(added) > 0 {
 		s.queue.report(EventMap, MapUpdated{WorldID: worldID, Added: added})
+		noted(ctx, func(n *ActivityEntry) { n.Code, n.Names = "mapAdded", added })
 	}
 	return added, nil
 }

@@ -34,6 +34,8 @@ opens the clock. `clock.ts` only formats and does arithmetic; Go owns the breakd
 reloads, and `Chat.svelte` reloads its view on the same event (trackers move the clock and
 presence). `chat.state` events with `background: true` are the tracker pass: they set a
 "tracking" hint and must never set the composer busy. `trackers.ts` formats a pass's delta.
+`Activity.svelte` is the drawer beside Trackers listing background steps; the rail button
+pulses while work runs and shows red after a failure.
 `Memory.svelte` is the Memory tab: events with filters and inline editing, suggestions (a
 person opens `DraftCast` with `bringIn={false}`), the recall debug query, and options. It
 reloads on `memory.updated`. `dice.ts` splits roll lines (written by Go, starting `[🎲 `) out

@@ -142,34 +142,64 @@ func (s *ChatService) scheduleBackground(worldID string) {
 		return
 	}
 	s.queue.runBackground(worldID, backgroundTimeout, func(ctx context.Context) error {
-		if topts.Auto {
-			_ = s.track(ctx, worldID, topts.kinds())
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
+		grown := func(ctx context.Context) error {
+			_, err := s.growMap(ctx, worldID)
+			return err
 		}
-		if grow {
-			_, _ = s.growMap(ctx, worldID)
+		if topts.Auto && !s.step(ctx, worldID, KindTrackers, func(ctx context.Context) error {
+			return s.track(ctx, worldID, topts.kinds())
+		}) {
+			return nil
+		}
+		if grow && !s.step(ctx, worldID, KindMap, grown) {
+			return nil
 		}
 		if mopts.Auto {
 			for range windowsPerRun {
-				did, err := s.extractNext(ctx, worldID, false)
-				if err != nil || !did {
+				did := false
+				ok := s.step(ctx, worldID, KindMemory, func(ctx context.Context) error {
+					var err error
+					did, err = s.extractNext(ctx, worldID, false)
+					if err != nil {
+						did = false
+					}
+					return err
+				})
+				if !ok {
+					return nil
+				}
+				if !did {
 					break
 				}
 			}
-			if mopts.Meanwhile && ctx.Err() == nil {
-				_, _ = s.meanwhile(ctx, worldID)
+			if mopts.Meanwhile && !s.step(ctx, worldID, KindMeanwhile, func(ctx context.Context) error {
+				_, err := s.meanwhile(ctx, worldID)
+				return err
+			}) {
+				return nil
 			}
 		}
-		if grow && ctx.Err() == nil {
-			if n, _ := s.readPlaces(ctx, worldID, placeBatchesPerRun); n > 0 && ctx.Err() == nil {
-				_, _ = s.growMap(ctx, worldID)
+		if grow {
+			read := 0
+			if !s.step(ctx, worldID, KindPlaces, func(ctx context.Context) error {
+				var err error
+				read, err = s.readPlaces(ctx, worldID, placeBatchesPerRun)
+				return err
+			}) {
+				return nil
+			}
+			if read > 0 && !s.step(ctx, worldID, KindMap, grown) {
+				return nil
 			}
 		}
-		if mopts.Auto && ctx.Err() == nil {
-			s.embedMissing(ctx, worldID)
-			s.embedLore(ctx, worldID)
+		if mopts.Auto {
+			s.step(ctx, worldID, KindEmbed, func(ctx context.Context) error {
+				if err := s.embedMissing(ctx, worldID); err != nil {
+					return err
+				}
+				s.embedLore(ctx, worldID)
+				return nil
+			})
 		}
 		return nil
 	})
@@ -355,22 +385,31 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 	}
 	s.mem.invalidate(worldID)
 	s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
+	noted(ctx, func(n *ActivityEntry) {
+		n.Code, n.N, n.From, n.To = "remembered", len(events), from, to
+		if windowID != "" {
+			n.Code = "rememberedAgain"
+		}
+		n.M = len(x.NewPeople) + len(x.NewPlaces)
+	})
 	return nil
 }
 
 // embedMissing embeds events that have no vector from the server's current embeddings model.
-// Best-effort: without an embeddings model, memory runs on keyword search alone.
-func (s *ChatService) embedMissing(ctx context.Context, worldID string) {
+// Without an embeddings model it does nothing: memory runs on keyword search alone. A failed
+// embedding call is reported; the events are tried again next time.
+func (s *ChatService) embedMissing(ctx context.Context, worldID string) error {
 	client := s.settings.llmClient()
 	if client == nil {
-		return
+		return nil
 	}
 	info, _ := s.settings.serverInfo(ctx)
 	if !info.Embeddings {
-		return
+		return nil
 	}
 	model := embedKey(info.EmbedModel)
-	did := false
+	done := 0
+	var failed error
 	for range 8 {
 		missing, err := s.st.MissingVectors(ctx, worldID, model, 16)
 		if err != nil || len(missing) == 0 || ctx.Err() != nil {
@@ -382,17 +421,23 @@ func (s *ChatService) embedMissing(ctx context.Context, worldID string) {
 		}
 		emb, err := client.Embed(ctx, texts)
 		if err != nil || len(emb.Vectors) != len(missing) {
+			failed = err
+			if failed == nil {
+				failed = apperr.New(apperr.CodeLLMBadResponse, "embeddings: wrong number of vectors")
+			}
 			break
 		}
 		for i, m := range missing {
 			_ = s.st.SetVector(ctx, m[0], model, emb.Vectors[i])
 		}
-		did = true
+		done += len(missing)
 	}
-	if did {
+	if done > 0 {
 		s.mem.invalidate(worldID)
 		s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
+		noted(ctx, func(n *ActivityEntry) { n.Code, n.N = "embedded", done })
 	}
+	return failed
 }
 
 // covered reports, for a world's windows, whether a message index has been remembered by a

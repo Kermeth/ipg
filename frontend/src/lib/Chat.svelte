@@ -10,6 +10,7 @@
   import PromptPreview from './PromptPreview.svelte';
   import SceneBar from './SceneBar.svelte';
   import Trackers from './Trackers.svelte';
+  import Activity from './Activity.svelte';
   import { ROLL_PREFIX, bandOf, hidePartialMarker, rollCommand } from './dice';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
@@ -27,6 +28,9 @@
   let impersonating = $state(false);
   let previewing = $state(false);
   let showTrackers = $state(false);
+  let showActivity = $state(false);
+  // Whether the latest background step failed, for the Activity button.
+  let lastFailed = $state(false);
   // The manual roll popover.
   let rolling = $state(false);
   let rollAction = $state('');
@@ -100,6 +104,10 @@
       if (nearBottom()) scrollToEnd();
     });
     // Trackers move the clock and who is present, so the scene bar and rail reload.
+    const offActivity = Events.On('activity.updated', (e: any) => {
+      if (e.data?.worldId !== id) return;
+      void ChatService.Activity(id).then((a) => (lastFailed = a.entries?.[0]?.status === 'failed'));
+    });
     const offMap = Events.On('map.updated', (e: any) => {
       const d = e.data;
       if (d?.worldId !== id) return;
@@ -118,6 +126,7 @@
       offStream();
       offTrackers();
       offMap();
+      offActivity();
       clearTimeout(mapNoteTimer);
     };
   });
@@ -475,15 +484,26 @@
   {#if showTrackers}
     <Trackers {worldId} {busy} onclose={() => (showTrackers = false)} onchange={() => refresh()} />
   {/if}
+  {#if showActivity}
+    <Activity {worldId} onclose={() => (showActivity = false)} />
+  {/if}
 
   {#if previewing}
     <PromptPreview {worldId} addressee={addressee} onclose={() => (previewing = false)} />
   {/if}
 
   <aside class="rail">
-    <button class="btn small ghost trackers-btn" class:on={showTrackers} onclick={() => (showTrackers = !showTrackers)}>
-      {t('trackers.title')}{#if tracking}<span class="dot"></span>{/if}
-    </button>
+    <div class="rail-buttons">
+      <button class="btn small ghost trackers-btn" class:on={showTrackers}
+        onclick={() => { showTrackers = !showTrackers; showActivity = false; }}>
+        {t('trackers.title')}
+      </button>
+      <button class="btn small ghost trackers-btn" class:on={showActivity} title={t('activity.hint')}
+        onclick={() => { showActivity = !showActivity; showTrackers = false; lastFailed = false; }}>
+        {t('activity.title')}
+        {#if tracking}<span class="dot"></span>{:else if lastFailed}<span class="dot bad"></span>{/if}
+      </button>
+    </div>
     <h3>{t('chat.scene')}</h3>
     <button class="who" class:selected={addressee === NARRATOR} onclick={() => address(NARRATOR)}>
       <Avatar narrator name={t('portrait.narrator')} size="sm" />
@@ -797,6 +817,16 @@
     block-size: 0.4rem;
     border-radius: 50%;
     background: var(--accent);
+  }
+
+  .dot.bad {
+    background: var(--bad);
+  }
+
+  .rail-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.35rem;
   }
 
   .who-text {

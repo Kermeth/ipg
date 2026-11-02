@@ -157,6 +157,7 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 	if err := done(); err != nil {
 		return true, err
 	}
+	noted(ctx, func(n *ActivityEntry) { n.Code, n.N, n.M = "meanwhile", len(m.Events), len(m.Moves) })
 	s.mem.invalidate(worldID)
 	s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
 	return true, nil

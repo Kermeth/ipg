@@ -26,6 +26,13 @@ export function Abort(): $CancellablePromise<void> {
 }
 
 /**
+ * Activity returns what background work has done for a world this session, newest first.
+ */
+export function Activity(worldID: string): $CancellablePromise<$models.ActivityView> {
+    return $Call.ByID(3398341055, worldID);
+}
+
+/**
  * AdvanceClock moves story time on by minutes (back, if negative).
  */
 export function AdvanceClock(worldID: string, minutes: number): $CancellablePromise<$models.ChatView> {

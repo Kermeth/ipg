@@ -380,6 +380,14 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 		return codedStorageErr(err)
 	}
 	s.queue.report(EventTrackers, TrackersUpdated{WorldID: worldID})
+	noted(ctx, func(n *ActivityEntry) {
+		n.Code, n.N = "trackersNone", 0
+		if !d.Empty() {
+			n.Code = "trackersChanged"
+			n.N = len(d.Characters) + len(d.Arrived) + len(d.Left)
+			n.M = d.Minutes
+		}
+	})
 	return nil
 }
 

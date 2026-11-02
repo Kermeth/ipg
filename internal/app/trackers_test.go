@@ -208,3 +208,57 @@ func TestPassesOverOnlyJourneysSucceed(t *testing.T) {
 		t.Errorf("journeys cost %d model calls", len(f.model.requests))
 	}
 }
+
+func TestBackgroundWorkIsLogged(t *testing.T) {
+	f := newChatFixture(t)
+	fourExchanges(t, f)
+	saveTrackerOptions(f.ctx, f.st, TrackerOptions{Auto: true, Time: true, Wardrobe: true, Relations: true, Presence: true})
+	mo := loadMemoryOptions(f.ctx, f.st)
+	mo.Auto, mo.Meanwhile = true, false
+	saveMemoryOptions(f.ctx, f.st, mo)
+
+	// One run: the tracker pass changes something, then a full window is remembered.
+	f.model.replies = []string{"Rain."}
+	f.model.picks = []string{
+		`{"minutes": 10, "characters": [{"name": "Mira", "mood": "tense"}], "arrived": [], "left": []}`,
+		extraction,
+	}
+	f.chat.Send(f.ctx, f.world.ID, "Wait.", NarratorID)
+	f.chat.queue.idle()
+	v, _ := f.chat.Activity(f.ctx, f.world.ID)
+	if len(v.Entries) != 3 {
+		t.Fatalf("entries = %+v", v.Entries)
+	}
+	emb, mem, trk := v.Entries[0], v.Entries[1], v.Entries[2] // newest first
+	if trk.Kind != KindTrackers || trk.Code != "trackersChanged" || trk.N != 1 || trk.M != 10 || trk.Status != "done" {
+		t.Errorf("tracker entry = %+v", trk)
+	}
+	if mem.Kind != KindMemory || mem.Code != "remembered" || mem.N != 2 || mem.From != 0 || mem.To != 7 || mem.M != 2 {
+		t.Errorf("memory entry = %+v", mem)
+	}
+	if emb.Kind != KindEmbed || emb.Code != "embedded" || emb.N != 2 {
+		t.Errorf("embed entry = %+v", emb)
+	}
+	if v.Running {
+		t.Error("still running after idle")
+	}
+
+	// A pass the model answers with nonsense is logged as failed, with why.
+	f.model.replies = []string{"Thunder."}
+	f.model.picks = []string{"I am not JSON."}
+	f.chat.Send(f.ctx, f.world.ID, "Listen.", NarratorID)
+	f.chat.queue.idle()
+	v, _ = f.chat.Activity(f.ctx, f.world.ID)
+	if e := v.Entries[0]; e.Kind != KindTrackers || e.Status != "failed" || e.ErrorCode != "ERR_LLM_BAD_RESPONSE" {
+		t.Errorf("failure entry = %+v", e)
+	}
+	var sawEvent bool
+	for _, e := range f.events {
+		if _, ok := e.(ActivityUpdated); ok {
+			sawEvent = true
+		}
+	}
+	if !sawEvent {
+		t.Error("no activity event")
+	}
+}

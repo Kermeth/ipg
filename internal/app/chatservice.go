@@ -18,12 +18,13 @@ type ChatService struct {
 	settings *SettingsService
 	queue    *modelQueue
 	mem      *memoryEngine
+	activity *activityLog
 }
 
 // NewChatService builds the service. The queue is shared with every other service that calls
 // the model.
 func NewChatService(st *store.Store, settings *SettingsService, queue *modelQueue) *ChatService {
-	return &ChatService{st: st, settings: settings, queue: queue, mem: newMemoryEngine()}
+	return &ChatService{st: st, settings: settings, queue: queue, mem: newMemoryEngine(), activity: newActivityLog()}
 }
 
 // ServiceStartup captures the app handle used to emit streaming events.

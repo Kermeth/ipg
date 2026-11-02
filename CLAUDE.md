@@ -162,6 +162,13 @@ recent events ~700, lore ~600, history ~9k.
   unread counts (`CountStoryAfter`). Do not reintroduce `WorldMessages` on a hot path. On the
   screen, older pages survive a fresh view only while the latest window has not moved; edits
   to an older message are patched in place (`ChatService.Message`).
+- **Background steps report through a note, and the activity log shows them.** The background
+  run wraps each step in `ChatService.step`, which puts an `ActivityEntry` in the context; a
+  step fills it with `noted(ctx, ...)` when it did something (a code like "remembered" plus
+  numbers, worded by the frontend as `activity.<code>`). Steps that did nothing leave no entry;
+  failures and steps stopped by the user always do. The log is in memory, per world, capped at
+  `activityCap`, and `activity.updated` tells the screen. New background work should run inside
+  `step` and note what it did, rather than discarding its error.
 - **One model queue for the whole app** (`app.modelQueue`, built once in `main.go`), not one
   per world: the server generates one reply at a time, so a second world's job would only
   wait inside the server. Every transcript write refuses with `ERR_BUSY` while it runs,
