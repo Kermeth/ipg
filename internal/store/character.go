@@ -254,3 +254,13 @@ func tags(in []string) []string {
 	}
 	return out
 }
+
+// CharacterBook returns a character's raw embedded lorebook JSON ("" when the card had none).
+func (s *Store) CharacterBook(ctx context.Context, id string) (string, error) {
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT character_book FROM characters WHERE id = ?`, id).Scan(&raw)
+	if isNoRows(err) {
+		return "", ErrNotFound
+	}
+	return raw, err
+}

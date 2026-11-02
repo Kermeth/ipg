@@ -92,6 +92,39 @@ export interface Location {
 }
 
 /**
+ * LoreEntry is one world-info entry.
+ */
+export interface LoreEntry {
+    "id": string;
+    "lorebookId": string;
+    "title": string;
+    "keys": string[] | null;
+    "secondaryKeys": string[] | null;
+    "logic": string;
+    "content": string;
+    "constant": boolean;
+    "enabled": boolean;
+    "position": string;
+    "order": number;
+    "caseSensitive": boolean;
+    "wholeWords": boolean;
+    "semantic": boolean;
+}
+
+/**
+ * Lorebook is a book of world-info entries.
+ */
+export interface Lorebook {
+    "id": string;
+    "worldId": string;
+    "name": string;
+    "enabled": boolean;
+    "scanDepth": number;
+    "budget": number;
+    "threshold": number;
+}
+
+/**
  * Message is one entry in the transcript with every swipe it has had.
  */
 export interface Message {

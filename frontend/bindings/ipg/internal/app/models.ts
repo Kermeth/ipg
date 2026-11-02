@@ -9,6 +9,9 @@ import * as dice$0 from "../dice/models.js";
 import * as llm$0 from "../llm/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as lore$0 from "../lore/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as preset$0 from "../preset/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -285,6 +288,71 @@ export interface LocationInput {
 }
 
 /**
+ * LoreHit is an activated entry, with its book.
+ */
+export interface LoreHit {
+    "id": string;
+    "title": string;
+    "reason": string;
+
+    /**
+     * Key is the primary key that matched, for ReasonKey.
+     */
+    "key": string;
+    "tokens": number;
+
+    /**
+     * Dropped is true when the entry activated but did not fit the budget.
+     */
+    "dropped": boolean;
+    "book": string;
+}
+
+/**
+ * LoreImport is the result of importing a book.
+ */
+export interface LoreImport {
+    "view": LoreView;
+    "bookId": string;
+    "warnings": lore$0.Warning[] | null;
+}
+
+/**
+ * LoreTest shows what lore the next reply would get, and why.
+ */
+export interface LoreTest {
+    "hits": LoreHit[] | null;
+    "before": string;
+    "after": string;
+}
+
+/**
+ * LoreView is the Lore screen's list of books.
+ */
+export interface LoreView {
+    "books": LorebookView[] | null;
+
+    /**
+     * Embeddings says whether semantic entries can activate.
+     */
+    "embeddings": boolean;
+}
+
+/**
+ * LorebookView is a book with how many entries it has.
+ */
+export interface LorebookView {
+    "id": string;
+    "worldId": string;
+    "name": string;
+    "enabled": boolean;
+    "scanDepth": number;
+    "budget": number;
+    "threshold": number;
+    "entries": number;
+}
+
+/**
  * MapView is everything the map screen draws.
  */
 export interface MapView {
@@ -306,6 +374,11 @@ export interface MemoryOptions {
      * Auto extracts in the background after replies.
      */
     "auto": boolean;
+
+    /**
+     * Meanwhile runs the off-screen pass on each scene change (with Auto).
+     */
+    "meanwhile": boolean;
 
     /**
      * KeepRecent is how many latest messages always stay in the prompt verbatim; older ones

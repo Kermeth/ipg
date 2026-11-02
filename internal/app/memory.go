@@ -42,6 +42,8 @@ const StageRemembering = "remembering"
 type MemoryOptions struct {
 	// Auto extracts in the background after replies.
 	Auto bool `json:"auto"`
+	// Meanwhile runs the off-screen pass on each scene change (with Auto).
+	Meanwhile bool `json:"meanwhile"`
 	// KeepRecent is how many latest messages always stay in the prompt verbatim; older ones
 	// are left out once events cover them.
 	KeepRecent   int `json:"keepRecent"`
@@ -51,7 +53,7 @@ type MemoryOptions struct {
 }
 
 func defaultMemoryOptions() MemoryOptions {
-	return MemoryOptions{Auto: true, KeepRecent: 30, RecallBudget: 1200, RecentBudget: 700, TopK: 8}
+	return MemoryOptions{Auto: true, Meanwhile: true, KeepRecent: 30, RecallBudget: 1200, RecentBudget: 700, TopK: 8}
 }
 
 func loadMemoryOptions(ctx context.Context, st *store.Store) MemoryOptions {
@@ -150,8 +152,12 @@ func (s *ChatService) scheduleBackground(worldID string) {
 					break
 				}
 			}
+			if mopts.Meanwhile && ctx.Err() == nil {
+				_, _ = s.meanwhile(ctx, worldID)
+			}
 			if ctx.Err() == nil {
 				s.embedMissing(ctx, worldID)
+				s.embedLore(ctx, worldID)
 			}
 		}
 		return nil
@@ -431,7 +437,7 @@ type recallResult struct {
 // recallBlocks searches a scope's memories for what is relevant to query and renders the
 // recall and recent blocks. firstVisible is the oldest message index still in the prompt
 // verbatim: events entirely after it are already there to read.
-func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallScope, query string, firstVisible int, o MemoryOptions) recallResult {
+func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallScope, query string, embed func() ([]float32, string), firstVisible int, o MemoryOptions) recallResult {
 	res := recallResult{query: query}
 	evs, err := s.st.Events(ctx, sc.world.ID)
 	if err != nil || len(evs) == 0 {
@@ -510,13 +516,11 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 	res.fts = memory.FTSQuery(query, 24)
 	sparse, _ := s.st.SearchEvents(ctx, sc.world.ID, res.fts, pool*4)
 	var dense []string
-	if client := s.settings.llmClient(); client != nil && strings.TrimSpace(query) != "" && len(cands) > 0 {
-		if info, _ := s.settings.serverInfo(ctx); info.Embeddings {
-			if emb, err := client.Embed(ctx, []string{query}); err == nil && len(emb.Vectors) == 1 {
-				vecs := s.mem.vectors(ctx, s.st, sc.world.ID, embedKey(info.EmbedModel))
-				dense = memory.Nearest(emb.Vectors[0], vecs, cands, pool)
-				res.dense = len(vecs) > 0
-			}
+	if len(cands) > 0 {
+		if qv, model := embed(); qv != nil {
+			vecs := s.mem.vectors(ctx, s.st, sc.world.ID, model)
+			dense = memory.Nearest(qv, vecs, cands, pool)
+			res.dense = len(vecs) > 0
 		}
 	}
 	ranked := memory.Rank(cands, dense, sparse, now, memory.DefaultWeights())
@@ -551,6 +555,32 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 		}
 	}
 	return res
+}
+
+// lazyEmbed embeds a query once, on first use, and remembers the answer (or that there is
+// none), so memory recall and lore's meaning match share one embedding call per turn.
+func (s *ChatService) lazyEmbed(ctx context.Context, query string) func() ([]float32, string) {
+	var done bool
+	var vec []float32
+	var model string
+	return func() ([]float32, string) {
+		if done {
+			return vec, model
+		}
+		done = true
+		client := s.settings.llmClient()
+		if client == nil || blank(query) {
+			return nil, ""
+		}
+		info, _ := s.settings.serverInfo(ctx)
+		if !info.Embeddings {
+			return nil, ""
+		}
+		if emb, err := client.Embed(ctx, []string{query}); err == nil && len(emb.Vectors) == 1 {
+			vec, model = emb.Vectors[0], embedKey(info.EmbedModel)
+		}
+		return vec, model
+	}
 }
 
 // queryText is what recall searches with: the last few lines of the conversation.

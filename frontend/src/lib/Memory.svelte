@@ -288,6 +288,9 @@
         <h3>{t('trackers.options')}</h3>
         <label><input type="checkbox" checked={view.options.auto}
           onchange={(e) => setOption('auto', e.currentTarget.checked)} /> {t('memory.auto')}</label>
+        <label><input type="checkbox" checked={view.options.meanwhile} disabled={!view.options.auto}
+          onchange={(e) => setOption('meanwhile', e.currentTarget.checked)} /> {t('memory.meanwhile')}</label>
+        <p class="hint">{t('memory.meanwhileHint')}</p>
         <label class="num">{t('memory.keepRecent')}
           <input class="input" type="number" min="4" max="200" value={view.options.keepRecent}
             onchange={(e) => numberOption('keepRecent', e.currentTarget.value)} /></label>

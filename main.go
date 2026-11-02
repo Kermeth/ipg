@@ -45,6 +45,7 @@ func main() {
 	chat := app.NewChatService(st, settings, queue)
 	maps := app.NewMapService(st, queue)
 	memories := app.NewMemoryService(chat)
+	lorebooks := app.NewLoreService(chat)
 
 	wails := application.New(application.Options{
 		Name:        "ipg",
@@ -59,6 +60,7 @@ func main() {
 			application.NewService(chat),
 			application.NewService(maps),
 			application.NewService(memories),
+			application.NewService(lorebooks),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

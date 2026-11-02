@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { CharacterService } from '../../bindings/ipg/internal/app';
+  import { CharacterService, LoreService } from '../../bindings/ipg/internal/app';
   import type { Character, CharacterFields } from '../../bindings/ipg/internal/store/models';
   import PortraitPicker from './PortraitPicker.svelte';
   import { t, tError } from './i18n/index.svelte';
@@ -18,6 +18,18 @@
     onsaved: (c: Character) => void;
     ondeleted: () => void;
   } = $props();
+
+  let loreDone = $state('');
+
+  async function importLore() {
+    errorCode = '';
+    try {
+      const res = await LoreService.ImportCharacterBook(worldId, character.id);
+      loreDone = t('cast.loreImported', { n: res.view.books?.find((b) => b.id === res.bookId)?.entries ?? 0 });
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
 
   function splitTags(s: string): string[] {
     return s.split(',').map((x) => x.trim()).filter(Boolean);
@@ -196,6 +208,14 @@
     </details>
   {/if}
 
+  {#if character.hasCharacterBook}
+    <div class="lore-row">
+      <span class="hint">{t('cast.hasLore')}</span>
+      <button class="btn small ghost" onclick={importLore}>{t('cast.importLore')}</button>
+      {#if loreDone}<span class="hint">{loreDone}</span>{/if}
+    </div>
+  {/if}
+
   <div class="actions">
     <button class="btn" onclick={save} disabled={busy || !dirty || !draft.name.trim()}>{t('cast.save')}</button>
     <button class="btn danger" onclick={remove}>{t('cast.delete')}</button>
@@ -284,5 +304,11 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 0.75rem;
+  }
+
+  .lore-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
   }
 </style>

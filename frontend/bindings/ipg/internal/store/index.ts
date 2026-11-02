@@ -7,6 +7,8 @@ export type {
     CharacterState,
     Connection,
     Location,
+    LoreEntry,
+    Lorebook,
     Message,
     Suggestion,
     World

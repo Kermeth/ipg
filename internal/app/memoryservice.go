@@ -299,7 +299,7 @@ func (s *MemoryService) Debug(ctx context.Context, worldID, speakerID, query str
 	if strings.TrimSpace(query) == "" {
 		query = queryText(sc.msgs)
 	}
-	res := c.recallBlocks(ctx, sc, scopeFor(sc, sp, mode), query, first, o)
+	res := c.recallBlocks(ctx, sc, scopeFor(sc, sp, mode), query, c.lazyEmbed(ctx, query), first, o)
 
 	evs, err := c.st.Events(ctx, worldID)
 	if err != nil {

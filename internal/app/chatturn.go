@@ -489,8 +489,12 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	if len(history) > 0 {
 		firstVisible = history[0].Idx
 	}
-	mem := s.recallBlocks(ctx, req.sc, scopeFor(req.sc, req.sp, req.mode), queryText(req.history), firstVisible, mopts)
+	query := queryText(req.history)
+	embed := s.lazyEmbed(ctx, query)
+	mem := s.recallBlocks(ctx, req.sc, scopeFor(req.sc, req.sp, req.mode), query, embed, firstVisible, mopts)
 	in.MemoryRecall, in.MemoryRecent = mem.recall, mem.recent
+	lr := s.loreBlocks(ctx, req.sc.world.ID, req.history, embed)
+	in.LoreBefore, in.LoreAfter = lr.before, lr.after
 	in.History = toLines(history)
 	// Budgeted by estimate, not by the server's tokeniser: exact counting is one round trip
 	// per message, and the estimate over-counts, which is the safe direction.

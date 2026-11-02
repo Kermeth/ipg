@@ -1,0 +1,228 @@
+package prompt
+
+import (
+	"encoding/json"
+	"strings"
+
+	"ipg/internal/llm"
+)
+
+// The meanwhile pass: once per scene change, one short call says what the characters away
+// from the player did in the meantime. The answer becomes events witnessed only by them, and
+// moves between places. This is the whole off-screen world: one call, never one per character.
+
+// Offstage is one character away from the player.
+type Offstage struct {
+	Name        string
+	Description string
+	Where       string // a place name, or "" when the map does not say
+	// Recent are their latest witnessed events, oldest first.
+	Recent []string
+}
+
+// MeanwhileInput is one meanwhile pass.
+type MeanwhileInput struct {
+	WorldName        string
+	WorldDescription string
+	PlayerName       string
+	PlayerWhere      string
+	Now              string
+	// Elapsed is how much story time passed since the last pass, in words, or "".
+	Elapsed    string
+	Characters []Offstage
+	// Places are where characters may move to (the player's place excluded).
+	Places []string
+}
+
+// MeanwhileEvent is something that happened off-screen.
+type MeanwhileEvent struct {
+	Text       string   `json:"text"`
+	Characters []string `json:"characters"`
+	Witnesses  []string `json:"witnesses"`
+	Importance int      `json:"importance"`
+	Persist    bool     `json:"persist"`
+}
+
+// Move is a character going somewhere.
+type Move struct {
+	Name string `json:"name"`
+	To   string `json:"to"`
+}
+
+// Meanwhile is the whole answer.
+type Meanwhile struct {
+	Events []MeanwhileEvent `json:"events"`
+	Moves  []Move           `json:"moves"`
+}
+
+// Limits on one pass.
+const (
+	MeanwhileMaxTokens = 700
+	MaxMeanwhileEvents = 4
+	MaxMeanwhileMoves  = 3
+	MaxOffstage        = 5
+)
+
+// BuildMeanwhile assembles the call and its grammar.
+func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
+	system := strings.Join([]string{
+		"You run the world off-screen in a roleplay while " + in.PlayerName + " is elsewhere. Say what the characters below did in the meantime, as JSON.",
+		"Keep it small and plausible: errands, work, conversations among themselves, plans moving forward, consequences of what they recently saw. " +
+			"Stay true to who they are and to what they know. Nothing involves " + in.PlayerName + " directly; they are not there.",
+		"- events: 0 to 4. text: one or two sentences, past tense, third person, with names. characters: who is involved. " +
+			"witnesses: which of the listed characters saw it happen (at least the ones who did it). importance: 1 to 10. persist: true if it will matter for a long time.",
+		"- moves: characters who went somewhere else, to one of the listed places. Empty if nobody moved.",
+		"If too little time passed for anything to happen, answer {\"events\":[],\"moves\":[]}.",
+	}, "\n")
+
+	var u strings.Builder
+	if in.WorldName != "" {
+		u.WriteString("World: " + in.WorldName)
+		if in.WorldDescription != "" {
+			u.WriteString(": " + strings.TrimSpace(in.WorldDescription))
+		}
+		u.WriteString("\n")
+	}
+	if in.Now != "" {
+		u.WriteString("Now: " + in.Now + "\n")
+	}
+	if in.Elapsed != "" {
+		u.WriteString("Time since the last update: " + in.Elapsed + "\n")
+	}
+	where := in.PlayerWhere
+	if where == "" {
+		where = "somewhere else"
+	}
+	u.WriteString(in.PlayerName + " is at " + where + " (not involved).\n\nCharacters elsewhere:\n")
+	for _, c := range in.Characters {
+		line := "- " + c.Name
+		if c.Where != "" {
+			line += " (at " + c.Where + ")"
+		}
+		if d := firstSentence(c.Description); d != "" {
+			line += ": " + d
+		}
+		u.WriteString(line + "\n")
+		for _, r := range c.Recent {
+			u.WriteString("    recently: " + r + "\n")
+		}
+	}
+	if len(in.Places) > 0 {
+		u.WriteString("\nPlaces they can go: " + strings.Join(in.Places, ", ") + "\n")
+	}
+	u.WriteString("\nAnswer with the JSON object only.")
+	return []llm.Message{
+		{Role: llm.RoleSystem, Content: system},
+		{Role: llm.RoleUser, Content: u.String()},
+	}, meanwhileGrammar(in)
+}
+
+func meanwhileGrammar(in MeanwhileInput) string {
+	lits := func(names []string) string {
+		out := make([]string, len(names))
+		for i, n := range names {
+			out[i] = gbnfLiteral(`"` + jsonEscape(n) + `"`)
+		}
+		return strings.Join(out, " | ")
+	}
+	var names []string
+	for _, c := range in.Characters {
+		names = append(names, c.Name)
+	}
+	moves := `moves ::= "[" ws "]"`
+	if len(in.Places) > 0 && len(names) > 0 {
+		moves = `moves ::= "[" ws ( move ( "," ws move )* )? ws "]"` + "\n" +
+			`move ::= "{" ws "\"name\":" ws cname "," ws "\"to\":" ws place ws "}"` + "\n" +
+			`place ::= ` + lits(in.Places)
+	}
+	return strings.Join([]string{
+		`root ::= "{" ws "\"events\":" ws events "," ws "\"moves\":" ws moves ws "}"`,
+		`events ::= "[" ws ( event ( "," ws event )* )? ws "]"`,
+		`event ::= "{" ws "\"text\":" ws str "," ws "\"characters\":" ws strs "," ws "\"witnesses\":" ws cnames "," ws "\"importance\":" ws imp "," ws "\"persist\":" ws bool ws "}"`,
+		`cnames ::= "[" ws ( cname ( "," ws cname )* )? ws "]"`,
+		`cname ::= ` + orNever(lits(names)),
+		moves,
+		`imp ::= "10" | [1-9]`,
+		`bool ::= "true" | "false"`,
+		`strs ::= "[" ws ( str ( "," ws str )* )? ws "]"`,
+		`str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""`,
+		`ws ::= [ \t\n]*`,
+	}, "\n")
+}
+
+// ParseMeanwhile reads the answer as untrusted text. Witnesses are kept only when they are
+// listed characters; an event with none falls back to the listed characters it involves, and
+// an event with neither is dropped. Moves must name a listed character and a listed place.
+func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
+	s := strings.TrimSpace(answer)
+	s = strings.TrimPrefix(s, "```json")
+	s = strings.TrimPrefix(s, "```")
+	s = strings.TrimSuffix(strings.TrimSpace(s), "```")
+	i := strings.Index(s, "{")
+	if i < 0 {
+		return Meanwhile{}, ErrNoTrackerAnswer
+	}
+	s = s[i:]
+	var raw Meanwhile
+	if err := json.Unmarshal([]byte(s), &raw); err != nil {
+		if j := strings.LastIndex(s, "}"); j >= 0 && json.Unmarshal([]byte(s[:j+1]), &raw) == nil {
+			err = nil
+		} else if json.Unmarshal([]byte(llm.CloseJSON(s)), &raw) == nil {
+			err = nil
+		}
+		if err != nil {
+			return Meanwhile{}, ErrNoTrackerAnswer
+		}
+	}
+	chars := map[string]string{}
+	for _, c := range in.Characters {
+		chars[strings.ToLower(c.Name)] = c.Name
+	}
+	places := map[string]string{}
+	for _, p := range in.Places {
+		places[strings.ToLower(p)] = p
+	}
+	var out Meanwhile
+	for _, e := range raw.Events {
+		text := strings.Join(strings.Fields(e.Text), " ")
+		if text == "" {
+			continue
+		}
+		if r := []rune(text); len(r) > MaxEventText {
+			text = string(r[:MaxEventText])
+		}
+		ev := MeanwhileEvent{Text: text, Characters: cleanList(e.Characters, 8, MaxItem), Importance: min(max(e.Importance, 1), 10), Persist: e.Persist}
+		pick := func(names []string) {
+			for _, n := range names {
+				if name, ok := chars[strings.ToLower(strings.TrimSpace(n))]; ok && !containsFold(ev.Witnesses, name) {
+					ev.Witnesses = append(ev.Witnesses, name)
+				}
+			}
+		}
+		pick(e.Witnesses)
+		if len(ev.Witnesses) == 0 {
+			pick(e.Characters)
+		}
+		if len(ev.Witnesses) == 0 {
+			continue
+		}
+		out.Events = append(out.Events, ev)
+		if len(out.Events) == MaxMeanwhileEvents {
+			break
+		}
+	}
+	moved := map[string]bool{}
+	for _, m := range raw.Moves {
+		name, ok := chars[strings.ToLower(strings.TrimSpace(m.Name))]
+		place, ok2 := places[strings.ToLower(strings.TrimSpace(m.To))]
+		if !ok || !ok2 || moved[name] {
+			continue
+		}
+		moved[name] = true
+		out.Moves = append(out.Moves, Move{Name: name, To: place})
+		if len(out.Moves) == MaxMeanwhileMoves {
+			break
+		}
+	}
+	return out, nil
+}

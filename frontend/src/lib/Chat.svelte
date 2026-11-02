@@ -350,7 +350,7 @@
             <button class="icon-btn" onclick={() => (addressee = '')} aria-label={t('chat.clearAddressee')}>×</button>
           </span>
         {:else if tracking}
-          <span class="hint">{bgStage === 'remembering' ? t('memory.running') : t('trackers.running')}</span>
+          <span class="hint">{bgStage === 'remembering' ? t('memory.running') : bgStage === 'meanwhile' ? t('memory.meanwhileRunning') : t('trackers.running')}</span>
         {:else}
           <span class="hint">{t('chat.autoHint')}</span>
         {/if}
