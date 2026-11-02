@@ -71,6 +71,16 @@ export function Impersonate(worldID: string): $CancellablePromise<string> {
 }
 
 /**
+ * LetThemTalk lets the characters present carry the conversation for up to talkTurns replies,
+ * without the player saying anything. Each reply goes to whoever should speak next among the
+ * others (never the last speaker twice running); it stops early when that pick says it is the
+ * player's turn, when a roll is waiting, or on Stop. It needs at least two characters present.
+ */
+export function LetThemTalk(worldID: string): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(1567329875, worldID);
+}
+
+/**
  * Preview builds the prompt the next reply would use, without calling the model. addressee
  * works as in Send; with "" it previews whoever spoke last, since the real pick costs a call.
  */

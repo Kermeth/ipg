@@ -374,6 +374,10 @@
             disabled={messages.length === 0 || messages[messages.length - 1].role === 'player'}>{t('chat.continue')}</button>
           <button class="btn ghost" onclick={impersonate} title={t('chat.impersonateHint')}>{t('chat.impersonate')}</button>
           <button class="btn ghost" class:on={rolling} onclick={openRoll} title={t('dice.manualHint')}>🎲</button>
+          {#if present.length >= 2}
+            <button class="btn ghost" onclick={() => act(() => ChatService.LetThemTalk(worldId))}
+              title={t('chat.letThemTalkHint')}>{t('chat.letThemTalk')}</button>
+          {/if}
           <span class="grow"></span>
           <button class="btn ghost" onclick={() => (previewing = true)}>{t('chat.preview')}</button>
         {/if}

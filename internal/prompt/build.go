@@ -259,6 +259,10 @@ func Build(in Input) Output {
 	if nudge != "" {
 		fixed += count(nudge) + perMessage
 	}
+	rule := in.narratorRule()
+	if rule != "" {
+		fixed += count(rule) + perMessage
+	}
 	ctx := in.ContextSize
 	if ctx <= 0 {
 		ctx = preset.DefaultContext
@@ -297,6 +301,9 @@ func Build(in Input) Output {
 	msgs = append(msgs, hist...)
 	for _, b := range after {
 		msgs = append(msgs, llm.Message{Role: b.role, Content: b.content})
+	}
+	if rule != "" {
+		msgs = append(msgs, llm.Message{Role: llm.RoleSystem, Content: rule})
 	}
 	if nudge != "" {
 		msgs = append(msgs, llm.Message{Role: llm.RoleSystem, Content: nudge})
@@ -446,6 +453,25 @@ func (in Input) rollTags() string {
 		return "- none noted"
 	}
 	return strings.Join(lines, "\n")
+}
+
+// narratorRule keeps the narrator's hands off carded characters' lines: they speak in their
+// own turns. It goes last (before any nudge), where small models follow rules best. Empty
+// unless the narrator is writing with carded characters present.
+func (in Input) narratorRule() string {
+	if !in.Narrating || in.Impersonate || len(in.Present) == 0 {
+		return ""
+	}
+	names := make([]string, len(in.Present))
+	for i, c := range in.Present {
+		names[i] = c.Name
+	}
+	list := names[0]
+	if len(names) > 1 {
+		list = strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	}
+	return "[As the Narrator you may describe what " + list + " do, briefly, but write no spoken lines for them " +
+		"and no thoughts: they speak for themselves in their own turns. Voice only the world and people without names here.]"
 }
 
 // presentCast lists who else is in the scene, one line each.

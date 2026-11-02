@@ -51,6 +51,8 @@
   "chat.impersonate": "Escribe por mí",
   "chat.impersonateHint": "El modelo redacta tu siguiente turno en el cuadro. No se envía nada hasta que pulses Enviar.",
   "chat.impersonating": "Escribiendo tu turno…",
+  "chat.letThemTalk": "Que hablen",
+  "chat.letThemTalkHint": "Los personajes presentes se responden entre sí hasta tres veces y luego vuelve a ser tu turno. Detener lo corta antes.",
   "chat.noCast": "No hay nadie más aquí. Añade personajes en la pestaña Reparto.",
   "chat.picking": "Decidiendo quién responde…",
   "chat.placeholder": "¿Qué haces o dices? Intro envía, Mayús+Intro para una línea nueva.",

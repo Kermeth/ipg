@@ -95,3 +95,57 @@ func gbnfLiteral(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
 	return `"` + r.Replace(s) + `"`
 }
+
+// NextInput is what the "who speaks next" pick sees in a conversation between characters.
+type NextInput struct {
+	PlayerName string
+	// Candidates are the characters who may speak next (the last speaker excluded).
+	Candidates []Character
+	// AllowPlayer offers the player as an answer, meaning "stop: it is the player's turn".
+	AllowPlayer bool
+	Recent      []Line
+}
+
+// BuildNext assembles the pick that keeps a conversation between characters going. Names
+// holds the candidates, then the player when allowed.
+func BuildNext(in NextInput) PickRequest {
+	names := make([]string, 0, len(in.Candidates)+1)
+	var cast strings.Builder
+	for _, c := range in.Candidates {
+		names = append(names, c.Name)
+		cast.WriteString("- " + c.Name)
+		if s := firstSentence(Expand(c.Description, Vars{"char": c.Name, "user": in.PlayerName})); s != "" {
+			cast.WriteString(": " + s)
+		}
+		cast.WriteString("\n")
+	}
+	if in.AllowPlayer {
+		names = append(names, in.PlayerName)
+		cast.WriteString("- " + in.PlayerName + ": the user's character; pick them when someone has just asked them " +
+			"something, the talk has turned to them, or the exchange has run its course\n")
+	}
+	var transcript strings.Builder
+	for _, l := range in.Recent {
+		name := l.Name
+		if name == "" && l.Role == LineNarrator {
+			name = NarratorName
+		}
+		if name == "" && l.Role == LinePlayer {
+			name = in.PlayerName
+		}
+		transcript.WriteString(name + ": " + strings.TrimSpace(l.Content) + "\n")
+	}
+	system := "You direct a roleplay scene where characters talk among themselves. Decide who speaks next: " +
+		"the character the last line was aimed at, or the one with the most reason to react. Answer with the name only."
+	user := "Who can speak next:\n" + cast.String() + "\nRecent lines:\n" + transcript.String() +
+		"\nWho speaks next? Answer with exactly one name from: " + strings.Join(names, ", ") + "."
+	alts := make([]string, len(names))
+	for i, n := range names {
+		alts[i] = gbnfLiteral(n)
+	}
+	return PickRequest{
+		Messages: []llm.Message{{Role: llm.RoleSystem, Content: system}, {Role: llm.RoleUser, Content: user}},
+		Grammar:  "root ::= " + strings.Join(alts, " | "),
+		Names:    names,
+	}
+}

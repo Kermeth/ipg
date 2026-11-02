@@ -77,9 +77,12 @@ func TestLiveGroupScene(t *testing.T) {
 
 	turn("1. Aria speaks to both; the app picks who answers",
 		"*I set my mug down between them.* So. Is the temple of Varra holy, or a den of thieves? I want both your opinions.", "")
-	turn("2. An empty turn: does the other one react?", "", "")
-	turn("3. Another empty turn", "", "")
-	turn("4. Handed to the narrator: does it write their dialogue?",
+	v2, err := chat.LetThemTalk(ctx, w.ID)
+	if err != nil {
+		t.Fatalf("let them talk: %v", err)
+	}
+	n = show("2. Let them talk (up to three replies)", v2, n)
+	turn("3. Handed to the narrator: does it still write their dialogue?",
 		"*I lean back and let the two of them go at it.*", NarratorID)
 
 	cv, _ := chat.View(ctx, w.ID)

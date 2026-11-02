@@ -137,3 +137,45 @@ func TestImpersonationNeverRolls(t *testing.T) {
 		t.Error("impersonation left a pending roll")
 	}
 }
+
+func TestLetThemTalk(t *testing.T) {
+	f := newChatFixture(t)
+	odo := f.npc(t, "Odo", "")
+	mira := f.npc(t, "Mira", "")
+	if _, err := f.chat.LetThemTalk(f.ctx, f.world.ID); apperr.CodeOf(err) != apperr.CodeInvalidInput {
+		t.Errorf("with nobody present: %v", err)
+	}
+	f.chat.SetPresent(f.ctx, f.world.ID, odo.ID, true)
+	f.chat.SetPresent(f.ctx, f.world.ID, mira.ID, true)
+	f.model.replies = []string{"Odo: the temple is holy."}
+	f.chat.Send(f.ctx, f.world.ID, "Is the temple holy?", odo.ID)
+
+	// Mira is the only other speaker and the player did not speak last, so each step is a pick:
+	// Mira, then Odo, then the player (stop).
+	f.model.picks = []string{"Mira", "Odo", "You"}
+	f.model.replies = []string{"It is a den of thieves.", "How dare you!"}
+	v, err := f.chat.LetThemTalk(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var who []string
+	for _, m := range v.Messages[2:] {
+		who = append(who, m.SpeakerName)
+	}
+	if strings.Join(who, ",") != "Mira,Odo" {
+		t.Errorf("speakers = %v", who)
+	}
+	// The pick never offers whoever spoke last.
+	g, _ := f.model.lastRequest()["grammar"].(string)
+	if strings.Contains(g, `"Odo"`) || !strings.Contains(g, `"Mira"`) || !strings.Contains(g, `"You"`) {
+		t.Errorf("last pick grammar = %q", g)
+	}
+
+	// The narrator is told to keep its hands off their lines.
+	f.model.replies = []string{"The fire crackles."}
+	f.chat.Send(f.ctx, f.world.ID, "I look around.", NarratorID)
+	msgs, _ := json.Marshal(f.model.lastRequest()["messages"])
+	if !strings.Contains(string(msgs), "you may describe what Odo and Mira do, briefly, but write no spoken lines for them") {
+		t.Errorf("no narrator rule: %s", msgs)
+	}
+}

@@ -51,6 +51,8 @@
   "chat.impersonate": "Write for me",
   "chat.impersonateHint": "Let the model draft your next turn in the box. Nothing is sent until you press Send.",
   "chat.impersonating": "Writing your turn…",
+  "chat.letThemTalk": "Let them talk",
+  "chat.letThemTalkHint": "The characters here answer each other for up to three replies, then it is your turn again. Stop ends it early.",
   "chat.noCast": "Nobody else is here. Add characters in the Cast tab.",
   "chat.picking": "Deciding who answers…",
   "chat.placeholder": "What do you do or say? Enter sends, Shift+Enter for a new line.",

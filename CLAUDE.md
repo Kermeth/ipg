@@ -162,6 +162,12 @@ recent events ~700, lore ~600, history ~9k.
   skips the pick, and addressing someone absent brings them into the scene. With nobody
   present it is the narrator. Otherwise one short grammar-constrained pick call
   (`prompt.BuildPick`), which falls back to the narrator on any failure.
+- **Characters talk among themselves only when asked.** A normal turn is one reply. "Let them
+  talk" (`ChatService.LetThemTalk`) chains up to `talkTurns` (3) replies among the characters
+  present, each chosen by `prompt.BuildNext` from everyone but the last speaker, plus the
+  player as "stop" unless the player spoke last; it stops on that, on a pending roll, or on
+  Stop. When the narrator writes with carded characters present, `Input.narratorRule` (last
+  in the prompt) forbids it their spoken lines and thoughts: they speak in their own turns.
 - **A reply is cut where it starts speaking for somebody else.** `prompt.Cutoff` runs on the
   stream and stops it at the first line opening with another present name; stop sequences
   are capped at 4 for OpenAI-style servers and 16 for KoboldCpp. `CleanReply` also drops the
