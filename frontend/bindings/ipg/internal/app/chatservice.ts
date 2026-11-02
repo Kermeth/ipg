@@ -81,6 +81,21 @@ export function LetThemTalk(worldID: string): $CancellablePromise<$models.ChatVi
 }
 
 /**
+ * Message returns one message of a world, for the screen to refresh an older one it shows.
+ */
+export function Message(worldID: string, id: string): $CancellablePromise<store$0.Message> {
+    return $Call.ByID(1209941993, worldID, id);
+}
+
+/**
+ * Older returns up to limit messages before the message index before, oldest first, for the
+ * chat screen to show as the user scrolls up.
+ */
+export function Older(worldID: string, before: number, limit: number): $CancellablePromise<$models.OlderMessages> {
+    return $Call.ByID(237155060, worldID, before, limit);
+}
+
+/**
  * Preview builds the prompt the next reply would use, without calling the model. addressee
  * works as in Send; with "" it previews whoever spoke last, since the real pick costs a call.
  */

@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { ChatService } from '../../bindings/ipg/internal/app';
   import type { ChatView, CastEntry } from '../../bindings/ipg/internal/app/models';
+  import type { Message as StoredMessage } from '../../bindings/ipg/internal/store/models';
   import Message from './Message.svelte';
   import Avatar from './Avatar.svelte';
   import DraftCast from './DraftCast.svelte';
@@ -46,7 +48,16 @@
   let scroller: HTMLElement | undefined = $state();
 
   const busy = $derived(qstate !== 'idle' || (view?.busy ?? false));
-  const messages = $derived(view?.messages ?? []);
+  // The view carries only the latest messages; older pages load as the user scrolls up.
+  let older = $state<StoredMessage[]>([]);
+  let olderMore = $state(false);
+  let loadingOlder = $state(false);
+  const latest = $derived(view?.messages ?? []);
+  const messages = $derived.by(() => {
+    const first = latest[0]?.idx;
+    return first === undefined ? [...older] : [...older.filter((m) => m.idx < first), ...latest];
+  });
+  const hasOlder = $derived(older.length ? olderMore : (view?.hasOlder ?? false));
   const cast = $derived(view?.cast ?? []);
   const npcs = $derived(cast.filter((c) => !c.isPlayer));
   const present = $derived(npcs.filter((c) => c.present));
@@ -86,7 +97,7 @@
         if (d.reasoning) live.reasoning += d.chunk;
         else live.text += d.chunk;
       }
-      scrollToEnd();
+      if (nearBottom()) scrollToEnd();
     });
     // Trackers move the clock and who is present, so the scene bar and rail reload.
     const offMap = Events.On('map.updated', (e: any) => {
@@ -113,10 +124,65 @@
 
   async function refresh(id = worldId) {
     try {
-      view = await ChatService.View(id);
-      scrollToEnd();
+      apply(await ChatService.View(id));
     } catch (e) {
       errorCode = codeOf(e);
+    }
+  }
+
+  /** Shows a fresh view. Older pages stay only while the latest window has not moved (moving
+   *  would leave a gap), and the transcript follows the end only if the user was there. */
+  function apply(v: ChatView) {
+    const stick = nearBottom();
+    const before = view?.messages?.[0]?.idx;
+    view = v;
+    if (v.messages?.[0]?.idx !== before) {
+      older = [];
+      olderMore = false;
+    }
+    if (stick) scrollToEnd();
+  }
+
+  function nearBottom(): boolean {
+    if (!scroller) return true;
+    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 200;
+  }
+
+  async function loadOlder() {
+    if (loadingOlder || !hasOlder || !scroller || messages.length === 0) return;
+    loadingOlder = true;
+    try {
+      const page = await ChatService.Older(worldId, messages[0].idx, 100);
+      const height = scroller.scrollHeight;
+      older = [...(page.messages ?? []), ...older];
+      olderMore = page.hasOlder;
+      await tick();
+      scroller.scrollTop += scroller.scrollHeight - height;
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      loadingOlder = false;
+    }
+  }
+
+  function onScroll() {
+    if (scroller && scroller.scrollTop < 150) void loadOlder();
+  }
+
+  /** An edit, swipe or delete of an older message: the view does not carry it, so patch it. */
+  async function actOn(id: string, call: () => Promise<ChatView>, deleted = false) {
+    const wasOlder = older.some((m) => m.id === id);
+    await act(call);
+    if (!wasOlder) return;
+    if (deleted) {
+      older = older.filter((m) => m.id !== id);
+      return;
+    }
+    try {
+      const fresh = await ChatService.Message(worldId, id);
+      older = older.map((m) => (m.id === id ? fresh : m));
+    } catch {
+      older = older.filter((m) => m.id !== id);
     }
   }
 
@@ -128,8 +194,7 @@
   async function act(call: () => Promise<ChatView>) {
     errorCode = '';
     try {
-      view = await call();
-      scrollToEnd();
+      apply(await call());
     } catch (e) {
       errorCode = codeOf(e);
       await refresh();
@@ -169,8 +234,7 @@
   async function rollThenReply(action: string, difficulty: string, tags: string[]) {
     errorCode = '';
     try {
-      view = await ChatService.RollManual(worldId, action, difficulty, tags);
-      scrollToEnd();
+      apply(await ChatService.RollManual(worldId, action, difficulty, tags));
     } catch (e) {
       errorCode = codeOf(e);
       return;
@@ -244,7 +308,14 @@
     {#if view}
       <SceneBar {worldId} {view} {busy} {act} onarrive={() => act(() => ChatService.Send(worldId, '', NARRATOR))} />
     {/if}
-    <div class="transcript" bind:this={scroller}>
+    <div class="transcript" bind:this={scroller} onscroll={onScroll}>
+      {#if hasOlder}
+        <button class="older" disabled={loadingOlder} onclick={loadOlder}>
+          {loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder')}
+        </button>
+      {:else if messages.length > 0 && older.length > 0}
+        <p class="story-start">{t('chat.storyStart')}</p>
+      {/if}
       {#if messages.length === 0 && !live}
         <p class="empty">{t('chat.empty')}</p>
       {/if}
@@ -273,10 +344,10 @@
           swipeCount={m.swipes?.length ?? 1}
           isLast={i === messages.length - 1}
           {busy}
-          onswipe={(n) => act(() => ChatService.Swipe(worldId, m.id, n))}
+          onswipe={(n) => actOn(m.id, () => ChatService.Swipe(worldId, m.id, n))}
           onregenerate={() => act(() => ChatService.Regenerate(worldId))}
-          onedit={(body) => act(() => ChatService.Edit(worldId, m.id, body))}
-          ondelete={() => act(() => ChatService.Delete(worldId, m.id))}
+          onedit={(body) => actOn(m.id, () => ChatService.Edit(worldId, m.id, body))}
+          ondelete={() => actOn(m.id, () => ChatService.Delete(worldId, m.id), true)}
           oncast={() => (casting = m.id)}
         />
         {/if}
@@ -683,6 +754,26 @@
 
   .roll-line:hover .icon-btn {
     opacity: 1;
+  }
+
+  .older {
+    align-self: center;
+    margin-block: 0.4rem;
+    padding: 0.3rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+
+  .story-start {
+    align-self: center;
+    margin: 0.4rem 0;
+    font-size: 0.8rem;
+    color: var(--fg-faint);
   }
 
   .map-note {

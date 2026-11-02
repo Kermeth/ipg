@@ -420,3 +420,64 @@ func (s *Store) NextIdx(ctx context.Context, worldID string) (int, error) {
 	}
 	return n, err
 }
+
+// LatestMessages returns a world's last limit messages, oldest first.
+func (s *Store) LatestMessages(ctx context.Context, worldID string, limit int) ([]Message, error) {
+	return s.messagesArgs(ctx,
+		`SELECT * FROM (SELECT `+messageColumns+` FROM messages WHERE world_id = ? ORDER BY idx DESC LIMIT ?) ORDER BY idx`,
+		worldID, limit)
+}
+
+// MessagesBefore returns up to limit messages with an index below before, oldest first.
+func (s *Store) MessagesBefore(ctx context.Context, worldID string, before, limit int) ([]Message, error) {
+	return s.messagesArgs(ctx,
+		`SELECT * FROM (SELECT `+messageColumns+` FROM messages WHERE world_id = ? AND idx < ? ORDER BY idx DESC LIMIT ?) ORDER BY idx`,
+		worldID, before, limit)
+}
+
+// MessagesAfter returns up to limit messages with an index above after, oldest first.
+func (s *Store) MessagesAfter(ctx context.Context, worldID string, after, limit int) ([]Message, error) {
+	return s.messagesArgs(ctx,
+		`SELECT `+messageColumns+` FROM messages WHERE world_id = ? AND idx > ? ORDER BY idx LIMIT ?`,
+		worldID, after, limit)
+}
+
+// MessagesBetween returns the messages with an index in [from, to], oldest first.
+func (s *Store) MessagesBetween(ctx context.Context, worldID string, from, to int) ([]Message, error) {
+	return s.messagesArgs(ctx,
+		`SELECT `+messageColumns+` FROM messages WHERE world_id = ? AND idx >= ? AND idx <= ? ORDER BY idx`,
+		worldID, from, to)
+}
+
+// CountMessages counts a world's messages.
+func (s *Store) CountMessages(ctx context.Context, worldID string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE world_id = ?`, worldID).Scan(&n)
+	return n, err
+}
+
+// CountStoryAfter counts the story messages (not journeys, not hidden) after an index.
+func (s *Store) CountStoryAfter(ctx context.Context, worldID string, after int) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM messages WHERE world_id = ? AND idx > ? AND role <> 'system' AND hidden = 0`,
+		worldID, after).Scan(&n)
+	return n, err
+}
+
+func (s *Store) messagesArgs(ctx context.Context, query string, args ...any) ([]Message, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("listing messages: %w", err)
+	}
+	defer rows.Close()
+	out := []Message{}
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scanning message: %w", err)
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}

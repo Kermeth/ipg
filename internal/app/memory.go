@@ -31,6 +31,8 @@ const (
 	// windows per reply rather than in one long job.
 	windowsPerRun = 3
 	recentMax     = 20
+	// pendingRead is how many unread messages extraction reads to find its next window.
+	pendingRead = 64
 	// backgroundTimeout bounds one background run (tracker pass, extraction, embedding).
 	backgroundTimeout = 5 * time.Minute
 )
@@ -189,11 +191,11 @@ func (s *ChatService) extractNext(ctx context.Context, worldID string, flush boo
 		if !w.Dirty {
 			continue
 		}
-		var in []store.Message
-		for _, m := range sc.msgs {
-			if m.Idx >= w.FromIdx && m.Idx <= w.ToIdx {
-				in = append(in, m)
-			}
+		// Read from the store, not the loaded scene: an edited old window may be long before
+		// the latest messages a turn loads.
+		in, err := s.st.MessagesBetween(ctx, worldID, w.FromIdx, w.ToIdx)
+		if err != nil {
+			return false, codedStorageErr(err)
 		}
 		if len(in) == 0 {
 			s.mem.invalidate(worldID)
@@ -206,11 +208,11 @@ func (s *ChatService) extractNext(ctx context.Context, worldID string, flush boo
 	if err != nil {
 		return false, codedStorageErr(err)
 	}
-	var pending []store.Message
-	for _, m := range sc.msgs {
-		if m.Idx > cursor {
-			pending = append(pending, m)
-		}
+	// Unread messages come from the store: when extraction falls behind they may be older
+	// than anything a turn loads, and none may be skipped.
+	pending, err := s.st.MessagesAfter(ctx, worldID, cursor, pendingRead)
+	if err != nil {
+		return false, codedStorageErr(err)
 	}
 	if len(pending) == 0 {
 		return false, nil
@@ -291,9 +293,13 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 	for _, l := range locs {
 		in.KnownPlaces = append(in.KnownPlaces, l.Name)
 	}
+	earlier, err := s.st.MessagesBefore(ctx, worldID, from, 4*extractContext)
+	if err != nil {
+		return codedStorageErr(err)
+	}
 	var before []store.Message
-	for _, m := range sc.msgs {
-		if m.Idx < from && remembered(m) {
+	for _, m := range earlier {
+		if remembered(m) {
 			before = append(before, m)
 		}
 	}

@@ -49,6 +49,7 @@ export type {
     MemoryStatus,
     MemoryUpdated,
     MemoryView,
+    OlderMessages,
     PaletteSet,
     PendingRollView,
     PlaceStatus,

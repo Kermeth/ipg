@@ -2,8 +2,11 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+
+	"ipg/internal/store"
 )
 
 // fourExchanges sends four player lines with narrator replies: messages 0-7. Mira joins
@@ -203,5 +206,59 @@ func TestHandEditedEventsAndBackgroundExtraction(t *testing.T) {
 	}
 	if v, _ = ms.DeleteEvent(f.ctx, f.world.ID, e.ID); len(v.Events) != 2 {
 		t.Errorf("after delete: %d events", len(v.Events))
+	}
+}
+
+func TestLongChats(t *testing.T) {
+	f := newChatFixture(t)
+	cv, _ := f.chat.View(f.ctx, f.world.ID)
+	for i := range 450 {
+		role, who, id := store.RolePlayer, "You", cv.PlayerID
+		if i%2 == 1 {
+			role, who, id = store.RoleNarrator, "Narrator", ""
+		}
+		f.st.AppendMessage(f.ctx, store.NewMessage{WorldID: f.world.ID, SceneID: cv.SceneID, Role: role,
+			SpeakerID: id, SpeakerName: who, Swipes: []string{fmt.Sprintf("line %d", i)}})
+	}
+	v, _ := f.chat.View(f.ctx, f.world.ID)
+	if len(v.Messages) != viewWindow || !v.HasOlder || v.Messages[0].Idx != 450-viewWindow {
+		t.Fatalf("view: %d messages from %d, hasOlder %v", len(v.Messages), v.Messages[0].Idx, v.HasOlder)
+	}
+	// Paging back reaches the very first message, and says when there is nothing older.
+	before, pages := v.Messages[0].Idx, 0
+	for {
+		page, err := f.chat.Older(f.ctx, f.world.ID, before, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages++
+		before = page.Messages[0].Idx
+		if !page.HasOlder {
+			break
+		}
+	}
+	if before != 0 || pages != 3 {
+		t.Errorf("paging ended at %d after %d pages", before, pages)
+	}
+
+	// Memory 450 messages behind still starts at message 0, beyond what a turn loads.
+	mv, _ := NewMemoryService(f.chat).View(f.ctx, f.world.ID)
+	if mv.Status.Unread != 450 {
+		t.Errorf("unread = %d", mv.Status.Unread)
+	}
+	f.model.picks = []string{`{"events":[{"text":"It began.","kind":"other","importance":2,"persist":false,"characters":[],"witnesses":[],"keywords":[]}],"new_people":[],"new_places":[]}`}
+	if did, err := f.chat.extractNext(f.ctx, f.world.ID, false); err != nil || !did {
+		t.Fatalf("extract: %v %v", did, err)
+	}
+	ws, _ := f.st.Windows(f.ctx, f.world.ID)
+	if len(ws) != 1 || ws[0].FromIdx != 0 || ws[0].ToIdx != 7 {
+		t.Errorf("first window = %+v", ws)
+	}
+	msgs, _ := json.Marshal(f.model.lastRequest()["messages"])
+	if !strings.Contains(string(msgs), "line 0") || strings.Contains(string(msgs), "line 8") {
+		t.Errorf("extraction read the wrong lines: %s", msgs)
+	}
+	if tv, _ := f.chat.Trackers(f.ctx, f.world.ID); tv.Unread != 450 {
+		t.Errorf("tracker unread = %d", tv.Unread)
 	}
 }

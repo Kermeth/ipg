@@ -43,8 +43,9 @@ off) and the manual roll popover (also `/roll <action>`). `Lore.svelte` is the L
 on the left with import and an activation test, the selected book's settings and entries on
 the right. A card with an embedded book offers "Add it to the world's lore" in its editor. The Map tab
 has the "Grow from lore" toggle and the place-reading status; `map.updated` reloads the map
-and shows a passing "Added to the map" note in the chat's status row. `tokens.ts` mirrors `llm.Estimate` so the preset meter agrees with Go. `Chat.svelte` owns the transcript, the
-composer and the presence rail, and listens to `chat.state` / `chat.stream`, dropping events
+and shows a passing "Added to the map" note in the chat's status row. `tokens.ts` mirrors `llm.Estimate` so the preset meter agrees with Go. `Chat.svelte` owns the transcript (the latest messages from the view plus older pages
+loaded on scroll; `apply` keeps them only while the latest window has not moved, and follows
+the end only when the user was there), the composer and the presence rail, and listens to `chat.state` / `chat.stream`, dropping events
 for other worlds. `Message.svelte` draws one entry with flat props, because the reply being
 streamed is not a stored message yet. `Prose.svelte`/`prose.ts`, `Avatar`, `PortraitPicker`
 and the portrait cache survive from `main`. Shared `.btn`, `.icon-btn` and `.input` styles

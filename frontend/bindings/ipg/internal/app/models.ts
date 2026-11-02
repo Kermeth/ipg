@@ -114,6 +114,11 @@ export interface ChatView {
     "busy": boolean;
 
     /**
+     * Messages holds only the latest viewWindow; HasOlder says there are more (see Older).
+     */
+    "hasOlder": boolean;
+
+    /**
      * Pending is the roll the last reply is waiting on, or null.
      */
     "pending": PendingRollView | null;
@@ -446,6 +451,14 @@ export interface MemoryView {
     "events": EventView[] | null;
     "suggestions": store$0.Suggestion[] | null;
     "characters": CastEntry[] | null;
+}
+
+/**
+ * OlderMessages is a page of the transcript before what the screen has.
+ */
+export interface OlderMessages {
+    "messages": store$0.Message[] | null;
+    "hasOlder": boolean;
 }
 
 /**

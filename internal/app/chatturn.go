@@ -18,6 +18,9 @@ import (
 // NarratorID addresses the narrator explicitly in Send.
 const NarratorID = "narrator"
 
+// loadWindow is how many of the latest messages a turn loads.
+const loadWindow = 400
+
 // pickRecent is how many lines the speaker pick sees.
 const pickRecent = 6
 
@@ -92,8 +95,10 @@ func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
 	if sc.windows, err = s.st.Windows(ctx, worldID); err != nil {
 		return sc, codedStorageErr(err)
 	}
-	// History spans scenes: until memory (M5) summarises the past, a journey must not wipe it.
-	if sc.msgs, err = s.st.WorldMessages(ctx, worldID); err != nil {
+	// History spans scenes, but a turn reads only the latest loadWindow messages: far more than
+	// a prompt holds, and the past beyond them reaches the model through memory. Work that
+	// needs older messages (extraction, an edited old window) reads them from the store.
+	if sc.msgs, err = s.st.LatestMessages(ctx, worldID, loadWindow); err != nil {
 		return sc, codedStorageErr(err)
 	}
 	return sc, nil
@@ -708,11 +713,11 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 		if err != nil {
 			return err
 		}
-		upTo := len(sc.msgs)
-		for i, m := range sc.msgs {
-			if m.ID == messageID {
-				upTo = i + 1
-				break
+		// The transcript up to the message they appeared in, however old it is.
+		recent := sc.msgs
+		if m, err := s.st.Message(ctx, messageID); err == nil && m.WorldID == worldID {
+			if recent, err = s.st.MessagesBefore(ctx, worldID, m.Idx+1, 24); err != nil {
+				return codedStorageErr(err)
 			}
 		}
 		s.queue.stage(worldID, StageDrafting)
@@ -721,7 +726,7 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 			WorldDescription: sc.world.Description,
 			PlayerName:       sc.player.Name,
 			Who:              who,
-			Recent:           toLines(sc.msgs[:upTo]),
+			Recent:           toLines(recent),
 		})
 		t := 0.7
 		res, err := client.Chat(ctx, llm.ChatRequest{

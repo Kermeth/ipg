@@ -154,6 +154,14 @@ recent events ~700, lore ~600, history ~9k.
   history, presets and settings are left out on purpose. **A migration that adds a table must
   add it to `archiveTables` or to the left-out list**, or `TestArchiveCoversEveryTable` fails.
   Connections are re-ordered on import to keep `a < b`.
+- **Nothing reads the whole transcript.** The chat view carries the latest `viewWindow` (150)
+  messages and `HasOlder`; the screen pages back with `ChatService.Older`. A turn loads the
+  latest `loadWindow` (400), far more than a prompt holds. Anything that needs older messages
+  reads them from the store: extraction (`MessagesAfter` the cursor, `MessagesBetween` for a
+  dirty window, `MessagesBefore` for context), drafting a card from an old message, and the
+  unread counts (`CountStoryAfter`). Do not reintroduce `WorldMessages` on a hot path. On the
+  screen, older pages survive a fresh view only while the latest window has not moved; edits
+  to an older message are patched in place (`ChatService.Message`).
 - **One model queue for the whole app** (`app.modelQueue`, built once in `main.go`), not one
   per world: the server generates one reply at a time, so a second world's job would only
   wait inside the server. Every transcript write refuses with `ERR_BUSY` while it runs,

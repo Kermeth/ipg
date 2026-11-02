@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -200,4 +201,49 @@ func TestPresetsAndReasoning(t *testing.T) {
 	if got, _ := st.Message(ctx, m.ID); got.Reasoning != "replan" {
 		t.Errorf("after SetReasoning = %q", got.Reasoning)
 	}
+}
+
+func TestMessagePages(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	w := newWorld(t, st)
+	sc, _ := st.OpenScene(ctx, w.ID)
+	for i := 0; i < 10; i++ {
+		role := RolePlayer
+		if i == 4 {
+			role = RoleSystem
+		}
+		st.AppendMessage(ctx, NewMessage{WorldID: w.ID, SceneID: sc.ID, Role: role, Swipes: []string{"m"}})
+	}
+	idxs := func(ms []Message) (out []int) {
+		for _, m := range ms {
+			out = append(out, m.Idx)
+		}
+		return
+	}
+	if got := idxs(must(st.LatestMessages(ctx, w.ID, 3))); fmt.Sprint(got) != "[7 8 9]" {
+		t.Errorf("latest = %v", got)
+	}
+	if got := idxs(must(st.MessagesBefore(ctx, w.ID, 7, 3))); fmt.Sprint(got) != "[4 5 6]" {
+		t.Errorf("before = %v", got)
+	}
+	if got := idxs(must(st.MessagesAfter(ctx, w.ID, 7, 5))); fmt.Sprint(got) != "[8 9]" {
+		t.Errorf("after = %v", got)
+	}
+	if got := idxs(must(st.MessagesBetween(ctx, w.ID, 2, 4))); fmt.Sprint(got) != "[2 3 4]" {
+		t.Errorf("between = %v", got)
+	}
+	if n, _ := st.CountMessages(ctx, w.ID); n != 10 {
+		t.Errorf("count = %d", n)
+	}
+	if n, _ := st.CountStoryAfter(ctx, w.ID, 2); n != 6 {
+		t.Errorf("story after 2 = %d (one journey excluded)", n)
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

@@ -125,10 +125,8 @@ func (s *ChatService) Trackers(ctx context.Context, worldID string) (TrackerView
 	if err != nil {
 		return TrackerView{}, codedStorageErr(err)
 	}
-	for _, m := range sc.msgs {
-		if m.Idx > idx && m.Role != store.RoleSystem {
-			v.Unread++
-		}
+	if v.Unread, err = s.st.CountStoryAfter(ctx, worldID, idx); err != nil {
+		return TrackerView{}, codedStorageErr(err)
 	}
 	return v, nil
 }

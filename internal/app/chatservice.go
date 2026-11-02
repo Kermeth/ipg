@@ -48,6 +48,8 @@ type ChatView struct {
 	Cast     []CastEntry     `json:"cast"`
 	PlayerID string          `json:"playerId"`
 	Busy     bool            `json:"busy"`
+	// Messages holds only the latest viewWindow; HasOlder says there are more (see Older).
+	HasOlder bool `json:"hasOlder"`
 	// Pending is the roll the last reply is waiting on, or null.
 	Pending *PendingRollView `json:"pending"`
 	// Location is where the scene takes place, or null before the map says.
@@ -70,7 +72,11 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 	if err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
-	msgs, err := s.st.WorldMessages(ctx, worldID)
+	msgs, err := s.st.LatestMessages(ctx, worldID, viewWindow)
+	if err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
+	total, err := s.st.CountMessages(ctx, worldID)
 	if err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
@@ -93,6 +99,7 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 		Cast:         cast,
 		PlayerID:     player.ID,
 		Busy:         s.queue.foregroundBusy(),
+		HasOlder:     total > len(msgs),
 		Clock:        world.At(w.Clock, w.CalendarStart),
 		Destinations: destinations(sc.LocationID, locs, conns),
 	}
@@ -277,4 +284,36 @@ func (s *ChatService) messageIn(ctx context.Context, worldID, id string) (store.
 		return store.Message{}, apperr.New(apperr.CodeNotFound, "message not in world")
 	}
 	return m, nil
+}
+
+// viewWindow is how many of the latest messages the chat screen gets with every view.
+const viewWindow = 150
+
+// olderPage caps one page of older messages.
+const olderPage = 200
+
+// OlderMessages is a page of the transcript before what the screen has.
+type OlderMessages struct {
+	Messages []store.Message `json:"messages"`
+	HasOlder bool            `json:"hasOlder"`
+}
+
+// Older returns up to limit messages before the message index before, oldest first, for the
+// chat screen to show as the user scrolls up.
+func (s *ChatService) Older(ctx context.Context, worldID string, before, limit int) (OlderMessages, error) {
+	limit = min(max(limit, 1), olderPage)
+	msgs, err := s.st.MessagesBefore(ctx, worldID, before, limit+1)
+	if err != nil {
+		return OlderMessages{}, codedStorageErr(err)
+	}
+	out := OlderMessages{Messages: msgs}
+	if len(msgs) > limit {
+		out.Messages, out.HasOlder = msgs[1:], true
+	}
+	return out, nil
+}
+
+// Message returns one message of a world, for the screen to refresh an older one it shows.
+func (s *ChatService) Message(ctx context.Context, worldID, id string) (store.Message, error) {
+	return s.messageIn(ctx, worldID, id)
 }

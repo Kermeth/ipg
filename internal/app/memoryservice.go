@@ -93,10 +93,8 @@ func (s *MemoryService) View(ctx context.Context, worldID string) (MemoryView, e
 		return MemoryView{}, codedStorageErr(err)
 	}
 	v.Status.Events = len(evs)
-	for _, m := range sc.msgs {
-		if m.Idx > cursor && remembered(m) {
-			v.Status.Unread++
-		}
+	if v.Status.Unread, err = c.st.CountStoryAfter(ctx, worldID, cursor); err != nil {
+		return MemoryView{}, codedStorageErr(err)
 	}
 	for _, w := range sc.windows {
 		if w.Dirty {
