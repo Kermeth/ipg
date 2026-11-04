@@ -32,6 +32,28 @@ func TestBuildExtract(t *testing.T) {
 	}
 }
 
+// A live model narrowed "Mira warned Aria..." to [Odo], so Mira could never recall her own
+// warning. Narrowing keeps whoever the event is about.
+func TestParseExtractKeepsActors(t *testing.T) {
+	in := extractInput()
+	in.Present = []string{"Aria", "Torvin", "Mira", "Odo"}
+	answer := `{"events": [
+		{"text": "Mira warned Aria about the broken seal.", "kind": "dialogue", "importance": 7, "characters": [], "witnesses": ["Torvin"]},
+		{"text": "The smith handed over the blade.", "kind": "action", "importance": 3, "characters": ["Odo"], "witnesses": ["Torvin"]},
+		{"text": "An odorous cloud drifted by.", "kind": "other", "importance": 1, "characters": [], "witnesses": ["Torvin"]},
+		{"text": "Mira's knife glinted.", "kind": "other", "importance": 1, "characters": [], "witnesses": []}]}`
+	x, err := ParseExtract(answer, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"Torvin", "Mira"}, {"Torvin", "Odo"}, {"Torvin"}, nil}
+	for i, w := range want {
+		if strings.Join(x.Events[i].Witnesses, ",") != strings.Join(w, ",") {
+			t.Errorf("event %d witnesses = %v, want %v", i, x.Events[i].Witnesses, w)
+		}
+	}
+}
+
 func TestParseExtract(t *testing.T) {
 	answer := `{"events": [
 		{"text": "  Torvin told Aria the blade was forged by the Grey Widow.  ", "kind": "Revelation", "importance": 14, "persist": true,

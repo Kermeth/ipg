@@ -198,8 +198,8 @@ func meanwhileGrammar(in MeanwhileInput) string {
 }
 
 // ParseMeanwhile reads the answer as untrusted text. Witnesses are kept only when they are
-// listed characters; an event with none falls back to the listed characters it involves, and
-// an event with neither is dropped. Moves must name a listed character and a listed place.
+// listed characters, and always include the listed characters it involves or names; an event
+// with none is dropped. Moves must name a listed character and a listed place.
 func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 	s := strings.TrimSpace(answer)
 	s = strings.TrimPrefix(s, "```json")
@@ -247,8 +247,12 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 			}
 		}
 		pick(e.Witnesses)
-		if len(ev.Witnesses) == 0 {
-			pick(e.Characters)
+		// Whoever the event is about saw it, whatever the model listed.
+		pick(e.Characters)
+		for _, c := range in.Characters {
+			if namedIn(text, c.Name) {
+				pick([]string{c.Name})
+			}
 		}
 		if len(ev.Witnesses) == 0 {
 			continue

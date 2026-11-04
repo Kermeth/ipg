@@ -3,6 +3,8 @@ package prompt
 import (
 	"encoding/json"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"ipg/internal/llm"
 )
@@ -197,6 +199,16 @@ func ParseExtract(answer string, in ExtractInput) (Extraction, error) {
 				ev.Witnesses = append(ev.Witnesses, n)
 			}
 		}
+		// Narrowing never drops the people the event is about: whoever is present and does
+		// or says it witnessed it, whatever the model listed.
+		if len(ev.Witnesses) > 0 {
+			for _, n := range in.Present {
+				if !strings.EqualFold(n, in.PlayerName) && !containsFold(ev.Witnesses, n) &&
+					(containsFold(ev.Characters, n) || namedIn(ev.Text, n)) {
+					ev.Witnesses = append(ev.Witnesses, n)
+				}
+			}
+		}
 		out.Events = append(out.Events, ev)
 		if len(out.Events) == MaxEventsPerWin {
 			break
@@ -252,3 +264,29 @@ func newMentions(in []Mention, known []string) []Mention {
 	}
 	return out
 }
+
+// namedIn reports whether name appears in text as a whole name, ignoring case ("Mira's"
+// names Mira; "Odorous" does not name Odo).
+func namedIn(text, name string) bool {
+	lt, ln := strings.ToLower(text), strings.ToLower(strings.TrimSpace(name))
+	if ln == "" {
+		return false
+	}
+	for i := 0; i < len(lt); {
+		j := strings.Index(lt[i:], ln)
+		if j < 0 {
+			return false
+		}
+		j += i
+		end := j + len(ln)
+		r0, _ := utf8.DecodeLastRuneInString(lt[:j])
+		r1, _ := utf8.DecodeRuneInString(lt[end:])
+		if (j == 0 || !wordRune(r0)) && (end == len(lt) || !wordRune(r1)) {
+			return true
+		}
+		i = j + 1
+	}
+	return false
+}
+
+func wordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }

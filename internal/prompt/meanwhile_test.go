@@ -47,3 +47,18 @@ func TestParseMeanwhile(t *testing.T) {
 		t.Errorf("moves = %+v", m.Moves)
 	}
 }
+
+// A live model wrote "Mira traded a ring..." witnessed by Odo alone: Mira must see what she did.
+func TestParseMeanwhileKeepsActors(t *testing.T) {
+	answer := `{"events": [
+		{"text": "Mira traded a rusted ring for silver.", "characters": [], "witnesses": ["Odo"], "importance": 6, "persist": false},
+		{"text": "The barkeep whispered nervously.", "characters": ["Odo"], "witnesses": ["Mira"], "importance": 4, "persist": false}],
+		"moves": []}`
+	m, err := ParseMeanwhile(answer, meanwhileInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Events) != 2 || strings.Join(m.Events[0].Witnesses, ",") != "Odo,Mira" || strings.Join(m.Events[1].Witnesses, ",") != "Mira,Odo" {
+		t.Errorf("events = %+v", m.Events)
+	}
+}
