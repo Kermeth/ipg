@@ -232,6 +232,9 @@
         {:else if map.places.read < map.places.total}
           <span class="hint">{t('map.placesProgress', { read: map.places.read, total: map.places.total })}</span>
           <button class="btn small ghost" onclick={readPlaces}>{t('map.readPlaces')}</button>
+        {:else if map.places.undrawn > 0}
+          <span class="hint">{t('map.placesKnown', { n: map.places.places })}</span>
+          <button class="btn small ghost" onclick={readPlaces}>{t('map.drawPlaces', { n: map.places.undrawn })}</button>
         {:else}
           <span class="hint">{t('map.placesKnown', { n: map.places.places })}</span>
         {/if}

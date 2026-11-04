@@ -68,8 +68,9 @@ export function List(worldID: string): $CancellablePromise<$models.LoreView> {
 }
 
 /**
- * ReadPlaces reads every lore entry not yet read as a place, then adds to the map whatever
- * the latest messages already mention. The user waits; Stop aborts it.
+ * ReadPlaces reads every lore entry not yet read as a place, then draws every place known
+ * from the lore on the map, whether the story has reached it or not (a place the user deleted
+ * stays deleted). The user waits; Stop aborts it.
  */
 export function ReadPlaces(worldID: string): $CancellablePromise<$models.PlaceStatus> {
     return $Call.ByID(1648418704, worldID);

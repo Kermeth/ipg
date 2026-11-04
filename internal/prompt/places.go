@@ -56,11 +56,17 @@ func BuildPlaces(worldName string, cands []PlaceCandidate) ([]llm.Message, strin
 			"a town, castle, village, ruin, forest, cave, valley, island, tower, temple site and the like. " +
 			"Not places: gods, peoples and races, history, factions, customs, items, and anything as large as a kingdom, " +
 			"country, continent or whole land (\"Kingdom of X\", a realm, a region of many towns): those contain places, " +
-			"they are not stops on a road. An entry mainly about something else (a race, a god) is not a place even if " +
-			"it mentions one.",
+			"they are not stops on a road.",
+		"Judge each entry by what it is about, which its title usually says. An entry about a god, a person, a creature, " +
+			"a people or race, or a topic (trade, faith, daily life, clothing, history) is not a place, even when its keys " +
+			"or text name a place: \"Elves\" is not the Elven Village, a goddess is not her garden, a trade entry is not " +
+			"the market town it mentions. Only an entry that mostly describes the place itself (what is there, what it " +
+			"looks like, who lives there) is a place; a creature's lair counts only when the entry is mostly about the lair.",
+		"When unsure, answer place false: a missing place costs little, a wrong one clutters the map.",
 		"For each entry answer, as JSON, by its number:",
 		"- place: true or false.",
-		"- name: for a place, the short name the map should show (\"Gludio\", not \"Gludio and Gludin\" or a sentence).",
+		"- name: for a place, the short name the map should show (\"Gludio\", not \"Gludio and Gludin\" or a sentence), " +
+			"taken from the entry's own title or keys, never the name of another place it mentions.",
 		"- near: for a place, up to 4 other places it is said to be near or connected to, by their names, each with " +
 			"the travel time in minutes on foot or horseback: a site just outside a town 30 to 90, neighbouring towns " +
 			"120 to 480, far regions more. Only what the text says or clearly implies; empty if unknown.",
@@ -165,6 +171,10 @@ func ParsePlaces(answer string, cands []PlaceCandidate) (map[int]PlaceAnswer, er
 			out[a.I] = PlaceAnswer{I: a.I}
 			continue
 		}
+		if !namedBy(name, cands[a.I]) { // a place the entry mentions, not the one it is about
+			out[a.I] = PlaceAnswer{I: a.I}
+			continue
+		}
 		p := PlaceAnswer{I: a.I, Place: true, Name: name, Dir: strings.ToLower(strings.TrimSpace(a.Dir))}
 		if !dirs[p.Dir] {
 			p.Dir = ""
@@ -183,4 +193,26 @@ func ParsePlaces(answer string, cands []PlaceCandidate) (map[int]PlaceAnswer, er
 		out[a.I] = p
 	}
 	return out, nil
+}
+
+// namedBy says whether a place name comes from the entry itself: it and the entry's title or
+// one of its keys contain one another (ignoring case and a leading "the"), so "Gludio" names
+// "Gludio and Gludin" and "The Wasteland" names an entry keyed "Wasteland", but "Giran" does
+// not name an entry about coin and trade.
+func namedBy(name string, c PlaceCandidate) bool {
+	norm := func(s string) string {
+		s = strings.ToLower(strings.Join(strings.Fields(s), " "))
+		return strings.TrimPrefix(s, "the ")
+	}
+	n := norm(name)
+	for _, k := range append([]string{c.Title}, c.Keys...) {
+		k = norm(k)
+		if len([]rune(k)) < 3 {
+			continue
+		}
+		if strings.Contains(k, n) || strings.Contains(n, k) {
+			return true
+		}
+	}
+	return false
 }

@@ -161,7 +161,10 @@ recent events ~700, lore ~600, history ~9k.
   neighbours on the map (the shorter time when two entries disagree). `retrack` removes places
   a changed message brought (`ungrow`), unless someone is there; a place the user deletes is
   marked `removed` and never grows back. A place already drawn by hand under one of its names
-  is linked instead. The current place's own lore entry is skipped in `loreBlocks`, since its
+  is linked instead. "Read places now" (`LoreService.ReadPlaces`) reads, then draws every known
+  place at once (`drawPlaces`: no `origin_msg`, so nothing ungrows them; clusters grow from
+  what is drawn, a near name resolves through the other entries' keys). `ParsePlaces` drops a
+  place whose name is not in the entry's own title or keys. The current place's own lore entry is skipped in `loreBlocks`, since its
   text is already the location description. Growth never writes to the transcript: it reports
   `map.updated` and the chat shows a passing note.
 - **A world exports as one JSON archive, read and written from the live schema**

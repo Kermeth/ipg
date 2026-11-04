@@ -551,12 +551,14 @@ export interface PendingRollView {
 }
 
 /**
- * PlaceStatus says how far the place pass has read a world's lore.
+ * PlaceStatus says how far the place pass has read a world's lore, and how many of the places
+ * it found are not on the map yet.
  */
 export interface PlaceStatus {
     "read": number;
     "places": number;
     "total": number;
+    "undrawn": number;
 }
 
 /**

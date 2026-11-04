@@ -389,13 +389,15 @@ func (s *Store) SetMapState(ctx context.Context, entryID, state string) error {
 	return err
 }
 
-// PlaceCounts reports how many of a world's enabled entries the place pass has read, and how
-// many of those are places.
-func (s *Store) PlaceCounts(ctx context.Context, worldID string) (read, places, total int, err error) {
+// PlaceCounts reports how many of a world's enabled entries the place pass has read, how
+// many of those are places, and how many of the places are neither on the map nor deleted
+// from it.
+func (s *Store) PlaceCounts(ctx context.Context, worldID string) (read, places, total, undrawn int, err error) {
 	err = s.db.QueryRowContext(ctx,
-		`SELECT COALESCE(SUM(e.place <> ''), 0), COALESCE(SUM(e.place = 'yes'), 0), COUNT(*)
+		`SELECT COALESCE(SUM(e.place <> ''), 0), COALESCE(SUM(e.place = 'yes'), 0), COUNT(*),
+		     COALESCE(SUM(e.place = 'yes' AND e.map_state = ''), 0)
 		 FROM lore_entries e JOIN lorebooks b ON b.id = e.lorebook_id
-		 WHERE b.world_id = ? AND b.enabled = 1 AND e.enabled = 1`, worldID).Scan(&read, &places, &total)
+		 WHERE b.world_id = ? AND b.enabled = 1 AND e.enabled = 1`, worldID).Scan(&read, &places, &total, &undrawn)
 	return
 }
 

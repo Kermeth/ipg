@@ -118,6 +118,18 @@ func firstOf(v ...string) string {
 
 // growMap adds the lore places the latest messages mention. It returns their names.
 func (s *ChatService) growMap(ctx context.Context, worldID string) ([]string, error) {
+	return s.addPlaces(ctx, worldID, false)
+}
+
+// drawPlaces puts every lore place not yet on the map on it, whether the story has reached it
+// or not. Places drawn this way belong to no message, so no regeneration takes them off.
+func (s *ChatService) drawPlaces(ctx context.Context, worldID string) ([]string, error) {
+	return s.addPlaces(ctx, worldID, true)
+}
+
+// addPlaces adds lore places to the map: with all, every one not on it yet, nearest to what
+// is already drawn first; otherwise those the latest story messages name.
+func (s *ChatService) addPlaces(ctx context.Context, worldID string, all bool) ([]string, error) {
 	places, err := s.st.PlaceEntries(ctx, worldID)
 	if err != nil || len(places) == 0 {
 		return nil, codedStorageErr(err)
@@ -127,106 +139,206 @@ func (s *ChatService) growMap(ctx context.Context, worldID string) ([]string, er
 		return nil, err
 	}
 	var recent []store.Message // newest first
-	for i := len(sc.msgs) - 1; i >= 0 && len(recent) < growScan; i-- {
-		if m := sc.msgs[i]; remembered(m) {
-			recent = append(recent, m)
+	if !all {
+		for i := len(sc.msgs) - 1; i >= 0 && len(recent) < growScan; i-- {
+			if m := sc.msgs[i]; remembered(m) {
+				recent = append(recent, m)
+			}
 		}
-	}
-	if len(recent) == 0 {
-		return nil, nil
+		if len(recent) == 0 {
+			return nil, nil
+		}
 	}
 	locs, err := s.st.Locations(ctx, worldID)
 	if err != nil {
 		return nil, codedStorageErr(err)
 	}
-	byName := map[string]store.Location{}
-	linked := map[string]bool{}
+	m := &placeMap{byName: map[string]store.Location{}, byEntry: map[string]store.Location{}}
 	for _, l := range locs {
-		byName[strings.ToLower(l.Name)] = l
-		if l.LoreEntryID != "" {
-			linked[l.LoreEntryID] = true
+		m.put(l)
+	}
+	keyOf := map[string]string{} // lower key or place name -> entry id, for names in "near"
+	for _, p := range places {
+		for _, k := range append([]string{p.PlaceName}, p.Keys...) {
+			k = strings.ToLower(strings.TrimSpace(k))
+			if _, taken := keyOf[k]; !taken && len([]rune(k)) >= 3 {
+				keyOf[k] = p.ID
+			}
 		}
 	}
-	placeOf := map[string]store.PlaceEntry{} // by lower place name, for reverse links
-	for _, p := range places {
-		placeOf[strings.ToLower(p.PlaceName)] = p
+	// resolve finds the location a "near" name means: a place on the map by that name, or the
+	// drawn place of the lore entry the name is a key of.
+	resolve := func(name, self string) (store.Location, bool) {
+		n := strings.ToLower(strings.TrimSpace(name))
+		if l, ok := m.byName[n]; ok && l.LoreEntryID != self {
+			return l, true
+		}
+		if id, ok := keyOf[n]; ok && id != self {
+			l, ok := m.byEntry[id]
+			return l, ok
+		}
+		return store.Location{}, false
 	}
 
+	var current *world.Point
+	if sc.location != nil && !all {
+		current = &world.Point{X: sc.location.X, Y: sc.location.Y}
+	}
 	var added []string
-	for _, p := range places {
-		if linked[p.ID] || p.MapState == "removed" {
-			continue
-		}
-		// A place already drawn by hand under one of its names: link it, add nothing.
-		if l, ok := findByNames(byName, p); ok {
-			if l.LoreEntryID == "" {
-				_ = s.st.LinkLocationLore(ctx, l.ID, p.ID)
-			}
-			linked[p.ID] = true
-			continue
-		}
-		var from *store.Message
-		keys := placeKeys(p)
-		for i := range recent {
-			if _, ok := lore.Matches(lore.Entry{Keys: keys, CaseSensitive: p.CaseSensitive, WholeWords: true}, recent[i].Content); ok {
-				from = &recent[i]
-				break
-			}
-		}
-		if from == nil {
-			continue
-		}
+	add := func(p store.PlaceEntry, origin string) error {
 		var near []world.Point
-		for _, n := range p.Near {
-			if l, ok := byName[strings.ToLower(n.Name)]; ok {
-				near = append(near, world.Point{X: l.X, Y: l.Y})
-			}
-		}
-		var current *world.Point
-		if sc.location != nil {
-			current = &world.Point{X: sc.location.X, Y: sc.location.Y}
-		}
-		existing := make([]world.Point, 0, len(locs))
-		for _, l := range locs {
-			existing = append(existing, world.Point{X: l.X, Y: l.Y})
-		}
-		pt := world.Place(p.Dir, near, current, existing, p.ID)
-		loc, err := s.st.CreateLocationFrom(ctx, worldID, p.PlaceName, p.Content, pt.X, pt.Y, p.ID, from.ID)
-		if err != nil {
-			return added, codedStorageErr(err)
-		}
-		// Ways to the places it is near, and from places that said they are near it. When the
-		// two entries disagree on the time, the shorter wins.
 		ways := map[string]int{}
 		for _, n := range p.Near {
-			if l, ok := byName[strings.ToLower(n.Name)]; ok {
+			if l, ok := resolve(n.Name, p.ID); ok {
+				near = append(near, world.Point{X: l.X, Y: l.Y})
 				ways[l.ID] = shorter(ways[l.ID], n.Minutes)
 			}
 		}
-		for _, l := range locs {
-			if other, ok := placeOf[strings.ToLower(l.Name)]; ok {
-				for _, n := range other.Near {
-					if strings.EqualFold(n.Name, p.PlaceName) {
-						ways[l.ID] = shorter(ways[l.ID], n.Minutes)
-					}
+		// Ways from places that said they are near this one. When the two entries disagree on
+		// the time, the shorter wins.
+		for _, other := range places {
+			l, drawn := m.byEntry[other.ID]
+			if !drawn || other.ID == p.ID {
+				continue
+			}
+			for _, n := range other.Near {
+				if id, ok := keyOf[strings.ToLower(strings.TrimSpace(n.Name))]; ok && id == p.ID {
+					ways[l.ID] = shorter(ways[l.ID], n.Minutes)
 				}
 			}
+		}
+		existing := make([]world.Point, 0, len(m.all))
+		for _, l := range m.all {
+			existing = append(existing, world.Point{X: l.X, Y: l.Y})
+		}
+		pt := world.Place(p.Dir, near, current, existing, p.ID)
+		loc, err := s.st.CreateLocationFrom(ctx, worldID, p.PlaceName, p.Content, pt.X, pt.Y, p.ID, origin)
+		if err != nil {
+			return codedStorageErr(err)
 		}
 		for id, minutes := range ways {
 			_ = s.st.Connect(ctx, worldID, loc.ID, id, minutes)
 		}
 		_ = s.st.SetMapState(ctx, p.ID, "added")
 		s.resolvePlaceSuggestion(ctx, worldID, p.PlaceName)
-		locs = append(locs, loc)
-		byName[strings.ToLower(loc.Name)] = loc
-		linked[p.ID] = true
+		m.put(loc)
 		added = append(added, loc.Name)
+		return nil
 	}
+
+	var todo []store.PlaceEntry
+	for _, p := range places {
+		if _, ok := m.byEntry[p.ID]; ok || p.MapState == "removed" {
+			continue
+		}
+		// A place already on the map under one of its names (drawn by hand, or by another
+		// entry for the same place): link it, add nothing.
+		if l, ok := findByNames(m.byName, p); ok {
+			if l.LoreEntryID == "" {
+				_ = s.st.LinkLocationLore(ctx, l.ID, p.ID)
+				l.LoreEntryID = p.ID
+				m.put(l)
+			}
+			m.byEntry[p.ID] = l
+			_ = s.st.SetMapState(ctx, p.ID, "added")
+			continue
+		}
+		if all {
+			todo = append(todo, p)
+			continue
+		}
+		keys := placeKeys(p)
+		for i := range recent {
+			if _, ok := lore.Matches(lore.Entry{Keys: keys, CaseSensitive: p.CaseSensitive, WholeWords: true}, recent[i].Content); ok {
+				if err := add(p, recent[i].ID); err != nil {
+					return added, err
+				}
+				break
+			}
+		}
+	}
+
+	// Drawing everything: each round adds the places that touch one already drawn (by their
+	// own "near" or another's), so they land beside it. When none do, the first left with a
+	// compass direction (else the first left) starts a new cluster.
+	touches := func(p store.PlaceEntry) bool {
+		for _, n := range p.Near {
+			if _, ok := resolve(n.Name, p.ID); ok {
+				return true
+			}
+		}
+		for _, other := range places {
+			if _, drawn := m.byEntry[other.ID]; !drawn || other.ID == p.ID {
+				continue
+			}
+			for _, n := range other.Near {
+				if id, ok := keyOf[strings.ToLower(strings.TrimSpace(n.Name))]; ok && id == p.ID {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for len(todo) > 0 && ctx.Err() == nil {
+		next := -1
+		for i, p := range todo {
+			if touches(p) {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			next = 0
+			for i, p := range todo {
+				if p.Dir != "" {
+					next = i
+					break
+				}
+			}
+		}
+		p := todo[next]
+		todo = append(todo[:next], todo[next+1:]...)
+		if l, ok := findByNames(m.byName, p); ok { // another entry drew it this run
+			if l.LoreEntryID == "" {
+				_ = s.st.LinkLocationLore(ctx, l.ID, p.ID)
+			}
+			m.byEntry[p.ID] = l
+			_ = s.st.SetMapState(ctx, p.ID, "added")
+			continue
+		}
+		if err := add(p, ""); err != nil {
+			return added, err
+		}
+	}
+
 	if len(added) > 0 {
 		s.queue.report(EventMap, MapUpdated{WorldID: worldID, Added: added})
 		noted(ctx, func(n *ActivityEntry) { n.Code, n.Names = "mapAdded", added })
 	}
 	return added, nil
+}
+
+// placeMap is the map as addPlaces sees it while adding to it.
+type placeMap struct {
+	all     []store.Location
+	byName  map[string]store.Location // by lower name
+	byEntry map[string]store.Location // by lore entry id
+}
+
+func (m *placeMap) put(l store.Location) {
+	replaced := false
+	for i := range m.all {
+		if m.all[i].ID == l.ID {
+			m.all[i], replaced = l, true
+		}
+	}
+	if !replaced {
+		m.all = append(m.all, l)
+	}
+	m.byName[strings.ToLower(l.Name)] = l
+	if l.LoreEntryID != "" {
+		m.byEntry[l.LoreEntryID] = l
+	}
 }
 
 func shorter(have, m int) int {

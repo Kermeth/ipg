@@ -395,22 +395,25 @@ func trimList(in []string) []string {
 	return out
 }
 
-// PlaceStatus says how far the place pass has read a world's lore.
+// PlaceStatus says how far the place pass has read a world's lore, and how many of the places
+// it found are not on the map yet.
 type PlaceStatus struct {
-	Read   int `json:"read"`
-	Places int `json:"places"`
-	Total  int `json:"total"`
+	Read    int `json:"read"`
+	Places  int `json:"places"`
+	Total   int `json:"total"`
+	Undrawn int `json:"undrawn"`
 }
 
-// ReadPlaces reads every lore entry not yet read as a place, then adds to the map whatever
-// the latest messages already mention. The user waits; Stop aborts it.
+// ReadPlaces reads every lore entry not yet read as a place, then draws every place known
+// from the lore on the map, whether the story has reached it or not (a place the user deleted
+// stays deleted). The user waits; Stop aborts it.
 func (s *LoreService) ReadPlaces(ctx context.Context, worldID string) (PlaceStatus, error) {
 	c := s.chat
 	err := c.queue.run(ctx, worldID, func(ctx context.Context) error {
 		if _, err := c.readPlaces(ctx, worldID, 40); err != nil {
 			return err
 		}
-		_, err := c.growMap(ctx, worldID)
+		_, err := c.drawPlaces(ctx, worldID)
 		return err
 	})
 	if err != nil {
@@ -420,9 +423,9 @@ func (s *LoreService) ReadPlaces(ctx context.Context, worldID string) (PlaceStat
 }
 
 func placeStatus(ctx context.Context, st *store.Store, worldID string) (PlaceStatus, error) {
-	read, places, total, err := st.PlaceCounts(ctx, worldID)
+	read, places, total, undrawn, err := st.PlaceCounts(ctx, worldID)
 	if err != nil {
 		return PlaceStatus{}, codedStorageErr(err)
 	}
-	return PlaceStatus{Read: read, Places: places, Total: total}, nil
+	return PlaceStatus{Read: read, Places: places, Total: total, Undrawn: undrawn}, nil
 }
