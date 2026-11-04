@@ -27,7 +27,7 @@ const defaultImpersonation = "[Write {{user}}'s next turn only, in {{user}}'s es
 	"someone else would react.]"
 
 // BuiltinVersion changes whenever Default changes, so a stored copy can say it is outdated.
-const BuiltinVersion = 2
+const BuiltinVersion = 3
 
 // DefaultName is the built-in preset's name.
 const DefaultName = "ipg default"
@@ -122,6 +122,7 @@ func Default() Preset {
 			marker(MarkerWorldInfoAfter, "World info (after)"),
 			marker(MarkerDialogueExamples, "Example dialogue"),
 			marker(MarkerChatHistory, "Chat history"),
+			anchorBlock,
 
 			// Last in the prompt on purpose: small models follow length and format rules far more
 			// reliably when they are the final thing they read.

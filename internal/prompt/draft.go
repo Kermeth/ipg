@@ -24,8 +24,14 @@ type Draft struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Personality string `json:"personality"`
-	Example     string `json:"example"`
+	Core        string `json:"core"`
+	// Examples are lines in their own voice; Example is the single line older answers gave.
+	Examples []string `json:"examples"`
+	Example  string   `json:"example,omitempty"`
 }
+
+// maxDraftExamples caps the example lines a draft keeps.
+const maxDraftExamples = 3
 
 // DraftMaxTokens bounds the answer: a card, not a story.
 const DraftMaxTokens = 600
@@ -35,7 +41,7 @@ const draftRecent = 12
 
 // draftGrammar keeps the answer to the four fields on servers that honour GBNF. A grammar the
 // server cannot parse is dropped silently, which is why ParseDraft does not rely on it.
-const draftGrammar = `root ::= "{" ws "\"name\":" ws str "," ws "\"description\":" ws str "," ws "\"personality\":" ws str "," ws "\"example\":" ws str ws "}"
+const draftGrammar = `root ::= "{" ws "\"name\":" ws str "," ws "\"description\":" ws str "," ws "\"personality\":" ws str "," ws "\"core\":" ws str "," ws "\"examples\":" ws "[" ws str ("," ws str)* ws "]" ws "}"
 str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""
 ws ::= [ \t\n]*`
 
@@ -62,7 +68,10 @@ func BuildDraft(in DraftInput) ([]llm.Message, string) {
 		"- name: their name if the story gave one, otherwise a fitting proper name for them.\n" +
 		"- description: two to four sentences in third person: appearance, role, situation, what they want.\n" +
 		"- personality: a short comma-separated list of traits.\n" +
-		"- example: one line they might say, in their own voice, without their name in front."
+		"- core: one line saying who they are: their role, two or three defining traits and how they talk " +
+		"(\"the barkeep of the Gilded Eel; chatty, nosy, pious; talks in gossip and proverbs\").\n" +
+		"- examples: two or three lines they might say, each in their own voice and showing a different side " +
+		"of them, without their name in front."
 	world := in.WorldName
 	if d := strings.TrimSpace(in.WorldDescription); d != "" {
 		world += ": " + d
@@ -106,7 +115,18 @@ func ParseDraft(answer string) (Draft, error) {
 	d.Name = strings.Trim(strings.TrimSpace(d.Name), `"*`)
 	d.Description = strings.TrimSpace(d.Description)
 	d.Personality = strings.TrimSpace(d.Personality)
-	d.Example = strings.Trim(strings.TrimSpace(d.Example), `"`)
+	d.Core = strings.Join(strings.Fields(d.Core), " ")
+	if d.Example != "" {
+		d.Examples = append(d.Examples, d.Example)
+		d.Example = ""
+	}
+	var ex []string
+	for _, e := range d.Examples {
+		if e = strings.Trim(strings.TrimSpace(e), `"`); e != "" && len(ex) < maxDraftExamples {
+			ex = append(ex, e)
+		}
+	}
+	d.Examples = ex
 	if r := []rune(d.Name); len(r) > 60 {
 		d.Name = string(r[:60])
 	}

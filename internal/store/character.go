@@ -12,11 +12,14 @@ import (
 // Character is a card living in one world. The portrait bytes never travel with it: only
 // whether there is one and its version, which the frontend caches by.
 type Character struct {
-	ID                 string   `json:"id"`
-	WorldID            string   `json:"worldId"`
-	Name               string   `json:"name"`
-	Description        string   `json:"description"`
-	Personality        string   `json:"personality"`
+	ID          string `json:"id"`
+	WorldID     string `json:"worldId"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Personality string `json:"personality"`
+	// Core is one line of who they are (role, defining traits, voice), repeated late in the
+	// prompt against drift. Empty: derived from the description and personality.
+	Core               string   `json:"core"`
 	Scenario           string   `json:"scenario"`
 	FirstMes           string   `json:"firstMes"`
 	AlternateGreetings []string `json:"alternateGreetings"`
@@ -43,6 +46,7 @@ type CharacterFields struct {
 	Name               string   `json:"name"`
 	Description        string   `json:"description"`
 	Personality        string   `json:"personality"`
+	Core               string   `json:"core"`
 	Scenario           string   `json:"scenario"`
 	FirstMes           string   `json:"firstMes"`
 	AlternateGreetings []string `json:"alternateGreetings"`
@@ -67,18 +71,19 @@ func (f CharacterFields) normalise() (CharacterFields, error) {
 		}
 	}
 	f.AlternateGreetings = greetings
+	f.Core = strings.Join(strings.Fields(f.Core), " ")
 	f.Strengths, f.Weaknesses = tags(f.Strengths), tags(f.Weaknesses)
 	return f, nil
 }
 
-const characterColumns = `id, world_id, name, description, personality, scenario, first_mes,
+const characterColumns = `id, world_id, name, description, personality, core, scenario, first_mes,
 	alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
 	strengths, weaknesses, character_book <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, portrait_version, created_at, updated_at`
 
 func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	var c Character
 	var greetings, strengths, weaknesses string
-	err := row.Scan(&c.ID, &c.WorldID, &c.Name, &c.Description, &c.Personality, &c.Scenario,
+	err := row.Scan(&c.ID, &c.WorldID, &c.Name, &c.Description, &c.Personality, &c.Core, &c.Scenario,
 		&c.FirstMes, &greetings, &c.MesExample, &c.SystemPrompt, &c.PostHistory,
 		&c.HonourCardPrompts, &strengths, &weaknesses, &c.HasCharacterBook, &c.IsPlayer, &c.LocationID, &c.HasPortrait,
 		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt)
@@ -106,11 +111,11 @@ func (s *Store) CreateCharacter(ctx context.Context, worldID string, f Character
 	greetings, _ := json.Marshal(f.AlternateGreetings)
 	now := time.Now().Unix()
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO characters (id, world_id, name, description, personality, scenario, first_mes,
+		`INSERT INTO characters (id, world_id, name, description, personality, core, scenario, first_mes,
 		     alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
 		     strengths, weaknesses, character_book, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, worldID, f.Name, f.Description, f.Personality, f.Scenario, f.FirstMes,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, worldID, f.Name, f.Description, f.Personality, f.Core, f.Scenario, f.FirstMes,
 		string(greetings), f.MesExample, f.SystemPrompt, f.PostHistory, f.HonourCardPrompts,
 		jsonList(f.Strengths), jsonList(f.Weaknesses), characterBook, now, now)
 	if err != nil {
@@ -130,11 +135,11 @@ func (s *Store) UpdateCharacter(ctx context.Context, id string, f CharacterField
 	}
 	greetings, _ := json.Marshal(f.AlternateGreetings)
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE characters SET name = ?, description = ?, personality = ?, scenario = ?,
+		`UPDATE characters SET name = ?, description = ?, personality = ?, core = ?, scenario = ?,
 		     first_mes = ?, alternate_greetings = ?, mes_example = ?, system_prompt = ?,
 		     post_history = ?, honour_card_prompts = ?, strengths = ?, weaknesses = ?, updated_at = ?
 		 WHERE id = ?`,
-		f.Name, f.Description, f.Personality, f.Scenario, f.FirstMes, string(greetings),
+		f.Name, f.Description, f.Personality, f.Core, f.Scenario, f.FirstMes, string(greetings),
 		f.MesExample, f.SystemPrompt, f.PostHistory, f.HonourCardPrompts,
 		jsonList(f.Strengths), jsonList(f.Weaknesses), time.Now().Unix(), id)
 	if err != nil {

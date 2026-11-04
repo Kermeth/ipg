@@ -675,6 +675,7 @@ func toPromptChar(c store.Character) prompt.Character {
 		Name:         c.Name,
 		Description:  c.Description,
 		Personality:  c.Personality,
+		Core:         c.Core,
 		Scenario:     c.Scenario,
 		MesExample:   c.MesExample,
 		SystemPrompt: c.SystemPrompt,
@@ -749,10 +750,11 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 			Name:               d.Name,
 			Description:        d.Description,
 			Personality:        d.Personality,
+			Core:               d.Core,
 			AlternateGreetings: []string{},
 		}
-		if d.Example != "" {
-			out.MesExample = "<START>\n{{char}}: " + d.Example
+		if len(d.Examples) > 0 {
+			out.MesExample = "<START>\n{{char}}: " + strings.Join(d.Examples, "\n{{char}}: ")
 		}
 		return nil
 	})

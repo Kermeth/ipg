@@ -40,6 +40,7 @@
       name: c.name,
       description: c.description,
       personality: c.personality,
+      core: c.core ?? '',
       scenario: c.scenario,
       firstMes: c.firstMes,
       alternateGreetings: [...(c.alternateGreetings ?? [])],
@@ -156,6 +157,11 @@
   <span class="hint">{t('cast.tagsHint')}</span>
 
   {#if !character.isPlayer}
+    <label class="field">
+      <span class="label">{t('cast.core')}</span>
+      <input class="input" bind:value={draft.core} placeholder={t('cast.core.placeholder')} />
+      <span class="hint">{t('cast.core.hint')}</span>
+    </label>
     <label class="field">
       <span class="label">{t('cast.personality')}</span>
       <textarea class="input" rows="2" bind:value={draft.personality}></textarea>

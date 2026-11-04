@@ -29,7 +29,16 @@ const (
 	MarkerTrackers            = "trackers"
 	MarkerMemoryRecall        = "memoryRecall"
 	MarkerMemoryRecent        = "memoryRecent"
+	// MarkerCharAnchor restates who the speaker and the others present are, after the chat
+	// history, against character drift. Every preset has one (see Normalise).
+	MarkerCharAnchor = "charAnchor"
 )
+
+// anchorBlock is the character anchor as Normalise adds it: in the chat at depth 0, so it
+// comes after the history and before the length, format and reminder blocks that follow it.
+var anchorBlock = Prompt{Identifier: MarkerCharAnchor, Name: "Character anchor", Role: "system", Marker: true,
+	Enabled: true, Position: PositionInChat, Depth: 0, Section: SectionEnd,
+	Hint: "Who the speaker and everyone present are, restated after the history so long stories do not wear them away."}
 
 // AppMarkers are the markers this app fills that a SillyTavern preset will not have. Import adds
 // any that are missing just before the chat history, so an imported preset still carries the
@@ -140,6 +149,18 @@ func (p Preset) Normalise() Preset {
 	if !hasHistory {
 		out.Prompts = append(out.Prompts, Prompt{Identifier: MarkerChatHistory, Name: "Chat history",
 			Role: "system", Marker: true, Enabled: true, Section: SectionContext})
+	}
+	// Presets from before the anchor, and imported ones, get it right after the history. One
+	// that has it keeps it as it is, switched off included.
+	if out.Find(MarkerCharAnchor) == nil {
+		at := len(out.Prompts)
+		for i, b := range out.Prompts {
+			if b.Identifier == MarkerChatHistory {
+				at = i + 1
+				break
+			}
+		}
+		out.Prompts = append(out.Prompts[:at], append([]Prompt{anchorBlock}, out.Prompts[at:]...)...)
 	}
 	if strings.TrimSpace(out.ContinueNudge) == "" {
 		out.ContinueNudge = defaultContinueNudge

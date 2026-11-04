@@ -234,6 +234,15 @@ recent events ~700, lore ~600, history ~9k.
   are filled by the builder, history is budgeted newest-first by `llm.Estimate` (never one
   tokeniser round trip per line), in-chat blocks are injected at depth, and adjacent
   same-role messages are squashed because many local chat templates reject them.
+- **The character anchor fights drift, and every preset has one.** A card's `core` is one
+  line of who they are (role, defining traits, voice); empty, `prompt.CoreOf` derives it from
+  the description's first sentence and the personality. The `charAnchor` marker (in-chat,
+  depth 0, so after the history and before length/format/reminder) restates the speaker's core
+  and every other present character's, or for the narrator who is who; impersonation has none.
+  `Preset.Normalise` inserts it after the chat history when missing, so stored and imported
+  presets get it on load; switched off, it stays off. The present cast and `{{core}}` use the
+  same line. `TestLiveDrift` measures drift with a judge call; the user plays at high
+  temperature by choice, so drift is fought with context, never with samplers.
 - **Presets are global, stored whole as JSON, and the active one drives every generation.**
   The built-in (`preset.Default`, version `preset.BuiltinVersion`) is seeded on first use as an
   ordinary editable preset; bump the version whenever `Default` changes so stored copies show

@@ -14,8 +14,10 @@ type Character struct {
 	Name        string
 	Description string
 	Personality string
-	Scenario    string
-	MesExample  string
+	// Core is one line of who they are; empty derives it (see CoreOf).
+	Core       string
+	Scenario   string
+	MesExample string
 	// Card prompts are used only when Honour is set; see internal/cards.
 	SystemPrompt string
 	PostHistory  string
@@ -155,7 +157,8 @@ func Build(in Input) Output {
 	vars["personality"] = ex(in.Speaker.Personality)
 	vars["scenario"] = ex(in.Speaker.Scenario)
 	vars["persona"] = ex(in.Player.Description)
-	vars["mesexamples"] = dialogueExamples(ex(in.Speaker.MesExample))
+	vars["mesexamples"] = dialogueExamples(ex(in.Speaker.MesExample), in.Speaker.Name)
+	vars["core"] = CoreOf(in.Speaker, ex)
 	var group, notChar []string
 	if in.Player.Name != "" {
 		group = append(group, in.Player.Name)
@@ -334,7 +337,9 @@ func (in Input) marker(id string, ex func(string) string) string {
 	sp := in.Speaker
 	switch id {
 	case preset.MarkerCharDescription:
-		return ex(sp.Description)
+		if d := ex(sp.Description); d != "" {
+			return "About " + sp.Name + ":\n" + d
+		}
 	case preset.MarkerCharPersonality:
 		if p := ex(sp.Personality); p != "" {
 			return sp.Name + "'s personality: " + p
@@ -356,7 +361,9 @@ func (in Input) marker(id string, ex func(string) string) string {
 	case preset.MarkerPresentCast:
 		return in.presentCast(ex)
 	case preset.MarkerDialogueExamples:
-		return dialogueExamples(ex(sp.MesExample))
+		return dialogueExamples(ex(sp.MesExample), sp.Name)
+	case preset.MarkerCharAnchor:
+		return in.anchor(ex)
 	case preset.MarkerTrackers:
 		return in.trackerBlock()
 	case preset.MarkerMemoryRecall:
@@ -485,7 +492,7 @@ func (in Input) presentCast(ex func(string) string) string {
 			continue
 		}
 		line := "- " + c.Name
-		if s := firstSentence(Expand(c.Description, Vars{"char": c.Name, "user": in.Player.Name})); s != "" {
+		if s := CoreOf(c, in.exFor(c)); s != "" {
 			line += ": " + s
 		}
 		lines = append(lines, line)
@@ -592,7 +599,7 @@ func normaliseRole(r string) string {
 var startMarker = regexp.MustCompile(`(?i)<\s*START\s*>`)
 
 // dialogueExamples formats a card's example dialogue, one block per <START>.
-func dialogueExamples(s string) string {
+func dialogueExamples(s, name string) string {
 	var parts []string
 	for _, p := range startMarker.Split(s, -1) {
 		if p = strings.TrimSpace(p); p != "" {
@@ -602,7 +609,7 @@ func dialogueExamples(s string) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return "Example dialogue (style reference only, not events that happened):\n" + strings.Join(parts, "\n\n")
+	return "Example dialogue: how " + name + " talks (voice and manner to keep; not events that happened):\n" + strings.Join(parts, "\n\n")
 }
 
 // firstSentence takes a description's opening sentence, capped, for a one-line summary.
@@ -615,4 +622,74 @@ func firstSentence(s string) string {
 		s = string(r[:140]) + "…"
 	}
 	return s
+}
+
+// exFor expands macros in another character's own text, with {{char}} as that character.
+func (in Input) exFor(c Character) func(string) string {
+	return func(s string) string {
+		return strings.TrimSpace(Expand(s, Vars{"char": c.Name, "user": in.Player.Name, "world": in.WorldName, "location": in.Location}))
+	}
+}
+
+// maxCore caps a core line, written or derived: a line, not a second description.
+const maxCore = 300
+
+// CoreOf is one line of who a character is: their card's core, or else the first sentence
+// of the description with the personality after it.
+func CoreOf(c Character, ex func(string) string) string {
+	s := strings.Join(strings.Fields(ex(c.Core)), " ")
+	if s == "" {
+		s = firstSentence(ex(c.Description))
+		if p := strings.Join(strings.Fields(ex(c.Personality)), " "); p != "" {
+			if s != "" {
+				s = strings.TrimRight(s, ".!?…") + "; "
+			}
+			s += p
+		}
+	}
+	if r := []rune(s); len(r) > maxCore {
+		s = string(r[:maxCore]) + "…"
+	}
+	return s
+}
+
+// anchor restates, after the chat history, who the speaker is and who everyone else is, so
+// the card is not 9k tokens behind the model when it writes and earlier replies that wandered
+// do not become the character. Small models follow the end of the prompt best.
+func (in Input) anchor(ex func(string) string) string {
+	if in.Impersonate {
+		return ""
+	}
+	var others []string
+	for _, c := range in.Present {
+		if c.ID == in.Speaker.ID && !in.Narrating {
+			continue
+		}
+		if s := CoreOf(c, in.exFor(c)); s != "" {
+			others = append(others, "- "+c.Name+": "+s)
+		}
+	}
+	var b strings.Builder
+	if in.Narrating {
+		if len(others) == 0 {
+			return ""
+		}
+		b.WriteString("[Who is who here, as the story established. Keep each of them exactly so:\n")
+		b.WriteString(strings.Join(others, "\n"))
+		b.WriteString("]")
+		return b.String()
+	}
+	core := CoreOf(in.Speaker, ex)
+	if core == "" {
+		return ""
+	}
+	n := in.Speaker.Name
+	b.WriteString("[Who " + n + " is: " + core + "\n")
+	b.WriteString("Write " + n + " as exactly this person: their role, what they know and believe, what they want, " +
+		"and their own way of talking. If earlier replies drifted from this, " + n + " is still this person now.")
+	if len(others) > 0 {
+		b.WriteString(" The others here, whom " + n + " sees as they are:\n" + strings.Join(others, "\n"))
+	}
+	b.WriteString("]")
+	return b.String()
 }

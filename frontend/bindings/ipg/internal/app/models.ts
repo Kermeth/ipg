@@ -79,6 +79,12 @@ export interface CastEntry {
     "name": string;
     "description": string;
     "personality": string;
+
+    /**
+     * Core is one line of who they are (role, defining traits, voice), repeated late in the
+     * prompt against drift. Empty: derived from the description and personality.
+     */
+    "core": string;
     "scenario": string;
     "firstMes": string;
     "alternateGreetings": string[] | null;
@@ -668,6 +674,12 @@ export interface TrackedCharacter {
     "name": string;
     "description": string;
     "personality": string;
+
+    /**
+     * Core is one line of who they are (role, defining traits, voice), repeated late in the
+     * prompt against drift. Empty: derived from the description and personality.
+     */
+    "core": string;
     "scenario": string;
     "firstMes": string;
     "alternateGreetings": string[] | null;
