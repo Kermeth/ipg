@@ -5,6 +5,14 @@ export interface Delta {
   characters: CharChange[] | null;
   arrived: string[] | null;
   left: string[] | null;
+  threads?: ThreadChanges | null;
+}
+
+export interface ThreadChanges {
+  opened: { text: string; place: string }[] | null;
+  advanced: { id: string; text?: string; note?: string }[] | null;
+  closed: { id: string; text?: string; outcome: string }[] | null;
+  heard: { id: string; text?: string; note?: string }[] | null;
 }
 
 export interface CharChange {
@@ -35,6 +43,13 @@ export function describeDelta(d: Delta, t: T, duration: (m: number) => string): 
   }
   if (d.arrived?.length) out.push(t('trackers.arrived', { names: d.arrived.join(', ') }));
   if (d.left?.length) out.push(t('trackers.left', { names: d.left.join(', ') }));
+  const th = d.threads;
+  for (const o of th?.opened ?? []) out.push(t('trackers.threadOpened', { text: o.text }));
+  for (const h of th?.heard ?? []) out.push(t('trackers.threadHeard', { text: h.text ?? '' }));
+  for (const a of th?.advanced ?? []) out.push(t('trackers.threadAdvanced', { text: a.text ?? '', note: a.note ?? '' }));
+  for (const c of th?.closed ?? []) {
+    out.push(t(c.outcome === 'faded' ? 'trackers.threadFaded' : 'trackers.threadResolved', { text: c.text ?? '' }));
+  }
   return out;
 }
 

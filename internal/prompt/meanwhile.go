@@ -32,6 +32,11 @@ type MeanwhileInput struct {
 	Characters []Offstage
 	// Places are where characters may move to (the player's place excluded).
 	Places []string
+	// Rumour asks for one rumour that could reach the player: a story seed. Threads are the
+	// open threads it must not repeat; RumourPlaces are every place it may point at.
+	Rumour       bool
+	Threads      []string
+	RumourPlaces []string
 }
 
 // MeanwhileEvent is something that happened off-screen.
@@ -53,6 +58,7 @@ type Move struct {
 type Meanwhile struct {
 	Events []MeanwhileEvent `json:"events"`
 	Moves  []Move           `json:"moves"`
+	Rumour *NewThread       `json:"rumour"`
 }
 
 // Limits on one pass.
@@ -65,15 +71,28 @@ const (
 
 // BuildMeanwhile assembles the call and its grammar.
 func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
-	system := strings.Join([]string{
+	rules := []string{
 		"You run the world off-screen in a roleplay while " + in.PlayerName + " is elsewhere. Say what the characters below did in the meantime, as JSON.",
 		"Keep it small and plausible: errands, work, conversations among themselves, plans moving forward, consequences of what they recently saw. " +
 			"Stay true to who they are and to what they know. Nothing involves " + in.PlayerName + " directly; they are not there.",
 		"- events: 0 to 4. text: one or two sentences, past tense, third person, with names. characters: who is involved. " +
 			"witnesses: which of the listed characters saw it happen (at least the ones who did it). importance: 1 to 10. persist: true if it will matter for a long time.",
 		"- moves: characters who went somewhere else, to one of the listed places. Empty if nobody moved.",
-		"If too little time passed for anything to happen, answer {\"events\":[],\"moves\":[]}.",
-	}, "\n")
+	}
+	if len(in.Characters) == 0 {
+		rules[0] = "You run the world off-screen in a roleplay while " + in.PlayerName + " is elsewhere. Nobody from the cast is away, so events and moves stay empty."
+	}
+	if in.Rumour {
+		rules = append(rules,
+			"- rumour: one piece of gossip, news or a strange sign that could reach "+in.PlayerName+" soon: a hook for a new story thread. "+
+				"Ground it in the world and in what happened off-screen; it may be true, half true or false. "+
+				"text: one short line that says what kind it is, like \"Rumour: a monster stalks the lake shore\". "+
+				"place: one of the listed places it concerns, or \"\". It must not repeat an open thread.",
+			"If too little time passed for anything to happen, events and moves may be empty, but always give a rumour.")
+	} else {
+		rules = append(rules, "If too little time passed for anything to happen, answer {\"events\":[],\"moves\":[]}.")
+	}
+	system := strings.Join(rules, "\n")
 
 	var u strings.Builder
 	if in.WorldName != "" {
@@ -107,8 +126,19 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 			u.WriteString("    recently: " + r + "\n")
 		}
 	}
-	if len(in.Places) > 0 {
+	if len(in.Places) > 0 && len(in.Characters) > 0 {
 		u.WriteString("\nPlaces they can go: " + strings.Join(in.Places, ", ") + "\n")
+	}
+	if in.Rumour {
+		if len(in.RumourPlaces) > 0 {
+			u.WriteString("\nPlaces a rumour may concern: " + strings.Join(in.RumourPlaces, ", ") + "\n")
+		}
+		if len(in.Threads) > 0 {
+			u.WriteString("\nOpen threads " + in.PlayerName + " already knows (do not repeat them):\n")
+			for _, t := range in.Threads {
+				u.WriteString("- " + t + "\n")
+			}
+		}
 	}
 	u.WriteString("\nAnswer with the JSON object only.")
 	return []llm.Message{
@@ -135,9 +165,26 @@ func meanwhileGrammar(in MeanwhileInput) string {
 			`move ::= "{" ws "\"name\":" ws cname "," ws "\"to\":" ws place ws "}"` + "\n" +
 			`place ::= ` + lits(in.Places)
 	}
-	return strings.Join([]string{
-		`root ::= "{" ws "\"events\":" ws events "," ws "\"moves\":" ws moves ws "}"`,
-		`events ::= "[" ws ( event ( "," ws event )* )? ws "]"`,
+	root := `root ::= "{" ws "\"events\":" ws events "," ws "\"moves\":" ws moves ws "}"`
+	events := `events ::= "[" ws ( event ( "," ws event )* )? ws "]"`
+	if len(names) == 0 {
+		events = `events ::= "[" ws "]"`
+	}
+	var extra []string
+	if in.Rumour {
+		root = `root ::= "{" ws "\"events\":" ws events "," ws "\"moves\":" ws moves "," ws "\"rumour\":" ws rumour ws "}"`
+		places := []string{gbnfLiteral(`""`)}
+		for _, p := range in.RumourPlaces {
+			places = append(places, gbnfLiteral(`"`+jsonEscape(p)+`"`))
+		}
+		extra = []string{
+			`rumour ::= "{" ws "\"text\":" ws str "," ws "\"place\":" ws rplace ws "}"`,
+			`rplace ::= ` + strings.Join(places, " | "),
+		}
+	}
+	return strings.Join(append([]string{
+		root,
+		events,
 		`event ::= "{" ws "\"text\":" ws str "," ws "\"characters\":" ws strs "," ws "\"witnesses\":" ws cnames "," ws "\"importance\":" ws imp "," ws "\"persist\":" ws bool ws "}"`,
 		`cnames ::= "[" ws ( cname ( "," ws cname )* )? ws "]"`,
 		`cname ::= ` + orNever(lits(names)),
@@ -147,7 +194,7 @@ func meanwhileGrammar(in MeanwhileInput) string {
 		`strs ::= "[" ws ( str ( "," ws str )* )? ws "]"`,
 		`str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""`,
 		`ws ::= [ \t\n]*`,
-	}, "\n")
+	}, extra...), "\n")
 }
 
 // ParseMeanwhile reads the answer as untrusted text. Witnesses are kept only when they are
@@ -222,6 +269,11 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 		out.Moves = append(out.Moves, Move{Name: name, To: place})
 		if len(out.Moves) == MaxMeanwhileMoves {
 			break
+		}
+	}
+	if in.Rumour && raw.Rumour != nil {
+		if text := clip(&raw.Rumour.Text, MaxThreadText); text != nil && !SimilarThread(*text, in.Threads) {
+			out.Rumour = &NewThread{Text: *text, Place: pickPlace(raw.Rumour.Place, in.RumourPlaces)}
 		}
 	}
 	return out, nil

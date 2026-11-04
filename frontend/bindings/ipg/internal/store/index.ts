@@ -11,5 +11,6 @@ export type {
     Lorebook,
     Message,
     Suggestion,
+    Thread,
     World
 } from "./models.js";

@@ -63,6 +63,8 @@ export type {
     PromptPreview,
     Settings,
     StateInput,
+    ThreadInput,
+    ThreadPlace,
     TrackedCharacter,
     TrackerChange,
     TrackerOptions,

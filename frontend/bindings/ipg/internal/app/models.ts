@@ -641,6 +641,23 @@ export interface StateInput {
 }
 
 /**
+ * ThreadInput is a hand edit of a thread.
+ */
+export interface ThreadInput {
+    "text": string;
+    "note": string;
+    "locationId": string;
+}
+
+/**
+ * ThreadPlace is a place a thread may point at, for the panel's picker.
+ */
+export interface ThreadPlace {
+    "id": string;
+    "name": string;
+}
+
+/**
  * TrackedCharacter is one person in the trackers panel.
  */
 export interface TrackedCharacter {
@@ -700,6 +717,12 @@ export interface TrackerOptions {
     "wardrobe": boolean;
     "relations": boolean;
     "presence": boolean;
+    "threads": boolean;
+
+    /**
+     * Seeds lets the off-screen pass plant a rumour while few threads are open.
+     */
+    "seeds": boolean;
 }
 
 /**
@@ -732,6 +755,13 @@ export interface TrackerView {
      * Running is true while a background pass works on this world.
      */
     "running": boolean;
+
+    /**
+     * Threads are every thread and seed, the most recently touched first; Places are the
+     * places one may point at.
+     */
+    "threads": store$0.Thread[] | null;
+    "places": ThreadPlace[] | null;
 }
 
 /**

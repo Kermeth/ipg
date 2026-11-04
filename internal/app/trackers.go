@@ -28,14 +28,17 @@ type TrackerOptions struct {
 	Wardrobe  bool `json:"wardrobe"`
 	Relations bool `json:"relations"`
 	Presence  bool `json:"presence"`
+	Threads   bool `json:"threads"`
+	// Seeds lets the off-screen pass plant a rumour while few threads are open.
+	Seeds bool `json:"seeds"`
 }
 
 func (o TrackerOptions) kinds() prompt.TrackerKinds {
-	return prompt.TrackerKinds{Time: o.Time, Wardrobe: o.Wardrobe, Relations: o.Relations, Presence: o.Presence}
+	return prompt.TrackerKinds{Time: o.Time, Wardrobe: o.Wardrobe, Relations: o.Relations, Presence: o.Presence, Threads: o.Threads}
 }
 
 func loadTrackerOptions(ctx context.Context, st *store.Store) TrackerOptions {
-	o := TrackerOptions{Auto: true, Time: true, Wardrobe: true, Relations: true, Presence: true}
+	o := TrackerOptions{Auto: true, Time: true, Wardrobe: true, Relations: true, Presence: true, Threads: true, Seeds: true}
 	if raw, err := st.Setting(ctx, trackerOptionsKey, ""); err == nil && raw != "" {
 		_ = json.Unmarshal([]byte(raw), &o)
 	}
@@ -73,6 +76,10 @@ type TrackerView struct {
 	Unread int `json:"unread"`
 	// Running is true while a background pass works on this world.
 	Running bool `json:"running"`
+	// Threads are every thread and seed, the most recently touched first; Places are the
+	// places one may point at.
+	Threads []store.Thread `json:"threads"`
+	Places  []ThreadPlace  `json:"places"`
 }
 
 // trackerSnapshot is what a pass overwrote. Time and presence are undone from the delta.
@@ -82,6 +89,9 @@ type trackerSnapshot struct {
 	States     []store.CharacterState `json:"states"`
 	Arrived    []string               `json:"arrived"` // character ids
 	Left       []string               `json:"left"`
+	// Threads are the threads the pass changed, as they were; OpenedThreads the ones it opened.
+	Threads       []store.Thread `json:"threads,omitempty"`
+	OpenedThreads []string       `json:"openedThreads,omitempty"`
 }
 
 // Trackers returns the trackers panel's state.
@@ -127,6 +137,17 @@ func (s *ChatService) Trackers(ctx context.Context, worldID string) (TrackerView
 	}
 	if v.Unread, err = s.st.CountStoryAfter(ctx, worldID, idx); err != nil {
 		return TrackerView{}, codedStorageErr(err)
+	}
+	if v.Threads, err = s.st.Threads(ctx, worldID); err != nil {
+		return TrackerView{}, codedStorageErr(err)
+	}
+	locs, err := s.st.Locations(ctx, worldID)
+	if err != nil {
+		return TrackerView{}, codedStorageErr(err)
+	}
+	v.Places = []ThreadPlace{}
+	for _, l := range locs {
+		v.Places = append(v.Places, ThreadPlace{ID: l.ID, Name: l.Name})
 	}
 	return v, nil
 }
@@ -257,6 +278,9 @@ func (s *ChatService) undoPass(ctx context.Context, worldID string, u store.Trac
 	if err := json.Unmarshal([]byte(u.Before), &snap); err != nil {
 		return err
 	}
+	if err := s.undoThreads(ctx, snap); err != nil {
+		return err
+	}
 	for _, st := range snap.States {
 		if err := s.st.SetState(ctx, st); err != nil && err != store.ErrNotFound {
 			return err
@@ -351,6 +375,12 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 			in.Absent = append(in.Absent, c.Name)
 		}
 	}
+	var threads threadInfo
+	if kinds.Threads {
+		if threads, err = s.threadPassInput(ctx, worldID, &in); err != nil {
+			return codedStorageErr(err)
+		}
+	}
 
 	client := s.settings.llmClient()
 	if client == nil {
@@ -376,7 +406,7 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 	if err != nil {
 		return apperr.New(apperr.CodeLLMBadResponse, "%v", err)
 	}
-	if err := s.applyPass(ctx, sc, d, byName, read, *lastRead); err != nil {
+	if err := s.applyPass(ctx, sc, d, byName, threads, read, *lastRead); err != nil {
 		return codedStorageErr(err)
 	}
 	s.queue.report(EventTrackers, TrackersUpdated{WorldID: worldID})
@@ -384,7 +414,7 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 		n.Code, n.N = "trackersNone", 0
 		if !d.Empty() {
 			n.Code = "trackersChanged"
-			n.N = len(d.Characters) + len(d.Arrived) + len(d.Left)
+			n.N = len(d.Characters) + len(d.Arrived) + len(d.Left) + d.Threads.Count()
 			n.M = d.Minutes
 		}
 	})
@@ -392,7 +422,7 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 }
 
 // applyPass writes a pass's changes and records what they overwrote.
-func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerDelta, byName map[string]store.Character, read int, last store.Message) error {
+func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerDelta, byName map[string]store.Character, threads threadInfo, read int, last store.Message) error {
 	snap := trackerSnapshot{TrackedIdx: read, SceneID: sc.sceneID, States: []store.CharacterState{}}
 	for _, cd := range d.Characters {
 		c, ok := byName[cd.Name]
@@ -437,6 +467,9 @@ func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerD
 			}
 			snap.Left = append(snap.Left, c.ID)
 		}
+	}
+	if err := s.applyThreads(ctx, sc.world.ID, d.Threads, threads, last.Idx, &snap); err != nil {
+		return err
 	}
 	if err := s.st.SetTrackedIdx(ctx, sc.world.ID, last.Idx); err != nil {
 		return err

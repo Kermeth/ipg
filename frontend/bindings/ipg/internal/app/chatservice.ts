@@ -33,6 +33,13 @@ export function Activity(worldID: string): $CancellablePromise<$models.ActivityV
 }
 
 /**
+ * AddThread opens a thread by hand.
+ */
+export function AddThread(worldID: string, $in: $models.ThreadInput): $CancellablePromise<$models.TrackerView> {
+    return $Call.ByID(4231327181, worldID, $in);
+}
+
+/**
  * AdvanceClock moves story time on by minutes (back, if negative).
  */
 export function AdvanceClock(worldID: string, minutes: number): $CancellablePromise<$models.ChatView> {
@@ -51,6 +58,13 @@ export function Continue(worldID: string): $CancellablePromise<$models.ChatView>
  */
 export function Delete(worldID: string, messageID: string): $CancellablePromise<$models.ChatView> {
     return $Call.ByID(2097367933, worldID, messageID);
+}
+
+/**
+ * DeleteThread forgets a thread, or discards a rumour that has not come up.
+ */
+export function DeleteThread(worldID: string, threadID: string): $CancellablePromise<$models.TrackerView> {
+    return $Call.ByID(331263289, worldID, threadID);
 }
 
 /**
@@ -143,6 +157,13 @@ export function SaveState(worldID: string, characterID: string, $in: $models.Sta
 }
 
 /**
+ * SaveThread edits a thread's text, note and place.
+ */
+export function SaveThread(worldID: string, threadID: string, $in: $models.ThreadInput): $CancellablePromise<$models.TrackerView> {
+    return $Call.ByID(2820802047, worldID, threadID, $in);
+}
+
+/**
  * Send posts the player's message (if any) and generates the reply.
  * 
  * addressee picks who answers: a character id, NarratorID, or "" to let the app decide.
@@ -169,6 +190,14 @@ export function SetClock(worldID: string, $in: $models.ClockInput): $Cancellable
  */
 export function SetPresent(worldID: string, characterID: string, present: boolean): $CancellablePromise<$models.ChatView> {
     return $Call.ByID(4013044781, worldID, characterID, present);
+}
+
+/**
+ * SetThreadStatus opens, resolves or fades a thread. Opening a rumour that has not come up
+ * yet makes it a thread the player knows.
+ */
+export function SetThreadStatus(worldID: string, threadID: string, status: string): $CancellablePromise<$models.TrackerView> {
+    return $Call.ByID(3015663912, worldID, threadID, status);
 }
 
 /**

@@ -2,6 +2,7 @@
   import { Events } from '@wailsio/runtime';
   import { ChatService } from '../../bindings/ipg/internal/app';
   import type { TrackerView, TrackedCharacter, TrackerOptions } from '../../bindings/ipg/internal/app/models';
+  import type { Thread } from '../../bindings/ipg/internal/store/models';
   import Avatar from './Avatar.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
@@ -32,6 +33,45 @@
   const here = $derived(people.filter((c) => c.isPlayer || c.present));
   const others = $derived(people.filter((c) => !c.isPlayer && !c.present));
   const latest = $derived(view?.changes ?? []);
+
+  // Open threads: the story's loose ends. A thread being edited ('new' for one being added).
+  const threads = $derived(view?.threads ?? []);
+  const openThreads = $derived(threads.filter((th) => th.status === 'open'));
+  const seeds = $derived(threads.filter((th) => th.status === 'seed'));
+  const closedThreads = $derived(threads.filter((th) => th.status === 'resolved' || th.status === 'faded'));
+  const places = $derived(view?.places ?? []);
+  let editingThread = $state('');
+  let threadText = $state('');
+  let threadNote = $state('');
+  let threadPlace = $state('');
+
+  function placeName(id: string): string {
+    return places.find((p) => p.id === id)?.name ?? '';
+  }
+
+  function editThread(th: Thread | null) {
+    editingThread = th?.id ?? 'new';
+    threadText = th?.text ?? '';
+    threadNote = th?.note ?? '';
+    threadPlace = th?.locationId ?? '';
+  }
+
+  async function saveThread() {
+    const input = { text: threadText, note: threadNote, locationId: threadPlace };
+    const id = editingThread;
+    await act(() => id === 'new'
+      ? ChatService.AddThread(worldId, input)
+      : ChatService.SaveThread(worldId, id, input));
+    if (!errorCode) editingThread = '';
+  }
+
+  function setStatus(th: Thread, status: string) {
+    return act(() => ChatService.SetThreadStatus(worldId, th.id, status));
+  }
+
+  function removeThread(th: Thread) {
+    return act(() => ChatService.DeleteThread(worldId, th.id));
+  }
 
   $effect(() => {
     const id = worldId;
@@ -95,6 +135,49 @@
     return n > 0 ? `+${n}` : String(n);
   }
 </script>
+
+{#snippet threadForm()}
+  <div class="thread">
+    <label class="field">
+      <span class="label">{t('threads.text')}</span>
+      <input class="input" bind:value={threadText} placeholder={t('threads.textHint')} maxlength="140" />
+    </label>
+    <label class="field">
+      <span class="label">{t('threads.note')}</span>
+      <input class="input" bind:value={threadNote} maxlength="140" />
+    </label>
+    {#if places.length}
+      <label class="field">
+        <span class="label">{t('threads.place')}</span>
+        <select class="input" bind:value={threadPlace}>
+          <option value="">{t('threads.noPlace')}</option>
+          {#each places as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    <div class="row">
+      <button class="btn small" disabled={working || !threadText.trim()} onclick={saveThread}>{t('map.save')}</button>
+      <button class="btn small ghost" onclick={() => (editingThread = '')}>{t('chat.cancel')}</button>
+    </div>
+  </div>
+{/snippet}
+
+{#snippet threadCard(th: Thread)}
+  {#if editingThread === th.id}
+    {@render threadForm()}
+  {:else}
+    <div class="thread">
+      <p class="thread-text">{th.text}</p>
+      {#if th.note}<p class="thread-note">{th.note}</p>{/if}
+      {#if th.locationId && placeName(th.locationId)}<span class="chip">{placeName(th.locationId)}</span>{/if}
+      <div class="row">
+        <button class="icon-btn" disabled={busy || working} onclick={() => editThread(th)}>{t('chat.edit')}</button>
+        <button class="icon-btn" disabled={busy || working} onclick={() => setStatus(th, 'resolved')}>{t('threads.resolve')}</button>
+        <button class="icon-btn" disabled={busy || working} onclick={() => setStatus(th, 'faded')}>{t('threads.fade')}</button>
+      </div>
+    </div>
+  {/if}
+{/snippet}
 
 {#snippet card(c: TrackedCharacter)}
   <div class="card">
@@ -199,6 +282,50 @@
       </div>
     {/if}
 
+    <section class="threads">
+      <div class="row">
+        <span class="label grow">{t('threads.title')}</span>
+        {#if editingThread !== 'new'}
+          <button class="btn small ghost" disabled={busy || working} onclick={() => editThread(null)}>{t('threads.add')}</button>
+        {/if}
+      </div>
+      {#if editingThread === 'new'}{@render threadForm()}{/if}
+      {#each openThreads as th (th.id)}
+        {@render threadCard(th)}
+      {/each}
+      {#if !openThreads.length && editingThread !== 'new'}
+        <p class="hint">{t('threads.none')}</p>
+      {/if}
+      {#each seeds as th (th.id)}
+        <details class="seed">
+          <summary>{t('threads.waiting')}</summary>
+          <p class="hint">{t('threads.waitingHint')}</p>
+          <p class="thread-text">{th.text}</p>
+          {#if th.locationId && placeName(th.locationId)}<span class="chip">{placeName(th.locationId)}</span>{/if}
+          <div class="row">
+            <button class="icon-btn" disabled={busy || working} onclick={() => setStatus(th, 'open')}>{t('threads.heard')}</button>
+            <button class="icon-btn" disabled={busy || working} onclick={() => removeThread(th)}>{t('threads.discard')}</button>
+          </div>
+        </details>
+      {/each}
+      {#if closedThreads.length}
+        <details>
+          <summary>{t('threads.closed', { n: closedThreads.length })}</summary>
+          {#each closedThreads as th (th.id)}
+            <div class="thread closed">
+              <p class="thread-text">{th.text}
+                <span class="hint">· {t(th.status === 'faded' ? 'threads.statusFaded' : 'threads.statusResolved')}</span></p>
+              {#if th.note}<p class="thread-note">{th.note}</p>{/if}
+              <div class="row">
+                <button class="icon-btn" disabled={busy || working} onclick={() => setStatus(th, 'open')}>{t('threads.reopen')}</button>
+                <button class="icon-btn" disabled={busy || working} onclick={() => removeThread(th)}>{t('threads.delete')}</button>
+              </div>
+            </div>
+          {/each}
+        </details>
+      {/if}
+    </section>
+
     <div class="list">
       {#each here as c (c.id)}
         {@render card(c)}
@@ -226,6 +353,11 @@
         onchange={(e) => setOption('relations', e.currentTarget.checked)} /> {t('trackers.kindRelations')}</label>
       <label><input type="checkbox" checked={view.options.presence}
         onchange={(e) => setOption('presence', e.currentTarget.checked)} /> {t('trackers.kindPresence')}</label>
+      <label><input type="checkbox" checked={view.options.threads}
+        onchange={(e) => setOption('threads', e.currentTarget.checked)} /> {t('trackers.kindThreads')}</label>
+      <label><input type="checkbox" checked={view.options.seeds}
+        onchange={(e) => setOption('seeds', e.currentTarget.checked)} /> {t('trackers.seeds')}</label>
+      <p class="hint">{t('trackers.seedsHint')}</p>
     </details>
   {/if}
 </aside>
@@ -291,6 +423,7 @@
   }
 
   .changes summary,
+  .threads summary,
   .list summary,
   .options summary {
     cursor: pointer;
@@ -303,6 +436,55 @@
     padding-block-start: 0.3rem;
     border-block-start: 1px solid var(--border);
     color: var(--fg-muted);
+  }
+
+  .threads {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .thread {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
+    padding: 0.5rem 0.7rem;
+    border-inline-start: 3px solid var(--accent);
+    border-radius: 6px;
+    background: var(--bg-raised);
+    font-size: 0.87rem;
+  }
+
+  .thread .field {
+    align-self: stretch;
+  }
+
+  .thread.closed {
+    margin-block-start: 0.4rem;
+    border-inline-start-color: var(--border);
+    color: var(--fg-muted);
+  }
+
+  .thread-text,
+  .thread-note {
+    margin: 0;
+  }
+
+  .thread-note {
+    color: var(--fg-muted);
+    font-size: 0.82rem;
+  }
+
+  .seed {
+    padding: 0.45rem 0.7rem;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    font-size: 0.87rem;
+  }
+
+  .seed p {
+    margin: 0.35rem 0;
   }
 
   .list {

@@ -183,6 +183,28 @@ export interface Suggestion {
 }
 
 /**
+ * Thread is an open story thread: a hook the player knows about.
+ */
+export interface Thread {
+    "id": string;
+    "worldId": string;
+    "text": string;
+    "note": string;
+    "status": string;
+    "origin": string;
+
+    /**
+     * LocationID is the place it points at, or "".
+     */
+    "locationId": string;
+    "openedIdx": number;
+    "touchedIdx": number;
+    "closedIdx": number;
+    "createdAt": number;
+    "updatedAt": number;
+}
+
+/**
  * World is one setting the player plays in: its map, cast, lore and memory hang off it.
  */
 export interface World {

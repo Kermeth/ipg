@@ -68,7 +68,11 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 			away = append(away, c)
 		}
 	}
-	if len(away) == 0 {
+	seed, openThreads, err := s.wantSeed(ctx, worldID)
+	if err != nil {
+		return false, codedStorageErr(err)
+	}
+	if len(away) == 0 && !seed {
 		return false, done()
 	}
 	sort.SliceStable(away, func(i, j int) bool { return lastSeen[away[i].ID] > lastSeen[away[j].ID] })
@@ -101,7 +105,11 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 		if sc.location == nil || l.ID != sc.location.ID {
 			in.Places = append(in.Places, l.Name)
 		}
+		if seed {
+			in.RumourPlaces = append(in.RumourPlaces, l.Name)
+		}
 	}
+	in.Rumour, in.Threads = seed, openThreads
 
 	client := s.settings.llmClient()
 	if client == nil {
@@ -154,10 +162,21 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 			}
 		}
 	}
+	if m.Rumour != nil {
+		if err := s.plantSeed(ctx, worldID, *m.Rumour, placeID, at); err != nil {
+			return true, codedStorageErr(err)
+		}
+		s.queue.report(EventTrackers, TrackersUpdated{WorldID: worldID})
+	}
 	if err := done(); err != nil {
 		return true, err
 	}
-	noted(ctx, func(n *ActivityEntry) { n.Code, n.N, n.M = "meanwhile", len(m.Events), len(m.Moves) })
+	noted(ctx, func(n *ActivityEntry) {
+		n.Code, n.N, n.M = "meanwhile", len(m.Events), len(m.Moves)
+		if m.Rumour != nil {
+			n.Code = "meanwhileRumour"
+		}
+	})
 	s.mem.invalidate(worldID)
 	s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
 	return true, nil

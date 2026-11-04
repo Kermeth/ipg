@@ -114,8 +114,10 @@ func TestMeanwhileMovesTheWorldOnASceneChange(t *testing.T) {
 	f.chat.Travel(f.ctx, f.world.ID, ids["Docks"], nil)
 	f.chat.queue.idle()
 	req := f.model.lastRequest()
-	// The player's own place is not on offer: nobody walks into the scene off-screen.
-	if g, _ := req["grammar"].(string); !strings.Contains(g, `cname ::= "\"Mira\""`) || strings.Contains(g, `"\"Docks\""`) {
+	// The player's own place is not on offer: nobody walks into the scene off-screen. (A
+	// rumour may still be about it.)
+	if g, _ := req["grammar"].(string); !strings.Contains(g, `cname ::= "\"Mira\""`) ||
+		!strings.Contains(g, "\n"+`place ::= "\"Market\"" | "\"Tavern\"" | "\"Tower\""`+"\n") {
 		t.Errorf("meanwhile grammar = %q", g)
 	}
 	msgs, _ := json.Marshal(req["messages"])

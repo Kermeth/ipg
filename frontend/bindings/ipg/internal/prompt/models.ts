@@ -28,6 +28,51 @@ export interface CharDelta {
 }
 
 /**
+ * NewThread is a thread the story opened, or a rumour the off-screen world planted.
+ */
+export interface NewThread {
+    "text": string;
+    "place": string;
+}
+
+/**
+ * ThreadClosed is a thread the story settled.
+ */
+export interface ThreadClosed {
+    "id": string;
+    "text"?: string;
+
+    /**
+     * resolved | faded
+     */
+    "outcome": string;
+}
+
+/**
+ * ThreadDelta is what a pass changed in the threads.
+ */
+export interface ThreadDelta {
+    "opened": NewThread[] | null;
+    "advanced": ThreadNote[] | null;
+    "closed": ThreadClosed[] | null;
+
+    /**
+     * Heard are rumours (seeds) the story brought up; they become open threads.
+     */
+    "heard": ThreadNote[] | null;
+}
+
+/**
+ * ThreadNote names a thread by id. The model writes "T1"/"S1"; parsing puts the app's id and
+ * the thread's text in their place.
+ */
+export interface ThreadNote {
+    "id": string;
+    "text"?: string;
+    "note"?: string;
+}
+
+/**
  * TrackerDelta is what changed. Nil pointers and empty lists mean "unchanged".
  */
 export interface TrackerDelta {
@@ -35,4 +80,5 @@ export interface TrackerDelta {
     "characters": CharDelta[] | null;
     "arrived": string[] | null;
     "left": string[] | null;
+    "threads": ThreadDelta;
 }

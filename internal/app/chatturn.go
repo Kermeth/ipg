@@ -466,6 +466,9 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		tracked = append(tracked, trackedChar(c, req.sc.states))
 	}
 	in.Trackers = prompt.TrackerBlock(tracked, req.sc.player.Name)
+	if th := s.threadsBlock(ctx, req.sc); th != "" {
+		in.Trackers = strings.TrimSpace(in.Trackers + "\n" + th)
+	}
 	if l := req.sc.location; l != nil {
 		in.Location = l.Name
 		in.LocationDescription = l.Description

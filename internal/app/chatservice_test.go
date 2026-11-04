@@ -146,7 +146,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 	f.chat = NewChatService(st, settings, q)
 	// Background tracker passes would race the tests for the fake model's queued answers.
 	// Tracker tests turn them back on, or call UpdateTrackers directly.
-	if err := saveTrackerOptions(ctx, st, TrackerOptions{Time: true, Wardrobe: true, Relations: true, Presence: true}); err != nil {
+	if err := saveTrackerOptions(ctx, st, TrackerOptions{Time: true, Wardrobe: true, Relations: true, Presence: true, Threads: true, Seeds: true}); err != nil {
 		t.Fatal(err)
 	}
 	mo := defaultMemoryOptions()

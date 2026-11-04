@@ -32,6 +32,7 @@ type TrackerKinds struct {
 	Wardrobe  bool `json:"wardrobe"`
 	Relations bool `json:"relations"`
 	Presence  bool `json:"presence"`
+	Threads   bool `json:"threads"`
 }
 
 // TrackerInput is one tracker pass.
@@ -46,6 +47,11 @@ type TrackerInput struct {
 	Before []Line
 	New    []Line
 	Kinds  TrackerKinds
+	// Threads are the open threads (shown as T1..), Rumours the seeds not heard yet (S1..),
+	// and Places the map's place names a new thread may point at.
+	Threads []ThreadRef
+	Rumours []ThreadRef
+	Places  []string
 }
 
 // TrackerDelta is what changed. Nil pointers and empty lists mean "unchanged".
@@ -54,6 +60,7 @@ type TrackerDelta struct {
 	Characters []CharDelta `json:"characters"`
 	Arrived    []string    `json:"arrived"`
 	Left       []string    `json:"left"`
+	Threads    ThreadDelta `json:"threads"`
 }
 
 // CharDelta is one person's changes.
@@ -70,12 +77,12 @@ type CharDelta struct {
 
 // Empty reports whether the delta changes nothing.
 func (d TrackerDelta) Empty() bool {
-	return d.Minutes == 0 && len(d.Characters) == 0 && len(d.Arrived) == 0 && len(d.Left) == 0
+	return d.Minutes == 0 && len(d.Characters) == 0 && len(d.Arrived) == 0 && len(d.Left) == 0 && d.Threads.Empty()
 }
 
 // Limits on what a pass may write, so one bad answer cannot flood the state.
 const (
-	TrackerMaxTokens  = 400
+	TrackerMaxTokens  = 520
 	MaxTrackerMinutes = 12 * 60
 	MaxOutfit         = 200
 	MaxItem           = 60
@@ -122,8 +129,12 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	} else {
 		rules = append(rules, "- arrived and left: empty lists.")
 	}
-	rules = append(rules, "Report only what the new lines show. Do not invent changes. If nothing changed, answer "+
-		`{"minutes":0,"characters":[],"arrived":[],"left":[]}`+".")
+	nothing := `{"minutes":0,"characters":[],"arrived":[],"left":[]}`
+	if in.Kinds.Threads {
+		rules = append(rules, threadRules(in))
+		nothing = `{"minutes":0,"characters":[],"arrived":[],"left":[],"threads":{"opened":[],"advanced":[],"closed":[],"heard":[]}}`
+	}
+	rules = append(rules, "Report only what the new lines show. Do not invent changes. If nothing changed, answer "+nothing+".")
 
 	var u strings.Builder
 	if in.Now != "" {
@@ -135,6 +146,9 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	}
 	if len(in.Absent) > 0 {
 		u.WriteString("\nCast not in the scene: " + strings.Join(in.Absent, ", ") + "\n")
+	}
+	if in.Kinds.Threads {
+		threadState(&u, in)
 	}
 	if len(in.Before) > 0 {
 		u.WriteString("\nEarlier (already counted):\n")
@@ -195,8 +209,14 @@ func trackerGrammar(in TrackerInput) string {
 	if len(present) == 0 {
 		chars = `chars ::= "[" ws "]"`
 	}
-	return strings.Join([]string{
-		`root ::= "{" ws "\"minutes\":" ws num "," ws "\"characters\":" ws chars "," ws "\"arrived\":" ws arrived "," ws "\"left\":" ws left ws "}"`,
+	root := `root ::= "{" ws "\"minutes\":" ws num "," ws "\"characters\":" ws chars "," ws "\"arrived\":" ws arrived "," ws "\"left\":" ws left ws "}"`
+	var extra []string
+	if in.Kinds.Threads {
+		root = `root ::= "{" ws "\"minutes\":" ws num "," ws "\"characters\":" ws chars "," ws "\"arrived\":" ws arrived "," ws "\"left\":" ws left "," ws "\"threads\":" ws threads ws "}"`
+		extra = threadGrammar(in)
+	}
+	return strings.Join(append([]string{
+		root,
 		chars,
 		char,
 		`pname ::= ` + orNever(alt(present)),
@@ -208,7 +228,7 @@ func trackerGrammar(in TrackerInput) string {
 		`num ::= [0-9] [0-9]? [0-9]? [0-9]?`,
 		`close ::= "-2" | "-1" | "0" | "1" | "2"`,
 		`ws ::= [ \t\n]*`,
-	}, "\n")
+	}, extra...), "\n")
 }
 
 func orNever(alt string) string {
@@ -298,6 +318,9 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 				d.Left = append(d.Left, c.Name)
 			}
 		}
+	}
+	if in.Kinds.Threads {
+		d.Threads = parseThreads(raw.Threads, in)
 	}
 	return d, nil
 }

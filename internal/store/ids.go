@@ -21,6 +21,7 @@ const (
 	prefixSuggestion = "sug"
 	prefixLorebook   = "lbk"
 	prefixLoreEntry  = "lor"
+	prefixThread     = "thr"
 )
 
 // newID returns a random, prefixed identifier such as "wld_9f2c1a7b40de".

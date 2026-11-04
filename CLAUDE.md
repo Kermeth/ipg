@@ -34,7 +34,8 @@ it before non-trivial work. In short:
 
 Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat (**done**), M3
 native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory (**done**), M5b dice (**done**),
-M6 meanwhile and lore (**done**), M7 polish (**done**: the lore-grown map, world export/import, long-chat paging, the activity log, embedding controls, the icon).
+M6 meanwhile and lore (**done**), M7 polish (**done**: the lore-grown map, world export/import, long-chat paging, the activity log, embedding controls, the icon),
+M8 open threads (**done**; plan in `C:\Users\denze\.claude\plans\open-threads.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -98,6 +99,20 @@ recent events ~700, lore ~600, history ~9k.
   not passes and are never undone. A pre-empted pass applies nothing and the next one rereads
   what it missed. The prompt gets the state through the `trackers` marker under
   `prompt.StoryStateHeader`.
+- **Open threads are story hooks the player knows of, kept by the tracker pass** (`threads`
+  table, `app/threads.go`, `prompt/threads.go`). They are rumours, promises, mysteries and threats, not
+  quests. The tracker pass (kind `Threads`) sees open ones as `T1..` and unheard seeds as
+  `S1..`, and its delta may open up to `prompt.MaxOpenedPerPass`, note, resolve or fade,
+  or mark a seed `heard` (seed → open). `ParseTracker` maps ids back to app ids and drops
+  openings that repeat a listed thread (`SimilarThread`). Past `MaxOpenThreads`, the thread
+  touched longest ago fades. All of it is in the pass's snapshot (`Threads`,
+  `OpenedThreads`), so `retrack`/undo restores it like the rest. The story prompt gets up to
+  `PromptThreads` open threads (the current place's first) and one seed, appended to the
+  `trackers` marker under `ThreadsHeader`, which says they are hooks, never orders.
+  **Seeds** come from the meanwhile pass: while fewer than `SeedBelow` threads are open and
+  `TrackerOptions.Seeds` is on, it also asks for one `rumour` (it then runs even with nobody
+  away), and a new seed replaces any unheard one. Hand edits (`AddThread`, `SaveThread`,
+  `SetThreadStatus`, `DeleteThread`) are not passes and are never undone.
 - **Memory is windows of events, witness-scoped.** The background run after a reply (tracker
   pass, then up to `windowsPerRun` extractions, then embedding) extracts a window once a scene
   has `windowSize` (8) story messages past `worlds.extracted_idx`; an ended scene, or "Remember
@@ -261,7 +276,8 @@ internal/preset    preset model (sections, pick-one groups), the built-in module
 internal/prompt    preset + cards + cast + history -> messages; macros (card macros,
                    comments, trim); speaker pick; character drafting; think splitting;
                    reply cleanup; the tracker pass (BuildTracker, ParseTracker,
-                   ApplyItems, TrackerBlock); extraction (BuildExtract, ParseExtract).
+                   ApplyItems, TrackerBlock) and its open threads (threads.go:
+                   ThreadBlock, SimilarThread); extraction (BuildExtract, ParseExtract).
                    Pure.
 internal/memory    RRF + re-rank, cosine/nearest, FTS5 query building, rendering of the
                    recall and recent blocks. Pure.

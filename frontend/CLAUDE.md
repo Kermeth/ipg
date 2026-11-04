@@ -32,7 +32,8 @@ opens the clock. `clock.ts` only formats and does arithmetic; Go owns the breakd
 `system` messages (journeys) render as dividers in `Chat.svelte`, not as `Message`s.
 `Trackers.svelte` is a drawer opened from the rail; it listens to `trackers.updated` and
 reloads, and `Chat.svelte` reloads its view on the same event (trackers move the clock and
-presence). `chat.state` events with `background: true` are the tracker pass: they set a
+presence). Its Threads section lists open threads, a collapsed unheard rumour (seed) and
+closed ones, all editable by hand. `chat.state` events with `background: true` are the tracker pass: they set a
 "tracking" hint and must never set the composer busy. `trackers.ts` formats a pass's delta.
 `Activity.svelte` is the drawer beside Trackers listing background steps; the rail button
 pulses while work runs and shows red after a failure.

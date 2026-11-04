@@ -92,6 +92,9 @@ var archiveTables = []archiveTable{
 		refs: map[string]string{"world_id": "worlds"}},
 	{name: "lore_entries", where: "lorebook_id IN (SELECT id FROM lorebooks WHERE world_id = ?)", own: "id", prefix: prefixLoreEntry,
 		refs: map[string]string{"lorebook_id": "lorebooks"}},
+	{name: "threads", where: "world_id = ?", own: "id", prefix: prefixThread,
+		refs:     map[string]string{"world_id": "worlds", "location_id": "locations"},
+		nullRefs: map[string]bool{"location_id": true}},
 }
 
 // ExportWorld reads every row of a world into an archive.

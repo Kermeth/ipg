@@ -26,6 +26,27 @@ test('describeDelta lists time, people, arrivals', () => {
   ]);
 });
 
+test('describeDelta lists thread changes', () => {
+  const lines = describeDelta(
+    {
+      minutes: 0, characters: null, arrived: null, left: null,
+      threads: {
+        opened: [{ text: 'Rumour: a monster', place: '' }],
+        advanced: [{ id: 'thr_a', text: 'Find the shrine', note: 'north' }],
+        closed: [{ id: 'thr_b', text: 'Old debt', outcome: 'faded' }],
+        heard: null,
+      },
+    },
+    t,
+    (m) => `${m}m`,
+  );
+  assert.deepEqual(lines, [
+    'trackers.threadOpened Rumour: a monster',
+    'trackers.threadAdvanced Find the shrine|north',
+    'trackers.threadFaded Old debt',
+  ]);
+});
+
 test('parseItems splits, trims and dedupes', () => {
   assert.deepEqual(parseItems('rope\n  iron   key, Rope\n\n'), ['rope', 'iron key']);
 });

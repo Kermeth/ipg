@@ -4,5 +4,9 @@
 export type {
     BlockCost,
     CharDelta,
+    NewThread,
+    ThreadClosed,
+    ThreadDelta,
+    ThreadNote,
     TrackerDelta
 } from "./models.js";
