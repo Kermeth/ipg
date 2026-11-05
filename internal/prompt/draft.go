@@ -70,8 +70,7 @@ func BuildDraft(in DraftInput) ([]llm.Message, string) {
 		"- personality: a short comma-separated list of traits.\n" +
 		"- core: one line saying who they are: their role, two or three defining traits and how they talk " +
 		"(\"the barkeep of the Gilded Eel; chatty, nosy, pious; talks in gossip and proverbs\").\n" +
-		"- examples: two or three lines they might say, each in their own voice and showing a different side " +
-		"of them, without their name in front."
+		exampleRule
 	world := in.WorldName
 	if d := strings.TrimSpace(in.WorldDescription); d != "" {
 		world += ": " + d
@@ -122,7 +121,8 @@ func ParseDraft(answer string) (Draft, error) {
 	}
 	var ex []string
 	for _, e := range d.Examples {
-		if e = strings.Trim(strings.TrimSpace(e), `"`); e != "" && len(ex) < maxDraftExamples {
+		// Quotes are kept: an example is speech in quotes with actions between.
+		if e = strings.TrimSpace(e); e != "" && len(ex) < maxDraftExamples {
 			ex = append(ex, e)
 		}
 	}

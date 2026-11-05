@@ -43,12 +43,13 @@ func TestParseDraftToleratesWhatModelsDo(t *testing.T) {
 		}
 	}
 	d, _ := ParseDraft(full)
-	if len(d.Examples) != 1 || d.Examples[0] != "Dragons are restless." {
-		t.Errorf("old single example not kept, quotes trimmed: %q", d.Examples)
+	// Quotes are kept: an example is speech in quotes with actions between.
+	if len(d.Examples) != 1 || d.Examples[0] != `"Dragons are restless."` {
+		t.Errorf("old single example not kept: %q", d.Examples)
 	}
 	d, _ = ParseDraft(`{"name":"Edric Moss","description":"A weathered farmer.","personality":"gruff",
 		"core":"  a weathered farmer;\n gruff, wary ","examples":["\"One.\"", "", "Two.", "Three.", "Four."]}`)
-	if d.Core != "a weathered farmer; gruff, wary" || strings.Join(d.Examples, "|") != "One.|Two.|Three." {
+	if d.Core != "a weathered farmer; gruff, wary" || strings.Join(d.Examples, "|") != `"One."|Two.|Three.` {
 		t.Errorf("core %q, examples %q", d.Core, d.Examples)
 	}
 	for _, bad := range []string{"", "I can't do that.", `{"name":"","description":"x"}`, `{"name":"X"}`} {

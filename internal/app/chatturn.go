@@ -578,16 +578,8 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	}
 }
 
-// formatsProse reports whether the preset's Formatting block (the built-in's *narration* and
-// "dialogue" rule) is on. Imported presets have their own conventions and are left alone.
-func formatsProse(ps preset.Preset) bool {
-	for _, p := range ps.Prompts {
-		if p.Identifier == "formatting" {
-			return p.Enabled
-		}
-	}
-	return false
-}
+// formatsProse reports whether the preset's Formatting block is on (see prompt.FormatsProse).
+func formatsProse(ps preset.Preset) bool { return prompt.FormatsProse(ps) }
 
 // genResult is a finished generation: the reply text and any reasoning written before it.
 type genResult struct {
@@ -797,9 +789,7 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 			Core:               d.Core,
 			AlternateGreetings: []string{},
 		}
-		if len(d.Examples) > 0 {
-			out.MesExample = "<START>\n{{char}}: " + strings.Join(d.Examples, "\n{{char}}: ")
-		}
+		out.MesExample = prompt.ExampleBlock(d.Examples)
 		return nil
 	})
 	return out, err

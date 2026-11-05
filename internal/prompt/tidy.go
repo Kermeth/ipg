@@ -67,6 +67,13 @@ list ::= "[" ws (str ("," ws str)*)? ws "]"
 str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""
 ws ::= [ \t\n]*`
 
+// exampleRule asks for example dialogue in the reply convention, with the character's own
+// body language, so each character carries a way of acting as well as a way of talking.
+const exampleRule = "- examples: two or three short moments of them, each showing a different side of them: " +
+	"what they say in \"double quotes\", with a brief action in *asterisks* showing how they move, " +
+	"look or carry themselves, in a way that is theirs and nobody else's (*She slaps the notice " +
+	"down.* \"Quest complete!\" *A grin, a little too wide.*). No name in front."
+
 // BuildTidy assembles the call that reorganises an imported card.
 func BuildTidy(in TidyInput) ([]llm.Message, string) {
 	system := "You reorganise roleplay character cards for an app that keeps some things outside the " +
@@ -83,8 +90,7 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 		"(\"the barkeep of the Gilded Eel; chatty, nosy, pious; talks in gossip and proverbs\").\n" +
 		"- strengths and weaknesses: up to four short tags each (one to three words) that would matter " +
 		"when they attempt something risky (\"swordplay\", \"keen eyes\", \"lies badly\", \"afraid of heights\").\n" +
-		"- examples: two or three lines they would say, in their own voice, taken from the card where it " +
-		"has them, without their name in front.\n" +
+		exampleRule + " Take their words from the card where it has them.\n" +
 		"- outfit: what they are wearing now, in one line.\n" +
 		"- inventory: things they carry now, money included, one short item each.\n" +
 		"- backstory: up to eight episodes of their past that the card tells as stories, each as one " +
@@ -148,7 +154,8 @@ func ParseTidy(answer string) (Tidy, error) {
 	t.Outfit = strings.Join(strings.Fields(t.Outfit), " ")
 	t.Strengths = tidyList(t.Strengths, maxTidyTags, 40, `"`)
 	t.Weaknesses = tidyList(t.Weaknesses, maxTidyTags, 40, `"`)
-	t.Examples = tidyList(t.Examples, maxTidyExamples, 400, `"`)
+	// Quotes are kept: an example is speech in quotes with actions between.
+	t.Examples = tidyList(t.Examples, maxTidyExamples, 600, "")
 	t.Inventory = tidyList(t.Inventory, maxTidyItems, 80, `"`)
 	var past []Past
 	for _, p := range t.Backstory {

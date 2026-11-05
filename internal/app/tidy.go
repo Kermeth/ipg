@@ -141,7 +141,7 @@ func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td promp
 		f.Weaknesses = td.Weaknesses
 	}
 	if strings.TrimSpace(f.MesExample) == "" && len(td.Examples) > 0 {
-		f.MesExample = "<START>\n{{char}}: " + strings.Join(td.Examples, "\n{{char}}: ")
+		f.MesExample = prompt.ExampleBlock(td.Examples)
 	}
 	next, err := s.st.UpdateCharacter(ctx, c.ID, f)
 	if err != nil {

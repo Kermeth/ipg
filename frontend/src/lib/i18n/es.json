@@ -44,7 +44,7 @@
   "cast.loreImported": "Añadido, con {n} entradas. Míralo en la pestaña Lore.",
   "cast.makePlayer": "Jugar con este personaje",
   "cast.mesExample": "Diálogo de ejemplo",
-  "cast.mesExample.hint": "Separa los ejemplos con <START>. Usa {{char}} y {{user}} para los nombres. Dos o tres frases con su propia voz mantienen a un personaje reconocible mejor que cualquier descripción.",
+  "cast.mesExample.hint": "Separa los ejemplos con <START>. Usa {{char}} y {{user}} para los nombres. Unos pocos momentos breves, con lo que dice entre \"comillas\" y cómo actúa entre *asteriscos*, mantienen reconocible al personaje, en voz y en gestos, mejor que cualquier descripción. Una línea sin ninguno de los dos se lee como habla.",
   "cast.name": "Nombre",
   "cast.new": "Nuevo",
   "cast.newName": "Nuevo personaje",

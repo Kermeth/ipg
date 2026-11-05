@@ -30,7 +30,7 @@ func TestTidyCardReorganisesAndRestores(t *testing.T) {
 	}
 	c := res.Character
 	if !c.HasOriginal || !strings.HasPrefix(c.Description, "Who: Niko") || c.Core == "" ||
-		c.Strengths[0] != "spellcasting" || !strings.Contains(c.MesExample, "{{char}}: Quest complete!") {
+		c.Strengths[0] != "spellcasting" || !strings.Contains(c.MesExample, `{{char}}: "Quest complete!"`) {
 		t.Fatalf("tidied = %+v", c)
 	}
 	if c.Scenario != "" || res.Lore != 1 || res.LoreBook != "From Niko's card" {

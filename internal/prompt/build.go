@@ -157,7 +157,7 @@ func Build(in Input) Output {
 	vars["personality"] = ex(in.Speaker.Personality)
 	vars["scenario"] = ex(in.Speaker.Scenario)
 	vars["persona"] = ex(in.Player.Description)
-	vars["mesexamples"] = dialogueExamples(ex(in.Speaker.MesExample), in.Speaker.Name)
+	vars["mesexamples"] = dialogueExamples(ex(in.Speaker.MesExample), in.Speaker.Name, FormatsProse(in.Preset))
 	vars["core"] = CoreOf(in.Speaker, ex)
 	var group, notChar []string
 	if in.Player.Name != "" {
@@ -361,7 +361,7 @@ func (in Input) marker(id string, ex func(string) string) string {
 	case preset.MarkerPresentCast:
 		return in.presentCast(ex)
 	case preset.MarkerDialogueExamples:
-		return dialogueExamples(ex(sp.MesExample), sp.Name)
+		return dialogueExamples(ex(sp.MesExample), sp.Name, FormatsProse(in.Preset))
 	case preset.MarkerCharAnchor:
 		return in.anchor(ex)
 	case preset.MarkerTrackers:
@@ -598,11 +598,70 @@ func normaliseRole(r string) string {
 
 var startMarker = regexp.MustCompile(`(?i)<\s*START\s*>`)
 
-// dialogueExamples formats a card's example dialogue, one block per <START>.
-func dialogueExamples(s, name string) string {
+// FormatsProse reports whether the preset's Formatting block (the built-in's *narration* and
+// "dialogue" rule) is on. Imported presets have their own conventions and are left alone.
+func FormatsProse(ps preset.Preset) bool {
+	for _, p := range ps.Prompts {
+		if p.Identifier == "formatting" {
+			return p.Enabled
+		}
+	}
+	return false
+}
+
+// exampleSpeaker finds the "Name:" a line of example dialogue opens with.
+var exampleSpeaker = regexp.MustCompile(`^([^:"*“”\n]{1,40}):\s*(.*)$`)
+
+// formatExample puts one block of example dialogue in the convention replies are held to,
+// since a model copies its examples more closely than any rule. What follows a "Name:" with
+// no quotes or asterisks is speech and gets quoted; anything else goes through FormatProse,
+// as a reply would. A line with no speaker is narration.
+func formatExample(block string) string {
+	lines := strings.Split(block, "\n")
+	for i, l := range lines {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
+		}
+		if m := exampleSpeaker.FindStringSubmatch(l); m != nil {
+			body := strings.TrimSpace(m[2])
+			switch {
+			case body == "":
+			case !strings.ContainsAny(body, "\"*“”"):
+				body = `"` + body + `"`
+			default:
+				body = FormatProse(body)
+			}
+			lines[i] = m[1] + ": " + body
+			continue
+		}
+		lines[i] = FormatProse(l)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// ExampleBlock stores example lines a model wrote for a card as one SillyTavern block, each
+// already in the reply convention, so the editor shows what the model will see.
+func ExampleBlock(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = formatExample("{{char}}: " + strings.TrimSpace(l))
+	}
+	return "<START>\n" + strings.Join(out, "\n")
+}
+
+// dialogueExamples formats a card's example dialogue, one block per <START>, in the reply
+// convention when the preset asks for it.
+func dialogueExamples(s, name string, format bool) string {
 	var parts []string
 	for _, p := range startMarker.Split(s, -1) {
 		if p = strings.TrimSpace(p); p != "" {
+			if format {
+				p = formatExample(p)
+			}
 			parts = append(parts, p)
 		}
 	}

@@ -44,7 +44,7 @@
   "cast.loreImported": "Added, with {n} entries. See the Lore tab.",
   "cast.makePlayer": "Play as this character",
   "cast.mesExample": "Example dialogue",
-  "cast.mesExample.hint": "Separate examples with <START>. Use {{char}} and {{user}} for names. Two or three lines in their own voice keep a character recognisable better than any description.",
+  "cast.mesExample.hint": "Separate examples with <START>. Use {{char}} and {{user}} for names. A few short moments, each with what they say in \"quotes\" and how they act in *asterisks*, keep a character recognisable, in voice and in manner, better than any description. A line with neither is read as speech.",
   "cast.name": "Name",
   "cast.new": "New",
   "cast.newName": "New character",

@@ -76,3 +76,29 @@ func TestParseTidyKeepsWorldLore(t *testing.T) {
 		t.Errorf("lore = %+v", td.Lore)
 	}
 }
+
+func TestExamplesFollowTheReplyFormat(t *testing.T) {
+	block := strings.Join([]string{
+		`Niko: BEAUTIFUL!`,
+		`You: Hello.`,
+		`Niko: *She waves.* "Hi!" and then she sits`,
+		`The fire crackles.`,
+	}, "NL")
+	want := strings.Join([]string{
+		`Niko: "BEAUTIFUL!"`,
+		`You: "Hello."`,
+		`Niko: *She waves.* "Hi!" *and then she sits*`,
+		`*The fire crackles.*`,
+	}, "NL")
+	nl := func(s string) string { return strings.ReplaceAll(s, "NL", string(rune(10))) }
+	got := formatExample(nl(block))
+	if got != nl(want) {
+		t.Errorf("formatExample gave %q, want %q", got, nl(want))
+	}
+	if formatExample(got) != got {
+		t.Error("formatting examples twice changed them")
+	}
+	if s := dialogueExamples(nl("<START>NLNiko: Hi."), "Niko", false); !strings.Contains(s, "Niko: Hi.") {
+		t.Errorf("formatted with the rule off: %s", s)
+	}
+}

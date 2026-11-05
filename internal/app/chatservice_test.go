@@ -399,7 +399,7 @@ func TestDraftCharacterProposesWithoutStoring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Name != "Edric Moss" || d.MesExample != "<START>\n{{char}}: Dragons." {
+	if d.Name != "Edric Moss" || d.MesExample != "<START>\n{{char}}: \"Dragons.\"" {
 		t.Errorf("draft = %+v", d)
 	}
 	req, _ := json.Marshal(f.model.lastRequest()["messages"])

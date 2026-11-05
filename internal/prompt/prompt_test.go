@@ -49,7 +49,7 @@ func TestBuildExpandsMacrosAndPlacesMarkers(t *testing.T) {
 		"The world, Saltmarsh: A drowned port.",
 		"- Sera: A guild clerk.",
 		"Example dialogue",
-		"Aria: hi",
+		`Aria: "hi"`,
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing %q in:\n%s", want, all)

@@ -298,6 +298,11 @@ recent events ~700, lore ~600, history ~9k.
   exactly as `frontend/src/lib/prose.ts` does, so keep the two in step. Lines opening with `[`
   (roll lines) are left alone, and formatting is idempotent. Small models drift into plain
   prose whatever the rule says, and each unformatted reply in the history pulls the next.
+  Example dialogue is held to the same convention (`formatExample`, under `FormatsProse`):
+  after a `Name:`, text with no quotes or asterisks is speech and gets quoted, anything else
+  goes through `FormatProse`; the stored card stays SillyTavern-shaped. The tidy and the card
+  drafter ask for examples that pair speech with the character's own body language
+  (`exampleRule`), and keep their quotes.
 - **Reasoning is never story.** `<think>`-style blocks (and `reasoning_content` deltas) are split
   off while streaming (`prompt.ThinkFilter`, `SplitThink`), stored in `messages.reasoning`,
   shown collapsed, and never sent back to the model.
