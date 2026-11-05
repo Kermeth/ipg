@@ -127,6 +127,11 @@ recent events ~700, lore ~600, history ~9k.
   narrator with no carded company and for impersonation; with the anchor switched off they go
   to the `trackers` block. `TrackerBlock` never repeats them. A hand edit that leaves the
   shown position as it was keeps its stamp. `TestLiveSpatial` measures it, off against on.
+  **The model follows a wrong position**, so `ParseTracker` guards two misfires in Go: a
+  `left` needs a sentence of the new lines that names the person (or is their own line) with
+  an exit cue (`exitCues`), since small models list whoever the talk moved away from; and
+  `dropStalePositions` strips the clauses naming someone who moved away ("behind the bar,
+  beside Aria" keeps "behind the bar"), also when the delta copies the old position back.
 - **Memory is windows of events, witness-scoped.** The background run after a reply (tracker
   pass, then up to `windowsPerRun` extractions, then embedding) extracts a window once a scene
   has `windowSize` (8) story messages past `worlds.extracted_idx`; an ended scene, or "Remember

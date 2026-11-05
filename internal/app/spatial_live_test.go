@@ -166,6 +166,9 @@ func spatialRun(t *testing.T, positions bool, filler int) spatialResult {
 		if bad {
 			n[0]++
 			mark = "WRONG"
+		}
+		if bad || positions {
+			// In full: the tracker's reading of it is logged next.
 			text = m.Content
 		}
 		out.byKind[rd.kind] = n
@@ -298,6 +301,9 @@ func spatialTracked(t *testing.T, r *liveRig, truth map[string]string) (int, int
 	if len(gone) > 0 {
 		// Nobody leaves this tavern: a presence miss shows up as a missing position.
 		t.Logf("      NOT PRESENT per the tracker: %s", strings.Join(gone, ", "))
+	}
+	if ups, err := r.st.TrackerUpdates(r.ctx, r.w.ID, 1); err == nil && len(ups) > 0 {
+		t.Logf("      pass delta: %s", ups[0].Delta)
 	}
 	wrong := 0
 	var lines []string

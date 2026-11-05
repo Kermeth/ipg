@@ -41,6 +41,7 @@ func TestBuildTrackerShowsStateAndPinsNames(t *testing.T) {
 
 func TestParseTrackerValidatesAndClamps(t *testing.T) {
 	in := trackerInput()
+	in.New = append(in.New, Line{Name: "Torvin", Role: LineCharacter, Content: "Torvin pockets it and goes out the back."})
 	answer := "Sure! ```json\n" + `{"minutes": 99999, "characters": [
 		{"name": "aria", "outfit": null, "gained": [], "lost": ["the key"], "mood": "null", "relation": "friend", "closeness": 2},
 		{"name": "Torvin", "outfit": "leather apron", "gained": ["iron key", "Iron Key"], "lost": [], "mood": "pleased", "relation": "grudging ally", "closeness": 5},

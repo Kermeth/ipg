@@ -76,6 +76,60 @@ func TestTrackerPassAsksForPositionsAndPositionsArrivals(t *testing.T) {
 	}
 }
 
+func TestTrackerKeepsTheLeftBehindAndDropsStaleNeighbours(t *testing.T) {
+	in := TrackerInput{
+		PlayerName: "Aria",
+		Present: []TrackedChar{
+			{Name: "Aria", IsPlayer: true, Position: "at the corner table, across from Mira"},
+			{Name: "Odo Brannick", Position: "behind the bar"},
+			{Name: "Mira", Position: "at the corner table, across from Aria"},
+		},
+		New:   []Line{{Name: "Aria", Role: LinePlayer, Content: "I walk back to the bar and lean beside the taps."}},
+		Kinds: TrackerKinds{Presence: true, Positions: true},
+	}
+	// Odo is not named in the new lines, so he cannot have left; Aria moved away from Mira,
+	// so "across from Aria" goes from Mira's position and the rest stays.
+	d, err := ParseTracker(`{"characters": [{"name": "Aria", "position": "leaning on the bar beside the taps"}], "arrived": [], "left": ["Odo Brannick"]}`, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Left) != 0 {
+		t.Errorf("left = %v", d.Left)
+	}
+	if len(d.Characters) != 2 || d.Characters[1].Name != "Mira" || d.Characters[1].Position == nil || *d.Characters[1].Position != "at the corner table" {
+		t.Errorf("characters = %+v", d.Characters)
+	}
+	// Copying her old position back is not placing her anew.
+	d, _ = ParseTracker(`{"characters": [{"name": "Aria", "position": "leaning on the bar beside the taps"}, {"name": "Mira", "position": "at the corner table, across from Aria"}]}`, in)
+	if p := d.Characters[1].Position; p == nil || *p != "at the corner table" {
+		t.Errorf("echoed stale position kept: %v", p)
+	}
+
+	// Named but not going: the talk only points at him.
+	in.New = []Line{{Name: "Mira", Role: LineCharacter, Content: `"Go back to the bar and talk to Odo. He is paid to listen." She sips her tea.`}}
+	if d, _ = ParseTracker(`{"characters": [], "arrived": [], "left": ["Odo Brannick"]}`, in); len(d.Left) != 0 {
+		t.Errorf("left on a mention: %v", d.Left)
+	}
+	// His own line may say "he".
+	in.New = []Line{{Name: "Odo Brannick", Role: LineCharacter, Content: "*He unties his apron and heads out the back.*"}}
+	if d, _ = ParseTracker(`{"characters": [], "arrived": [], "left": ["Odo Brannick"]}`, in); len(d.Left) != 1 {
+		t.Errorf("own exit dropped: %v", d.Left)
+	}
+
+	// Named by his first name, he may leave; shifting in place by Mira keeps hers.
+	in.New = []Line{{Name: "Narrator", Role: LineNarrator, Content: "Odo takes his coat and goes out into the rain. Aria leans back."}}
+	d, _ = ParseTracker(`{"characters": [{"name": "Aria", "position": "leaning back, across from Mira"}], "arrived": [], "left": ["Odo Brannick"]}`, in)
+	if len(d.Left) != 1 || len(d.Characters) != 1 {
+		t.Errorf("left = %v, characters = %+v", d.Left, d.Characters)
+	}
+
+	// A position the model gave Mira in the same pass is its own and stays.
+	d, _ = ParseTracker(`{"characters": [{"name": "Aria", "position": "at the bar"}, {"name": "Mira", "position": "watching Aria from her table"}]}`, in)
+	if p := d.Characters[1].Position; p == nil || *p != "watching Aria from her table" {
+		t.Errorf("mira = %v", p)
+	}
+}
+
 func TestPositionsRideWithTheAnchor(t *testing.T) {
 	in := baseInput()
 	in.Speaker.Core = "the smith of Saltmarsh"

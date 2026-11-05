@@ -57,7 +57,7 @@ func TestTrackerPassAppliesAndUndoes(t *testing.T) {
 	}
 
 	// The next reply's prompt carries the state.
-	f.model.replies = []string{"Odo nods."}
+	f.model.replies = []string{"Odo nods. Mira slips out the door."}
 	f.chat.Send(f.ctx, f.world.ID, "Hello Odo.", NarratorID)
 	msgs, _ := json.Marshal(f.model.lastRequest()["messages"])
 	for _, want := range []string{

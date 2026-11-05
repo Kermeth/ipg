@@ -312,7 +312,10 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 			}
 		}
 		for _, n := range raw.Left {
-			if c, ok := present[strings.ToLower(strings.TrimSpace(n))]; ok && !c.IsPlayer && !slices.Contains(d.Left, c.Name) {
+			// Nobody walks out unwritten: a small model lists the person the talk moved away
+			// from ("go back to the bar and talk to Odo"), so a departure needs a sentence of
+			// the new lines that shows that person going.
+			if c, ok := present[strings.ToLower(strings.TrimSpace(n))]; ok && !c.IsPlayer && !slices.Contains(d.Left, c.Name) && departureShown(in.New, c.Name) {
 				d.Left = append(d.Left, c.Name)
 			}
 		}
@@ -351,10 +354,105 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 			d.Characters = append(d.Characters, out)
 		}
 	}
+	if in.Kinds.Positions {
+		d.Characters = dropStalePositions(d.Characters, in.Present)
+	}
 	if in.Kinds.Threads {
 		d.Threads = parseThreads(raw.Threads, in)
 	}
 	return d, nil
+}
+
+// dropStalePositions clears a position that places someone by a person who has moved away:
+// Mira "across from Aria" once Aria is back at the bar. Moving away means a new position for
+// Aria that no longer names Mira; Aria "leaning back, across from Mira" keeps Mira's. A new
+// position the delta gives Mira is the model's own and stays; one it copies back unchanged
+// is not (small models echo the whole cast). The cleared one shows as unknown, and the next
+// pass fills it in.
+func dropStalePositions(chars []CharDelta, present []TrackedChar) []CharDelta {
+	set := map[string]bool{}
+	for _, p := range present {
+		for _, c := range chars {
+			if c.Name == p.Name && c.Position != nil && !strings.EqualFold(*c.Position, p.Position) {
+				set[c.Name] = true
+			}
+		}
+	}
+	for _, p := range present {
+		if p.Position == "" || set[p.Name] {
+			continue
+		}
+		kept := p.Position
+		for _, m := range chars {
+			if m.Position != nil && m.Name != p.Name && namedAs(kept, m.Name) && !namedAs(*m.Position, p.Name) {
+				kept = dropClauses(kept, m.Name)
+			}
+		}
+		if kept == p.Position {
+			continue
+		}
+		if i := slices.IndexFunc(chars, func(c CharDelta) bool { return c.Name == p.Name }); i >= 0 {
+			chars[i].Position = &kept
+		} else {
+			chars = append(chars, CharDelta{Name: p.Name, Position: &kept})
+		}
+	}
+	return chars
+}
+
+// dropClauses removes the comma-separated parts of a position that name someone: "behind the
+// bar, beside Aria" keeps "behind the bar", which is still true once Aria walks off. A
+// position that is nothing but them ("beside Aria") comes back empty.
+func dropClauses(position, name string) string {
+	var keep []string
+	for _, part := range strings.Split(position, ",") {
+		if part = strings.TrimSpace(part); part != "" && !namedAs(part, name) {
+			keep = append(keep, part)
+		}
+	}
+	return strings.Join(keep, ", ")
+}
+
+// namedAs reports whether text names someone by their full name or, for a name of several
+// words, by the first ("Odo" for Odo Brannick).
+func namedAs(text, name string) bool {
+	if namedIn(text, name) {
+		return true
+	}
+	f := strings.Fields(name)
+	return len(f) > 1 && len([]rune(f[0])) >= 3 && namedIn(text, f[0])
+}
+
+// exitCues are the words a sentence uses when someone goes out of a place. Matched as whole
+// words, so "left" in "on her left" counts too: this guards against departures nobody wrote,
+// and lets the rare odd one through.
+var exitCues = []string{
+	"leave", "leaves", "leaving", "left", "exit", "exits", "exited", "depart", "departs", "departed",
+	"walks out", "walked out", "goes out", "went out", "heads out", "headed out", "steps out",
+	"stepped out", "slips out", "slipped out", "storms out", "stormed out", "out the door",
+	"through the door", "out into", "outside", "upstairs", "downstairs", "disappears",
+	"disappeared", "vanishes", "vanished", "is gone", "has gone", "takes his leave",
+	"takes her leave", "takes their leave",
+	"sale", "salió", "se va", "se marcha", "se marchó", "se fue", "por la puerta", "afuera",
+}
+
+// departureShown reports whether the lines show someone going: a sentence that names them
+// and has an exit cue, or any such sentence in a line they speak themselves ("He heads out").
+func departureShown(lines []Line, name string) bool {
+	for _, l := range lines {
+		own := strings.EqualFold(strings.TrimSpace(l.Name), strings.TrimSpace(name))
+		for _, s := range strings.FieldsFunc(l.Content, func(r rune) bool { return strings.ContainsRune(".!?\n", r) }) {
+			if !own && !namedAs(s, name) {
+				continue
+			}
+			for _, cue := range exitCues {
+				if namedIn(s, cue) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // clip trims a changed value; a blank one, or one that only says "null", is no change.
