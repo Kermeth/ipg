@@ -108,8 +108,8 @@ func (s *CharacterService) SetPlayer(ctx context.Context, worldID, id string) er
 // Import reads a SillyTavern card (PNG or JSON, as a data URL) and adds it to the world, with
 // the card's picture as the portrait. A file that is not a card is ERR_NOT_A_CARD.
 //
-// The card's override prompts arrive quarantined: stored, shown on the sheet, and used only
-// once the user switches honourCardPrompts on (see internal/cards).
+// The card's override prompts arrive quarantined: stored and exported with the card, never
+// sent to the model (instructions come from the preset alone; see internal/cards).
 func (s *CharacterService) Import(ctx context.Context, worldID, dataURL string) (store.Character, error) {
 	if len(dataURL) > maxDataURL {
 		return store.Character{}, apperr.New(apperr.CodeNotACard, "file too large")

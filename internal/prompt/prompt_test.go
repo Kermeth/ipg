@@ -143,20 +143,6 @@ func TestHistoryIsTrimmedOldestFirstUnderBudget(t *testing.T) {
 	}
 }
 
-func TestCardPromptsOnlyWhenHonoured(t *testing.T) {
-	in := baseInput()
-	in.Speaker.SystemPrompt = "CARD MAIN {{original}}"
-	in.Speaker.PostHistory = "CARD POST"
-	if got := joined(Build(in).Messages); strings.Contains(got, "CARD") {
-		t.Errorf("card prompts used without consent:\n%s", got)
-	}
-	in.Speaker.Honour = true
-	got := joined(Build(in).Messages)
-	if !strings.Contains(got, "CARD MAIN You are Torvin") || !strings.Contains(got, "CARD POST") {
-		t.Errorf("honoured card prompts missing:\n%s", got)
-	}
-}
-
 func TestPrefillIsTheLastAssistantMessage(t *testing.T) {
 	in := baseInput()
 	in.Prefill = "He sets down the hammer and"

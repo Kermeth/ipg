@@ -18,10 +18,6 @@ type Character struct {
 	Core       string
 	Scenario   string
 	MesExample string
-	// Card prompts are used only when Honour is set; see internal/cards.
-	SystemPrompt string
-	PostHistory  string
-	Honour       bool
 	// Strengths and weaknesses count for dice rolls.
 	Strengths  []string
 	Weaknesses []string
@@ -208,16 +204,7 @@ func Build(in Input) Output {
 		if p.Marker {
 			content = in.marker(p.Identifier, ex)
 		} else {
-			content = p.Content
-			if in.Speaker.Honour {
-				if p.Identifier == "main" && strings.TrimSpace(in.Speaker.SystemPrompt) != "" {
-					content = in.Speaker.SystemPrompt
-				}
-				if p.Identifier == "postHistory" && strings.TrimSpace(in.Speaker.PostHistory) != "" {
-					content = in.Speaker.PostHistory
-				}
-			}
-			content = ex(content)
+			content = ex(p.Content)
 		}
 		if in.Impersonate && p.Identifier == "postHistory" {
 			continue

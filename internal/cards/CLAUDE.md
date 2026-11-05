@@ -10,9 +10,9 @@ Reads a SillyTavern character card (V1/V2/V3, `.json` or PNG `chara`/`ccv3` text
   ceiling, and each text field is truncated at `maxField`. `TestHostileInputIsRefusedRatherThanAllocated`
   and `TestChunkScanIsBounded` guard this; keep them passing.
 - **`system_prompt` and `post_history_instructions` are quarantined, not dropped.** They exist
-  to override the app's own instructions, so they come back on their own fields and the prompt
-  builder uses them only when the user enables "honour card prompts" for that character
-  (default off). Never fold them into a field that reaches a prompt unconditionally;
+  to override the app's own instructions, so they come back on their own fields, are stored
+  and exported with the card, and never reach a prompt: instructions come from the preset
+  alone (the editor no longer shows them). Never fold them into a field that reaches a prompt unconditionally;
   `TestOverrideFieldsAreQuarantined` asserts it.
 - **`character_book` is kept raw for a reviewed lorebook import** and never reaches a prompt by
   itself. `tags`, `creator_notes` and `extensions` are dropped.
