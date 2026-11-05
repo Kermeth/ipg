@@ -125,7 +125,7 @@
 
   // What the card costs each time they speak. Information only: detailed characters are fine.
   const cardTokens = $derived(
-    estimateTokens([draft.description, draft.personality, draft.scenario, draft.mesExample].join(' ')),
+    estimateTokens([draft.description, draft.personality, draft.mesExample].join(' ')),
   );
 
   const hasCardPrompts = $derived(!!(draft.systemPrompt?.trim() || draft.postHistory?.trim()));
@@ -194,10 +194,6 @@
     <label class="field">
       <span class="label">{t('cast.personality')}</span>
       <textarea class="input" rows="2" bind:value={draft.personality}></textarea>
-    </label>
-    <label class="field">
-      <span class="label">{t('cast.scenario')}</span>
-      <textarea class="input" rows="2" bind:value={draft.scenario}></textarea>
     </label>
     <label class="field">
       <span class="label">{t('cast.mesExample')}</span>

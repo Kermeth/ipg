@@ -52,7 +52,6 @@
   "cast.player": "You play",
   "cast.postHistory": "Post-history instructions",
   "cast.save": "Save",
-  "cast.scenario": "Scenario",
   "cast.strengths": "Strengths",
   "cast.strengthsHint": "swordplay, keen eyes",
   "cast.systemPrompt": "System prompt",
@@ -497,13 +496,14 @@
   "trackers.lessHistory": "Show only the latest",
   "cast.tidying": "Sorting {name}'s card into its fields…",
   "cast.untidy": "Imported as it was: {names}. {why}",
-  "cast.tidied": "Sorted into fields on import: their past is in Memory, what they wear and carry in Trackers.",
+  "cast.tidied": "Sorted into fields on import: their past is in Memory, what they wear and carry in Trackers, and what the card said about the world in Lore.",
   "cast.restore": "Restore the imported text",
-  "cast.restoreConfirm": "Put back {name}'s card as it was imported? Their past leaves Memory; what they wear and carry stays.",
+  "cast.restoreConfirm": "Put back {name}'s card as it was imported? Their past leaves Memory and the card's lorebook is deleted; what they wear and carry stays.",
   "cast.tokens": "Card: about {n} tokens.",
   "memory.origin.card": "from the card",
   "chat.tidying": "Sorting a card…",
   "chat.begin": "Begin the story",
   "chat.beginHint": "Optional: what kind of opening? (“at the guild hall, the day the exam results are posted”)",
-  "chat.setting": "Setting the scene…"
+  "chat.setting": "Setting the scene…",
+  "cast.loreAdded": "{name}'s card added {n} lore entries about the world, in the book “{book}” (Lore tab)."
 }

@@ -54,8 +54,9 @@ export function List(worldID: string): $CancellablePromise<store$0.Character[] |
 }
 
 /**
- * RestoreCard puts back the card text a tidy replaced and removes the backstory it brought.
- * The outfit and inventory stay: they are tracked state, which the story may have moved on.
+ * RestoreCard puts back the card text a tidy replaced and removes the backstory and the
+ * lorebook it brought. The outfit and inventory stay: they are tracked state, which the story
+ * may have moved on.
  */
 export function RestoreCard(id: string): $CancellablePromise<store$0.Character> {
     return $Call.ByID(142638639, id);

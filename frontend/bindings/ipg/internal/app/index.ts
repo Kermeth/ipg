@@ -28,6 +28,7 @@ export type {
     ActivityEntry,
     ActivityUpdated,
     ActivityView,
+    CardTidy,
     CastEntry,
     ChatState,
     ChatStream,

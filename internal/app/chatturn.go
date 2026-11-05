@@ -710,6 +710,10 @@ func samplersOf(p preset.Samplers) llm.Samplers {
 	}
 }
 
+// toPromptChar is a character as the prompt sees them. A card's scenario is left out on
+// purpose: it is a card author's world, which the world description and lore replace (the
+// import tidy moves it into a lorebook), and it would reach the model only on that
+// character's turns.
 func toPromptChar(c store.Character) prompt.Character {
 	return prompt.Character{
 		ID:           c.ID,
@@ -717,7 +721,6 @@ func toPromptChar(c store.Character) prompt.Character {
 		Description:  c.Description,
 		Personality:  c.Personality,
 		Core:         c.Core,
-		Scenario:     c.Scenario,
 		MesExample:   c.MesExample,
 		SystemPrompt: c.SystemPrompt,
 		PostHistory:  c.PostHistory,

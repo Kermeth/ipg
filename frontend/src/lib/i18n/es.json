@@ -52,7 +52,6 @@
   "cast.player": "Lo juegas tú",
   "cast.postHistory": "Instrucciones posteriores al historial",
   "cast.save": "Guardar",
-  "cast.scenario": "Escenario",
   "cast.strengths": "Puntos fuertes",
   "cast.strengthsHint": "esgrima, vista aguda",
   "cast.systemPrompt": "Prompt de sistema",
@@ -497,13 +496,14 @@
   "trackers.lessHistory": "Mostrar solo la última",
   "cast.tidying": "Ordenando la ficha de {name} en sus campos…",
   "cast.untidy": "Importada tal cual: {names}. {why}",
-  "cast.tidied": "Ordenada en campos al importar: su pasado está en Memoria, lo que viste y lleva en Seguimiento.",
+  "cast.tidied": "Ordenada en campos al importar: su pasado está en Memoria, lo que viste y lleva en Seguimiento, y lo que la ficha decía del mundo en Lore.",
   "cast.restore": "Restaurar el texto importado",
-  "cast.restoreConfirm": "¿Devolver la ficha de {name} a como se importó? Su pasado sale de Memoria; lo que viste y lleva se queda.",
+  "cast.restoreConfirm": "¿Devolver la ficha de {name} a como se importó? Su pasado sale de Memoria y se borra el libro de lore de la ficha; lo que viste y lleva se queda.",
   "cast.tokens": "Ficha: unos {n} tokens.",
   "memory.origin.card": "de la ficha",
   "chat.tidying": "Ordenando una ficha…",
   "chat.begin": "Empezar la historia",
   "chat.beginHint": "Opcional: ¿qué tipo de comienzo? («en el gremio, el día que salen los resultados del examen»)",
-  "chat.setting": "Preparando la escena…"
+  "chat.setting": "Preparando la escena…",
+  "cast.loreAdded": "La ficha de {name} añadió {n} entradas de lore sobre el mundo, en el libro «{book}» (pestaña Lore)."
 }

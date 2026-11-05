@@ -63,3 +63,16 @@ func TestCoreSkipsCardHeaders(t *testing.T) {
 		t.Errorf("header only = %q", got)
 	}
 }
+
+func TestParseTidyKeepsWorldLore(t *testing.T) {
+	td, err := ParseTidy(`{"description": "Who: Niko.", "lore": [
+		{"title": " Adventurer's  Guild ", "keys": [], "content": "Ranks run F to S."},
+		{"title": "", "keys": ["x"], "content": "No title."},
+		{"title": "Magic", "keys": ["runes", "Runes", "magic"], "content": ""}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(td.Lore) != 1 || td.Lore[0].Title != "Adventurer's Guild" || td.Lore[0].Keys[0] != "Adventurer's Guild" {
+		t.Errorf("lore = %+v", td.Lore)
+	}
+}

@@ -22,16 +22,32 @@ type originalCard struct {
 	MesExample  string   `json:"mesExample"`
 	Strengths   []string `json:"strengths"`
 	Weaknesses  []string `json:"weaknesses"`
+	Scenario    string   `json:"scenario"`
+	// LoreBook is the book the tidy made for the card's world lore, if any.
+	LoreBook string `json:"loreBook,omitempty"`
 }
+
+// CardTidy is a tidied card and what it brought to the world.
+type CardTidy struct {
+	Character store.Character `json:"character"`
+	// Lore counts the entries the card added, in the book named LoreBook.
+	Lore     int    `json:"lore"`
+	LoreBook string `json:"loreBook"`
+}
+
+// cardBookName names the lorebook holding what a card said about the world.
+func cardBookName(name string) string { return "From " + name + "'s card" }
 
 // TidyCard reorganises a freshly imported card with one model call: the description becomes
 // labelled paragraphs of what lasts, with no length cap, and what belongs elsewhere moves
 // there: a core line, personality, roll tags, example lines (when the card has none), the
-// outfit and inventory (when nothing tracks them yet) and the stories of their past, which
-// become memory events only they witnessed. The replaced text is kept for RestoreCard. A card
-// already tidied is returned unchanged.
-func (s *ChatService) TidyCard(ctx context.Context, worldID, characterID string) (store.Character, error) {
-	var out store.Character
+// outfit and inventory (when nothing tracks them yet), the stories of their past, which
+// become memory events only they witnessed, and what the card says about the world (its
+// scenario, mostly), which becomes a lorebook of its own; the scenario field is then emptied,
+// since nothing reads it. The replaced text is kept for RestoreCard. A card already tidied is
+// returned unchanged.
+func (s *ChatService) TidyCard(ctx context.Context, worldID, characterID string) (CardTidy, error) {
+	var out CardTidy
 	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
 		client := s.settings.llmClient()
 		if client == nil {
@@ -41,7 +57,7 @@ func (s *ChatService) TidyCard(ctx context.Context, worldID, characterID string)
 		if err != nil {
 			return codedStorageErr(err)
 		}
-		out = c
+		out.Character = c
 		if c.WorldID != worldID {
 			return apperr.New(apperr.CodeNotFound, "character not in world")
 		}
@@ -74,19 +90,43 @@ func (s *ChatService) TidyCard(ctx context.Context, worldID, characterID string)
 		out, err = s.applyTidy(ctx, c, td)
 		return err
 	})
+	if err == nil && out.Lore > 0 {
+		// New lore wants embedding and a place reading, which the background run does.
+		s.scheduleBackground(worldID)
+	}
 	return out, err
 }
 
 // applyTidy writes a tidy over a card, recording what it replaced first.
-func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td prompt.Tidy) (store.Character, error) {
-	orig, _ := json.Marshal(originalCard{
+func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td prompt.Tidy) (CardTidy, error) {
+	res := CardTidy{Character: c}
+	o := originalCard{
 		Description: c.Description, Personality: c.Personality, Core: c.Core, MesExample: c.MesExample,
-		Strengths: c.Strengths, Weaknesses: c.Weaknesses,
-	})
+		Strengths: c.Strengths, Weaknesses: c.Weaknesses, Scenario: c.Scenario,
+	}
+	// The card's world lore goes in a book of its own, so it can be switched off or removed whole.
+	if len(td.Lore) > 0 {
+		b, err := s.st.CreateLorebook(ctx, defaultBook(c.WorldID, cardBookName(c.Name)))
+		if err != nil {
+			return res, codedStorageErr(err)
+		}
+		o.LoreBook, res.LoreBook = b.ID, b.Name
+		for _, n := range td.Lore {
+			if _, err := s.st.SaveLoreEntry(ctx, store.LoreEntry{
+				LorebookID: b.ID, Title: n.Title, Keys: n.Keys, Content: n.Content, Enabled: true,
+				Position: "before", Logic: "and_any", WholeWords: true,
+			}); err != nil {
+				return res, codedStorageErr(err)
+			}
+			res.Lore++
+		}
+	}
+	orig, _ := json.Marshal(o)
 	if err := s.st.SetOriginal(ctx, c.ID, string(orig)); err != nil {
-		return c, codedStorageErr(err)
+		return res, codedStorageErr(err)
 	}
 	f := fieldsOf(c)
+	f.Scenario = ""
 	f.Description = td.Description
 	if td.Personality != "" {
 		f.Personality = td.Personality
@@ -105,13 +145,14 @@ func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td promp
 	}
 	next, err := s.st.UpdateCharacter(ctx, c.ID, f)
 	if err != nil {
-		return c, codedStorageErr(err)
+		return res, codedStorageErr(err)
 	}
+	res.Character = next
 	// What they wear and carry is tracked state, seeded only when nothing tracks it yet.
 	if td.Outfit != "" || len(td.Inventory) > 0 {
 		states, err := s.st.States(ctx, c.WorldID)
 		if err != nil {
-			return next, codedStorageErr(err)
+			return res, codedStorageErr(err)
 		}
 		st, ok := states[c.ID]
 		if !ok {
@@ -120,7 +161,7 @@ func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td promp
 		if st.Outfit == "" && len(st.Inventory) == 0 {
 			st.Outfit, st.Inventory = td.Outfit, td.Inventory
 			if err := s.st.SetState(ctx, st); err != nil {
-				return next, codedStorageErr(err)
+				return res, codedStorageErr(err)
 			}
 		}
 	}
@@ -130,14 +171,15 @@ func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td promp
 			Kind: "other", Importance: p.Importance, Text: p.Text, Characters: []string{c.Name},
 			Persist: true, Origin: store.OriginCard, Witnesses: []string{c.ID},
 		}); err != nil {
-			return next, codedStorageErr(err)
+			return res, codedStorageErr(err)
 		}
 	}
-	return next, nil
+	return res, nil
 }
 
-// RestoreCard puts back the card text a tidy replaced and removes the backstory it brought.
-// The outfit and inventory stay: they are tracked state, which the story may have moved on.
+// RestoreCard puts back the card text a tidy replaced and removes the backstory and the
+// lorebook it brought. The outfit and inventory stay: they are tracked state, which the story
+// may have moved on.
 func (s *CharacterService) RestoreCard(ctx context.Context, id string) (store.Character, error) {
 	c, err := s.st.Character(ctx, id)
 	if err != nil {
@@ -153,17 +195,40 @@ func (s *CharacterService) RestoreCard(ctx context.Context, id string) (store.Ch
 	}
 	f := fieldsOf(c)
 	f.Description, f.Personality, f.Core, f.MesExample = o.Description, o.Personality, o.Core, o.MesExample
-	f.Strengths, f.Weaknesses = o.Strengths, o.Weaknesses
+	f.Strengths, f.Weaknesses, f.Scenario = o.Strengths, o.Weaknesses, o.Scenario
 	if _, err := s.st.UpdateCharacter(ctx, id, f); err != nil {
 		return store.Character{}, codedStorageErr(err)
 	}
 	if err := s.st.DeleteCardEvents(ctx, id); err != nil {
 		return store.Character{}, codedStorageErr(err)
 	}
+	if b, ok := cardBook(ctx, s.st, c); ok {
+		if err := s.st.DeleteLorebook(ctx, b.ID); err != nil {
+			return store.Character{}, codedStorageErr(err)
+		}
+	}
 	if err := s.st.SetOriginal(ctx, id, ""); err != nil {
 		return store.Character{}, codedStorageErr(err)
 	}
 	return s.Get(ctx, id)
+}
+
+// cardBook is the lorebook a character's import tidy made, if it still exists in their world:
+// it may have been deleted by hand, and an imported world's archive holds the old id.
+func cardBook(ctx context.Context, st *store.Store, c store.Character) (store.Lorebook, bool) {
+	raw, err := st.Original(ctx, c.ID)
+	if err != nil || raw == "" {
+		return store.Lorebook{}, false
+	}
+	var o originalCard
+	if json.Unmarshal([]byte(raw), &o) != nil || o.LoreBook == "" {
+		return store.Lorebook{}, false
+	}
+	b, err := st.Lorebook(ctx, o.LoreBook)
+	if err != nil || b.WorldID != c.WorldID {
+		return store.Lorebook{}, false
+	}
+	return b, true
 }
 
 // fieldsOf is a character's editable card.

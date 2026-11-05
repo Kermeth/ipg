@@ -29,6 +29,16 @@ type Tidy struct {
 	Outfit      string   `json:"outfit"`
 	Inventory   []string `json:"inventory"`
 	Backstory   []Past   `json:"backstory"`
+	// Lore is what the card says about the world rather than the character: it becomes
+	// entries in a lorebook of its own.
+	Lore []LoreNote `json:"lore"`
+}
+
+// LoreNote is one world-info entry a card brings.
+type LoreNote struct {
+	Title   string   `json:"title"`
+	Keys    []string `json:"keys"`
+	Content string   `json:"content"`
 }
 
 // Past is one episode of a character's life before the story, kept as a memory event.
@@ -45,9 +55,13 @@ const (
 	maxTidyItems    = 12
 	MaxTidyPast     = 8
 	maxTidyExamples = 3
+	MaxTidyLore     = 5
+	maxLoreKeys     = 6
+	maxLoreContent  = 1500
 )
 
-const tidyGrammar = `root ::= "{" ws "\"description\":" ws str "," ws "\"personality\":" ws str "," ws "\"core\":" ws str "," ws "\"strengths\":" ws list "," ws "\"weaknesses\":" ws list "," ws "\"examples\":" ws list "," ws "\"outfit\":" ws str "," ws "\"inventory\":" ws list "," ws "\"backstory\":" ws "[" ws (past ("," ws past)*)? ws "]" ws "}"
+const tidyGrammar = `root ::= "{" ws "\"description\":" ws str "," ws "\"personality\":" ws str "," ws "\"core\":" ws str "," ws "\"strengths\":" ws list "," ws "\"weaknesses\":" ws list "," ws "\"examples\":" ws list "," ws "\"outfit\":" ws str "," ws "\"inventory\":" ws list "," ws "\"backstory\":" ws "[" ws (past ("," ws past)*)? ws "]" "," ws "\"lore\":" ws "[" ws (note ("," ws note)*)? ws "]" ws "}"
+note ::= "{" ws "\"title\":" ws str "," ws "\"keys\":" ws list "," ws "\"content\":" ws str ws "}"
 past ::= "{" ws "\"text\":" ws str "," ws "\"importance\":" ws [0-9] [0-9]? ws "}"
 list ::= "[" ws (str ("," ws str)*)? ws "]"
 str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""
@@ -58,7 +72,7 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 	system := "You reorganise roleplay character cards for an app that keeps some things outside the " +
 		"description. Read the card and answer with JSON only, with these keys:\n" +
 		"- description: who they are, in third person, as short labelled paragraphs, each on its own line: " +
-		"\"Who:\" (age, people, role, situation, history in brief), \"Look:\" (lasting features: face, body, " +
+		"\"Who:\" (age, people, role, situation and standing in the world, history in brief), \"Look:\" (lasting features: face, body, " +
 		"marks; not clothes they could change), \"Tells:\" (habits, quirks, how their body or powers betray " +
 		"them), \"Wants:\" (goals and fears), and, only if the card covers it, \"Intimacy:\" (their " +
 		"preferences, as plainly as the card has them). Keep every detail that shapes how they are " +
@@ -75,6 +89,11 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 		"- inventory: things they carry now, money included, one short item each.\n" +
 		"- backstory: up to eight episodes of their past that the card tells as stories, each as one " +
 		"or two sentences in third person past tense, with importance from 1 (trivia) to 10 (defines them).\n" +
+		"- lore: what the card (its scenario above all) says about the world rather than about them: " +
+		"places, organisations, ranks, customs, magic, peoples, tone. Up to five entries, each with a " +
+		"title, two to four keys (words that will come up in the story when the entry matters) and its " +
+		"content in a few sentences. What concerns them goes in the description instead. An empty list " +
+		"when the card says nothing about the world.\n" +
 		"Use only what the card says. Write their name rather than {{char}}; keep {{user}} as it is."
 	var u strings.Builder
 	world := in.WorldName
@@ -89,7 +108,7 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 		u.WriteString("\nPersonality:\n" + p + "\n")
 	}
 	if s := strings.TrimSpace(in.Scenario); s != "" {
-		u.WriteString("\nScenario (for context only):\n" + s + "\n")
+		u.WriteString("\nScenario:\n" + s + "\n")
 	}
 	return []llm.Message{
 		{Role: llm.RoleSystem, Content: system},
@@ -144,6 +163,25 @@ func ParseTidy(answer string) (Tidy, error) {
 		past = append(past, p)
 	}
 	t.Backstory = past
+	var notes []LoreNote
+	for _, n := range t.Lore {
+		n.Title = strings.Join(strings.Fields(n.Title), " ")
+		if r := []rune(n.Title); len(r) > 80 {
+			n.Title = string(r[:80])
+		}
+		n.Content = tidyParagraphs(n.Content)
+		if r := []rune(n.Content); len(r) > maxLoreContent {
+			n.Content = string(r[:maxLoreContent])
+		}
+		if n.Title == "" || n.Content == "" || len(notes) == MaxTidyLore {
+			continue
+		}
+		if n.Keys = tidyList(n.Keys, maxLoreKeys, 40, `"`); len(n.Keys) == 0 {
+			n.Keys = []string{n.Title}
+		}
+		notes = append(notes, n)
+	}
+	t.Lore = notes
 	if t.Description == "" {
 		return Tidy{}, ErrNoTidy
 	}

@@ -11,25 +11,35 @@ const tidyAnswer = `{"description": "Who: Niko, 19, an F-rank sorceress.\nLook: 
  "personality": "Acts before she thinks.", "core": "F-rank sorceress; loud, reckless; talks in fragments",
  "strengths": ["spellcasting"], "weaknesses": ["reckless"], "examples": ["Quest complete!"],
  "outfit": "patched travel cloak", "inventory": ["5 coppers", "scroll"],
- "backstory": [{"text": "An old herbalist taught Niko three spells.", "importance": 6}]}`
+ "backstory": [{"text": "An old herbalist taught Niko three spells.", "importance": 6}],
+ "lore": [{"title": "Adventurer's Guild", "keys": ["guild", "rank"], "content": "Ranks run from F to S."}]}`
 
 func TestTidyCardReorganisesAndRestores(t *testing.T) {
 	f := newChatFixture(t)
 	niko, err := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{
 		Name: "Niko", Description: "# Niko (19)\nMegumin + Luz | sorceress\nOkay, alright, so. My name's Niko.",
-		Personality: "", MesExample: "",
+		Personality: "", MesExample: "", Scenario: "A guild with ranks F to S.",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.model.picks = []string{tidyAnswer}
-	c, err := f.chat.TidyCard(f.ctx, f.world.ID, niko.ID)
+	res, err := f.chat.TidyCard(f.ctx, f.world.ID, niko.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	c := res.Character
 	if !c.HasOriginal || !strings.HasPrefix(c.Description, "Who: Niko") || c.Core == "" ||
 		c.Strengths[0] != "spellcasting" || !strings.Contains(c.MesExample, "{{char}}: Quest complete!") {
 		t.Fatalf("tidied = %+v", c)
+	}
+	if c.Scenario != "" || res.Lore != 1 || res.LoreBook != "From Niko's card" {
+		t.Errorf("scenario %q, lore %d in %q", c.Scenario, res.Lore, res.LoreBook)
+	}
+	books, _ := f.st.Lorebooks(f.ctx, f.world.ID)
+	entries, _ := f.st.WorldLore(f.ctx, f.world.ID)
+	if len(books) != 1 || len(entries) != 1 || entries[0].Title != "Adventurer's Guild" || !entries[0].Enabled {
+		t.Fatalf("books %+v, entries %+v", books, entries)
 	}
 	states, _ := f.st.States(f.ctx, f.world.ID)
 	if st := states[niko.ID]; st.Outfit != "patched travel cloak" || len(st.Inventory) != 2 {
@@ -50,11 +60,14 @@ func TestTidyCardReorganisesAndRestores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if back.HasOriginal || back.Description != niko.Description || back.Core != "" || len(back.Strengths) != 0 || back.MesExample != "" {
+	if back.HasOriginal || back.Scenario != niko.Scenario || back.Description != niko.Description || back.Core != "" || len(back.Strengths) != 0 || back.MesExample != "" {
 		t.Fatalf("restored = %+v", back)
 	}
 	if events, _ := f.st.Events(f.ctx, f.world.ID); len(events) != 0 {
 		t.Errorf("backstory left behind: %+v", events)
+	}
+	if books, _ := f.st.Lorebooks(f.ctx, f.world.ID); len(books) != 0 {
+		t.Errorf("card lore left behind: %+v", books)
 	}
 }
 

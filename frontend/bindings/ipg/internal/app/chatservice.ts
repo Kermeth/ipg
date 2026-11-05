@@ -228,11 +228,13 @@ export function Swipe(worldID: string, messageID: string, index: number): $Cance
  * TidyCard reorganises a freshly imported card with one model call: the description becomes
  * labelled paragraphs of what lasts, with no length cap, and what belongs elsewhere moves
  * there: a core line, personality, roll tags, example lines (when the card has none), the
- * outfit and inventory (when nothing tracks them yet) and the stories of their past, which
- * become memory events only they witnessed. The replaced text is kept for RestoreCard. A card
- * already tidied is returned unchanged.
+ * outfit and inventory (when nothing tracks them yet), the stories of their past, which
+ * become memory events only they witnessed, and what the card says about the world (its
+ * scenario, mostly), which becomes a lorebook of its own; the scenario field is then emptied,
+ * since nothing reads it. The replaced text is kept for RestoreCard. A card already tidied is
+ * returned unchanged.
  */
-export function TidyCard(worldID: string, characterID: string): $CancellablePromise<store$0.Character> {
+export function TidyCard(worldID: string, characterID: string): $CancellablePromise<$models.CardTidy> {
     return $Call.ByID(4045809656, worldID, characterID);
 }
 

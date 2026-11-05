@@ -253,9 +253,14 @@ recent events ~700, lore ~600, history ~9k.
   cap**, by the user's wish; a core, personality, roll tags and example lines (only when the
   card has none) fill their fields; outfit and inventory seed `character_state` when nothing
   tracks it yet; told episodes of the past become `origin = card` events witnessed by the
-  character alone. The replaced text is kept in `characters.original` (JSON) and
-  `CharacterService.RestoreCard` puts it back and deletes the card's events (state stays). A
-  failed or skipped tidy leaves the card as imported. The derived core (`firstSentence` via
+  character alone; what the card says about the world (its scenario above all) becomes up to
+  `MaxTidyLore` entries in a lorebook of its own, "From <name>'s card", and the scenario field
+  is emptied. The replaced text is kept in `characters.original` (JSON, with the book's id) and
+  `CharacterService.RestoreCard` puts it back and deletes the card's events and book (state
+  stays). A failed or skipped tidy leaves the card as imported. **A card's scenario never
+  reaches a prompt** (`toPromptChar` leaves it out, and the editor hides it): it is a card
+  author's world, which the world description and lore replace, and it would only ever reach
+  the model on that character's turns. The derived core (`firstSentence` via
   `proseFrom`) skips headings, rules, `a | b` tag rows and quoted lines.
 - **A story opens with "Begin the story", never with a card greeting** (`ChatService.Begin`,
   `app/opening.go`, `prompt.OpeningNudge`). **Place and company are app state, decided before

@@ -71,6 +71,19 @@ export interface ActivityView {
 }
 
 /**
+ * CardTidy is a tidied card and what it brought to the world.
+ */
+export interface CardTidy {
+    "character": store$0.Character;
+
+    /**
+     * Lore counts the entries the card added, in the book named LoreBook.
+     */
+    "lore": number;
+    "loreBook": string;
+}
+
+/**
  * CastEntry is a character with whether they are in the current scene and where they are.
  */
 export interface CastEntry {

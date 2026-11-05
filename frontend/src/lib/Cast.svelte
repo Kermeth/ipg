@@ -74,6 +74,7 @@
     note = '';
     let last = '';
     const untidy: string[] = [];
+    const lore: string[] = [];
     let why = '';
     for (const f of files) {
       let c;
@@ -87,13 +88,16 @@
       // One model call sorts the card into the app's fields; the original text is kept.
       note = t('cast.tidying', { name: c.name });
       try {
-        await ChatService.TidyCard(worldId, c.id);
+        const res = await ChatService.TidyCard(worldId, c.id);
+        if (res.lore > 0) lore.push(t('cast.loreAdded', { name: c.name, n: res.lore, book: res.loreBook }));
       } catch (err) {
         untidy.push(c.name);
         why = codeOf(err);
       }
     }
-    note = untidy.length ? t('cast.untidy', { names: untidy.join(', '), why: tError(why) }) : '';
+    const notes = [...lore];
+    if (untidy.length) notes.push(t('cast.untidy', { names: untidy.join(', '), why: tError(why) }));
+    note = notes.join(' ');
     await refresh();
     if (last) selected = last;
     busy = false;
