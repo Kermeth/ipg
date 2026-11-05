@@ -30,13 +30,13 @@ though the tab sits in a world). `Map.svelte` draws locations in a fixed 1000×6
 where. `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
 opens the clock. `clock.ts` only formats and does arithmetic; Go owns the breakdown.
 `system` messages (journeys) render as dividers in `Chat.svelte`, not as `Message`s.
-`Trackers.svelte` is a drawer opened from the rail; it listens to `trackers.updated` and
+The chat's rail has three tabs (`railTab`): Scene, Trackers and Activity; the last two widen the rail rather than covering the transcript. `Trackers.svelte` is the Trackers tab; it listens to `trackers.updated` and
 reloads, and `Chat.svelte` reloads its view on the same event (trackers move the clock and
 presence). Its Threads section lists open threads, a collapsed unheard rumour (seed) and
-closed ones, all editable by hand. `chat.state` events with `background: true` are the tracker pass: they set a
+closed ones, all editable by hand. The rail summarises the same `TrackerView` (`Chat.svelte` loads it on `trackers.updated`, and the Trackers tab hands back its view after hand edits through `onview`): a "Story state" block with the player, the last update and up to three open threads, and a one-line mood/closeness peek under each present character, opened out by its chevron (`StatePeek.svelte`). Editing stays in the Trackers tab, whose item actions show on hover. `chat.state` events with `background: true` are the tracker pass: they set a
 "tracking" hint and must never set the composer busy. `trackers.ts` formats a pass's delta.
-`Activity.svelte` is the drawer beside Trackers listing background steps; the rail button
-pulses while work runs and shows red after a failure.
+`Activity.svelte` is the Activity tab listing background steps; its tab shows a dot while
+work runs and a red one after a failure.
 `Memory.svelte` is the Memory tab: events with filters and inline editing, suggestions (a
 person opens `DraftCast` with `bringIn={false}`), the recall debug query, and options. It
 reloads on `memory.updated`. `dice.ts` splits roll lines (written by Go, starting `[🎲 `) out

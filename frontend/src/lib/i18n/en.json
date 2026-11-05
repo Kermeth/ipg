@@ -482,5 +482,16 @@
   "worlds.imported": "Imported as {name}.",
   "worlds.name": "Name",
   "worlds.new": "New world",
-  "worlds.title": "Worlds"
+  "worlds.title": "Worlds",
+  "trackers.summary": "Story state",
+  "trackers.more": "{n} more…",
+  "trackers.details": "Show tracked details",
+  "trackers.carryingN": "carrying {n}",
+  "chat.askNarrator": "Ask the narrator",
+  "chat.askNarratorHint": "The narrator tells the story; it is nobody in the scene. Click to have it answer your next message.",
+  "chat.nobodyHere": "Just you.",
+  "chat.sceneTab": "Scene",
+  "trackers.people": "People",
+  "trackers.history": "History",
+  "trackers.lessHistory": "Show only the latest"
 }

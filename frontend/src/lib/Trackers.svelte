@@ -11,12 +11,18 @@
 
   // The app's own story state: what everyone wears, carries and feels, and how they regard the
   // player. The model reports changes after each reply; everything here can be edited by hand.
+  // It is a tab of the chat's rail, so it never covers the transcript.
   let {
     worldId,
     busy,
-    onclose,
     onchange,
-  }: { worldId: string; busy: boolean; onclose: () => void; onchange: () => void } = $props();
+    onview,
+  }: {
+    worldId: string;
+    busy: boolean;
+    onchange: () => void;
+    onview?: (v: TrackerView) => void;
+  } = $props();
 
   let view = $state<TrackerView | null>(null);
   let errorCode = $state('');
@@ -28,6 +34,8 @@
   let mood = $state('');
   let relation = $state('');
   let closeness = $state(0);
+  // Whether the older passes are listed under the latest one.
+  let showHistory = $state(false);
 
   const people = $derived(view?.characters ?? []);
   const here = $derived(people.filter((c) => c.isPlayer || c.present));
@@ -102,6 +110,7 @@
     working = true;
     try {
       view = await call();
+      onview?.(view);
       if (changesChat) onchange();
     } catch (e) {
       errorCode = codeOf(e);
@@ -137,7 +146,7 @@
 </script>
 
 {#snippet threadForm()}
-  <div class="thread">
+  <div class="item editing">
     <label class="field">
       <span class="label">{t('threads.text')}</span>
       <input class="input" bind:value={threadText} placeholder={t('threads.textHint')} maxlength="140" />
@@ -166,29 +175,36 @@
   {#if editingThread === th.id}
     {@render threadForm()}
   {:else}
-    <div class="thread">
+    <div class="item thread">
       <p class="thread-text">{th.text}</p>
-      {#if th.note}<p class="thread-note">{th.note}</p>{/if}
+      {#if th.note}<p class="sub">{th.note}</p>{/if}
       {#if th.locationId && placeName(th.locationId)}<span class="chip">{placeName(th.locationId)}</span>{/if}
-      <div class="row">
-        <button class="icon-btn" disabled={busy || working} onclick={() => editThread(th)}>{t('chat.edit')}</button>
-        <button class="icon-btn" disabled={busy || working} onclick={() => setStatus(th, 'resolved')}>{t('threads.resolve')}</button>
-        <button class="icon-btn" disabled={busy || working} onclick={() => setStatus(th, 'faded')}>{t('threads.fade')}</button>
+      <div class="actions">
+        <button class="link" disabled={busy || working} onclick={() => editThread(th)}>{t('chat.edit')}</button>
+        <button class="link" disabled={busy || working} onclick={() => setStatus(th, 'resolved')}>{t('threads.resolve')}</button>
+        <button class="link" disabled={busy || working} onclick={() => setStatus(th, 'faded')}>{t('threads.fade')}</button>
       </div>
     </div>
   {/if}
 {/snippet}
 
 {#snippet card(c: TrackedCharacter)}
-  <div class="card">
+  <div class="item person" class:editing={editing === c.id}>
     <header>
       <Avatar characterId={c.id} version={c.portraitVersion} name={c.name} size="sm" />
-      <strong class="grow">{c.name}</strong>
+      <span class="who">
+        <strong>{c.name}</strong>
+        {#if editing !== c.id && c.state.mood}<span class="sub">{c.state.mood}</span>{/if}
+      </span>
       {#if editing !== c.id}
-        <button class="icon-btn" disabled={busy || working} onclick={() => edit(c)}>{t('chat.edit')}</button>
+        <button class="link actions" disabled={busy || working} onclick={() => edit(c)}>{t('chat.edit')}</button>
       {/if}
     </header>
     {#if editing === c.id}
+      <label class="field">
+        <span class="label">{t('trackers.mood')}</span>
+        <input class="input" bind:value={mood} />
+      </label>
       <label class="field">
         <span class="label">{t('trackers.outfit')}</span>
         <input class="input" bind:value={outfit} />
@@ -196,10 +212,6 @@
       <label class="field">
         <span class="label">{t('trackers.inventory')}</span>
         <textarea class="input" rows="3" bind:value={items} placeholder={t('trackers.inventoryHint')}></textarea>
-      </label>
-      <label class="field">
-        <span class="label">{t('trackers.mood')}</span>
-        <input class="input" bind:value={mood} />
       </label>
       {#if !c.isPlayer}
         <label class="field">
@@ -217,7 +229,6 @@
       </div>
     {:else}
       <dl>
-        {#if c.state.mood}<dt>{t('trackers.mood')}</dt><dd>{c.state.mood}</dd>{/if}
         {#if !c.isPlayer && (c.state.relation || c.state.closeness)}
           <dt>{t('trackers.relation')}</dt>
           <dd>
@@ -235,116 +246,121 @@
         {/if}
       </dl>
       {#if !c.state.mood && !c.state.outfit && !c.state.inventory?.length && !c.state.relation && !c.state.closeness}
-        <p class="hint">{t('trackers.nothingYet')}</p>
+        <p class="sub">{t('trackers.nothingYet')}</p>
       {/if}
     {/if}
   </div>
 {/snippet}
 
-<aside class="drawer">
-  <header class="top">
-    <strong>{t('trackers.title')}</strong>
-    <button class="icon-btn" onclick={onclose} aria-label={t('chat.cancel')}>×</button>
-  </header>
+<div class="panel">
   {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
   {#if view}
-    <div class="status">
-      {#if view.running}
-        <span class="hint"><span class="pulse"></span> {t('trackers.running')}</span>
-      {:else if view.unread > 0}
-        <span class="hint">{t('trackers.unread', { n: view.unread })}</span>
-      {:else}
-        <span class="hint">{t('trackers.upToDate')}</span>
-      {/if}
-      <span class="grow"></span>
-      <button class="btn small ghost" disabled={busy || working || view.unread === 0}
-        onclick={() => act(() => ChatService.UpdateTrackers(worldId), true)}>{t('trackers.updateNow')}</button>
-      <button class="btn small ghost" disabled={busy || working || !view.canUndo}
-        onclick={() => act(() => ChatService.UndoTrackers(worldId), true)}>{t('trackers.undo')}</button>
+    <div class="toolbar">
+      <span class="status">
+        {#if view.running}
+          <span class="pulse"></span> {t('trackers.running')}
+        {:else if view.unread > 0}
+          {t('trackers.unread', { n: view.unread })}
+        {:else}
+          {t('trackers.upToDate')}
+        {/if}
+      </span>
+      <button class="icon-btn" disabled={busy || working || view.unread === 0} title={t('trackers.updateNow')}
+        aria-label={t('trackers.updateNow')}
+        onclick={() => act(() => ChatService.UpdateTrackers(worldId), true)}>↻</button>
+      <button class="icon-btn" disabled={busy || working || !view.canUndo} title={t('trackers.undo')}
+        aria-label={t('trackers.undo')}
+        onclick={() => act(() => ChatService.UndoTrackers(worldId), true)}>↶</button>
     </div>
 
-    {#if latest.length}
-      <div class="changes">
-        <span class="label">{t('trackers.lastChange')}</span>
-        {#each describeDelta(latest[0].delta, t, shortDuration) as line}
-          <p>{line}</p>
-        {/each}
-        {#if latest.length > 1}
-          <details>
-            <summary>{t('trackers.earlier')}</summary>
-            {#each latest.slice(1) as ch (ch.id)}
-              <div class="older">
-                {#each describeDelta(ch.delta, t, shortDuration) as line}<p>{line}</p>{/each}
-              </div>
-            {/each}
-          </details>
-        {/if}
-      </div>
-    {/if}
-
-    <section class="threads">
-      <div class="row">
-        <span class="label grow">{t('threads.title')}</span>
-        {#if editingThread !== 'new'}
-          <button class="btn small ghost" disabled={busy || working} onclick={() => editThread(null)}>{t('threads.add')}</button>
-        {/if}
-      </div>
-      {#if editingThread === 'new'}{@render threadForm()}{/if}
-      {#each openThreads as th (th.id)}
-        {@render threadCard(th)}
-      {/each}
-      {#if !openThreads.length && editingThread !== 'new'}
-        <p class="hint">{t('threads.none')}</p>
-      {/if}
-      {#each seeds as th (th.id)}
-        <details class="seed">
-          <summary>{t('threads.waiting')}</summary>
-          <p class="hint">{t('threads.waitingHint')}</p>
-          <p class="thread-text">{th.text}</p>
-          {#if th.locationId && placeName(th.locationId)}<span class="chip">{placeName(th.locationId)}</span>{/if}
-          <div class="row">
-            <button class="icon-btn" disabled={busy || working} onclick={() => setStatus(th, 'open')}>{t('threads.heard')}</button>
-            <button class="icon-btn" disabled={busy || working} onclick={() => removeThread(th)}>{t('threads.discard')}</button>
-          </div>
-        </details>
-      {/each}
-      {#if closedThreads.length}
-        <details>
-          <summary>{t('threads.closed', { n: closedThreads.length })}</summary>
-          {#each closedThreads as th (th.id)}
-            <div class="thread closed">
-              <p class="thread-text">{th.text}
-                <span class="hint">· {t(th.status === 'faded' ? 'threads.statusFaded' : 'threads.statusResolved')}</span></p>
-              {#if th.note}<p class="thread-note">{th.note}</p>{/if}
-              <div class="row">
-                <button class="icon-btn" disabled={busy || working} onclick={() => setStatus(th, 'open')}>{t('threads.reopen')}</button>
-                <button class="icon-btn" disabled={busy || working} onclick={() => removeThread(th)}>{t('threads.delete')}</button>
-              </div>
-            </div>
-          {/each}
-        </details>
-      {/if}
-    </section>
-
-    <div class="list">
+    <section>
+      <h4>{t('trackers.people')}</h4>
       {#each here as c (c.id)}
         {@render card(c)}
       {/each}
       {#if others.length}
         <details>
           <summary>{t('trackers.others', { n: others.length })}</summary>
-          {#each others as c (c.id)}
-            {@render card(c)}
-          {/each}
+          <div class="stack">
+            {#each others as c (c.id)}
+              {@render card(c)}
+            {/each}
+          </div>
         </details>
       {/if}
-    </div>
+    </section>
+
+    <section>
+      <h4>
+        <span>{t('threads.title')}{#if openThreads.length} ({openThreads.length}){/if}</span>
+        {#if editingThread !== 'new'}
+          <button class="link" disabled={busy || working} onclick={() => editThread(null)}>+ {t('threads.add')}</button>
+        {/if}
+      </h4>
+      {#if editingThread === 'new'}{@render threadForm()}{/if}
+      {#each openThreads as th (th.id)}
+        {@render threadCard(th)}
+      {/each}
+      {#if !openThreads.length && editingThread !== 'new'}
+        <p class="sub">{t('threads.none')}</p>
+      {/if}
+      {#each seeds as th (th.id)}
+        <details class="item seed">
+          <summary>{t('threads.waiting')}</summary>
+          <p class="sub">{t('threads.waitingHint')}</p>
+          <p class="thread-text">{th.text}</p>
+          {#if th.locationId && placeName(th.locationId)}<span class="chip">{placeName(th.locationId)}</span>{/if}
+          <div class="row">
+            <button class="link" disabled={busy || working} onclick={() => setStatus(th, 'open')}>{t('threads.heard')}</button>
+            <button class="link" disabled={busy || working} onclick={() => removeThread(th)}>{t('threads.discard')}</button>
+          </div>
+        </details>
+      {/each}
+      {#if closedThreads.length}
+        <details>
+          <summary>{t('threads.closed', { n: closedThreads.length })}</summary>
+          <div class="stack">
+            {#each closedThreads as th (th.id)}
+              <div class="item thread closed">
+                <p class="thread-text">{th.text}
+                  <span class="sub">· {t(th.status === 'faded' ? 'threads.statusFaded' : 'threads.statusResolved')}</span></p>
+                {#if th.note}<p class="sub">{th.note}</p>{/if}
+                <div class="actions">
+                  <button class="link" disabled={busy || working} onclick={() => setStatus(th, 'open')}>{t('threads.reopen')}</button>
+                  <button class="link" disabled={busy || working} onclick={() => removeThread(th)}>{t('threads.delete')}</button>
+                </div>
+              </div>
+            {/each}
+          </div>
+        </details>
+      {/if}
+    </section>
+
+    {#if latest.length}
+      <section>
+        <h4>{t('trackers.history')}</h4>
+        <ol class="history">
+          {#each latest as ch, i (ch.id)}
+            {#if i === 0 || showHistory}
+              <li class:first={i === 0}>
+                {#each describeDelta(ch.delta, t, shortDuration) as line}<p>{line}</p>{/each}
+              </li>
+            {/if}
+          {/each}
+        </ol>
+        {#if latest.length > 1}
+          <button class="link" onclick={() => (showHistory = !showHistory)}>
+            {showHistory ? t('trackers.lessHistory') : t('trackers.earlier')}
+          </button>
+        {/if}
+      </section>
+    {/if}
 
     <details class="options">
       <summary>{t('trackers.options')}</summary>
       <label><input type="checkbox" checked={view.options.auto}
         onchange={(e) => setOption('auto', e.currentTarget.checked)} /> {t('trackers.auto')}</label>
-      <p class="hint">{t('trackers.autoHint')}</p>
+      <p class="sub">{t('trackers.autoHint')}</p>
       <label><input type="checkbox" checked={view.options.time}
         onchange={(e) => setOption('time', e.currentTarget.checked)} /> {t('trackers.kindTime')}</label>
       <label><input type="checkbox" checked={view.options.wardrobe}
@@ -357,44 +373,31 @@
         onchange={(e) => setOption('threads', e.currentTarget.checked)} /> {t('trackers.kindThreads')}</label>
       <label><input type="checkbox" checked={view.options.seeds}
         onchange={(e) => setOption('seeds', e.currentTarget.checked)} /> {t('trackers.seeds')}</label>
-      <p class="hint">{t('trackers.seedsHint')}</p>
+      <p class="sub">{t('trackers.seedsHint')}</p>
     </details>
   {/if}
-</aside>
+</div>
 
 <style>
-  .drawer {
-    position: fixed;
-    inset-block: 0;
-    inset-inline-end: 0;
-    z-index: 15;
+  .panel {
     display: flex;
     flex-direction: column;
-    gap: 0.7rem;
-    inline-size: min(24rem, 92vw);
-    padding: 1rem 1.1rem;
-    overflow-y: auto;
-    border-inline-start: 1px solid var(--border);
-    background: var(--bg);
-    box-shadow: -8px 0 24px rgb(0 0 0 / 25%);
+    gap: 1rem;
   }
 
-  .top,
-  .status,
-  .row,
-  .card header {
+  .toolbar {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.25rem;
   }
 
-  .top {
-    justify-content: space-between;
-  }
-
-  .grow {
+  .status {
     flex: 1;
-    min-inline-size: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--fg-muted);
+    font-size: 0.8rem;
   }
 
   .pulse {
@@ -411,99 +414,141 @@
     to { opacity: 1; }
   }
 
-  .changes {
-    padding: 0.55rem 0.7rem;
+  section,
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .stack {
+    margin-block-start: 0.4rem;
+  }
+
+  h4 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0;
+    padding-block-end: 0.3rem;
+    border-block-end: 1px solid var(--border);
+    color: var(--fg-faint);
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  h4 .link {
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.5rem 0.65rem;
     border-radius: 8px;
     background: var(--bg-raised);
     font-size: 0.85rem;
   }
 
-  .changes p {
-    margin: 0.2rem 0 0;
+  .item.editing {
+    border: 1px solid var(--accent);
   }
 
-  .changes summary,
-  .threads summary,
-  .list summary,
-  .options summary {
-    cursor: pointer;
-    font-size: 0.85rem;
-    color: var(--fg-muted);
-  }
-
-  .older {
-    margin-block-start: 0.4rem;
-    padding-block-start: 0.3rem;
-    border-block-start: 1px solid var(--border);
-    color: var(--fg-muted);
-  }
-
-  .threads {
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-  }
-
-  .thread {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.3rem;
-    padding: 0.5rem 0.7rem;
-    border-inline-start: 3px solid var(--accent);
-    border-radius: 6px;
-    background: var(--bg-raised);
-    font-size: 0.87rem;
-  }
-
-  .thread .field {
+  .item .field {
     align-self: stretch;
   }
 
+  /* Actions show on hover or keyboard focus, so a quiet panel stays quiet. */
+  .actions {
+    display: flex;
+    gap: 0.75rem;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+
+  .item:hover .actions,
+  .item:focus-within .actions {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .actions {
+      opacity: 1;
+    }
+  }
+
+  .thread {
+    border-inline-start: 3px solid var(--accent);
+  }
+
   .thread.closed {
-    margin-block-start: 0.4rem;
     border-inline-start-color: var(--border);
     color: var(--fg-muted);
   }
 
   .thread-text,
-  .thread-note {
+  .sub {
     margin: 0;
   }
 
-  .thread-note {
+  .sub {
     color: var(--fg-muted);
-    font-size: 0.82rem;
+    font-size: 0.8rem;
   }
 
   .seed {
-    padding: 0.45rem 0.7rem;
     border: 1px dashed var(--border);
-    border-radius: 6px;
-    font-size: 0.87rem;
+    background: transparent;
   }
 
-  .seed p {
-    margin: 0.35rem 0;
+  .seed summary {
+    color: var(--fg-muted);
   }
 
-  .list {
+  .person header {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .who {
+    flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
+    min-inline-size: 0;
+    line-height: 1.25;
   }
 
-  .card {
+  .row {
     display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-    padding: 0.6rem 0.7rem;
-    border: 1px solid var(--border);
-    border-radius: 10px;
+    align-items: center;
+    gap: 0.75rem;
   }
 
-  details .card {
-    margin-block-start: 0.5rem;
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+  }
+
+  .link:disabled {
+    color: var(--fg-faint);
+    cursor: default;
+  }
+
+  details summary {
+    cursor: pointer;
+    color: var(--fg-muted);
+    font-size: 0.8rem;
   }
 
   dl {
@@ -511,18 +556,23 @@
     grid-template-columns: auto 1fr;
     gap: 0.25rem 0.7rem;
     margin: 0;
-    font-size: 0.87rem;
+    font-size: 0.82rem;
+  }
+
+  dl:empty {
+    display: none;
   }
 
   dt {
     color: var(--fg-faint);
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     padding-block-start: 0.1rem;
   }
 
   dd {
     margin: 0;
     min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
 
   .chips {
@@ -532,19 +582,20 @@
   }
 
   .chip {
-    padding: 0.05rem 0.45rem;
+    align-self: flex-start;
+    padding: 0 0.45rem;
     border: 1px solid var(--border);
     border-radius: 999px;
-    font-size: 0.8rem;
+    font-size: 0.75rem;
   }
 
   .meter {
     position: relative;
     display: block;
-    block-size: 0.3rem;
+    block-size: 0.25rem;
     margin-block-start: 0.3rem;
     border-radius: 999px;
-    background: var(--bg-raised);
+    background: var(--bg);
   }
 
   .meter::after {
@@ -575,15 +626,55 @@
     color: var(--fg-faint);
   }
 
-  .options {
+  .history {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
-    font-size: 0.88rem;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0 0 0 0.75rem;
+    border-inline-start: 1px solid var(--border);
+    list-style: none;
+    font-size: 0.82rem;
+    color: var(--fg-muted);
+  }
+
+  .history li {
+    position: relative;
+  }
+
+  .history li::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 0.4rem;
+    inset-inline-start: calc(-0.75rem - 3px);
+    inline-size: 5px;
+    block-size: 5px;
+    border-radius: 50%;
+    background: var(--border);
+  }
+
+  .history li.first {
+    color: var(--fg);
+  }
+
+  .history li.first::before {
+    background: var(--accent);
+  }
+
+  .history p {
+    margin: 0 0 0.1rem;
+  }
+
+  .options {
+    font-size: 0.85rem;
   }
 
   .options label {
     display: block;
-    margin-block-start: 0.35rem;
+    margin-block-start: 0.45rem;
+  }
+
+  .options .sub {
+    margin-inline-start: 1.4rem;
   }
 </style>

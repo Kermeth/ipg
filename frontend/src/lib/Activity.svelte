@@ -6,8 +6,8 @@
   import { codeOf } from './errors';
 
   // What background work has done for this world this session: one line per step that did
-  // something, failed, or was stopped when the user took over.
-  let { worldId, onclose }: { worldId: string; onclose: () => void } = $props();
+  // something, failed, or was stopped when the user took over. A tab of the chat's rail.
+  let { worldId }: { worldId: string } = $props();
 
   let view = $state<ActivityView | null>(null);
   let errorCode = $state('');
@@ -72,11 +72,7 @@
   }
 </script>
 
-<aside class="drawer">
-  <header class="top">
-    <strong>{t('activity.title')}</strong>
-    <button class="icon-btn" onclick={onclose} aria-label={t('chat.cancel')}>×</button>
-  </header>
+<div class="panel">
   {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
   {#if view}
     <p class="now">
@@ -102,29 +98,13 @@
     </ol>
     <p class="hint">{t('activity.hint')}</p>
   {/if}
-</aside>
+</div>
 
 <style>
-  .drawer {
-    position: fixed;
-    inset-block: 0;
-    inset-inline-end: 0;
-    z-index: 15;
+  .panel {
     display: flex;
     flex-direction: column;
     gap: 0.7rem;
-    inline-size: min(24rem, 92vw);
-    padding: 1rem 1.1rem;
-    overflow-y: auto;
-    border-inline-start: 1px solid var(--border);
-    background: var(--bg);
-    box-shadow: -8px 0 24px rgb(0 0 0 / 25%);
-  }
-
-  .top {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
   }
 
   .now {
@@ -161,10 +141,10 @@
   .log li {
     position: relative;
     padding: 0.5rem 0.65rem;
-    border: 1px solid var(--border);
-    border-inline-start-width: 3px;
+    border-inline-start: 3px solid var(--border);
     border-radius: 8px;
-    font-size: 0.86rem;
+    background: var(--bg-raised);
+    font-size: 0.84rem;
   }
 
   .log li.done {
