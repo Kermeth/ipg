@@ -78,6 +78,14 @@ export interface CharacterState {
     "mood": string;
     "relation": string;
     "closeness": number;
+
+    /**
+     * Position is where they are in the scene's place and how. It belongs to one presence:
+     * PositionScene is the scene and PositionIdx the message counter when it was set.
+     */
+    "position": string;
+    "positionScene": string;
+    "positionIdx": number;
 }
 
 /**

@@ -35,7 +35,8 @@ it before non-trivial work. In short:
 Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 world, cast and chat (**done**), M3
 native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory (**done**), M5b dice (**done**),
 M6 meanwhile and lore (**done**), M7 polish (**done**: the lore-grown map, world export/import, long-chat paging, the activity log, embedding controls, the icon),
-M8 open threads (**done**; plan in `C:\Users\denze\.claude\plans\open-threads.md`).
+M8 open threads (**done**; plan in `C:\Users\denze\.claude\plans\open-threads.md`),
+M9 spatial positions (phase 1 **done**; plan in `C:\Users\denze\.claude\plans\spatial-positions.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -113,6 +114,19 @@ recent events ~700, lore ~600, history ~9k.
   `TrackerOptions.Seeds` is on, it also asks for one `rumour` (it then runs even with nobody
   away), and a new seed replaces any unheard one. Hand edits (`AddThread`, `SaveThread`,
   `SetThreadStatus`, `DeleteThread`) are not passes and are never undone.
+- **Positions are tracker state that hold for one presence** (`character_state.position`,
+  kind `Positions`). The pass writes a short phrase (spot, posture, who they are beside) per
+  person, and may position someone in the same pass they arrive (`pname` covers the absent
+  while Presence is on). Each position records the scene and the message counter it was set
+  at; `visiblePosition` shows it only in that scene and only if set at or after the person's
+  current `scene_presence.joined_idx`. So leaving and coming back later, or Travel, hide a
+  stale position **without any write**, and presence undo needs no position bookkeeping. The
+  player has no presence row, so theirs holds for the scene. Positions change nearly every
+  reply, so the story prompt gets them at depth 0 with the `charAnchor` (`Input.Positions`,
+  `PositionsHeader`; "the newest lines win", because the pass lags one reply), also for the
+  narrator with no carded company and for impersonation; with the anchor switched off they go
+  to the `trackers` block. `TrackerBlock` never repeats them. A hand edit that leaves the
+  shown position as it was keeps its stamp. `TestLiveSpatial` measures it, off against on.
 - **Memory is windows of events, witness-scoped.** The background run after a reply (tracker
   pass, then up to `windowsPerRun` extractions, then embedding) extracts a window once a scene
   has `windowSize` (8) story messages past `worlds.extracted_idx`; an ended scene, or "Remember

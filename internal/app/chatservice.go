@@ -38,6 +38,9 @@ type CastEntry struct {
 	Present bool `json:"present"`
 	// LocationName names LocationID, or is "" when offstage.
 	LocationName string `json:"locationName"`
+	// Position is where they are within the scene's place, for the player and those present
+	// ("" when not known).
+	Position string `json:"position"`
 }
 
 // ChatView is everything the chat screen draws.
@@ -137,9 +140,21 @@ func castOf(ctx context.Context, st *store.Store, worldID, sceneID string) ([]Ca
 	for _, id := range present {
 		in[id] = true
 	}
+	states, err := st.States(ctx, worldID)
+	if err != nil {
+		return nil, err
+	}
+	joined, err := st.Joined(ctx, sceneID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]CastEntry, 0, len(chars))
 	for _, c := range chars {
-		out = append(out, CastEntry{Character: c, Present: in[c.ID] && !c.IsPlayer, LocationName: names[c.LocationID]})
+		e := CastEntry{Character: c, Present: in[c.ID] && !c.IsPlayer, LocationName: names[c.LocationID]}
+		if e.Present || c.IsPlayer {
+			e.Position = visiblePosition(states[c.ID], sceneID, joined)
+		}
+		out = append(out, e)
 	}
 	return out, nil
 }

@@ -133,6 +133,12 @@ export interface CastEntry {
      * LocationName names LocationID, or is "" when offstage.
      */
     "locationName": string;
+
+    /**
+     * Position is where they are within the scene's place, for the player and those present
+     * ("" when not known).
+     */
+    "position": string;
 }
 
 /**
@@ -664,6 +670,7 @@ export interface StateInput {
     "mood": string;
     "relation": string;
     "closeness": number;
+    "position": string;
 }
 
 /**
@@ -741,6 +748,12 @@ export interface TrackedCharacter {
      * LocationName names LocationID, or is "" when offstage.
      */
     "locationName": string;
+
+    /**
+     * Position is where they are within the scene's place, for the player and those present
+     * ("" when not known).
+     */
+    "position": string;
     "state": store$0.CharacterState;
 }
 
@@ -763,6 +776,7 @@ export interface TrackerOptions {
     "relations": boolean;
     "presence": boolean;
     "threads": boolean;
+    "positions": boolean;
 
     /**
      * Seeds lets the off-screen pass plant a rumour while few threads are open.

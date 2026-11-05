@@ -29,16 +29,18 @@ type TrackerOptions struct {
 	Relations bool `json:"relations"`
 	Presence  bool `json:"presence"`
 	Threads   bool `json:"threads"`
+	Positions bool `json:"positions"`
 	// Seeds lets the off-screen pass plant a rumour while few threads are open.
 	Seeds bool `json:"seeds"`
 }
 
 func (o TrackerOptions) kinds() prompt.TrackerKinds {
-	return prompt.TrackerKinds{Time: o.Time, Wardrobe: o.Wardrobe, Relations: o.Relations, Presence: o.Presence, Threads: o.Threads}
+	return prompt.TrackerKinds{Time: o.Time, Wardrobe: o.Wardrobe, Relations: o.Relations, Presence: o.Presence, Threads: o.Threads,
+		Positions: o.Positions}
 }
 
 func loadTrackerOptions(ctx context.Context, st *store.Store) TrackerOptions {
-	o := TrackerOptions{Auto: true, Time: true, Wardrobe: true, Relations: true, Presence: true, Threads: true, Seeds: true}
+	o := TrackerOptions{Auto: true, Time: true, Wardrobe: true, Relations: true, Presence: true, Threads: true, Seeds: true, Positions: true}
 	if raw, err := st.Setting(ctx, trackerOptionsKey, ""); err == nil && raw != "" {
 		_ = json.Unmarshal([]byte(raw), &o)
 	}
@@ -108,6 +110,8 @@ func (s *ChatService) Trackers(ctx context.Context, worldID string) (TrackerView
 	var player, present, rest []TrackedCharacter
 	for _, c := range cast {
 		tc := TrackedCharacter{CastEntry: c, State: stateOf(sc.states, c.ID)}
+		// The panel shows (and edits) only a position that still holds.
+		tc.State.Position = c.Position
 		switch {
 		case c.IsPlayer:
 			player = append(player, tc)
@@ -152,6 +156,19 @@ func (s *ChatService) Trackers(ctx context.Context, worldID string) (TrackerView
 	return v, nil
 }
 
+// visiblePosition is a stored position while it still holds: set in this scene, after the
+// character last joined it. Leaving and coming back later, or travelling, hides an old one
+// without anything being written, so undoing presence needs no position bookkeeping.
+func visiblePosition(st store.CharacterState, sceneID string, joined map[string]int) string {
+	if st.Position == "" || st.PositionScene != sceneID {
+		return ""
+	}
+	if j, ok := joined[st.CharacterID]; ok && st.PositionIdx < j {
+		return ""
+	}
+	return st.Position
+}
+
 func stateOf(states map[string]store.CharacterState, id string) store.CharacterState {
 	st, ok := states[id]
 	if !ok {
@@ -175,6 +192,7 @@ type StateInput struct {
 	Mood      string   `json:"mood"`
 	Relation  string   `json:"relation"`
 	Closeness int      `json:"closeness"`
+	Position  string   `json:"position"`
 }
 
 // SaveState sets a character's trackers by hand. Hand edits are not tracker passes: they are
@@ -210,6 +228,20 @@ func (s *ChatService) SaveState(ctx context.Context, worldID, characterID string
 	}
 	if c.IsPlayer {
 		st.Relation, st.Closeness = "", 0
+	}
+	// The position keeps its presence unless the edit changed it; a new one holds from now.
+	sc, err := s.load(ctx, worldID)
+	if err != nil {
+		return TrackerView{}, err
+	}
+	cur := stateOf(sc.states, characterID)
+	st.Position, st.PositionScene, st.PositionIdx = cur.Position, cur.PositionScene, cur.PositionIdx
+	if pos := clip(in.Position, prompt.MaxPosition); pos != visiblePosition(cur, sc.sceneID, sc.joined) {
+		next, err := s.st.NextIdx(ctx, worldID)
+		if err != nil {
+			return TrackerView{}, codedStorageErr(err)
+		}
+		st.Position, st.PositionScene, st.PositionIdx = pos, sc.sceneID, next
 	}
 	if err := s.st.SetState(ctx, st); err != nil {
 		return TrackerView{}, codedStorageErr(err)
@@ -367,7 +399,7 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 	}
 	for _, c := range people {
 		byName[c.Name] = c
-		in.Present = append(in.Present, trackedChar(c, sc.states))
+		in.Present = append(in.Present, trackedChar(c, sc))
 	}
 	for _, c := range sc.cast {
 		if !c.IsPlayer && !isPresent(sc.present, c.ID) {
@@ -424,6 +456,11 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 // applyPass writes a pass's changes and records what they overwrote.
 func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerDelta, byName map[string]store.Character, threads threadInfo, read int, last store.Message) error {
 	snap := trackerSnapshot{TrackedIdx: read, SceneID: sc.sceneID, States: []store.CharacterState{}}
+	// A position holds from the counter now: an arrival below joins at this same counter.
+	counter, err := s.st.NextIdx(ctx, sc.world.ID)
+	if err != nil {
+		return err
+	}
 	for _, cd := range d.Characters {
 		c, ok := byName[cd.Name]
 		if !ok {
@@ -433,6 +470,9 @@ func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerD
 		snap.States = append(snap.States, cur)
 		next := cur
 		next.Inventory = prompt.ApplyItems(cur.Inventory, cd.Gained, cd.Lost)
+		if cd.Position != nil {
+			next.Position, next.PositionScene, next.PositionIdx = *cd.Position, sc.sceneID, counter
+		}
 		if cd.Outfit != nil {
 			next.Outfit = *cd.Outfit
 		}
@@ -476,13 +516,13 @@ func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerD
 	}
 	delta, _ := json.Marshal(d)
 	before, _ := json.Marshal(snap)
-	_, err := s.st.AddTrackerUpdate(ctx, sc.world.ID, last.ID, string(delta), string(before))
+	_, err = s.st.AddTrackerUpdate(ctx, sc.world.ID, last.ID, string(delta), string(before))
 	return err
 }
 
 // trackedChar is a character's state as the prompt package sees it.
-func trackedChar(c store.Character, states map[string]store.CharacterState) prompt.TrackedChar {
-	st := stateOf(states, c.ID)
+func trackedChar(c store.Character, sc scene) prompt.TrackedChar {
+	st := stateOf(sc.states, c.ID)
 	return prompt.TrackedChar{
 		Name:      c.Name,
 		IsPlayer:  c.IsPlayer,
@@ -491,5 +531,6 @@ func trackedChar(c store.Character, states map[string]store.CharacterState) prom
 		Mood:      st.Mood,
 		Relation:  st.Relation,
 		Closeness: st.Closeness,
+		Position:  visiblePosition(st, sc.sceneID, sc.joined),
 	}
 }

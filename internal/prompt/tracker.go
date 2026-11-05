@@ -24,6 +24,8 @@ type TrackedChar struct {
 	// Relation and Closeness are how they regard the player (NPCs only).
 	Relation  string
 	Closeness int
+	// Position is where they are in the place and how, or "" when not known.
+	Position string
 }
 
 // TrackerKinds says which trackers the pass may change.
@@ -33,6 +35,7 @@ type TrackerKinds struct {
 	Relations bool `json:"relations"`
 	Presence  bool `json:"presence"`
 	Threads   bool `json:"threads"`
+	Positions bool `json:"positions"`
 }
 
 // TrackerInput is one tracker pass.
@@ -66,6 +69,7 @@ type TrackerDelta struct {
 // CharDelta is one person's changes.
 type CharDelta struct {
 	Name     string   `json:"name"`
+	Position *string  `json:"position"`
 	Outfit   *string  `json:"outfit"`
 	Gained   []string `json:"gained"`
 	Lost     []string `json:"lost"`
@@ -82,7 +86,7 @@ func (d TrackerDelta) Empty() bool {
 
 // Limits on what a pass may write, so one bad answer cannot flood the state.
 const (
-	TrackerMaxTokens  = 520
+	TrackerMaxTokens  = 600
 	MaxTrackerMinutes = 12 * 60
 	MaxOutfit         = 200
 	MaxItem           = 60
@@ -90,6 +94,7 @@ const (
 	MaxRelation       = 60
 	MaxInventory      = 30
 	MaxCloseness      = 10
+	MaxPosition       = 80
 	// trackerNewLines caps how much a pass reads; older unread lines are skipped.
 	TrackerNewLines = 8
 )
@@ -106,6 +111,16 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 		rules = append(rules, "- minutes: always 0.")
 	}
 	charRules := []string{"- characters: one entry per person whose state changed, and nobody else. For each:"}
+	if in.Kinds.Positions {
+		charRules = append(charRules,
+			"  - position: where they are in this place and how (sitting, standing, lying), with whom they are beside, "+
+				"in a short phrase (\"on a stool at the bar, beside Odo\"); only if it changed (null otherwise). "+
+				"Anyone who arrived, or whose position is unknown and the lines show it, gets one. "+
+				"When someone moves away, also rewrite the position of anyone whose position still names them "+
+				"(\"across from Aria\" after Aria left the table).")
+	} else {
+		charRules = append(charRules, "  - position: null.")
+	}
 	if in.Kinds.Wardrobe {
 		charRules = append(charRules,
 			"  - outfit: what they wear now, in a short phrase, only if it changed (null otherwise).",
@@ -125,7 +140,9 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	if in.Kinds.Presence {
 		rules = append(rules,
 			"- arrived: people from the cast who were not here and came into the scene in the new lines.",
-			"- left: people who were here and left the scene in the new lines.")
+			"- left: people who were here and went out of this place in the new lines (through a door, "+
+				"upstairs, away down the road). Someone across the room, at another table, asleep or "+
+				"silent, or simply not mentioned, is still here: never list them.")
 	} else {
 		rules = append(rules, "- arrived and left: empty lists.")
 	}
@@ -142,7 +159,7 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	}
 	u.WriteString("Current state:\n")
 	for _, c := range in.Present {
-		u.WriteString("- " + stateLine(c, in.PlayerName, true) + "\n")
+		u.WriteString("- " + stateLine(c, in.PlayerName, true, in.Kinds.Positions) + "\n")
 	}
 	if len(in.Absent) > 0 {
 		u.WriteString("\nCast not in the scene: " + strings.Join(in.Absent, ", ") + "\n")
@@ -204,9 +221,14 @@ func trackerGrammar(in TrackerInput) string {
 			npcs = append(npcs, c.Name)
 		}
 	}
-	char := `char ::= "{" ws "\"name\":" ws pname "," ws "\"outfit\":" ws strnull "," ws "\"gained\":" ws strs "," ws "\"lost\":" ws strs "," ws "\"mood\":" ws strnull "," ws "\"relation\":" ws strnull "," ws "\"closeness\":" ws close ws "}"`
+	// Someone who arrives in the new lines may have their state set in the same pass.
+	people := present
+	if in.Kinds.Presence {
+		people = append(slices.Clone(present), in.Absent...)
+	}
+	char := `char ::= "{" ws "\"name\":" ws pname "," ws "\"position\":" ws strnull "," ws "\"outfit\":" ws strnull "," ws "\"gained\":" ws strs "," ws "\"lost\":" ws strs "," ws "\"mood\":" ws strnull "," ws "\"relation\":" ws strnull "," ws "\"closeness\":" ws close ws "}"`
 	chars := `chars ::= "[" ws ( char ( "," ws char )* )? ws "]"`
-	if len(present) == 0 {
+	if len(people) == 0 {
 		chars = `chars ::= "[" ws "]"`
 	}
 	root := `root ::= "{" ws "\"minutes\":" ws num "," ws "\"characters\":" ws chars "," ws "\"arrived\":" ws arrived "," ws "\"left\":" ws left ws "}"`
@@ -219,7 +241,7 @@ func trackerGrammar(in TrackerInput) string {
 		root,
 		chars,
 		char,
-		`pname ::= ` + orNever(alt(present)),
+		`pname ::= ` + orNever(alt(people)),
 		list("arrived", in.Absent),
 		list("left", npcs),
 		`strs ::= "[" ws ( str ( "," ws str )* )? ws "]"`,
@@ -283,14 +305,36 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 	if in.Kinds.Time {
 		d.Minutes = min(max(raw.Minutes, 0), MaxTrackerMinutes)
 	}
+	if in.Kinds.Presence {
+		for _, n := range raw.Arrived {
+			if name, ok := absent[strings.ToLower(strings.TrimSpace(n))]; ok && !slices.Contains(d.Arrived, name) {
+				d.Arrived = append(d.Arrived, name)
+			}
+		}
+		for _, n := range raw.Left {
+			if c, ok := present[strings.ToLower(strings.TrimSpace(n))]; ok && !c.IsPlayer && !slices.Contains(d.Left, c.Name) {
+				d.Left = append(d.Left, c.Name)
+			}
+		}
+	}
 	seen := map[string]bool{}
 	for _, c := range raw.Characters {
-		who, ok := present[strings.ToLower(strings.TrimSpace(c.Name))]
+		key := strings.ToLower(strings.TrimSpace(c.Name))
+		who, ok := present[key]
+		if !ok {
+			// Someone who arrived in this delta counts as here.
+			if name, came := absent[key]; came && slices.Contains(d.Arrived, name) {
+				who, ok = TrackedChar{Name: name}, true
+			}
+		}
 		if !ok || seen[who.Name] {
 			continue
 		}
 		seen[who.Name] = true
 		out := CharDelta{Name: who.Name}
+		if in.Kinds.Positions {
+			out.Position = clip(c.Position, MaxPosition)
+		}
 		if in.Kinds.Wardrobe {
 			out.Outfit = clip(c.Outfit, MaxOutfit)
 			out.Gained = items(c.Gained)
@@ -303,20 +347,8 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 				out.Closeness = min(max(c.Closeness, -2), 2)
 			}
 		}
-		if out.Outfit != nil || len(out.Gained) > 0 || len(out.Lost) > 0 || out.Mood != nil || out.Relation != nil || out.Closeness != 0 {
+		if out.Position != nil || out.Outfit != nil || len(out.Gained) > 0 || len(out.Lost) > 0 || out.Mood != nil || out.Relation != nil || out.Closeness != 0 {
 			d.Characters = append(d.Characters, out)
-		}
-	}
-	if in.Kinds.Presence {
-		for _, n := range raw.Arrived {
-			if name, ok := absent[strings.ToLower(strings.TrimSpace(n))]; ok && !slices.Contains(d.Arrived, name) {
-				d.Arrived = append(d.Arrived, name)
-			}
-		}
-		for _, n := range raw.Left {
-			if c, ok := present[strings.ToLower(strings.TrimSpace(n))]; ok && !c.IsPlayer && !slices.Contains(d.Left, c.Name) {
-				d.Left = append(d.Left, c.Name)
-			}
 		}
 	}
 	if in.Kinds.Threads {
@@ -401,7 +433,7 @@ func ApplyItems(inv, gained, lost []string) []string {
 func TrackerBlock(chars []TrackedChar, playerName string) string {
 	var lines []string
 	for _, c := range chars {
-		if l := stateLine(c, playerName, false); l != c.Name {
+		if l := stateLine(c, playerName, false, false); l != c.Name {
 			lines = append(lines, l)
 		}
 	}
@@ -409,9 +441,17 @@ func TrackerBlock(chars []TrackedChar, playerName string) string {
 }
 
 // stateLine describes one person's state. full also says "nothing tracked" parts, for the
-// tracker pass, so the model knows what it is starting from.
-func stateLine(c TrackedChar, player string, full bool) string {
+// tracker pass, so the model knows what it is starting from. pos adds the position, which
+// the story prompt carries elsewhere (see Input.Positions).
+func stateLine(c TrackedChar, player string, full, pos bool) string {
 	var parts []string
+	if pos {
+		if c.Position != "" {
+			parts = append(parts, "at: "+c.Position)
+		} else if full {
+			parts = append(parts, "at: unknown")
+		}
+	}
 	if c.Mood != "" {
 		parts = append(parts, "mood: "+c.Mood)
 	}

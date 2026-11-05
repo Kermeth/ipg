@@ -17,6 +17,7 @@ export interface ThreadChanges {
 
 export interface CharChange {
   name: string;
+  position?: string | null;
   outfit: string | null;
   gained: string[] | null;
   lost: string[] | null;
@@ -33,6 +34,7 @@ export function describeDelta(d: Delta, t: T, duration: (m: number) => string): 
   if (d.minutes > 0) out.push(t('trackers.timePassed', { time: duration(d.minutes) }));
   for (const c of d.characters ?? []) {
     const parts: string[] = [];
+    if (c.position) parts.push(t('trackers.positionNow', { position: c.position }));
     if (c.mood) parts.push(t('trackers.moodNow', { mood: c.mood }));
     if (c.relation) parts.push(t('trackers.relationNow', { relation: c.relation }));
     if (c.closeness) parts.push(t('trackers.closenessChange', { n: c.closeness > 0 ? `+${c.closeness}` : String(c.closeness) }));

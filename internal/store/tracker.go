@@ -16,12 +16,18 @@ type CharacterState struct {
 	Mood        string   `json:"mood"`
 	Relation    string   `json:"relation"`
 	Closeness   int      `json:"closeness"`
+	// Position is where they are in the scene's place and how. It belongs to one presence:
+	// PositionScene is the scene and PositionIdx the message counter when it was set.
+	Position      string `json:"position"`
+	PositionScene string `json:"positionScene"`
+	PositionIdx   int    `json:"positionIdx"`
 }
 
 // States returns the tracked state of every character in a world that has one, by id.
 func (s *Store) States(ctx context.Context, worldID string) (map[string]CharacterState, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT cs.character_id, cs.outfit, cs.inventory, cs.mood, cs.relation, cs.closeness
+		`SELECT cs.character_id, cs.outfit, cs.inventory, cs.mood, cs.relation, cs.closeness,
+		     cs.position, cs.position_scene, cs.position_idx
 		 FROM character_state cs JOIN characters c ON c.id = cs.character_id
 		 WHERE c.world_id = ?`, worldID)
 	if err != nil {
@@ -32,7 +38,8 @@ func (s *Store) States(ctx context.Context, worldID string) (map[string]Characte
 	for rows.Next() {
 		var st CharacterState
 		var inv string
-		if err := rows.Scan(&st.CharacterID, &st.Outfit, &inv, &st.Mood, &st.Relation, &st.Closeness); err != nil {
+		if err := rows.Scan(&st.CharacterID, &st.Outfit, &inv, &st.Mood, &st.Relation, &st.Closeness,
+			&st.Position, &st.PositionScene, &st.PositionIdx); err != nil {
 			return nil, err
 		}
 		if json.Unmarshal([]byte(inv), &st.Inventory) != nil || st.Inventory == nil {
@@ -51,12 +58,15 @@ func (s *Store) SetState(ctx context.Context, st CharacterState) error {
 	}
 	inv, _ := json.Marshal(st.Inventory)
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO character_state (character_id, outfit, inventory, mood, relation, closeness, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO character_state (character_id, outfit, inventory, mood, relation, closeness,
+		     position, position_scene, position_idx, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (character_id) DO UPDATE SET outfit = excluded.outfit, inventory = excluded.inventory,
 		     mood = excluded.mood, relation = excluded.relation, closeness = excluded.closeness,
-		     updated_at = excluded.updated_at`,
-		st.CharacterID, st.Outfit, string(inv), st.Mood, st.Relation, st.Closeness, time.Now().Unix())
+		     position = excluded.position, position_scene = excluded.position_scene,
+		     position_idx = excluded.position_idx, updated_at = excluded.updated_at`,
+		st.CharacterID, st.Outfit, string(inv), st.Mood, st.Relation, st.Closeness,
+		st.Position, st.PositionScene, st.PositionIdx, time.Now().Unix())
 	if err != nil {
 		// The character is gone, e.g. deleted since the tracker pass that is now undone.
 		if strings.Contains(err.Error(), "FOREIGN KEY") {

@@ -13,14 +13,17 @@
   const items = $derived(state?.inventory ?? []);
   const closeness = $derived(isPlayer ? 0 : (state?.closeness ?? 0));
   const relation = $derived(isPlayer ? '' : (state?.relation ?? ''));
-  const empty = $derived(!state || (!state.mood && !state.outfit && !items.length && !relation && !closeness));
+  const empty = $derived(!state || (!state.position && !state.mood && !state.outfit && !items.length && !relation && !closeness));
+  // The folded line: where they are first, since it changes most, then how they feel.
+  const line = $derived(
+    [state?.position, state?.mood || relation].filter(Boolean).join(' · ') ||
+      t('trackers.carryingN', { n: items.length }),
+  );
 </script>
 
 {#if !empty && state}
   {#if !open}
-    <span class="line" title={state.mood}>
-      {#if state.mood}{state.mood}{:else if relation}{relation}{:else}{t('trackers.carryingN', { n: items.length })}{/if}
-    </span>
+    <span class="line" title={line}>{line}</span>
     {#if closeness}
       <span class="meter" title="{t('trackers.closeness')} {closeness > 0 ? '+' : ''}{closeness}">
         <span class="fill" class:neg={closeness < 0}
@@ -29,6 +32,7 @@
     {/if}
   {:else}
     <dl>
+      {#if state.position}<dt>{t('trackers.position')}</dt><dd>{state.position}</dd>{/if}
       {#if state.mood}<dt>{t('trackers.mood')}</dt><dd>{state.mood}</dd>{/if}
       {#if relation || closeness}
         <dt>{t('trackers.relation')}</dt>

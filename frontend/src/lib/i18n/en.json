@@ -511,5 +511,9 @@
   "cast.removeTag": "Remove {tag}",
   "cast.dismiss": "Dismiss",
   "cast.importCount": "Card {i} of {n}",
-  "cast.elapsed": "{s}s"
+  "cast.elapsed": "{s}s",
+  "trackers.position": "Where",
+  "trackers.positionHint": "e.g. on a stool at the bar, beside Odo",
+  "trackers.positionNow": "now {position}",
+  "trackers.kindPositions": "Where people are in the scene"
 }

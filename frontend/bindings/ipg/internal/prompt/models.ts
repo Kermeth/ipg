@@ -15,6 +15,7 @@ export interface BlockCost {
  */
 export interface CharDelta {
     "name": string;
+    "position": string | null;
     "outfit": string | null;
     "gained": string[] | null;
     "lost": string[] | null;

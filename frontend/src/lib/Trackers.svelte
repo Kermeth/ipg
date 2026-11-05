@@ -29,6 +29,7 @@
   let working = $state(false);
   // The character being edited, and the form.
   let editing = $state('');
+  let position = $state('');
   let outfit = $state('');
   let items = $state('');
   let mood = $state('');
@@ -121,6 +122,7 @@
 
   function edit(c: TrackedCharacter) {
     editing = c.id;
+    position = c.state.position;
     outfit = c.state.outfit;
     items = (c.state.inventory ?? []).join('\n');
     mood = c.state.mood;
@@ -130,7 +132,7 @@
 
   async function save(c: TrackedCharacter) {
     await act(() => ChatService.SaveState(worldId, c.id, {
-      outfit, inventory: parseItems(items), mood, relation, closeness: Math.round(closeness),
+      position, outfit, inventory: parseItems(items), mood, relation, closeness: Math.round(closeness),
     }));
     if (!errorCode) editing = '';
   }
@@ -201,6 +203,12 @@
       {/if}
     </header>
     {#if editing === c.id}
+      {#if c.isPlayer || c.present}
+        <label class="field">
+          <span class="label">{t('trackers.position')}</span>
+          <input class="input" bind:value={position} maxlength="80" placeholder={t('trackers.positionHint')} />
+        </label>
+      {/if}
       <label class="field">
         <span class="label">{t('trackers.mood')}</span>
         <input class="input" bind:value={mood} />
@@ -229,6 +237,7 @@
       </div>
     {:else}
       <dl>
+        {#if c.state.position}<dt>{t('trackers.position')}</dt><dd>{c.state.position}</dd>{/if}
         {#if !c.isPlayer && (c.state.relation || c.state.closeness)}
           <dt>{t('trackers.relation')}</dt>
           <dd>
@@ -245,7 +254,7 @@
           <dd class="chips">{#each c.state.inventory as it}<span class="chip">{it}</span>{/each}</dd>
         {/if}
       </dl>
-      {#if !c.state.mood && !c.state.outfit && !c.state.inventory?.length && !c.state.relation && !c.state.closeness}
+      {#if !c.state.position && !c.state.mood && !c.state.outfit && !c.state.inventory?.length && !c.state.relation && !c.state.closeness}
         <p class="sub">{t('trackers.nothingYet')}</p>
       {/if}
     {/if}
@@ -369,6 +378,8 @@
         onchange={(e) => setOption('relations', e.currentTarget.checked)} /> {t('trackers.kindRelations')}</label>
       <label><input type="checkbox" checked={view.options.presence}
         onchange={(e) => setOption('presence', e.currentTarget.checked)} /> {t('trackers.kindPresence')}</label>
+      <label><input type="checkbox" checked={view.options.positions}
+        onchange={(e) => setOption('positions', e.currentTarget.checked)} /> {t('trackers.kindPositions')}</label>
       <label><input type="checkbox" checked={view.options.threads}
         onchange={(e) => setOption('threads', e.currentTarget.checked)} /> {t('trackers.kindThreads')}</label>
       <label><input type="checkbox" checked={view.options.seeds}

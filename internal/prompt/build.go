@@ -45,6 +45,35 @@ type Exit struct {
 	Took string
 }
 
+// Position is where one person is within the scene's place, and how.
+type Position struct {
+	Name string
+	At   string
+}
+
+// PositionsHeader opens the positions block.
+const PositionsHeader = "[Where everyone is, as last tracked. If the newest lines moved someone, the lines win:"
+
+// positionsBlock lists where people are, or "" when nobody's position is known.
+func (in Input) positionsBlock() string {
+	var lines []string
+	for _, p := range in.Positions {
+		if at := strings.TrimSpace(p.At); at != "" && p.Name != "" {
+			lines = append(lines, "- "+p.Name+": "+at)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return PositionsHeader + "\n" + strings.Join(lines, "\n") + "]"
+}
+
+// anchorOn reports whether the active preset sends the character anchor.
+func (in Input) anchorOn() bool {
+	p := in.Preset.Find(preset.MarkerCharAnchor)
+	return p != nil && p.Enabled
+}
+
 // Line is one history entry.
 type Line struct {
 	SpeakerID string
@@ -94,6 +123,10 @@ type Input struct {
 	LoreAfter    string
 	// Trackers is the app's compact state block (time, scene, wardrobe, relationships).
 	Trackers string
+	// Positions says where people are within the place, the player first. They change
+	// nearly every reply, so they ride with the character anchor at depth 0, or in the
+	// trackers block when the preset has the anchor off.
+	Positions []Position
 
 	// Nudge, when set, is a final instruction after everything else: the preset's continue
 	// nudge, or its impersonation prompt.
@@ -416,6 +449,11 @@ func (in Input) trackerBlock() string {
 	if t := strings.TrimSpace(in.Trackers); t != "" {
 		lines = append(lines, t)
 	}
+	if !in.anchorOn() {
+		if p := in.positionsBlock(); p != "" {
+			lines = append(lines, p)
+		}
+	}
 	if len(lines) == 0 {
 		return ""
 	}
@@ -724,6 +762,16 @@ func CoreOf(c Character, ex func(string) string) string {
 // the card is not 9k tokens behind the model when it writes and earlier replies that wandered
 // do not become the character. Small models follow the end of the prompt best.
 func (in Input) anchor(ex func(string) string) string {
+	who := in.whoAnchor(ex)
+	pos := in.positionsBlock()
+	if who != "" && pos != "" {
+		return who + "\n" + pos
+	}
+	return who + pos
+}
+
+// whoAnchor restates who the speaker and the others are.
+func (in Input) whoAnchor(ex func(string) string) string {
 	if in.Impersonate {
 		return ""
 	}

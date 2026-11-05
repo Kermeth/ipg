@@ -511,5 +511,9 @@
   "cast.removeTag": "Quitar {tag}",
   "cast.dismiss": "Cerrar",
   "cast.importCount": "Ficha {i} de {n}",
-  "cast.elapsed": "{s} s"
+  "cast.elapsed": "{s} s",
+  "trackers.position": "Dónde",
+  "trackers.positionHint": "p. ej. en un taburete de la barra, junto a Odo",
+  "trackers.positionNow": "ahora {position}",
+  "trackers.kindPositions": "Dónde está cada cual en la escena"
 }

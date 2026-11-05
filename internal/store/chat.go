@@ -152,6 +152,26 @@ func (s *Store) PresentIDs(ctx context.Context, sceneID string) ([]string, error
 	return out, rows.Err()
 }
 
+// Joined maps everyone currently present in a scene to the message counter they joined at.
+func (s *Store) Joined(ctx context.Context, sceneID string) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT character_id, joined_idx FROM scene_presence WHERE scene_id = ? AND left_idx IS NULL`, sceneID)
+	if err != nil {
+		return nil, fmt.Errorf("listing presence: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var idx int
+		if err := rows.Scan(&id, &idx); err != nil {
+			return nil, err
+		}
+		out[id] = idx
+	}
+	return out, rows.Err()
+}
+
 // SetPresence brings a character into a scene or sends them out, measured against the world's
 // message counter so memory can later tell which messages they were there for. Idempotent.
 func (s *Store) SetPresence(ctx context.Context, worldID, sceneID, characterID string, present bool) error {

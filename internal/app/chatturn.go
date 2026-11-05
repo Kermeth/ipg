@@ -40,8 +40,10 @@ type scene struct {
 	location *store.Location
 	exits    []prompt.Exit
 	clock    world.Clock
-	// states holds tracked state by character id.
+	// states holds tracked state by character id; joined is the message counter each person
+	// present joined the open scene at, for telling a position from before they left.
 	states map[string]store.CharacterState
+	joined map[string]int
 	// windows are the memory extraction windows, for ghosting.
 	windows []store.Window
 }
@@ -90,6 +92,9 @@ func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
 		}
 	}
 	if sc.states, err = s.st.States(ctx, worldID); err != nil {
+		return sc, codedStorageErr(err)
+	}
+	if sc.joined, err = s.st.Joined(ctx, open.ID); err != nil {
 		return sc, codedStorageErr(err)
 	}
 	if sc.windows, err = s.st.Windows(ctx, worldID); err != nil {
@@ -476,11 +481,18 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		MaxTokens:        maxTokens,
 		Now:              req.sc.clock.String(),
 	}
-	tracked := []prompt.TrackedChar{trackedChar(req.sc.player, req.sc.states)}
+	tracked := []prompt.TrackedChar{trackedChar(req.sc.player, req.sc)}
 	for _, c := range req.sc.present {
-		tracked = append(tracked, trackedChar(c, req.sc.states))
+		tracked = append(tracked, trackedChar(c, req.sc))
 	}
 	in.Trackers = prompt.TrackerBlock(tracked, req.sc.player.Name)
+	if loadTrackerOptions(ctx, s.st).Positions {
+		for _, t := range tracked {
+			if t.Position != "" {
+				in.Positions = append(in.Positions, prompt.Position{Name: t.Name, At: t.Position})
+			}
+		}
+	}
 	if th := s.threadsBlock(ctx, req.sc); th != "" {
 		in.Trackers = strings.TrimSpace(in.Trackers + "\n" + th)
 	}
