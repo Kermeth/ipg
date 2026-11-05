@@ -6,6 +6,7 @@
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
+  import { estimateTokens } from './tokens';
 
   let {
     character,
@@ -109,6 +110,24 @@
     }
   }
 
+  async function restore() {
+    if (!confirm(t('cast.restoreConfirm', { name: character.name }))) return;
+    errorCode = '';
+    try {
+      const next = await CharacterService.RestoreCard(character.id);
+      draft = fieldsOf(next);
+      saved = JSON.stringify(fieldsOf(next));
+      onsaved(next);
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
+
+  // What the card costs each time they speak. Information only: detailed characters are fine.
+  const cardTokens = $derived(
+    estimateTokens([draft.description, draft.personality, draft.scenario, draft.mesExample].join(' ')),
+  );
+
   const hasCardPrompts = $derived(!!(draft.systemPrompt?.trim() || draft.postHistory?.trim()));
 </script>
 
@@ -139,8 +158,18 @@
   <label class="field">
     <span class="label">{t('cast.description')}</span>
     <textarea class="input" rows="7" bind:value={draft.description}></textarea>
-    <span class="hint">{character.isPlayer ? t('cast.description.playerHint') : t('cast.description.hint')}</span>
+    <span class="hint">
+      {character.isPlayer ? t('cast.description.playerHint') : t('cast.description.hint')}
+      {t('cast.tokens', { n: cardTokens })}
+    </span>
   </label>
+
+  {#if character.hasOriginal}
+    <div class="lore-row">
+      <span class="hint">{t('cast.tidied')}</span>
+      <button class="btn small ghost" onclick={restore}>{t('cast.restore')}</button>
+    </div>
+  {/if}
 
   <div class="tags">
     <label class="field">

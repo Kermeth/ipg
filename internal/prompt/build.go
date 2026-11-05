@@ -614,12 +614,33 @@ func dialogueExamples(s, name string) string {
 
 // firstSentence takes a description's opening sentence, capped, for a one-line summary.
 func firstSentence(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Join(strings.Fields(proseFrom(s)), " ")
 	if i := strings.IndexAny(s, ".!?"); i >= 0 {
 		s = s[:i+1]
 	}
 	if r := []rune(s); len(r) > 140 {
 		s = string(r[:140]) + "…"
+	}
+	return s
+}
+
+// proseFrom skips the lines a card opens with that are not a sentence about the character:
+// markdown headings, rules, "female | human | sorceress" tag rows and quoted lines of
+// dialogue. It returns the text from the first other line, or all of it when every line is
+// such a line.
+func proseFrom(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		l = strings.TrimSpace(l)
+		switch {
+		case l == "",
+			strings.HasPrefix(l, "#"),
+			strings.Trim(l, "-=*_~ ") == "",
+			strings.Contains(l, "|"),
+			strings.ContainsRune(`"“«'`, []rune(l)[0]):
+			continue
+		}
+		return strings.Join(lines[i:], "\n")
 	}
 	return s
 }

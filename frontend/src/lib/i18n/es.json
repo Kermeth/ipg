@@ -499,5 +499,13 @@
   "chat.sceneTab": "Escena",
   "trackers.people": "Personas",
   "trackers.history": "Historial",
-  "trackers.lessHistory": "Mostrar solo la última"
+  "trackers.lessHistory": "Mostrar solo la última",
+  "cast.tidying": "Ordenando la ficha de {name} en sus campos…",
+  "cast.untidy": "Importada tal cual: {names}. {why}",
+  "cast.tidied": "Ordenada en campos al importar: su pasado está en Memoria, lo que viste y lleva en Seguimiento.",
+  "cast.restore": "Restaurar el texto importado",
+  "cast.restoreConfirm": "¿Devolver la ficha de {name} a como se importó? Su pasado sale de Memoria; lo que viste y lleva se queda.",
+  "cast.tokens": "Ficha: unos {n} tokens.",
+  "memory.origin.card": "de la ficha",
+  "chat.tidying": "Ordenando una ficha…"
 }

@@ -247,6 +247,16 @@ recent events ~700, lore ~600, history ~9k.
   presets get it on load; switched off, it stays off. The present cast and `{{core}}` use the
   same line. `TestLiveDrift` measures drift with a judge call; the user plays at high
   temperature by choice, so drift is fought with context, never with samplers.
+- **An imported card is tidied by one model call** (`ChatService.TidyCard`, `prompt.BuildTidy`
+  / `ParseTidy`, `app/tidy.go`), which the Cast screen calls after each `Import`. The
+  description becomes labelled paragraphs (Who/Look/Tells/Wants/Intimacy) with **no length
+  cap**, by the user's wish; a core, personality, roll tags and example lines (only when the
+  card has none) fill their fields; outfit and inventory seed `character_state` when nothing
+  tracks it yet; told episodes of the past become `origin = card` events witnessed by the
+  character alone. The replaced text is kept in `characters.original` (JSON) and
+  `CharacterService.RestoreCard` puts it back and deletes the card's events (state stays). A
+  failed or skipped tidy leaves the card as imported. The derived core (`firstSentence` via
+  `proseFrom`) skips headings, rules, `a | b` tag rows and quoted lines.
 - **Presets are global, stored whole as JSON, and the active one drives every generation.**
   The built-in (`preset.Default`, version `preset.BuiltinVersion`) is seeded on first use as an
   ordinary editable preset; bump the version whenever `Default` changes so stored copies show

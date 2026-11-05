@@ -31,7 +31,9 @@ type Character struct {
 	Strengths        []string `json:"strengths"`
 	Weaknesses       []string `json:"weaknesses"`
 	HasCharacterBook bool     `json:"hasCharacterBook"`
-	IsPlayer         bool     `json:"isPlayer"`
+	// HasOriginal says an import tidy rewrote the card and its text can be put back.
+	HasOriginal bool `json:"hasOriginal"`
+	IsPlayer    bool `json:"isPlayer"`
 	// LocationID is where the character is on the map, or "" when offstage.
 	LocationID      string `json:"locationId"`
 	HasPortrait     bool   `json:"hasPortrait"`
@@ -78,14 +80,14 @@ func (f CharacterFields) normalise() (CharacterFields, error) {
 
 const characterColumns = `id, world_id, name, description, personality, core, scenario, first_mes,
 	alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
-	strengths, weaknesses, character_book <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, portrait_version, created_at, updated_at`
+	strengths, weaknesses, character_book <> '', original <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, portrait_version, created_at, updated_at`
 
 func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	var c Character
 	var greetings, strengths, weaknesses string
 	err := row.Scan(&c.ID, &c.WorldID, &c.Name, &c.Description, &c.Personality, &c.Core, &c.Scenario,
 		&c.FirstMes, &greetings, &c.MesExample, &c.SystemPrompt, &c.PostHistory,
-		&c.HonourCardPrompts, &strengths, &weaknesses, &c.HasCharacterBook, &c.IsPlayer, &c.LocationID, &c.HasPortrait,
+		&c.HonourCardPrompts, &strengths, &weaknesses, &c.HasCharacterBook, &c.HasOriginal, &c.IsPlayer, &c.LocationID, &c.HasPortrait,
 		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		return Character{}, err
@@ -268,4 +270,19 @@ func (s *Store) CharacterBook(ctx context.Context, id string) (string, error) {
 		return "", ErrNotFound
 	}
 	return raw, err
+}
+
+// Original is the card text an import tidy replaced (JSON), or "" when there is none.
+func (s *Store) Original(ctx context.Context, id string) (string, error) {
+	var o string
+	err := s.db.QueryRowContext(ctx, `SELECT original FROM characters WHERE id = ?`, id).Scan(&o)
+	if isNoRows(err) {
+		return "", ErrNotFound
+	}
+	return o, err
+}
+
+// SetOriginal records (or, with "", forgets) the card text a tidy replaced.
+func (s *Store) SetOriginal(ctx context.Context, id, original string) error {
+	return s.affectOne(ctx, "recording original card", `UPDATE characters SET original = ? WHERE id = ?`, original, id)
 }

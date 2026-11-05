@@ -1,0 +1,216 @@
+package prompt
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"ipg/internal/llm"
+)
+
+// TidyInput is an imported card to reorganise into the app's fields.
+type TidyInput struct {
+	WorldName        string
+	WorldDescription string
+	Name             string
+	Description      string
+	Personality      string
+	Scenario         string
+}
+
+// Tidy is the model's reorganisation of a card. Nothing in it is trusted: ParseTidy cleans it.
+type Tidy struct {
+	Description string   `json:"description"`
+	Personality string   `json:"personality"`
+	Core        string   `json:"core"`
+	Strengths   []string `json:"strengths"`
+	Weaknesses  []string `json:"weaknesses"`
+	Examples    []string `json:"examples"`
+	Outfit      string   `json:"outfit"`
+	Inventory   []string `json:"inventory"`
+	Backstory   []Past   `json:"backstory"`
+}
+
+// Past is one episode of a character's life before the story, kept as a memory event.
+type Past struct {
+	Text       string `json:"text"`
+	Importance int    `json:"importance"`
+}
+
+// Caps on what a tidy may bring. The description itself is not capped: a detailed character
+// keeps its detail.
+const (
+	TidyMaxTokens   = 3000
+	maxTidyTags     = 4
+	maxTidyItems    = 12
+	MaxTidyPast     = 8
+	maxTidyExamples = 3
+)
+
+const tidyGrammar = `root ::= "{" ws "\"description\":" ws str "," ws "\"personality\":" ws str "," ws "\"core\":" ws str "," ws "\"strengths\":" ws list "," ws "\"weaknesses\":" ws list "," ws "\"examples\":" ws list "," ws "\"outfit\":" ws str "," ws "\"inventory\":" ws list "," ws "\"backstory\":" ws "[" ws (past ("," ws past)*)? ws "]" ws "}"
+past ::= "{" ws "\"text\":" ws str "," ws "\"importance\":" ws [0-9] [0-9]? ws "}"
+list ::= "[" ws (str ("," ws str)*)? ws "]"
+str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""
+ws ::= [ \t\n]*`
+
+// BuildTidy assembles the call that reorganises an imported card.
+func BuildTidy(in TidyInput) ([]llm.Message, string) {
+	system := "You reorganise roleplay character cards for an app that keeps some things outside the " +
+		"description. Read the card and answer with JSON only, with these keys:\n" +
+		"- description: who they are, in third person, as short labelled paragraphs, each on its own line: " +
+		"\"Who:\" (age, people, role, situation, history in brief), \"Look:\" (lasting features: face, body, " +
+		"marks; not clothes they could change), \"Tells:\" (habits, quirks, how their body or powers betray " +
+		"them), \"Wants:\" (goals and fears), and, only if the card covers it, \"Intimacy:\" (their " +
+		"preferences, as plainly as the card has them). Keep every detail that shapes how they are " +
+		"played; do not shorten for its own sake. Leave out what goes in the other keys. Never name " +
+		"characters from other works (\"X meets Y\" mash-ups): describe the traits meant instead.\n" +
+		"- personality: how they think, feel and react, in two to five sentences.\n" +
+		"- core: one line saying who they are: their role, two or three defining traits and how they talk " +
+		"(\"the barkeep of the Gilded Eel; chatty, nosy, pious; talks in gossip and proverbs\").\n" +
+		"- strengths and weaknesses: up to four short tags each (one to three words) that would matter " +
+		"when they attempt something risky (\"swordplay\", \"keen eyes\", \"lies badly\", \"afraid of heights\").\n" +
+		"- examples: two or three lines they would say, in their own voice, taken from the card where it " +
+		"has them, without their name in front.\n" +
+		"- outfit: what they are wearing now, in one line.\n" +
+		"- inventory: things they carry now, money included, one short item each.\n" +
+		"- backstory: up to eight episodes of their past that the card tells as stories, each as one " +
+		"or two sentences in third person past tense, with importance from 1 (trivia) to 10 (defines them).\n" +
+		"Use only what the card says. Write their name rather than {{char}}; keep {{user}} as it is."
+	var u strings.Builder
+	world := in.WorldName
+	if d := strings.TrimSpace(in.WorldDescription); d != "" {
+		world += ": " + d
+	}
+	if world != "" {
+		u.WriteString("World: " + world + "\n\n")
+	}
+	u.WriteString("Name: " + strings.TrimSpace(in.Name) + "\n\nDescription:\n" + strings.TrimSpace(in.Description) + "\n")
+	if p := strings.TrimSpace(in.Personality); p != "" {
+		u.WriteString("\nPersonality:\n" + p + "\n")
+	}
+	if s := strings.TrimSpace(in.Scenario); s != "" {
+		u.WriteString("\nScenario (for context only):\n" + s + "\n")
+	}
+	return []llm.Message{
+		{Role: llm.RoleSystem, Content: system},
+		{Role: llm.RoleUser, Content: u.String()},
+	}, tidyGrammar
+}
+
+// ErrNoTidy means the answer held no usable description.
+var ErrNoTidy = errors.New("no usable card in the answer")
+
+// ParseTidy reads the model's answer as untrusted text: it finds the JSON object, repairs a
+// truncated one, trims and caps every list, and requires a description.
+func ParseTidy(answer string) (Tidy, error) {
+	s := strings.TrimSpace(answer)
+	s = strings.TrimPrefix(s, "```json")
+	s = strings.TrimPrefix(s, "```")
+	s = strings.TrimSuffix(strings.TrimSpace(s), "```")
+	i := strings.Index(s, "{")
+	if i < 0 {
+		return Tidy{}, ErrNoTidy
+	}
+	s = escapeRawControls(s[i:])
+	var t Tidy
+	if err := json.Unmarshal([]byte(s), &t); err != nil {
+		if j := strings.LastIndex(s, "}"); j >= 0 && json.Unmarshal([]byte(s[:j+1]), &t) == nil {
+			err = nil
+		} else if json.Unmarshal([]byte(llm.CloseJSON(s)), &t) == nil {
+			err = nil
+		}
+		if err != nil {
+			return Tidy{}, ErrNoTidy
+		}
+	}
+	t.Description = tidyParagraphs(t.Description)
+	t.Personality = strings.TrimSpace(t.Personality)
+	t.Core = strings.Join(strings.Fields(t.Core), " ")
+	t.Outfit = strings.Join(strings.Fields(t.Outfit), " ")
+	t.Strengths = tidyList(t.Strengths, maxTidyTags, 40, `"`)
+	t.Weaknesses = tidyList(t.Weaknesses, maxTidyTags, 40, `"`)
+	t.Examples = tidyList(t.Examples, maxTidyExamples, 400, `"`)
+	t.Inventory = tidyList(t.Inventory, maxTidyItems, 80, `"`)
+	var past []Past
+	for _, p := range t.Backstory {
+		p.Text = strings.Join(strings.Fields(p.Text), " ")
+		if p.Text == "" || len(past) == MaxTidyPast {
+			continue
+		}
+		if r := []rune(p.Text); len(r) > MaxEventText*2 {
+			p.Text = string(r[:MaxEventText*2])
+		}
+		p.Importance = min(max(p.Importance, 1), 10)
+		past = append(past, p)
+	}
+	t.Backstory = past
+	if t.Description == "" {
+		return Tidy{}, ErrNoTidy
+	}
+	return t, nil
+}
+
+// escapeRawControls escapes newlines and tabs written raw inside JSON strings, which JSON
+// forbids and models write anyway when no grammar holds them (a description in paragraphs).
+func escapeRawControls(s string) string {
+	var b strings.Builder
+	in, esc := false, false
+	for _, r := range s {
+		switch {
+		case esc:
+			esc = false
+		case in && r == '\\':
+			esc = true
+		case r == '"':
+			in = !in
+		case in && r == '\n':
+			b.WriteString(`\n`)
+			continue
+		case in && r == '\r':
+			continue
+		case in && r == '\t':
+			b.WriteString(`\t`)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// tidyParagraphs trims each line and collapses runs of blank lines to one.
+func tidyParagraphs(s string) string {
+	var out []string
+	blank := false
+	for _, l := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			blank = len(out) > 0
+			continue
+		}
+		if blank {
+			out = append(out, "")
+			blank = false
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "\n")
+}
+
+// tidyList trims, unquotes, drops blanks and duplicates, and caps count and length.
+func tidyList(in []string, most, runes int, cut string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, x := range in {
+		x = strings.Trim(strings.Join(strings.Fields(x), " "), cut)
+		if r := []rune(x); len(r) > runes {
+			x = string(r[:runes])
+		}
+		k := strings.ToLower(x)
+		if x == "" || seen[k] || len(out) == most {
+			continue
+		}
+		seen[k] = true
+		out = append(out, x)
+	}
+	return out
+}

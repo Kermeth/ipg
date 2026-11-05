@@ -215,6 +215,18 @@ export function Swipe(worldID: string, messageID: string, index: number): $Cance
 }
 
 /**
+ * TidyCard reorganises a freshly imported card with one model call: the description becomes
+ * labelled paragraphs of what lasts, with no length cap, and what belongs elsewhere moves
+ * there: a core line, personality, roll tags, example lines (when the card has none), the
+ * outfit and inventory (when nothing tracks them yet) and the stories of their past, which
+ * become memory events only they witnessed. The replaced text is kept for RestoreCard. A card
+ * already tidied is returned unchanged.
+ */
+export function TidyCard(worldID: string, characterID: string): $CancellablePromise<store$0.Character> {
+    return $Call.ByID(4045809656, worldID, characterID);
+}
+
+/**
  * Trackers returns the trackers panel's state.
  */
 export function Trackers(worldID: string): $CancellablePromise<$models.TrackerView> {

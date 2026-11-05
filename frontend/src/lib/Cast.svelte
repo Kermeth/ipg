@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CharacterService } from '../../bindings/ipg/internal/app';
+  import { CharacterService, ChatService } from '../../bindings/ipg/internal/app';
   import type { Character } from '../../bindings/ipg/internal/store/models';
   import Avatar from './Avatar.svelte';
   import CharacterEditor from './CharacterEditor.svelte';
@@ -13,6 +13,8 @@
   let selected = $state('');
   let errorCode = $state('');
   let busy = $state(false);
+  // What the import is doing now, or what became of the tidy once it is done.
+  let note = $state('');
   let fileInput: HTMLInputElement | undefined = $state();
 
   const current = $derived(cast.find((c) => c.id === selected));
@@ -69,15 +71,29 @@
     if (files.length === 0) return;
     busy = true;
     errorCode = '';
+    note = '';
     let last = '';
+    const untidy: string[] = [];
+    let why = '';
     for (const f of files) {
+      let c;
       try {
-        const c = await CharacterService.Import(worldId, await read(f));
+        c = await CharacterService.Import(worldId, await read(f));
         last = c.id;
       } catch (err) {
         errorCode = codeOf(err);
+        continue;
+      }
+      // One model call sorts the card into the app's fields; the original text is kept.
+      note = t('cast.tidying', { name: c.name });
+      try {
+        await ChatService.TidyCard(worldId, c.id);
+      } catch (err) {
+        untidy.push(c.name);
+        why = codeOf(err);
       }
     }
+    note = untidy.length ? t('cast.untidy', { names: untidy.join(', '), why: tError(why) }) : '';
     await refresh();
     if (last) selected = last;
     busy = false;
@@ -108,6 +124,7 @@
       </button>
     {/each}
     <p class="hint">{t('cast.importHint')}</p>
+    {#if note}<p class="hint note">{note}</p>{/if}
     {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
   </aside>
 
@@ -176,6 +193,10 @@
   .tag {
     font-size: 0.7rem;
     color: var(--fg-faint);
+  }
+
+  .note {
+    color: var(--fg);
   }
 
   .detail {

@@ -317,6 +317,7 @@
   function stageLabel(): string {
     if (stage === 'picking') return t('chat.picking');
     if (stage === 'drafting') return t('draft.drafting');
+    if (stage === 'tidying') return t('chat.tidying');
     if (stage === 'tracking') return t('trackers.running');
     if (stage === 'remembering') return t('memory.running');
     if (impersonating) return t('chat.impersonating');

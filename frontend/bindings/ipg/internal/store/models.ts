@@ -31,6 +31,11 @@ export interface Character {
     "strengths": string[] | null;
     "weaknesses": string[] | null;
     "hasCharacterBook": boolean;
+
+    /**
+     * HasOriginal says an import tidy rewrote the card and its text can be put back.
+     */
+    "hasOriginal": boolean;
     "isPlayer": boolean;
 
     /**

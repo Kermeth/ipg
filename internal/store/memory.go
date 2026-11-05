@@ -16,6 +16,8 @@ const (
 	OriginChat      = "chat"
 	OriginManual    = "manual"
 	OriginMeanwhile = "meanwhile"
+	// OriginCard is backstory a tidied card brought, witnessed by its character alone.
+	OriginCard = "card"
 )
 
 // Event is one remembered happening with who witnessed it.
@@ -258,6 +260,17 @@ func (s *Store) UpdateEvent(ctx context.Context, id string, e EventEdit) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// DeleteCardEvents removes the backstory a tidied card brought for one character.
+func (s *Store) DeleteCardEvents(ctx context.Context, characterID string) error {
+	_, err := s.db.ExecContext(ctx,
+		`DELETE FROM events WHERE origin = ? AND id IN (SELECT event_id FROM event_witnesses WHERE character_id = ?)`,
+		OriginCard, characterID)
+	if err != nil {
+		return fmt.Errorf("deleting card events: %w", err)
+	}
+	return nil
 }
 
 // DeleteEvent removes an event.
