@@ -10,42 +10,48 @@ your machine. It talks to any OpenAI-compatible server. It was built around
 [KoboldCpp](https://github.com/LostRuins/koboldcpp) and a mid-sized local model with 16k of
 context.
 
-## What makes it different
+## Features
 
-**It remembers events, not just transcript.** Every few messages, a background pass turns the
-chat into short, structured events: what happened, how much it mattered, who was there. When a
-character answers, the events most relevant to the moment are recalled by keyword and by
-meaning, together with the latest ones. Old messages that events already cover leave the prompt,
-so a long story doesn't crowd out the scene in front of you.
+**Memory.** After every 8 story messages in a scene, and when a scene ends, a background model
+call extracts structured events from the new messages. Each event records a summary, its
+importance and its witnesses. Before each generation, the app recalls events by full-text
+search (SQLite FTS5) and, when an embeddings model is configured, by vector similarity. The two
+result lists are fused with reciprocal rank fusion and re-ranked by importance, persistence and recency. The
+latest events are always included. Messages that extracted events cover, other than the most
+recent ones, are left out of the prompt.
 
-**Characters know only what they saw.** Every event records its witnesses, and a character can
-recall only events they witnessed. Whisper something across the room and the people at the far
-table never hear it. Tell someone a secret later and from then on they know it. Characters
-change through what they remember, not through a summary rewritten every turn.
+**Witnesses.** An event's witnesses default to everyone present in the scene during the messages
+it covers, plus the player. A character's prompt includes only events that character witnessed.
+When the people in a place are in different parts of it, quiet events are witnessed only by
+those in the same part.
 
-**The world is a place, not a backdrop.** Locations sit on a map, joined by ways that take
-minutes or hours to travel. A scene happens somewhere, with a cast who are present, and people
-come and go. Travel moves you and your companions, moves the clock and opens a new scene. The
-map can grow by itself from your lorebooks as the story reaches the places they describe.
+**Map and scenes.** Locations sit on a map and are joined by connections with travel times in
+minutes. Each scene has a location and a cast of present characters, and presence is recorded
+per message. Travel ends the scene, moves the player and the chosen companions, advances the
+clock by the shortest route and opens a scene at the destination. Locations can be created
+automatically from lorebook entries when the story mentions them.
 
-**State belongs to the app, not to the prose.** The time of day, who is here and where they
-stand, what each character wears and carries, how they feel about each other, and the open
-threads of the story are all kept by the app. The model never has to write a status block. A
-small pass after each reply updates them, every update can be undone, and you can edit any of
-them by hand.
+**Trackers.** The app stores the story clock, presence, positions within the scene, each
+character's outfit, inventory, mood and relationships, and open story threads. After each
+reply, one grammar-constrained model call proposes changes, which the app validates and applies.
+The latest update is undone when a reply is regenerated, edited or deleted. All tracker values
+can be edited by hand.
 
-**The world moves while you're away.** Once per scene change, one inexpensive pass lets the
-characters who aren't with you get on with their lives. It writes events only they witnessed,
-and sometimes a rumour you might overhear. Nobody walks into your scene off-screen.
+**Off-screen activity.** Once per scene change, one model call writes events for up to 5 absent
+characters, witnessed only by them, and may move them between locations other
+than the player's. While few threads are open, it can also add a rumour as a story hook.
 
-**The dice are light, and they aren't the model's to roll.** When an outcome is in doubt, the
-model asks for a 2d6 roll and the app rolls it: a miss, a partial success or a full success,
-adjusted by a character's strengths and weaknesses. If it's your roll, the turn stops and you
-roll. The dice come from the world's seed, so regenerating a reply gives the same result.
+**Dice.** The model requests a roll with an inline marker, and the app rolls 2d6: 6 or less is a
+miss, 7 to 9 a partial success, 10 or more a full success. Difficulty (easy +1, normal 0, hard −1)
+and the roller's matching strength and weakness tags adjust the roll, with tags capped at ±2 in
+total. A roll for the player stops the turn
+until the player rolls. Rolls are derived from the world seed, the message index and the roll's
+position in the message, so regenerating a reply produces the same roll.
 
-**It works with what you already have.** It imports SillyTavern character cards (PNG or JSON,
-V1 to V3), lorebooks and chat-completion presets. An imported card is sorted into clean fields
-in one model call, and the original text can always be put back.
+**SillyTavern import.** The app imports character cards (PNG or JSON, V1 to V3), World Info
+lorebooks and chat-completion presets. On import, one model call sorts a card's text into the
+app's fields, moves its world information into a lorebook and turns its backstory into memory
+events. The original card text is kept and can be restored.
 
 ## Requirements
 
