@@ -173,7 +173,7 @@ func TestContinueUsesTheNudgeByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := v.Messages[1].Content; got != "She opens the door and steps through." {
+	if got := v.Messages[1].Content; got != "*She opens the door and steps through.*" {
 		t.Errorf("continued = %q", got)
 	}
 	var msgs []map[string]any

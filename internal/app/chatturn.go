@@ -356,6 +356,9 @@ func (s *ChatService) Continue(ctx context.Context, worldID string) (ChatView, e
 		}
 		swipes := append([]string(nil), last.Swipes...)
 		swipes[last.ActiveSwipe] = joinContinuation(last.Content, res.text)
+		if res.formats {
+			swipes[last.ActiveSwipe] = prompt.FormatProse(swipes[last.ActiveSwipe])
+		}
 		if _, werr := s.st.SetSwipes(ctx, last.ID, swipes, last.ActiveSwipe); werr != nil {
 			return codedStorageErr(werr)
 		}
@@ -432,6 +435,9 @@ type genPlan struct {
 	// ghosted counts history messages left out because events cover them.
 	ghosted int
 	memory  recallResult
+	// formats says the preset asks for the *narration* / "dialogue" convention, so the
+	// finished reply is normalised to it.
+	formats bool
 }
 
 // buildPlan assembles the prompt and request. The preview uses exactly this, so what it shows
@@ -551,7 +557,19 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		writer:      writer,
 		ghosted:     ghosted,
 		memory:      mem,
+		formats:     formatsProse(ps),
 	}
+}
+
+// formatsProse reports whether the preset's Formatting block (the built-in's *narration* and
+// "dialogue" rule) is on. Imported presets have their own conventions and are left alone.
+func formatsProse(ps preset.Preset) bool {
+	for _, p := range ps.Prompts {
+		if p.Identifier == "formatting" {
+			return p.Enabled
+		}
+	}
+	return false
 }
 
 // genResult is a finished generation: the reply text and any reasoning written before it.
@@ -560,6 +578,9 @@ type genResult struct {
 	reasoning string
 	// roll is the roll the reply asked for, if it did; text is then the prose before it.
 	roll *dice.Marker
+	// formats says the text should be put through prompt.FormatProse. A continuation is
+	// returned raw, so the caller formats it once it is joined to what it continues.
+	formats bool
 }
 
 // generate streams one generation, keeping reasoning out of the reply and cutting the reply
@@ -649,11 +670,14 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 		}
 	} else {
 		text = prompt.CleanReply(raw, plan.writer, plan.out.Others)
+		if plan.formats {
+			text = prompt.FormatProse(text)
+		}
 	}
 	if text == "" && roll == nil && err == nil {
 		err = apperr.New(apperr.CodeLLMBadResponse, "empty reply")
 	}
-	return genResult{text: text, reasoning: strings.TrimSpace(reasoning.String()), roll: roll}, err
+	return genResult{text: text, reasoning: strings.TrimSpace(reasoning.String()), roll: roll, formats: plan.formats}, err
 }
 
 // samplersOf maps a preset's samplers onto a request.

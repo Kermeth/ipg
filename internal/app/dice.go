@@ -7,6 +7,7 @@ import (
 
 	"ipg/internal/apperr"
 	"ipg/internal/dice"
+	"ipg/internal/prompt"
 	"ipg/internal/store"
 )
 
@@ -94,6 +95,9 @@ func (s *ChatService) continueAfterRoll(ctx context.Context, worldID, msgID stri
 	res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs, mode: genContinue, noRoll: true, nudge: nudge})
 	if res.text != "" {
 		swipes[msg.ActiveSwipe] = text + "\n\n" + strings.TrimLeft(res.text, " \n")
+		if res.formats {
+			swipes[msg.ActiveSwipe] = prompt.FormatProse(swipes[msg.ActiveSwipe])
+		}
 		if _, werr := s.st.SetSwipes(ctx, msgID, swipes, msg.ActiveSwipe); werr != nil {
 			return codedStorageErr(werr)
 		}

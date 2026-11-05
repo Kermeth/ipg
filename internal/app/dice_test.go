@@ -25,7 +25,7 @@ func TestNPCRollResolvesInTheSameTurn(t *testing.T) {
 	m := v.Messages[len(v.Messages)-1]
 	w, _ := f.st.World(f.ctx, f.world.ID)
 	r := dice.Resolve(dice.NewCheck("Odo", "hit the thug", "hard", []string{"brawling"}, []string{"brawling"}, nil), w.Seed, m.Idx, 0)
-	want := "*Odo swings at the thug.*\n\n" + r.Line() + "\n\nThe blow lands.  Done."
+	want := "*Odo swings at the thug.*\n\n" + r.Line() + "\n\n*The blow lands.  Done.*"
 	if m.Content != want {
 		t.Errorf("content =\n%q\nwant\n%q", m.Content, want)
 	}
@@ -71,7 +71,7 @@ func TestPlayerRollWaitsAndNeverRerolls(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := v.Messages[len(v.Messages)-1].Content
-	if v.Pending != nil || !strings.Contains(first, "[🎲 You — pick the lock (normal): ") || !strings.HasSuffix(first, "The tumblers give.") {
+	if v.Pending != nil || !strings.Contains(first, "[🎲 You — pick the lock (normal): ") || !strings.HasSuffix(first, "*The tumblers give.*") {
 		t.Errorf("after rolling: %q pending=%v", first, v.Pending)
 	}
 	if _, err := f.chat.ResolveRoll(f.ctx, f.world.ID, true); apperr.CodeOf(err) != apperr.CodeNothingToRetry {

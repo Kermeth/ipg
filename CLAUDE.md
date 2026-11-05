@@ -254,6 +254,14 @@ recent events ~700, lore ~600, history ~9k.
   at 1200 and the preset's context size is ignored. ST variable macros (`setvar`/`getvar`/`if`)
   are **not** run, by decision; affected blocks are reported as a warning. The app's own
   markers are inserted before the chat history.
+- **The *narration* / "dialogue" format is applied by Go, not trusted to the model.** While the
+  active preset's `formatting` block is on, `prompt.FormatProse` wraps narration left outside
+  asterisks and quotes in `*…*` (one span per paragraph, joined to an adjacent action) and
+  lifts quoted speech out of action spans (`*He says* "no" *and leaves.*`), after
+  `CleanReply`; a continuation is formatted once joined to what it continues. It tokenises
+  exactly as `frontend/src/lib/prose.ts` does, so keep the two in step. Lines opening with `[`
+  (roll lines) are left alone, and formatting is idempotent. Small models drift into plain
+  prose whatever the rule says, and each unformatted reply in the history pulls the next.
 - **Reasoning is never story.** `<think>`-style blocks (and `reasoning_content` deltas) are split
   off while streaming (`prompt.ThinkFilter`, `SplitThink`), stored in `messages.reasoning`,
   shown collapsed, and never sent back to the model.

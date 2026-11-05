@@ -200,7 +200,7 @@ func TestSendToTheNarratorWithNobodyPresent(t *testing.T) {
 	}
 	reply := v.Messages[1]
 	// The narrator's own label is dropped and the line written for the player is cut.
-	if reply.Role != store.RoleNarrator || reply.Content != "The tide comes in." {
+	if reply.Role != store.RoleNarrator || reply.Content != "*The tide comes in.*" {
 		t.Errorf("reply = %+v", reply)
 	}
 	if v.Messages[0].Idx != 0 || reply.Idx != 1 {
@@ -273,7 +273,7 @@ func TestPickChoosesWhoAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := v.Messages[len(v.Messages)-1]
-	if last.SpeakerID != sera.ID || last.Content != "Sera smiles." {
+	if last.SpeakerID != sera.ID || last.Content != "*Sera smiles.*" {
 		t.Errorf("reply = %+v", last)
 	}
 	// The pick saw the player's line.
@@ -317,7 +317,7 @@ func TestRegenerateAddsASwipeAndContinueExtends(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := v.Messages[len(v.Messages)-1]
-	if len(last.Swipes) != 2 || last.ActiveSwipe != 1 || last.Content != "Second." {
+	if len(last.Swipes) != 2 || last.ActiveSwipe != 1 || last.Content != "*Second.*" {
 		t.Fatalf("after regenerate = %+v", last)
 	}
 	// The regenerated prompt must not contain the reply it replaces.
@@ -331,12 +331,12 @@ func TestRegenerateAddsASwipeAndContinueExtends(t *testing.T) {
 		t.Fatal(err)
 	}
 	last = v.Messages[len(v.Messages)-1]
-	if last.Content != "Second. and then more." || len(last.Swipes) != 2 {
+	if last.Content != "*Second. and then more.*" || len(last.Swipes) != 2 {
 		t.Errorf("after continue = %+v", last)
 	}
 
 	v, err = f.chat.Swipe(f.ctx, f.world.ID, last.ID, 0)
-	if err != nil || v.Messages[len(v.Messages)-1].Content != "First." {
+	if err != nil || v.Messages[len(v.Messages)-1].Content != "*First.*" {
 		t.Errorf("swipe back = %+v, %v", v.Messages, err)
 	}
 }
