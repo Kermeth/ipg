@@ -95,16 +95,13 @@
   </div>
 
   <div class="actions">
-    <button type="button" class="ghost" onclick={() => input?.click()} disabled={busy}>
+    <button type="button" class="ghost" title={t('portrait.hint')} onclick={() => input?.click()} disabled={busy}>
       {hasPortrait ? t('portrait.change') : t('portrait.set')}
     </button>
     {#if hasPortrait}
       <button type="button" class="ghost danger" onclick={remove} disabled={busy}>
         {t('portrait.remove')}
       </button>
-    {/if}
-    {#if !hasPortrait}
-      <p class="hint">{t('portrait.hint')}</p>
     {/if}
     {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
   </div>
@@ -118,10 +115,15 @@
 </div>
 
 <style>
+  /* A column: the portrait over its buttons, so the picker keeps a narrow, fixed width beside
+     the form it sits in. How to drop an image is in the tooltips. */
   .picker {
     display: flex;
-    align-items: flex-start;
-    gap: 1rem;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
+    flex: none;
+    max-inline-size: 10rem;
   }
 
   .frame {
@@ -136,13 +138,14 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
+    justify-content: center;
+    gap: 0.4rem;
   }
 
   button {
     font: inherit;
-    padding: 0.35rem 0.7rem;
+    font-size: 0.85rem;
+    padding: 0.3rem 0.65rem;
     border-radius: 6px;
     border: 1px solid var(--border);
     background: var(--bg-input);
@@ -162,10 +165,7 @@
     border-color: var(--bad);
   }
 
-  /* Both take a whole row of the picker's flex layout. */
-  .hint { flex-basis: 100%; }
-
-  .error { flex-basis: 100%; font-size: 0.8rem; }
+  .error { flex-basis: 100%; font-size: 0.8rem; text-align: center; }
 
   input[type='file'] {
     display: none;

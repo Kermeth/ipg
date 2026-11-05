@@ -3,6 +3,7 @@
   import { CharacterService, LoreService } from '../../bindings/ipg/internal/app';
   import type { Character, CharacterFields } from '../../bindings/ipg/internal/store/models';
   import PortraitPicker from './PortraitPicker.svelte';
+  import TagInput from './TagInput.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
@@ -30,10 +31,6 @@
     } catch (e) {
       errorCode = codeOf(e);
     }
-  }
-
-  function splitTags(s: string): string[] {
-    return s.split(',').map((x) => x.trim()).filter(Boolean);
   }
 
   function fieldsOf(c: Character): CharacterFields {
@@ -91,6 +88,11 @@
     }
   }
 
+  function revert() {
+    draft = fieldsOf(character);
+    errorCode = '';
+  }
+
   async function makePlayer() {
     try {
       await CharacterService.SetPlayer(worldId, character.id);
@@ -143,12 +145,10 @@
   const cardTokens = $derived(
     estimateTokens([draft.description, draft.personality, draft.mesExample].join(' ')),
   );
-
-  const hasCardPrompts = $derived(!!(draft.systemPrompt?.trim() || draft.postHistory?.trim()));
 </script>
 
 <section class="editor">
-  <div class="top">
+  <div class="panel identity">
     <PortraitPicker
       characterId={character.id}
       name={character.name}
@@ -157,113 +157,118 @@
       onchange={(v) => onsaved({ ...character, portraitVersion: v, hasPortrait: v > 0 })}
     />
     <div class="ident">
-      <label class="field">
-        <span class="label">{t('cast.name')}</span>
-        <input class="input" bind:value={draft.name} />
-      </label>
-      <div class="badges">
+      <div class="name-row">
+        <label class="field grow">
+          <span class="label">{t('cast.name')}</span>
+          <input class="input name" bind:value={draft.name} />
+        </label>
         {#if character.isPlayer}
           <span class="badge">{t('cast.player')}</span>
         {:else}
           <button class="btn small ghost" onclick={makePlayer}>{t('cast.makePlayer')}</button>
         {/if}
       </div>
+      {#if !character.isPlayer}
+        <label class="field">
+          <span class="label">{t('cast.core')}</span>
+          <input class="input" bind:value={draft.core} placeholder={t('cast.core.placeholder')} />
+          <span class="hint">{t('cast.core.hint')}</span>
+        </label>
+      {/if}
     </div>
   </div>
 
-  <label class="field">
-    <span class="label">{t('cast.description')}</span>
-    <textarea class="input" rows="7" bind:value={draft.description}></textarea>
-    <span class="hint">
-      {character.isPlayer ? t('cast.description.playerHint') : t('cast.description.hint')}
-      {t('cast.tokens', { n: cardTokens })}
-    </span>
-  </label>
-
-  {#if character.hasOriginal}
-    <div class="lore-row">
-      <span class="hint">{t('cast.tidied')}</span>
-      <button class="btn small ghost" onclick={restore}>{t('cast.restore')}</button>
-    </div>
-  {/if}
-
-  <div class="tags">
+  <div class="panel">
+    <h3>{t('cast.section.character')}</h3>
     <label class="field">
-      <span class="label">{t('cast.strengths')}</span>
-      <input class="input" value={(draft.strengths ?? []).join(', ')} placeholder={t('cast.strengthsHint')}
-        onchange={(e) => (draft.strengths = splitTags(e.currentTarget.value))} />
+      <span class="label">{t('cast.description')}</span>
+      <textarea class="input grows" rows="7" bind:value={draft.description}></textarea>
+      <span class="hint split">
+        <span>{character.isPlayer ? t('cast.description.playerHint') : t('cast.description.hint')}</span>
+        <span class="tokens">{t('cast.tokens', { n: cardTokens })}</span>
+      </span>
     </label>
-    <label class="field">
-      <span class="label">{t('cast.weaknesses')}</span>
-      <input class="input" value={(draft.weaknesses ?? []).join(', ')} placeholder={t('cast.weaknessesHint')}
-        onchange={(e) => (draft.weaknesses = splitTags(e.currentTarget.value))} />
-    </label>
+    {#if !character.isPlayer}
+      <label class="field">
+        <span class="label">{t('cast.personality')}</span>
+        <textarea class="input grows short" rows="2" bind:value={draft.personality}></textarea>
+      </label>
+    {/if}
   </div>
-  <span class="hint">{t('cast.tagsHint')}</span>
 
   {#if !character.isPlayer}
-    <label class="field">
-      <span class="label">{t('cast.core')}</span>
-      <input class="input" bind:value={draft.core} placeholder={t('cast.core.placeholder')} />
-      <span class="hint">{t('cast.core.hint')}</span>
-    </label>
-    <label class="field">
-      <span class="label">{t('cast.personality')}</span>
-      <textarea class="input" rows="2" bind:value={draft.personality}></textarea>
-    </label>
-    <label class="field">
-      <span class="label">{t('cast.mesExample')}</span>
-      <textarea class="input mono" rows="5" bind:value={draft.mesExample}></textarea>
-      <span class="hint">{t('cast.mesExample.hint')}</span>
-    </label>
-
-    <details class="card-prompts" open={hasCardPrompts}>
-      <summary>{t('cast.cardPrompts')}</summary>
-      <p class="hint">{t('cast.cardPrompts.hint')}</p>
-      <label class="check">
-        <input type="checkbox" bind:checked={draft.honourCardPrompts} />
-        <span>{t('cast.honour')}</span>
-      </label>
+    <div class="panel">
+      <h3>{t('cast.section.voice')}</h3>
       <label class="field">
-        <span class="label">{t('cast.systemPrompt')}</span>
-        <textarea class="input mono" rows="3" bind:value={draft.systemPrompt}></textarea>
+        <span class="label">{t('cast.mesExample')}</span>
+        <textarea class="input mono grows" rows="6" bind:value={draft.mesExample}></textarea>
+        <span class="hint">{t('cast.mesExample.hint')}</span>
       </label>
-      <label class="field">
-        <span class="label">{t('cast.postHistory')}</span>
-        <textarea class="input mono" rows="2" bind:value={draft.postHistory}></textarea>
-      </label>
-    </details>
+    </div>
   {/if}
 
+  <div class="panel">
+    <h3>{t('cast.section.dice')}</h3>
+    <p class="hint">{t('cast.tagsHint')}</p>
+    <div class="tags">
+      <div class="field">
+        <span class="label">{t('cast.strengths')}</span>
+        <TagInput bind:tags={draft.strengths} tone="good" label={t('cast.strengths')} placeholder={t('cast.strengthsHint')} />
+      </div>
+      <div class="field">
+        <span class="label">{t('cast.weaknesses')}</span>
+        <TagInput bind:tags={draft.weaknesses} tone="bad" label={t('cast.weaknesses')} placeholder={t('cast.weaknessesHint')} />
+      </div>
+    </div>
+  </div>
+
   {#if character.hasCharacterBook}
-    <div class="lore-row">
+    <div class="panel row">
       <span class="hint">{t('cast.hasLore')}</span>
       <button class="btn small ghost" onclick={importLore}>{t('cast.importLore')}</button>
       {#if loreDone}<span class="hint">{loreDone}</span>{/if}
     </div>
   {/if}
 
-  <div class="actions">
-    <button class="btn" onclick={save} disabled={busy || !dirty || !draft.name.trim()}>{t('cast.save')}</button>
-    <button class="btn danger" onclick={askDelete} disabled={!!deleting}>{t('cast.delete')}</button>
-    {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}
-  </div>
-
-  {#if deleting}
-    <div class="confirm-delete">
-      <p>{t('cast.confirmDelete', { name: character.name })}</p>
-      {#if deleting.book}
-        <label class="check">
-          <input type="checkbox" bind:checked={withLore} />
-          <span>{t('cast.deleteLore', { book: deleting.book })}</span>
-        </label>
-      {/if}
-      <div class="actions">
-        <button class="btn danger" onclick={remove}>{t('cast.delete')}</button>
-        <button class="btn ghost" onclick={() => (deleting = null)}>{t('chat.cancel')}</button>
+  <details class="panel more" open={!!deleting}>
+    <summary>{t('cast.section.more')}</summary>
+    {#if character.hasOriginal}
+      <div class="row">
+        <span class="hint">{t('cast.tidied')}</span>
+        <button class="btn small ghost" onclick={restore}>{t('cast.restore')}</button>
       </div>
-    </div>
-  {/if}
+    {/if}
+    {#if deleting}
+      <div class="confirm-delete">
+        <p>{t('cast.confirmDelete', { name: character.name })}</p>
+        {#if deleting.book}
+          <label class="check">
+            <input type="checkbox" bind:checked={withLore} />
+            <span>{t('cast.deleteLore', { book: deleting.book })}</span>
+          </label>
+        {/if}
+        <div class="row">
+          <button class="btn danger" onclick={remove}>{t('cast.delete')}</button>
+          <button class="btn ghost" onclick={() => (deleting = null)}>{t('chat.cancel')}</button>
+        </div>
+      </div>
+    {:else}
+      <div class="row">
+        <button class="btn small danger" onclick={askDelete}>{t('cast.delete')}</button>
+      </div>
+    {/if}
+  </details>
+
+  <div class="savebar">
+    {#if errorCode}
+      <span class="error">{tError(errorCode)}</span>
+    {:else if dirty}
+      <span class="unsaved">{t('cast.unsaved')}</span>
+    {/if}
+    <span class="spacer"></span>
+    <button class="btn ghost" onclick={revert} disabled={busy || !dirty}>{t('cast.revert')}</button>
+    <button class="btn" onclick={save} disabled={busy || !dirty || !draft.name.trim()}>{t('cast.save')}</button>
+  </div>
 </section>
 
 <style>
@@ -271,29 +276,92 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
-    max-inline-size: 44rem;
+    max-inline-size: 48rem;
   }
 
-  .top {
+  .panel {
     display: flex;
-    gap: 1rem;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-raised);
+  }
+
+  .panel.row {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--fg-faint);
+  }
+
+  .identity {
+    flex-direction: row;
     align-items: flex-start;
+    gap: 1.25rem;
   }
 
   .ident {
     flex: 1;
+    min-inline-size: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.9rem;
+  }
+
+  .name-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.75rem;
+  }
+
+  .grow {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .name {
+    font-size: 1.15rem;
+    font-weight: 600;
+  }
+
+  /* Lined up with the name input rather than its label. */
+  .name-row .badge,
+  .name-row .btn {
+    margin-block-end: 0.45rem;
+    white-space: nowrap;
   }
 
   .badge {
-    display: inline-block;
-    padding: 0.15rem 0.55rem;
+    padding: 0.2rem 0.65rem;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
     color: var(--fg);
     font-size: 0.8rem;
+  }
+
+  /* Text areas follow their content, within reason, so a tidied card reads without an inner
+     scrollbar. Where field-sizing is unsupported, rows and the resize handle still apply. */
+  .grows {
+    field-sizing: content;
+    min-block-size: 9rem;
+    max-block-size: 60vh;
+    line-height: 1.5;
+  }
+
+  .grows.short {
+    min-block-size: 3.5rem;
   }
 
   .mono {
@@ -301,23 +369,48 @@
     font-size: 0.85rem;
   }
 
-  .card-prompts {
+  .split {
     display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    padding: 0.75rem 0.9rem;
-    border: 1px solid var(--border);
-    border-radius: 10px;
+    justify-content: space-between;
+    gap: 1rem;
   }
 
-  .card-prompts[open] {
-    display: flex;
+  .tokens {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tags {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+
+  @media (max-width: 700px) {
+    .tags {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .more {
+    background: transparent;
+  }
+
+  .more:not([open]) {
+    padding-block: 0.6rem;
   }
 
   summary {
     cursor: pointer;
-    font-weight: 600;
-    font-size: 0.9rem;
+    font-size: 0.85rem;
+    color: var(--fg-muted);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
   }
 
   .check {
@@ -327,34 +420,48 @@
     font-size: 0.9rem;
   }
 
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .tags {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.75rem;
-  }
-
-  .lore-row {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-  }
-
   .confirm-delete {
     display: flex;
     flex-direction: column;
     gap: 0.6rem;
     padding: 0.75rem 0.9rem;
-    border: 1px solid var(--border);
+    border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--border));
     border-radius: 10px;
   }
 
   .confirm-delete p {
     margin: 0;
+  }
+
+  /* Stays at the bottom of the scrolling pane, so Save is never a scroll away. */
+  .savebar {
+    position: sticky;
+    inset-block-end: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-block: 0.75rem;
+    border-block-start: 1px solid var(--border);
+    background: var(--bg);
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .unsaved {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+    color: var(--fg-muted);
+  }
+
+  .unsaved::before {
+    content: '';
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border-radius: 50%;
+    background: var(--accent);
   }
 </style>

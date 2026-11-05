@@ -6,6 +6,7 @@
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { hasUnsaved, markUnsaved } from './unsaved.svelte';
+  // hasUnsaved also lights the dot on the selected row while its editor holds edits.
 
   let { worldId }: { worldId: string } = $props();
 
@@ -13,8 +14,20 @@
   let selected = $state('');
   let errorCode = $state('');
   let busy = $state(false);
-  // What the import is doing now, or what became of the tidy once it is done.
+  // What became of the tidy once the import is done.
   let note = $state('');
+  // The card being tidied, while the model works on it. The tidy is one unstreamed call, so
+  // there is no real progress to show: a sweeping bar, which card, and the seconds it has taken.
+  let working = $state<{ name: string; i: number; n: number; since: number } | null>(null);
+  let elapsed = $state(0);
+
+  $effect(() => {
+    if (!working) return;
+    const since = working.since;
+    elapsed = 0;
+    const tick = setInterval(() => (elapsed = Math.floor((Date.now() - since) / 1000)), 1000);
+    return () => clearInterval(tick);
+  });
   let fileInput: HTMLInputElement | undefined = $state();
 
   const current = $derived(cast.find((c) => c.id === selected));
@@ -76,7 +89,7 @@
     const untidy: string[] = [];
     const lore: string[] = [];
     let why = '';
-    for (const f of files) {
+    for (const [i, f] of files.entries()) {
       let c;
       try {
         c = await CharacterService.Import(worldId, await read(f));
@@ -86,7 +99,7 @@
         continue;
       }
       // One model call sorts the card into the app's fields; the original text is kept.
-      note = t('cast.tidying', { name: c.name });
+      working = { name: c.name, i: i + 1, n: files.length, since: Date.now() };
       try {
         const res = await ChatService.TidyCard(worldId, c.id);
         if (res.lore > 0) lore.push(t('cast.loreAdded', { name: c.name, n: res.lore, book: res.loreBook }));
@@ -95,6 +108,7 @@
         why = codeOf(err);
       }
     }
+    working = null;
     const notes = [...lore];
     if (untidy.length) notes.push(t('cast.untidy', { names: untidy.join(', '), why: tError(why) }));
     note = notes.join(' ');
@@ -120,16 +134,38 @@
       <button class="btn small ghost" onclick={() => fileInput?.click()} disabled={busy}>{t('cast.import')}</button>
       <input bind:this={fileInput} type="file" accept=".png,.json,image/png,application/json" multiple hidden onchange={importCards} />
     </div>
+    {#if working}
+      <div class="working" role="status" aria-live="polite">
+        <span class="working-text">{t('cast.tidying', { name: working.name })}</span>
+        <div class="bar" aria-hidden="true"><span></span></div>
+        <span class="hint working-meta">
+          {#if working.n > 1}{t('cast.importCount', { i: working.i, n: working.n })} · {/if}{t('cast.elapsed', { s: elapsed })}
+        </span>
+      </div>
+    {/if}
     {#each cast as c (c.id)}
       <button class="row" class:selected={c.id === selected} onclick={() => choose(c.id)}>
         <Avatar characterId={c.id} version={c.portraitVersion} name={c.name} size="sm" />
-        <span class="name">{c.name}</span>
+        <span class="who">
+          <span class="name">
+            {c.name}
+            {#if c.id === selected && hasUnsaved()}<span class="dot" title={t('cast.unsaved')}></span>{/if}
+          </span>
+          {#if c.core}<span class="core">{c.core}</span>{/if}
+        </span>
         {#if c.isPlayer}<span class="tag">{t('cast.player')}</span>{/if}
       </button>
     {/each}
-    <p class="hint">{t('cast.importHint')}</p>
-    {#if note}<p class="hint note">{note}</p>{/if}
-    {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
+    <div class="foot">
+      {#if note}
+        <div class="notice">
+          <p>{note}</p>
+          <button class="icon-btn" aria-label={t('cast.dismiss')} onclick={() => (note = '')}>×</button>
+        </div>
+      {/if}
+      {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
+      <p class="hint">{t('cast.importHint')}</p>
+    </div>
   </aside>
 
   <div class="detail">
@@ -187,20 +223,127 @@
     background: var(--bg-raised);
   }
 
-  .name {
+  .who {
     flex: 1;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .name,
+  .core {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .tag {
-    font-size: 0.7rem;
+  .name {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .core {
+    font-size: 0.75rem;
     color: var(--fg-faint);
   }
 
-  .note {
+  .dot {
+    flex: none;
+    inline-size: 0.45rem;
+    block-size: 0.45rem;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .tag {
+    flex: none;
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
     color: var(--fg);
+    font-size: 0.7rem;
+  }
+
+  .working {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-block-end: 0.5rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+
+  .working-text {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    font-size: 0.85rem;
+  }
+
+  .working-meta {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Indeterminate: a segment sweeping across, since the model gives no progress to measure. */
+  .bar {
+    position: relative;
+    block-size: 3px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+
+  .bar span {
+    position: absolute;
+    inset-block: 0;
+    inline-size: 35%;
+    border-radius: inherit;
+    background: var(--accent);
+    animation: sweep 1.4s ease-in-out infinite;
+  }
+
+  @keyframes sweep {
+    from {
+      inset-inline-start: -35%;
+    }
+    to {
+      inset-inline-start: 100%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bar span {
+      animation-duration: 3s;
+    }
+  }
+
+  .foot {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin-block-start: 0.75rem;
+    padding-block-start: 0.75rem;
+    border-block-start: 1px solid var(--border);
+  }
+
+  .notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.4rem;
+    padding: 0.55rem 0.4rem 0.55rem 0.7rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+
+  .notice p {
+    flex: 1;
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.45;
   }
 
   .detail {
