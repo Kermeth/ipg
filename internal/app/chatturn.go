@@ -486,6 +486,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		tracked = append(tracked, trackedChar(c, req.sc))
 	}
 	in.Trackers = prompt.TrackerBlock(tracked, req.sc.player.Name)
+	in.NotHere = s.notHere(ctx, req.sc)
 	if loadTrackerOptions(ctx, s.st).Positions {
 		for _, t := range tracked {
 			if t.Position != "" || t.Spot != "" {

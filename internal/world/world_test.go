@@ -127,3 +127,14 @@ func TestLayout(t *testing.T) {
 		t.Error("small maps")
 	}
 }
+
+func TestCompassReadsTheMapAsDrawn(t *testing.T) {
+	for _, c := range []struct {
+		x, y float64
+		want string
+	}{{0, -100, "north"}, {100, -100, "north-east"}, {100, 0, "east"}, {0, 100, "south"}, {-100, 90, "south-west"}, {-100, 0, "west"}, {5, 5, ""}} {
+		if got := Compass(0, 0, c.x, c.y); got != c.want {
+			t.Errorf("Compass to (%v, %v) = %q, want %q", c.x, c.y, got, c.want)
+		}
+	}
+}

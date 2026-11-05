@@ -97,3 +97,29 @@ func TestSpotsGrowWithThePassAndTellMemoryWhoWasApart(t *testing.T) {
 		t.Errorf("map spots = %v", l.Spots)
 	}
 }
+
+func TestExitsSayWhichWayAndTheAbsentAreNamed(t *testing.T) {
+	f := newChatFixture(t)
+	mira := f.npc(t, "Mira", "")
+	f.npc(t, "Stranger", "") // never met, nothing tracked: not named
+	inn, _ := f.st.CreateLocation(f.ctx, f.world.ID, "Gilded Eel", "", 500, 300)
+	market, _ := f.st.CreateLocation(f.ctx, f.world.ID, "Market", "", 500, 100)
+	docks, _ := f.st.CreateLocation(f.ctx, f.world.ID, "Docks", "", 700, 500)
+	f.st.Connect(f.ctx, f.world.ID, inn.ID, market.ID, 10)
+	f.st.Connect(f.ctx, f.world.ID, inn.ID, docks.ID, 20)
+	f.chat.Travel(f.ctx, f.world.ID, inn.ID, nil)
+	f.chat.SetPresent(f.ctx, f.world.ID, mira.ID, true)
+	f.chat.SetPresent(f.ctx, f.world.ID, mira.ID, false)
+
+	f.model.replies = []string{"The fire crackles."}
+	f.chat.Send(f.ctx, f.world.ID, "I wait.", NarratorID)
+	msgs, _ := json.Marshal(f.model.lastRequest()["messages"])
+	for _, want := range []string{"Market (north, 10 minutes)", "Docks (south-east, 20 minutes)", "Not here: Mira ("} {
+		if !strings.Contains(string(msgs), want) {
+			t.Errorf("prompt misses %q: %s", want, msgs)
+		}
+	}
+	if strings.Contains(string(msgs), "Stranger") {
+		t.Errorf("a stranger is named: %s", msgs)
+	}
+}

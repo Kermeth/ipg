@@ -36,7 +36,7 @@ Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 w
 native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory (**done**), M5b dice (**done**),
 M6 meanwhile and lore (**done**), M7 polish (**done**: the lore-grown map, world export/import, long-chat paging, the activity log, embedding controls, the icon),
 M8 open threads (**done**; plan in `C:\Users\denze\.claude\plans\open-threads.md`),
-M9 spatial positions (phases 1 and 2 **done**; plan in `C:\Users\denze\.claude\plans\spatial-positions.md`).
+M9 spatial positions (phases 1–3 **done**; plan in `C:\Users\denze\.claude\plans\spatial-positions.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -145,6 +145,12 @@ recent events ~700, lore ~600, history ~9k.
   words did not carry; each event then also gives `quiet` and `at` (a grammar enum of the window's spots), and Go sets a quiet event's witnesses to whoever was in that part (the model never narrows them itself). `ParseExtract` also does not re-add a named person who was in another
   part of the place from every listed witness. Hand edits: the Trackers panel's spot field and
   the Map panel's "Parts of this place" (`MapService.SetSpots`).
+- **Ways on say which way they lie, and the absent cast is named, never located** (phase 3).
+  `exitsOf` gives each exit `world.Compass` from the map coordinates as the user sees them
+  ("Market (north, 10 minutes)"; too close to tell gives none). The story state block adds
+  "Not here: …" with `NotHereNote` (`notHere`: cast who have been in a scene, latest first, then
+  those with a tracked relation, at most `MaxNotHere`). It never says where they are: the
+  meanwhile pass's moves must not leak into the scene.
 - **Memory is windows of events, witness-scoped.** The background run after a reply (tracker
   pass, then up to `windowsPerRun` extractions, then embedding) extracts a window once a scene
   has `windowSize` (8) story messages past `worlds.extracted_idx`; an ended scene, or "Remember

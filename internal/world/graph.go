@@ -2,6 +2,7 @@ package world
 
 import (
 	"container/heap"
+	"math"
 	"sort"
 )
 
@@ -89,4 +90,16 @@ func (q *queue) Pop() any {
 	it := old[len(old)-1]
 	*q = old[:len(old)-1]
 	return it
+}
+
+// Compass names the direction from one map point to another in words ("north", "south-east"),
+// or "" when they are too close to tell. Map y grows downward, so north is up the screen.
+func Compass(fromX, fromY, toX, toY float64) string {
+	dx, dy := toX-fromX, fromY-toY
+	if math.Hypot(dx, dy) < 20 {
+		return ""
+	}
+	names := []string{"east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"}
+	a := math.Atan2(dy, dx) * 180 / math.Pi
+	return names[int(math.Mod(a+360+22.5, 360)/45)%8]
 }

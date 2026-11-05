@@ -90,15 +90,21 @@ func destinations(here string, locs []store.Location, conns []store.Connection) 
 }
 
 // exitsOf lists the ways on from a location for the prompt, quickest first.
+// Each says which way it lies on the map, as the user sees it.
 func exitsOf(here string, locs []store.Location, conns []store.Connection) []prompt.Exit {
-	names := map[string]string{}
+	byID := map[string]store.Location{}
 	for _, l := range locs {
-		names[l.ID] = l.Name
+		byID[l.ID] = l
 	}
+	from, placed := byID[here]
 	var out []prompt.Exit
 	for _, n := range world.Neighbours(here, edgesOf(conns)) {
-		if name, ok := names[n.ID]; ok {
-			out = append(out, prompt.Exit{Name: name, Minutes: n.Minutes, Took: world.Duration(n.Minutes)})
+		if to, ok := byID[n.ID]; ok {
+			e := prompt.Exit{Name: to.Name, Minutes: n.Minutes, Took: world.Duration(n.Minutes)}
+			if placed {
+				e.Dir = world.Compass(from.X, from.Y, to.X, to.Y)
+			}
+			out = append(out, e)
 		}
 	}
 	return out
@@ -297,4 +303,43 @@ func (s *ChatService) AdvanceClock(ctx context.Context, worldID string, minutes 
 		return ChatView{}, codedStorageErr(err)
 	}
 	return s.View(ctx, worldID)
+}
+
+// notHere names the cast the player knows who are not in the scene, for the story prompt: the
+// ones who have been in a scene, latest first, then the ones the trackers hold a relation for,
+// at most prompt.MaxNotHere. It never says where they are (the meanwhile pass must not leak).
+// Best effort: a failed read leaves the line out.
+func (s *ChatService) notHere(ctx context.Context, sc scene) []string {
+	seen, err := s.st.LastSeen(ctx, sc.world.ID)
+	if err != nil {
+		return nil
+	}
+	type cand struct {
+		name string
+		last int
+	}
+	var cands []cand
+	for _, c := range sc.cast {
+		if c.IsPlayer || isPresent(sc.present, c.ID) {
+			continue
+		}
+		last, met := seen[c.ID]
+		st := stateOf(sc.states, c.ID)
+		if !met && st.Relation == "" && st.Closeness == 0 {
+			continue
+		}
+		if !met {
+			last = -1
+		}
+		cands = append(cands, cand{c.Name, last})
+	}
+	sort.SliceStable(cands, func(i, j int) bool { return cands[i].last > cands[j].last })
+	var out []string
+	for _, c := range cands {
+		if len(out) == prompt.MaxNotHere {
+			break
+		}
+		out = append(out, c.name)
+	}
+	return out
 }

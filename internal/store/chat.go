@@ -546,3 +546,26 @@ func (s *Store) SpotsFrom(ctx context.Context, sceneID string, from, to int) ([]
 	}
 	return out, rows.Err()
 }
+
+// LastSeen is, for every character who has ever been in one of the world's scenes, the latest
+// message index they were present at (their last leaving, or joining while still there).
+func (s *Store) LastSeen(ctx context.Context, worldID string) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT sp.character_id, MAX(COALESCE(sp.left_idx, sp.joined_idx))
+		 FROM scene_presence sp JOIN scenes sc ON sc.id = sp.scene_id
+		 WHERE sc.world_id = ? GROUP BY sp.character_id`, worldID)
+	if err != nil {
+		return nil, fmt.Errorf("listing last seen: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var idx int
+		if err := rows.Scan(&id, &idx); err != nil {
+			return nil, err
+		}
+		out[id] = idx
+	}
+	return out, rows.Err()
+}

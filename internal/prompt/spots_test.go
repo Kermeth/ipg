@@ -126,3 +126,17 @@ func TestExtractionHearsWhoWasApart(t *testing.T) {
 		t.Errorf("earshot asked with everyone together: %s", g)
 	}
 }
+
+func TestWaysOnHaveDirectionsAndAbsentCastIsNamed(t *testing.T) {
+	in := baseInput()
+	in.Location = "Gilded Eel"
+	in.Now = "Day 1, 08:00"
+	in.Exits = []Exit{{Name: "Market", Took: "10 minutes", Dir: "north"}, {Name: "Docks", Took: "5 minutes"}}
+	in.NotHere = []string{"Sera", "Brann"}
+	all := joined(Build(in).Messages)
+	for _, want := range []string{"Ways on from here: Market (north, 10 minutes), Docks (5 minutes).", "Not here: Sera, Brann" + NotHereNote} {
+		if !strings.Contains(all, want) {
+			t.Errorf("prompt misses %q:\n%s", want, all)
+		}
+	}
+}

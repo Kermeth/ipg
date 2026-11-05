@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"ipg/internal/llm"
@@ -41,8 +42,9 @@ func Narrator() Character {
 type Exit struct {
 	Name    string
 	Minutes int
-	// Took is how long the journey takes, in words.
+	// Took is how long the journey takes, in words; Dir which way it lies ("north"), or "".
 	Took string
+	Dir  string
 }
 
 // Position is where one person is within the scene's place, and how.
@@ -113,6 +115,8 @@ type Input struct {
 	Exits               []Exit
 	// Spots are the location's named parts ("bar", "hearth"), shown with it.
 	Spots []string
+	// NotHere names cast the player knows who are not in the scene, never where they are.
+	NotHere []string
 	// Now is the story time in words ("Day 2, 14:20 (afternoon)"), or "".
 	Now string
 
@@ -422,8 +426,8 @@ func (in Input) locationBlock(ex func(string) string) string {
 		ways := make([]string, len(in.Exits))
 		for i, e := range in.Exits {
 			ways[i] = e.Name
-			if e.Took != "" {
-				ways[i] += " (" + e.Took + ")"
+			if how := strings.Join(slices.DeleteFunc([]string{e.Dir, e.Took}, func(s string) bool { return s == "" }), ", "); how != "" {
+				ways[i] += " (" + how + ")"
 			}
 		}
 		s += "\nWays on from here: " + strings.Join(ways, ", ") + "."
@@ -437,6 +441,12 @@ func (in Input) locationBlock(ex func(string) string) string {
 // StoryStateHeader opens the tracker block. It says who owns the facts, because the built-in
 // preset has no separate rule about them.
 const StoryStateHeader = "[Story state, kept by the app. Stay consistent with it.]"
+
+// NotHereNote follows the "Not here" names: they exist, but are not in the scene.
+const NotHereNote = " (they are elsewhere: they may be spoken of or arrive, but are not present now)"
+
+// MaxNotHere caps the "Not here" names, the most recently seen first.
+const MaxNotHere = 6
 
 // trackerBlock is the app's compact story state: time, place and who is here, then whatever
 // else the trackers hold. The app owns these facts; the model only reads them.
@@ -458,6 +468,9 @@ func (in Input) trackerBlock() string {
 		}
 		if len(names) > 0 {
 			lines = append(lines, "Here: "+strings.Join(names, ", "))
+		}
+		if len(in.NotHere) > 0 {
+			lines = append(lines, "Not here: "+strings.Join(in.NotHere, ", ")+NotHereNote)
 		}
 	}
 	if t := strings.TrimSpace(in.Trackers); t != "" {
