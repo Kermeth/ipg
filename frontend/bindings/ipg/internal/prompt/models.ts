@@ -15,6 +15,7 @@ export interface BlockCost {
  */
 export interface CharDelta {
     "name": string;
+    "spot": string | null;
     "position": string | null;
     "outfit": string | null;
     "gained": string[] | null;
@@ -82,4 +83,9 @@ export interface TrackerDelta {
     "arrived": string[] | null;
     "left": string[] | null;
     "threads": ThreadDelta;
+
+    /**
+     * NewSpots are parts of the place the lines showed that it did not have yet.
+     */
+    "newSpots": string[] | null;
 }

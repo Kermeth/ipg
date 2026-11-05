@@ -6,6 +6,7 @@ export interface Delta {
   arrived: string[] | null;
   left: string[] | null;
   threads?: ThreadChanges | null;
+  newSpots?: string[] | null;
 }
 
 export interface ThreadChanges {
@@ -17,6 +18,7 @@ export interface ThreadChanges {
 
 export interface CharChange {
   name: string;
+  spot?: string | null;
   position?: string | null;
   outfit: string | null;
   gained: string[] | null;
@@ -34,6 +36,7 @@ export function describeDelta(d: Delta, t: T, duration: (m: number) => string): 
   if (d.minutes > 0) out.push(t('trackers.timePassed', { time: duration(d.minutes) }));
   for (const c of d.characters ?? []) {
     const parts: string[] = [];
+    if (c.spot) parts.push(t('trackers.spotNow', { spot: c.spot }));
     if (c.position) parts.push(t('trackers.positionNow', { position: c.position }));
     if (c.mood) parts.push(t('trackers.moodNow', { mood: c.mood }));
     if (c.relation) parts.push(t('trackers.relationNow', { relation: c.relation }));
@@ -45,6 +48,7 @@ export function describeDelta(d: Delta, t: T, duration: (m: number) => string): 
   }
   if (d.arrived?.length) out.push(t('trackers.arrived', { names: d.arrived.join(', ') }));
   if (d.left?.length) out.push(t('trackers.left', { names: d.left.join(', ') }));
+  if (d.newSpots?.length) out.push(t('trackers.newSpots', { spots: d.newSpots.join(', ') }));
   const th = d.threads;
   for (const o of th?.opened ?? []) out.push(t('trackers.threadOpened', { text: o.text }));
   for (const h of th?.heard ?? []) out.push(t('trackers.threadHeard', { text: h.text ?? '' }));

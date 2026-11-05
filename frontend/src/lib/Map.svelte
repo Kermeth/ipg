@@ -27,6 +27,9 @@
   // Editing the selected location.
   let name = $state('');
   let description = $state('');
+  // The place's named parts, edited as one comma-separated line.
+  let spots = $state('');
+  const spotList = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
   let linkTo = $state('');
   let linkMinutes = $state(10);
   let placeWho = $state('');
@@ -51,7 +54,8 @@
   const characters = $derived(map?.characters ?? []);
   const byId = $derived(new Map(locations.map((l) => [l.id, l])));
   const current = $derived(locations.find((l) => l.id === selected));
-  const dirty = $derived(!!current && (name !== current.name || description !== current.description));
+  const spotsDirty = $derived(!!current && spotList(spots).join('|') !== (current.spots ?? []).join('|'));
+  const dirty = $derived(!!current && (name !== current.name || description !== current.description || spotsDirty));
   const here = $derived(characters.filter((c) => c.locationId === selected));
   const links = $derived(
     connections
@@ -194,6 +198,7 @@
     const l = locations.find((x) => x.id === id);
     name = l?.name ?? '';
     description = l?.description ?? '';
+    spots = (l?.spots ?? []).join(', ');
     linkTo = '';
     placeWho = '';
   }
@@ -211,7 +216,11 @@
 
   async function save() {
     if (!current) return;
-    await act(() => MapService.UpdateLocation(worldId, current.id, name, description));
+    const id = current.id;
+    const changedSpots = spotsDirty;
+    await act(() => MapService.UpdateLocation(worldId, id, name, description));
+    if (changedSpots) await act(() => MapService.SetSpots(worldId, id, spotList(spots)));
+    spots = (locations.find((l) => l.id === id)?.spots ?? []).join(', ');
     markUnsaved(false);
   }
 
@@ -435,6 +444,10 @@
       <label class="field">
         <span class="label">{t('map.description')}</span>
         <textarea class="input" rows="5" bind:value={description} placeholder={t('map.descriptionHint')}></textarea>
+      </label>
+      <label class="field">
+        <span class="label">{t('map.spots')}</span>
+        <input class="input" bind:value={spots} placeholder={t('map.spotsHint')} />
       </label>
       {#if current.loreEntryId}<p class="hint">{t('map.fromLore')}</p>{/if}
       <div class="row">

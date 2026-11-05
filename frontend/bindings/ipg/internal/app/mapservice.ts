@@ -77,6 +77,15 @@ export function SetGrow(worldID: string, on: boolean): $CancellablePromise<$mode
 }
 
 /**
+ * SetSpots replaces a place's named parts ("bar", "hearth"), as the user lists them: blanks
+ * and repeats are dropped, names are clipped, at most prompt.MaxSpots are kept. People whose
+ * spot is no longer listed keep it until the story moves them.
+ */
+export function SetSpots(worldID: string, id: string, spots: string[] | null): $CancellablePromise<$models.MapView> {
+    return $Call.ByID(2828155997, worldID, id, spots);
+}
+
+/**
  * Tidy lays the whole map out again (world.Layout): places joined by a way sit at a distance
  * that grows with the journey, and no two places or names overlap. It moves places the user
  * arranged by hand, so it hands back where they were; MoveLocations with Before undoes it.

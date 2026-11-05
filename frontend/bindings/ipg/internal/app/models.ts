@@ -139,6 +139,11 @@ export interface CastEntry {
      * ("" when not known).
      */
     "position": string;
+
+    /**
+     * Spot is the named part of the place they are in ("" when not known).
+     */
+    "spot": string;
 }
 
 /**
@@ -671,6 +676,7 @@ export interface StateInput {
     "relation": string;
     "closeness": number;
     "position": string;
+    "spot": string;
 }
 
 /**
@@ -754,6 +760,11 @@ export interface TrackedCharacter {
      * ("" when not known).
      */
     "position": string;
+
+    /**
+     * Spot is the named part of the place they are in ("" when not known).
+     */
+    "spot": string;
     "state": store$0.CharacterState;
 }
 
@@ -821,6 +832,11 @@ export interface TrackerView {
      */
     "threads": store$0.Thread[] | null;
     "places": ThreadPlace[] | null;
+
+    /**
+     * Spots are the named parts of the scene's place, for the spot field.
+     */
+    "spots": string[] | null;
 }
 
 /**

@@ -12,10 +12,11 @@ test('describeDelta lists time, people, arrivals', () => {
       characters: [
         { name: 'Mira', outfit: null, gained: ['coin'], lost: null, mood: 'cross', relation: null, closeness: -1 },
         { name: 'Odo', outfit: null, gained: [], lost: [], mood: null, relation: null, closeness: 0 },
-        { name: 'Aria', position: 'by the hearth', outfit: null, gained: null, lost: null, mood: 'tired', relation: null, closeness: 0 },
+        { name: 'Aria', spot: 'hearth', position: 'by the hearth', outfit: null, gained: null, lost: null, mood: 'tired', relation: null, closeness: 0 },
       ],
       arrived: ['Odo'],
       left: null,
+      newSpots: ['hearth'],
     },
     t,
     (m) => `${m}m`,
@@ -23,8 +24,9 @@ test('describeDelta lists time, people, arrivals', () => {
   assert.deepEqual(lines, [
     'trackers.timePassed 30m',
     'Mira: trackers.moodNow cross; trackers.closenessChange -1; trackers.gained coin',
-    'Aria: trackers.positionNow by the hearth; trackers.moodNow tired',
+    'Aria: trackers.spotNow hearth; trackers.positionNow by the hearth; trackers.moodNow tired',
     'trackers.arrived Odo',
+    'trackers.newSpots hearth',
   ]);
 });
 

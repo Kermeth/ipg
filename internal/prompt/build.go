@@ -48,6 +48,8 @@ type Exit struct {
 // Position is where one person is within the scene's place, and how.
 type Position struct {
 	Name string
+	// Spot is the named part of the place ("bar"), At the phrase; either may be "".
+	Spot string
 	At   string
 }
 
@@ -58,9 +60,16 @@ const PositionsHeader = "[Where everyone is, as last tracked. If the newest line
 func (in Input) positionsBlock() string {
 	var lines []string
 	for _, p := range in.Positions {
-		if at := strings.TrimSpace(p.At); at != "" && p.Name != "" {
-			lines = append(lines, "- "+p.Name+": "+at)
+		at, spot := strings.TrimSpace(p.At), strings.TrimSpace(p.Spot)
+		switch {
+		case p.Name == "" || (at == "" && spot == ""):
+			continue
+		case spot != "" && at != "":
+			at = spot + " · " + at
+		case spot != "":
+			at = spot
 		}
+		lines = append(lines, "- "+p.Name+": "+at)
 	}
 	if len(lines) == 0 {
 		return ""
@@ -102,6 +111,8 @@ type Input struct {
 	Location            string
 	LocationDescription string
 	Exits               []Exit
+	// Spots are the location's named parts ("bar", "hearth"), shown with it.
+	Spots []string
 	// Now is the story time in words ("Day 2, 14:20 (afternoon)"), or "".
 	Now string
 
@@ -416,6 +427,9 @@ func (in Input) locationBlock(ex func(string) string) string {
 			}
 		}
 		s += "\nWays on from here: " + strings.Join(ways, ", ") + "."
+	}
+	if len(in.Spots) > 0 {
+		s += "\nParts of this place: " + strings.Join(in.Spots, ", ") + "."
 	}
 	return s
 }

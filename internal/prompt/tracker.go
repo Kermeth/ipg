@@ -26,6 +26,8 @@ type TrackedChar struct {
 	Closeness int
 	// Position is where they are in the place and how, or "" when not known.
 	Position string
+	// Spot is which named part of the place they are in, or "".
+	Spot string
 }
 
 // TrackerKinds says which trackers the pass may change.
@@ -55,7 +57,14 @@ type TrackerInput struct {
 	Threads []ThreadRef
 	Rumours []ThreadRef
 	Places  []string
+	// Place is the scene's place on the map ("" for none: no spots then) and Spots its named
+	// parts so far.
+	Place string
+	Spots []string
 }
+
+// spotsOn reports whether the pass keeps spots: positions are on and the scene has a place.
+func (in TrackerInput) spotsOn() bool { return in.Kinds.Positions && in.Place != "" }
 
 // TrackerDelta is what changed. Nil pointers and empty lists mean "unchanged".
 type TrackerDelta struct {
@@ -64,11 +73,14 @@ type TrackerDelta struct {
 	Arrived    []string    `json:"arrived"`
 	Left       []string    `json:"left"`
 	Threads    ThreadDelta `json:"threads"`
+	// NewSpots are parts of the place the lines showed that it did not have yet.
+	NewSpots []string `json:"newSpots"`
 }
 
 // CharDelta is one person's changes.
 type CharDelta struct {
 	Name     string   `json:"name"`
+	Spot     *string  `json:"spot"`
 	Position *string  `json:"position"`
 	Outfit   *string  `json:"outfit"`
 	Gained   []string `json:"gained"`
@@ -81,7 +93,7 @@ type CharDelta struct {
 
 // Empty reports whether the delta changes nothing.
 func (d TrackerDelta) Empty() bool {
-	return d.Minutes == 0 && len(d.Characters) == 0 && len(d.Arrived) == 0 && len(d.Left) == 0 && d.Threads.Empty()
+	return d.Minutes == 0 && len(d.Characters) == 0 && len(d.Arrived) == 0 && len(d.Left) == 0 && d.Threads.Empty() && len(d.NewSpots) == 0
 }
 
 // Limits on what a pass may write, so one bad answer cannot flood the state.
@@ -95,6 +107,11 @@ const (
 	MaxInventory      = 30
 	MaxCloseness      = 10
 	MaxPosition       = 80
+	// MaxSpots caps a place's named parts, MaxSpot one name, and a pass adds at most
+	// MaxNewSpots of them.
+	MaxSpots    = 10
+	MaxSpot     = 30
+	MaxNewSpots = 2
 	// trackerNewLines caps how much a pass reads; older unread lines are skipped.
 	TrackerNewLines = 8
 )
@@ -111,6 +128,19 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 		rules = append(rules, "- minutes: always 0.")
 	}
 	charRules := []string{"- characters: one entry per person whose state changed, and nobody else. For each:"}
+	switch {
+	case in.spotsOn() && len(in.Spots) > 0:
+		charRules = append(charRules,
+			"  - spot: which part of "+in.Place+" they are in, one of: "+strings.Join(in.Spots, ", ")+
+				". Only when the lines show them in a part not listed, a new short name of one to three words (\"cellar\"). "+
+				"Only if it changed (null otherwise); anyone who arrived, or whose spot is unknown and the lines show it, gets one.")
+	case in.spotsOn():
+		charRules = append(charRules,
+			"  - spot: which part of "+in.Place+" they are in, as a short name of one to three words "+
+				"(\"bar\", \"hearth\", \"back room\"), the same name for everyone there. Only if it changed (null otherwise).")
+	default:
+		charRules = append(charRules, "  - spot: null.")
+	}
 	if in.Kinds.Positions {
 		charRules = append(charRules,
 			"  - position: where they are in this place and how (sitting, standing, lying), with whom they are beside, "+
@@ -159,7 +189,7 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	}
 	u.WriteString("Current state:\n")
 	for _, c := range in.Present {
-		u.WriteString("- " + stateLine(c, in.PlayerName, true, in.Kinds.Positions) + "\n")
+		u.WriteString("- " + stateLine(c, in.PlayerName, true, in.Kinds.Positions, in.spotsOn()) + "\n")
 	}
 	if len(in.Absent) > 0 {
 		u.WriteString("\nCast not in the scene: " + strings.Join(in.Absent, ", ") + "\n")
@@ -226,7 +256,7 @@ func trackerGrammar(in TrackerInput) string {
 	if in.Kinds.Presence {
 		people = append(slices.Clone(present), in.Absent...)
 	}
-	char := `char ::= "{" ws "\"name\":" ws pname "," ws "\"position\":" ws strnull "," ws "\"outfit\":" ws strnull "," ws "\"gained\":" ws strs "," ws "\"lost\":" ws strs "," ws "\"mood\":" ws strnull "," ws "\"relation\":" ws strnull "," ws "\"closeness\":" ws close ws "}"`
+	char := `char ::= "{" ws "\"name\":" ws pname "," ws "\"spot\":" ws strnull "," ws "\"position\":" ws strnull "," ws "\"outfit\":" ws strnull "," ws "\"gained\":" ws strs "," ws "\"lost\":" ws strs "," ws "\"mood\":" ws strnull "," ws "\"relation\":" ws strnull "," ws "\"closeness\":" ws close ws "}"`
 	chars := `chars ::= "[" ws ( char ( "," ws char )* )? ws "]"`
 	if len(people) == 0 {
 		chars = `chars ::= "[" ws "]"`
@@ -338,6 +368,9 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 		if in.Kinds.Positions {
 			out.Position = clip(c.Position, MaxPosition)
 		}
+		if in.spotsOn() {
+			out.Spot = spotOf(c.Spot, in.Spots, &d.NewSpots)
+		}
 		if in.Kinds.Wardrobe {
 			out.Outfit = clip(c.Outfit, MaxOutfit)
 			out.Gained = items(c.Gained)
@@ -350,7 +383,7 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 				out.Closeness = min(max(c.Closeness, -2), 2)
 			}
 		}
-		if out.Position != nil || out.Outfit != nil || len(out.Gained) > 0 || len(out.Lost) > 0 || out.Mood != nil || out.Relation != nil || out.Closeness != 0 {
+		if out.Spot != nil || out.Position != nil || out.Outfit != nil || len(out.Gained) > 0 || len(out.Lost) > 0 || out.Mood != nil || out.Relation != nil || out.Closeness != 0 {
 			d.Characters = append(d.Characters, out)
 		}
 	}
@@ -361,6 +394,42 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 		d.Threads = parseThreads(raw.Threads, in)
 	}
 	return d, nil
+}
+
+// spotOf maps a spot the model wrote onto the place's own name for it ("the Bar" is "bar"). A
+// name the place lacks is a new spot while there is room (MaxSpots in all, MaxNewSpots a
+// pass); otherwise, or when it is no short name at all, it is no change.
+func spotOf(p *string, known []string, added *[]string) *string {
+	v := clip(p, MaxSpot*2)
+	if v == nil {
+		return nil
+	}
+	s := SpotKey(*v)
+	if s == "" || len(strings.Fields(s)) > 4 || len([]rune(s)) > MaxSpot {
+		return nil
+	}
+	for _, k := range append(slices.Clone(known), *added...) {
+		if SpotKey(k) == s {
+			k := k
+			return &k
+		}
+	}
+	if len(known)+len(*added) >= MaxSpots || len(*added) >= MaxNewSpots {
+		return nil
+	}
+	*added = append(*added, s)
+	return &s
+}
+
+// SpotKey is a spot's name for comparing: lower case, without a leading article or trailing
+// punctuation ("The Bar." is "bar").
+func SpotKey(s string) string {
+	s = strings.ToLower(strings.Join(strings.Fields(s), " "))
+	s = strings.Trim(s, `"'.,;:!*`)
+	for _, a := range []string{"the ", "a ", "an ", "el ", "la ", "los ", "las "} {
+		s = strings.TrimPrefix(s, a)
+	}
+	return strings.TrimSpace(s)
 }
 
 // dropStalePositions clears a position that places someone by a person who has moved away:
@@ -531,7 +600,7 @@ func ApplyItems(inv, gained, lost []string) []string {
 func TrackerBlock(chars []TrackedChar, playerName string) string {
 	var lines []string
 	for _, c := range chars {
-		if l := stateLine(c, playerName, false, false); l != c.Name {
+		if l := stateLine(c, playerName, false, false, false); l != c.Name {
 			lines = append(lines, l)
 		}
 	}
@@ -541,8 +610,15 @@ func TrackerBlock(chars []TrackedChar, playerName string) string {
 // stateLine describes one person's state. full also says "nothing tracked" parts, for the
 // tracker pass, so the model knows what it is starting from. pos adds the position, which
 // the story prompt carries elsewhere (see Input.Positions).
-func stateLine(c TrackedChar, player string, full, pos bool) string {
+func stateLine(c TrackedChar, player string, full, pos, spots bool) string {
 	var parts []string
+	if spots {
+		if c.Spot != "" {
+			parts = append(parts, "spot: "+c.Spot)
+		} else if full {
+			parts = append(parts, "spot: unknown")
+		}
+	}
 	if pos {
 		if c.Position != "" {
 			parts = append(parts, "at: "+c.Position)

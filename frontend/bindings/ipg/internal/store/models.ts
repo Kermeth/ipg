@@ -86,6 +86,11 @@ export interface CharacterState {
     "position": string;
     "positionScene": string;
     "positionIdx": number;
+
+    /**
+     * Spot is which named part of the place they are in ("bar"), under the position's stamp.
+     */
+    "spot": string;
 }
 
 /**
@@ -114,6 +119,11 @@ export interface Location {
      */
     "loreEntryId": string;
     "originMsg": string;
+
+    /**
+     * Spots are the named parts of the place ("bar", "hearth"), in the order they were found.
+     */
+    "spots": string[] | null;
     "createdAt": number;
     "updatedAt": number;
 }

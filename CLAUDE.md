@@ -36,7 +36,7 @@ Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 w
 native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory (**done**), M5b dice (**done**),
 M6 meanwhile and lore (**done**), M7 polish (**done**: the lore-grown map, world export/import, long-chat paging, the activity log, embedding controls, the icon),
 M8 open threads (**done**; plan in `C:\Users\denze\.claude\plans\open-threads.md`),
-M9 spatial positions (phase 1 **done**; plan in `C:\Users\denze\.claude\plans\spatial-positions.md`).
+M9 spatial positions (phases 1 and 2 **done**; plan in `C:\Users\denze\.claude\plans\spatial-positions.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -132,6 +132,19 @@ recent events ~700, lore ~600, history ~9k.
   an exit cue (`exitCues`), since small models list whoever the talk moved away from; and
   `dropStalePositions` strips the clauses naming someone who moved away ("behind the bar,
   beside Aria" keeps "behind the bar"), also when the delta copies the old position back.
+- **Spots are the named parts of a place, and they give memory earshot** (phase 2;
+  `locations.spots`, `character_state.spot`, `messages.spots`). With positions on and a place
+  on the scene, the pass writes a `spot` per person before the position phrase; `spotOf` maps
+  it to the place's own spelling (`SpotKey`) or adds it as new (at most `MaxNewSpots` a pass,
+  `MaxSpots` in all). A spot shares the position's stamp (`positionHolds`), so it hides with
+  it, and a new stamp starts from what still holds. `applySpots` adds new spots to the place
+  and records on the message the pass read where everyone stood (names, JSON); both are in
+  the snapshot and undone with the pass. The prompt gets "Parts of this place" in the location
+  block and `spot · phrase` in the positions. Extraction reads those records over its window
+  (`SpotsFrom`, `whereWas`); when people were apart, it is told who was where and that quiet
+  words did not carry; each event then also gives `quiet` and `at` (a grammar enum of the window's spots), and Go sets a quiet event's witnesses to whoever was in that part (the model never narrows them itself). `ParseExtract` also does not re-add a named person who was in another
+  part of the place from every listed witness. Hand edits: the Trackers panel's spot field and
+  the Map panel's "Parts of this place" (`MapService.SetSpots`).
 - **Memory is windows of events, witness-scoped.** The background run after a reply (tracker
   pass, then up to `windowsPerRun` extractions, then embedding) extracts a window once a scene
   has `windowSize` (8) story messages past `worlds.extracted_idx`; an ended scene, or "Remember

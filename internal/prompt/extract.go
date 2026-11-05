@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -26,6 +27,58 @@ type ExtractInput struct {
 	// Context is a little transcript before the window, already remembered.
 	Context []Line
 	Window  []Line
+	// Where says which parts of the place people were in during the window, as tracked.
+	Where []WhereWas
+}
+
+// WhereWas is the parts of the place someone was in during a window, in order.
+type WhereWas struct {
+	Name  string
+	Spots []string
+}
+
+// apart reports whether the window had people in different parts of the place.
+func (in ExtractInput) apart() bool {
+	seen := map[string]bool{}
+	for _, w := range in.Where {
+		for _, s := range w.Spots {
+			seen[SpotKey(s)] = true
+		}
+	}
+	return len(seen) > 1
+}
+
+// spotsSeen are the parts of the place anyone was in during the window, in first-seen order.
+func (in ExtractInput) spotsSeen() []string {
+	var out []string
+	for _, w := range in.Where {
+		for _, s := range w.Spots {
+			if !slices.ContainsFunc(out, func(o string) bool { return SpotKey(o) == SpotKey(s) }) {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+// within returns the present people who were in a part of the place at some point of the
+// window, or nil when the spot is not one of the window's.
+func (in ExtractInput) within(spot string) []string {
+	key := SpotKey(spot)
+	if key == "" {
+		return nil
+	}
+	var out []string
+	for _, w := range in.Where {
+		if slices.ContainsFunc(w.Spots, func(s string) bool { return SpotKey(s) == key }) {
+			for _, p := range in.Present {
+				if strings.EqualFold(p, w.Name) {
+					out = append(out, p)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // Event kinds.
@@ -40,7 +93,12 @@ type ExtractedEvent struct {
 	Characters []string `json:"characters"`
 	// Witnesses, when not empty, narrows who perceived it to these present people.
 	Witnesses []string `json:"witnesses"`
-	Keywords  []string `json:"keywords"`
+	// Quiet and At are asked only when people were apart: whether the words were spoken low
+	// or in private, and in which part of the place it happened. Go narrows the witnesses of a
+	// quiet event to whoever was in that part.
+	Quiet    bool     `json:"quiet,omitempty"`
+	At       string   `json:"at,omitempty"`
+	Keywords []string `json:"keywords"`
 }
 
 // Mention is somebody or somewhere new.
@@ -67,7 +125,7 @@ const (
 
 // BuildExtract assembles the extraction call and its grammar.
 func BuildExtract(in ExtractInput) ([]llm.Message, string) {
-	system := strings.Join([]string{
+	system := strings.Join(slices.DeleteFunc([]string{
 		"You keep the long-term memory of a roleplay. Read the NEW lines and write down what happened in them as events, as JSON.",
 		"An event is one concrete thing worth remembering later: an action and its result, a promise, a secret told, a decision, " +
 			"a discovery, a fight, an injury, a gift, a change between people. Skip small talk and description that changes nothing.",
@@ -80,8 +138,9 @@ func BuildExtract(in ExtractInput) ([]llm.Message, string) {
 		"- characters: names of the people involved, including people without names given here.",
 		"- witnesses: leave empty when everyone present perceived it. List names only when fewer did, as with a whisper, a note, or someone out of earshot.",
 		"- keywords: up to five words someone might later search for this by.",
+		earshotRule(in),
 		"Also list new_people and new_places: named or clearly distinct people and places the story introduced that are not in the known lists, each with a short note. Empty lists if none.",
-	}, "\n")
+	}, func(r string) bool { return r == "" }), "\n")
 
 	var u strings.Builder
 	if in.Location != "" {
@@ -91,6 +150,15 @@ func BuildExtract(in ExtractInput) ([]llm.Message, string) {
 		u.WriteString("Time: " + in.Now + "\n")
 	}
 	u.WriteString("Present: " + strings.Join(in.Present, ", ") + "\n")
+	if in.apart() {
+		var parts []string
+		for _, w := range in.Where {
+			if len(w.Spots) > 0 {
+				parts = append(parts, w.Name+": "+strings.Join(w.Spots, ", then "))
+			}
+		}
+		u.WriteString("Where they were in the place: " + strings.Join(parts, "; ") + "\n")
+	}
 	u.WriteString("Known people: " + listOrNone(in.KnownPeople) + "\n")
 	u.WriteString("Known places: " + listOrNone(in.KnownPlaces) + "\n")
 	if len(in.Context) > 0 {
@@ -106,6 +174,47 @@ func BuildExtract(in ExtractInput) ([]llm.Message, string) {
 	}, extractGrammar(in)
 }
 
+// awayFrom reports whether someone spent the whole window in other parts of the place than
+// all of these people. Anyone without a tracked spot is never away.
+func (in ExtractInput) awayFrom(name string, others []string) bool {
+	spots := map[string][]string{}
+	for _, w := range in.Where {
+		for _, s := range w.Spots {
+			spots[strings.ToLower(w.Name)] = append(spots[strings.ToLower(w.Name)], SpotKey(s))
+		}
+	}
+	mine := spots[strings.ToLower(name)]
+	if len(mine) == 0 {
+		return false
+	}
+	for _, o := range others {
+		theirs := spots[strings.ToLower(o)]
+		if len(theirs) == 0 {
+			return false
+		}
+		for _, s := range theirs {
+			if slices.Contains(mine, s) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// earshotRule tells the extractor that being in another part of the place keeps quiet words
+// from someone, when the window had people apart.
+func earshotRule(in ExtractInput) string {
+	if !in.apart() {
+		return ""
+	}
+	return "- Earshot: people were in different parts of the place (see \"Where they were\"). Someone in another part " +
+		"did not hear words spoken low, whispered or in private there: leave them out of that event's witnesses. " +
+		"Shouting, a fight, or anything plainly seen across the room, they did perceive.\n" +
+		"- quiet: true when the event is words murmured, whispered, spoken low or meant to stay private; false for " +
+		"ordinary talk, shouting, and anything people do in plain sight.\n" +
+		"- at: the part of the place where it happened, one of: " + strings.Join(in.spotsSeen(), ", ") + "."
+}
+
 func listOrNone(v []string) string {
 	if len(v) == 0 {
 		return "none"
@@ -118,6 +227,16 @@ func extractGrammar(in ExtractInput) string {
 	for i, k := range EventKinds {
 		kinds[i] = gbnfLiteral(`"` + k + `"`)
 	}
+	// With people apart, each event also says whether it was quiet and where it happened.
+	ear, earRule := "", ""
+	if in.apart() {
+		lits := []string{}
+		for _, s := range in.spotsSeen() {
+			lits = append(lits, gbnfLiteral(`"`+jsonEscape(s)+`"`))
+		}
+		ear = ` "," ws "\"quiet\":" ws bool "," ws "\"at\":" ws at`
+		earRule = `at ::= ` + strings.Join(lits, " | ")
+	}
 	wit := `witnesses ::= "[" ws "]"`
 	if len(in.Present) > 0 {
 		names := make([]string, len(in.Present))
@@ -126,10 +245,11 @@ func extractGrammar(in ExtractInput) string {
 		}
 		wit = `witnesses ::= "[" ws ( wname ( "," ws wname )* )? ws "]"` + "\n" + `wname ::= ` + strings.Join(names, " | ")
 	}
-	return strings.Join([]string{
+	return strings.Join(slices.DeleteFunc([]string{
 		`root ::= "{" ws "\"events\":" ws events "," ws "\"new_people\":" ws mentions "," ws "\"new_places\":" ws mentions ws "}"`,
 		`events ::= "[" ws ( event ( "," ws event )* )? ws "]"`,
-		`event ::= "{" ws "\"text\":" ws str "," ws "\"kind\":" ws kind "," ws "\"importance\":" ws imp "," ws "\"persist\":" ws bool "," ws "\"characters\":" ws strs "," ws "\"witnesses\":" ws witnesses "," ws "\"keywords\":" ws strs ws "}"`,
+		`event ::= "{" ws "\"text\":" ws str "," ws "\"kind\":" ws kind "," ws "\"importance\":" ws imp "," ws "\"persist\":" ws bool "," ws "\"characters\":" ws strs` + ear + ` "," ws "\"witnesses\":" ws witnesses "," ws "\"keywords\":" ws strs ws "}"`,
+		earRule,
 		`mentions ::= "[" ws ( mention ( "," ws mention )* )? ws "]"`,
 		`mention ::= "{" ws "\"name\":" ws str "," ws "\"note\":" ws str ws "}"`,
 		`kind ::= ` + strings.Join(kinds, " | "),
@@ -139,7 +259,7 @@ func extractGrammar(in ExtractInput) string {
 		`strs ::= "[" ws ( str ( "," ws str )* )? ws "]"`,
 		`str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""`,
 		`ws ::= [ \t\n]*`,
-	}, "\n")
+	}, func(r string) bool { return r == "" }), "\n")
 }
 
 // ParseExtract reads the answer as untrusted text: events need text, kinds default to
@@ -199,12 +319,22 @@ func ParseExtract(answer string, in ExtractInput) (Extraction, error) {
 				ev.Witnesses = append(ev.Witnesses, n)
 			}
 		}
+		// Quiet words were heard only in the part of the place they were spoken in: Go decides
+		// that from the tracked spots rather than trusting the model's own list.
+		if in.apart() && e.Quiet {
+			if near := in.within(e.At); len(near) > 0 {
+				ev.Witnesses = near
+			}
+		}
 		// Narrowing never drops the people the event is about: whoever is present and does
-		// or says it witnessed it, whatever the model listed.
+		// or says it witnessed it, whatever the model listed. Someone who was in another part
+		// of the place from every listed witness is the exception: words about them, out of
+		// their earshot, are exactly what they did not hear.
 		if len(ev.Witnesses) > 0 {
+			listed := slices.Clone(ev.Witnesses)
 			for _, n := range in.Present {
 				if !strings.EqualFold(n, in.PlayerName) && !containsFold(ev.Witnesses, n) &&
-					(containsFold(ev.Characters, n) || namedIn(ev.Text, n)) {
+					(containsFold(ev.Characters, n) || namedIn(ev.Text, n)) && !in.awayFrom(n, listed) {
 					ev.Witnesses = append(ev.Witnesses, n)
 				}
 			}

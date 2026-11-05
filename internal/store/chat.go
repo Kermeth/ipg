@@ -501,3 +501,48 @@ func (s *Store) messagesArgs(ctx context.Context, query string, args ...any) ([]
 	}
 	return out, rows.Err()
 }
+
+// MessageSpots is where everyone stood once the tracker pass had read up to a message, as
+// recorded on it ("" when nothing was), in its raw JSON form, so undo can put it back.
+func (s *Store) MessageSpots(ctx context.Context, messageID string) (string, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, `SELECT spots FROM messages WHERE id = ?`, messageID).Scan(&v)
+	if isNoRows(err) {
+		return "", ErrNotFound
+	}
+	return v, err
+}
+
+// SetMessageSpots records where everyone stood at a message (raw JSON, "" for nothing).
+func (s *Store) SetMessageSpots(ctx context.Context, messageID, spots string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE messages SET spots = ? WHERE id = ?`, spots, messageID)
+	return err
+}
+
+// SpotsFrom returns, for a scene's messages from idx from to to, where everyone stood: the
+// record in force at from (the latest at or before it) and every later one up to to, oldest
+// first, each a map of name to spot.
+func (s *Store) SpotsFrom(ctx context.Context, sceneID string, from, to int) ([]map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT idx, spots FROM messages WHERE scene_id = ? AND idx <= ? AND spots != '' ORDER BY idx DESC`, sceneID, to)
+	if err != nil {
+		return nil, fmt.Errorf("reading spots: %w", err)
+	}
+	defer rows.Close()
+	var out []map[string]string
+	for rows.Next() {
+		var idx int
+		var raw string
+		if err := rows.Scan(&idx, &raw); err != nil {
+			return nil, err
+		}
+		m := map[string]string{}
+		if json.Unmarshal([]byte(raw), &m) == nil {
+			out = append([]map[string]string{m}, out...)
+		}
+		if idx <= from {
+			break
+		}
+	}
+	return out, rows.Err()
+}

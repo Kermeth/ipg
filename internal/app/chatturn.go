@@ -488,8 +488,8 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	in.Trackers = prompt.TrackerBlock(tracked, req.sc.player.Name)
 	if loadTrackerOptions(ctx, s.st).Positions {
 		for _, t := range tracked {
-			if t.Position != "" {
-				in.Positions = append(in.Positions, prompt.Position{Name: t.Name, At: t.Position})
+			if t.Position != "" || t.Spot != "" {
+				in.Positions = append(in.Positions, prompt.Position{Name: t.Name, Spot: t.Spot, At: t.Position})
 			}
 		}
 	}
@@ -500,6 +500,9 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		in.Location = l.Name
 		in.LocationDescription = l.Description
 		in.Exits = req.sc.exits
+		if loadTrackerOptions(ctx, s.st).Positions {
+			in.Spots = l.Spots
+		}
 	}
 	switch req.mode {
 	case genContinue:

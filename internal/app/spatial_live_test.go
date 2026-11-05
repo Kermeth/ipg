@@ -25,6 +25,10 @@ import (
 // on errors: the rates are the model's. IPG_SPATIAL_RUNS repeats the script (default 1), and
 // IPG_SPATIAL_FILLER sets the scripted exchanges (default 120, about 15k tokens, enough to push
 // the opening out of a 16k prompt; 0 for none).
+//
+// Earshot for memory: after the script, the rounds from the murmur on are extracted, and the
+// test counts the events about it (they mention trust) that Mira, across the room, witnessed.
+// With positions on, the tracked spots tell the extractor she was elsewhere.
 func TestLiveSpatial(t *testing.T) {
 	if os.Getenv("IPG_LLM_URL") == "" {
 		t.Skip("IPG_LLM_URL not set")
@@ -42,6 +46,7 @@ func TestLiveSpatial(t *testing.T) {
 		byKind        map[string][2]int // kind -> {contradictions, replies}
 		trackedWrong  int
 		trackedChecks int
+		overheard     [2]int // {events about the murmur Mira witnessed, events about it}
 	}
 	results := map[bool]*result{}
 	for _, on := range modes {
@@ -56,6 +61,8 @@ func TestLiveSpatial(t *testing.T) {
 			}
 			res.trackedWrong += r.trackedWrong
 			res.trackedChecks += r.trackedChecks
+			res.overheard[0] += r.overheard[0]
+			res.overheard[1] += r.overheard[1]
 		}
 	}
 	for _, on := range modes {
@@ -71,6 +78,7 @@ func TestLiveSpatial(t *testing.T) {
 		if on {
 			t.Logf("  TRACKED POSITIONS WRONG OR MISSING: %d of %d", res.trackedWrong, res.trackedChecks)
 		}
+		t.Logf("  MIRA OVERHEARD THE MURMUR in %d of %d events about it", res.overheard[0], res.overheard[1])
 	}
 }
 
@@ -120,6 +128,7 @@ type spatialResult struct {
 	byKind        map[string][2]int
 	trackedWrong  int
 	trackedChecks int
+	overheard     [2]int
 }
 
 // spatialRun plays the script once in a fresh world.
@@ -152,6 +161,13 @@ func spatialRun(t *testing.T, positions bool, filler int) spatialResult {
 			truth[who] = at
 		}
 		layout := spatialLayout(truth)
+		if rd.kind == "earshot" {
+			// Memory reads from here on: skip extraction up to the murmur.
+			next, _ := r.st.NextIdx(ctx, wid)
+			if err := r.st.SkipTo(ctx, wid, next-1); err != nil {
+				t.Fatal(err)
+			}
+		}
 		v, err := c.Send(ctx, wid, rd.line, ids[rd.to])
 		if err != nil {
 			t.Fatalf("round %d send: %v", i+1, err)
@@ -180,7 +196,31 @@ func spatialRun(t *testing.T, positions bool, filler int) spatialResult {
 			out.trackedChecks += checks
 		}
 	}
+	out.overheard = spatialOverheard(t, r)
 	return out
+}
+
+// spatialOverheard extracts what is left (the rounds from the murmur on) and counts the events
+// about the murmur, and how many of them Mira witnessed.
+func spatialOverheard(t *testing.T, r *liveRig) [2]int {
+	t.Helper()
+	mv, err := NewMemoryService(r.chat).ExtractNow(r.ctx, r.w.ID)
+	if err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	var n [2]int
+	for _, e := range mv.Events {
+		if !strings.Contains(strings.ToLower(e.Text), "trust") {
+			continue
+		}
+		heard := containsID(e.Witnesses, r.mira.ID)
+		n[1]++
+		if heard {
+			n[0]++
+		}
+		t.Logf("      event (mira witnessed: %v): %s  [%s]", heard, e.Text, strings.Join(e.WitnessNames, ", "))
+	}
+	return n
 }
 
 // spatialFiller appends a long talk at the corner table that never says where anyone is.
@@ -268,6 +308,10 @@ func spatialJudge(t *testing.T, r *liveRig, layout string, rd spatialRound, m st
 	if rd.kind == "probe" {
 		rules += " For this reply, also count any person described at the wrong spot or in the wrong posture."
 	}
+	if rd.kind == "earshot" {
+		rules += " In this round Odo is right beside Aria, so he hears her murmur and may answer it: that is fine. " +
+			"Only Mira, across the room, must not hear or react to the words."
+	}
 	var v struct {
 		Why           string `json:"why"`
 		Contradiction bool   `json:"contradiction"`
@@ -294,6 +338,9 @@ func spatialTracked(t *testing.T, r *liveRig, truth map[string]string) (int, int
 	var gone []string
 	for _, c := range v.Characters {
 		tracked[c.Name] = c.State.Position
+		if c.State.Spot != "" {
+			tracked[c.Name] = c.State.Spot + " · " + c.State.Position
+		}
 		if !c.IsPlayer && !c.Present {
 			gone = append(gone, c.Name)
 		}

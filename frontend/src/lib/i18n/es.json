@@ -515,5 +515,11 @@
   "trackers.position": "Dónde",
   "trackers.positionHint": "p. ej. en un taburete de la barra, junto a Odo",
   "trackers.positionNow": "ahora {position}",
-  "trackers.kindPositions": "Dónde está cada cual en la escena"
+  "trackers.kindPositions": "Dónde está cada cual en la escena",
+  "trackers.spot": "Parte del lugar",
+  "trackers.spotHint": "p. ej. barra, hogar, trastienda",
+  "trackers.spotNow": "en {spot}",
+  "trackers.newSpots": "Nuevas partes del lugar: {spots}",
+  "map.spots": "Partes de este lugar",
+  "map.spotsHint": "barra, hogar, trastienda (separadas por comas; la historia añade más)"
 }

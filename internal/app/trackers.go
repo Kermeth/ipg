@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"ipg/internal/apperr"
@@ -82,6 +83,8 @@ type TrackerView struct {
 	// places one may point at.
 	Threads []store.Thread `json:"threads"`
 	Places  []ThreadPlace  `json:"places"`
+	// Spots are the named parts of the scene's place, for the spot field.
+	Spots []string `json:"spots"`
 }
 
 // trackerSnapshot is what a pass overwrote. Time and presence are undone from the delta.
@@ -94,6 +97,12 @@ type trackerSnapshot struct {
 	// Threads are the threads the pass changed, as they were; OpenedThreads the ones it opened.
 	Threads       []store.Thread `json:"threads,omitempty"`
 	OpenedThreads []string       `json:"openedThreads,omitempty"`
+	// LocationSpots are the place's spots before the pass added some (LocationID says which
+	// place); MsgSpots is what the read message recorded of where people stood before.
+	LocationID    string   `json:"locationId,omitempty"`
+	LocationSpots []string `json:"locationSpots,omitempty"`
+	MsgID         string   `json:"msgId,omitempty"`
+	MsgSpots      *string  `json:"msgSpots,omitempty"`
 }
 
 // Trackers returns the trackers panel's state.
@@ -111,7 +120,7 @@ func (s *ChatService) Trackers(ctx context.Context, worldID string) (TrackerView
 	for _, c := range cast {
 		tc := TrackedCharacter{CastEntry: c, State: stateOf(sc.states, c.ID)}
 		// The panel shows (and edits) only a position that still holds.
-		tc.State.Position = c.Position
+		tc.State.Position, tc.State.Spot = c.Position, c.Spot
 		switch {
 		case c.IsPlayer:
 			player = append(player, tc)
@@ -153,6 +162,10 @@ func (s *ChatService) Trackers(ctx context.Context, worldID string) (TrackerView
 	for _, l := range locs {
 		v.Places = append(v.Places, ThreadPlace{ID: l.ID, Name: l.Name})
 	}
+	v.Spots = []string{}
+	if sc.location != nil {
+		v.Spots = sc.location.Spots
+	}
 	return v, nil
 }
 
@@ -160,13 +173,53 @@ func (s *ChatService) Trackers(ctx context.Context, worldID string) (TrackerView
 // character last joined it. Leaving and coming back later, or travelling, hides an old one
 // without anything being written, so undoing presence needs no position bookkeeping.
 func visiblePosition(st store.CharacterState, sceneID string, joined map[string]int) string {
-	if st.Position == "" || st.PositionScene != sceneID {
-		return ""
-	}
-	if j, ok := joined[st.CharacterID]; ok && st.PositionIdx < j {
+	if !positionHolds(st, sceneID, joined) {
 		return ""
 	}
 	return st.Position
+}
+
+// visibleSpot is a stored spot while it still holds, under the same stamp as the position.
+func visibleSpot(st store.CharacterState, sceneID string, joined map[string]int) string {
+	if !positionHolds(st, sceneID, joined) {
+		return ""
+	}
+	return st.Spot
+}
+
+func positionHolds(st store.CharacterState, sceneID string, joined map[string]int) bool {
+	if (st.Position == "" && st.Spot == "") || st.PositionScene != sceneID {
+		return false
+	}
+	j, ok := joined[st.CharacterID]
+	return !ok || st.PositionIdx >= j
+}
+
+// addSpots appends new names to a place's spots, skipping ones it has, up to
+// prompt.MaxSpots, and reports the spots it had before (nil when nothing was added).
+func addSpots(ctx context.Context, st *store.Store, loc *store.Location, names ...string) ([]string, error) {
+	if loc == nil {
+		return nil, nil
+	}
+	before := loc.Spots
+	next := append([]string{}, before...)
+	for _, n := range names {
+		if n == "" || len(next) >= prompt.MaxSpots || slices.ContainsFunc(next, func(k string) bool { return prompt.SpotKey(k) == prompt.SpotKey(n) }) {
+			continue
+		}
+		next = append(next, n)
+	}
+	if len(next) == len(before) {
+		return nil, nil
+	}
+	if err := st.SetSpots(ctx, loc.ID, next); err != nil {
+		return nil, err
+	}
+	loc.Spots = next
+	if before == nil {
+		before = []string{}
+	}
+	return before, nil
 }
 
 func stateOf(states map[string]store.CharacterState, id string) store.CharacterState {
@@ -193,6 +246,7 @@ type StateInput struct {
 	Relation  string   `json:"relation"`
 	Closeness int      `json:"closeness"`
 	Position  string   `json:"position"`
+	Spot      string   `json:"spot"`
 }
 
 // SaveState sets a character's trackers by hand. Hand edits are not tracker passes: they are
@@ -235,13 +289,27 @@ func (s *ChatService) SaveState(ctx context.Context, worldID, characterID string
 		return TrackerView{}, err
 	}
 	cur := stateOf(sc.states, characterID)
-	st.Position, st.PositionScene, st.PositionIdx = cur.Position, cur.PositionScene, cur.PositionIdx
-	if pos := clip(in.Position, prompt.MaxPosition); pos != visiblePosition(cur, sc.sceneID, sc.joined) {
+	st.Position, st.PositionScene, st.PositionIdx, st.Spot = cur.Position, cur.PositionScene, cur.PositionIdx, cur.Spot
+	pos, spot := clip(in.Position, prompt.MaxPosition), clip(in.Spot, prompt.MaxSpot)
+	if sc.location == nil {
+		spot = ""
+	} else {
+		// A spot typed as the place names it takes the place's own spelling.
+		for _, k := range sc.location.Spots {
+			if prompt.SpotKey(k) == prompt.SpotKey(spot) {
+				spot = k
+			}
+		}
+	}
+	if pos != visiblePosition(cur, sc.sceneID, sc.joined) || spot != visibleSpot(cur, sc.sceneID, sc.joined) {
 		next, err := s.st.NextIdx(ctx, worldID)
 		if err != nil {
 			return TrackerView{}, codedStorageErr(err)
 		}
-		st.Position, st.PositionScene, st.PositionIdx = pos, sc.sceneID, next
+		st.Position, st.PositionScene, st.PositionIdx, st.Spot = pos, sc.sceneID, next, spot
+		if _, err := addSpots(ctx, s.st, sc.location, spot); err != nil {
+			return TrackerView{}, codedStorageErr(err)
+		}
 	}
 	if err := s.st.SetState(ctx, st); err != nil {
 		return TrackerView{}, codedStorageErr(err)
@@ -339,6 +407,16 @@ func (s *ChatService) undoPass(ctx context.Context, worldID string, u store.Trac
 			}
 		}
 	}
+	if snap.LocationID != "" {
+		if err := s.st.SetSpots(ctx, snap.LocationID, snap.LocationSpots); err != nil && err != store.ErrNotFound {
+			return err
+		}
+	}
+	if snap.MsgSpots != nil {
+		if err := s.st.SetMessageSpots(ctx, snap.MsgID, *snap.MsgSpots); err != nil {
+			return err
+		}
+	}
 	if err := s.st.SetTrackedIdx(ctx, worldID, snap.TrackedIdx); err != nil {
 		return err
 	}
@@ -396,6 +474,9 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 		Before:     toLines(before),
 		New:        toLines(fresh),
 		Kinds:      kinds,
+	}
+	if sc.location != nil {
+		in.Place, in.Spots = sc.location.Name, sc.location.Spots
 	}
 	for _, c := range people {
 		byName[c.Name] = c
@@ -456,6 +537,11 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 // applyPass writes a pass's changes and records what they overwrote.
 func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerDelta, byName map[string]store.Character, threads threadInfo, read int, last store.Message) error {
 	snap := trackerSnapshot{TrackedIdx: read, SceneID: sc.sceneID, States: []store.CharacterState{}}
+	// spotNow is where each person stands after the pass, by id, starting from what holds.
+	spotNow := map[string]string{}
+	for _, c := range append([]store.Character{sc.player}, sc.present...) {
+		spotNow[c.ID] = visibleSpot(stateOf(sc.states, c.ID), sc.sceneID, sc.joined)
+	}
 	// A position holds from the counter now: an arrival below joins at this same counter.
 	counter, err := s.st.NextIdx(ctx, sc.world.ID)
 	if err != nil {
@@ -470,9 +556,18 @@ func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerD
 		snap.States = append(snap.States, cur)
 		next := cur
 		next.Inventory = prompt.ApplyItems(cur.Inventory, cd.Gained, cd.Lost)
-		if cd.Position != nil {
-			next.Position, next.PositionScene, next.PositionIdx = *cd.Position, sc.sceneID, counter
+		if cd.Position != nil || cd.Spot != nil {
+			// A new stamp would bring back a stale half, so start from what still holds.
+			next.Position, next.Spot = visiblePosition(cur, sc.sceneID, sc.joined), visibleSpot(cur, sc.sceneID, sc.joined)
+			if cd.Position != nil {
+				next.Position = *cd.Position
+			}
+			if cd.Spot != nil {
+				next.Spot = *cd.Spot
+			}
+			next.PositionScene, next.PositionIdx = sc.sceneID, counter
 		}
+		spotNow[c.ID] = visibleSpot(next, sc.sceneID, sc.joined)
 		if cd.Outfit != nil {
 			next.Outfit = *cd.Outfit
 		}
@@ -511,6 +606,9 @@ func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerD
 	if err := s.applyThreads(ctx, sc.world.ID, d.Threads, threads, last.Idx, &snap); err != nil {
 		return err
 	}
+	if err := s.applySpots(ctx, sc, d, byName, spotNow, last, &snap); err != nil {
+		return err
+	}
 	if err := s.st.SetTrackedIdx(ctx, sc.world.ID, last.Idx); err != nil {
 		return err
 	}
@@ -518,6 +616,47 @@ func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerD
 	before, _ := json.Marshal(snap)
 	_, err = s.st.AddTrackerUpdate(ctx, sc.world.ID, last.ID, string(delta), string(before))
 	return err
+}
+
+// applySpots adds the parts of the place the pass found, and records on the message it read
+// where everyone stood after it, for memory's earshot. Both are undone with the pass.
+func (s *ChatService) applySpots(ctx context.Context, sc scene, d prompt.TrackerDelta, byName map[string]store.Character,
+	spotNow map[string]string, last store.Message, snap *trackerSnapshot) error {
+	if sc.location == nil {
+		return nil
+	}
+	before, err := addSpots(ctx, s.st, sc.location, d.NewSpots...)
+	if err != nil {
+		return err
+	}
+	if before != nil {
+		snap.LocationID, snap.LocationSpots = sc.location.ID, before
+	}
+	for _, name := range d.Left {
+		if c, ok := byName[name]; ok {
+			delete(spotNow, c.ID)
+		}
+	}
+	at := map[string]string{}
+	for _, c := range sc.cast {
+		if spot := spotNow[c.ID]; spot != "" {
+			at[c.Name] = spot
+		}
+	}
+	prev, err := s.st.MessageSpots(ctx, last.ID)
+	if err != nil {
+		return err
+	}
+	raw := ""
+	if len(at) > 0 {
+		b, _ := json.Marshal(at)
+		raw = string(b)
+	}
+	if raw == prev {
+		return nil
+	}
+	snap.MsgID, snap.MsgSpots = last.ID, &prev
+	return s.st.SetMessageSpots(ctx, last.ID, raw)
 }
 
 // trackedChar is a character's state as the prompt package sees it.
@@ -532,5 +671,6 @@ func trackedChar(c store.Character, sc scene) prompt.TrackedChar {
 		Relation:  st.Relation,
 		Closeness: st.Closeness,
 		Position:  visiblePosition(st, sc.sceneID, sc.joined),
+		Spot:      visibleSpot(st, sc.sceneID, sc.joined),
 	}
 }

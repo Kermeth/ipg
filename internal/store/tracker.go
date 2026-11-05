@@ -21,13 +21,15 @@ type CharacterState struct {
 	Position      string `json:"position"`
 	PositionScene string `json:"positionScene"`
 	PositionIdx   int    `json:"positionIdx"`
+	// Spot is which named part of the place they are in ("bar"), under the position's stamp.
+	Spot string `json:"spot"`
 }
 
 // States returns the tracked state of every character in a world that has one, by id.
 func (s *Store) States(ctx context.Context, worldID string) (map[string]CharacterState, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT cs.character_id, cs.outfit, cs.inventory, cs.mood, cs.relation, cs.closeness,
-		     cs.position, cs.position_scene, cs.position_idx
+		     cs.position, cs.position_scene, cs.position_idx, cs.spot
 		 FROM character_state cs JOIN characters c ON c.id = cs.character_id
 		 WHERE c.world_id = ?`, worldID)
 	if err != nil {
@@ -39,7 +41,7 @@ func (s *Store) States(ctx context.Context, worldID string) (map[string]Characte
 		var st CharacterState
 		var inv string
 		if err := rows.Scan(&st.CharacterID, &st.Outfit, &inv, &st.Mood, &st.Relation, &st.Closeness,
-			&st.Position, &st.PositionScene, &st.PositionIdx); err != nil {
+			&st.Position, &st.PositionScene, &st.PositionIdx, &st.Spot); err != nil {
 			return nil, err
 		}
 		if json.Unmarshal([]byte(inv), &st.Inventory) != nil || st.Inventory == nil {
@@ -59,14 +61,14 @@ func (s *Store) SetState(ctx context.Context, st CharacterState) error {
 	inv, _ := json.Marshal(st.Inventory)
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO character_state (character_id, outfit, inventory, mood, relation, closeness,
-		     position, position_scene, position_idx, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		     position, position_scene, position_idx, spot, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (character_id) DO UPDATE SET outfit = excluded.outfit, inventory = excluded.inventory,
 		     mood = excluded.mood, relation = excluded.relation, closeness = excluded.closeness,
 		     position = excluded.position, position_scene = excluded.position_scene,
-		     position_idx = excluded.position_idx, updated_at = excluded.updated_at`,
+		     position_idx = excluded.position_idx, spot = excluded.spot, updated_at = excluded.updated_at`,
 		st.CharacterID, st.Outfit, string(inv), st.Mood, st.Relation, st.Closeness,
-		st.Position, st.PositionScene, st.PositionIdx, time.Now().Unix())
+		st.Position, st.PositionScene, st.PositionIdx, st.Spot, time.Now().Unix())
 	if err != nil {
 		// The character is gone, e.g. deleted since the tracker pass that is now undone.
 		if strings.Contains(err.Error(), "FOREIGN KEY") {

@@ -515,5 +515,11 @@
   "trackers.position": "Where",
   "trackers.positionHint": "e.g. on a stool at the bar, beside Odo",
   "trackers.positionNow": "now {position}",
-  "trackers.kindPositions": "Where people are in the scene"
+  "trackers.kindPositions": "Where people are in the scene",
+  "trackers.spot": "Part of the place",
+  "trackers.spotHint": "e.g. bar, hearth, back room",
+  "trackers.spotNow": "at the {spot}",
+  "trackers.newSpots": "New parts of the place: {spots}",
+  "map.spots": "Parts of this place",
+  "map.spotsHint": "bar, hearth, back room (comma-separated; the story adds more)"
 }

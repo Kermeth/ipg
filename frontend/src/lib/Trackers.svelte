@@ -30,6 +30,7 @@
   // The character being edited, and the form.
   let editing = $state('');
   let position = $state('');
+  let spot = $state('');
   let outfit = $state('');
   let items = $state('');
   let mood = $state('');
@@ -123,6 +124,7 @@
   function edit(c: TrackedCharacter) {
     editing = c.id;
     position = c.state.position;
+    spot = c.state.spot ?? '';
     outfit = c.state.outfit;
     items = (c.state.inventory ?? []).join('\n');
     mood = c.state.mood;
@@ -132,7 +134,7 @@
 
   async function save(c: TrackedCharacter) {
     await act(() => ChatService.SaveState(worldId, c.id, {
-      position, outfit, inventory: parseItems(items), mood, relation, closeness: Math.round(closeness),
+      position, spot, outfit, inventory: parseItems(items), mood, relation, closeness: Math.round(closeness),
     }));
     if (!errorCode) editing = '';
   }
@@ -204,6 +206,15 @@
     </header>
     {#if editing === c.id}
       {#if c.isPlayer || c.present}
+        {#if view?.spots?.length}
+          <label class="field">
+            <span class="label">{t('trackers.spot')}</span>
+            <input class="input" bind:value={spot} maxlength="30" list="tracker-spots" placeholder={t('trackers.spotHint')} />
+            <datalist id="tracker-spots">
+              {#each view?.spots ?? [] as s (s)}<option value={s}></option>{/each}
+            </datalist>
+          </label>
+        {/if}
         <label class="field">
           <span class="label">{t('trackers.position')}</span>
           <input class="input" bind:value={position} maxlength="80" placeholder={t('trackers.positionHint')} />
@@ -237,6 +248,7 @@
       </div>
     {:else}
       <dl>
+        {#if c.state.spot}<dt>{t('trackers.spot')}</dt><dd>{c.state.spot}</dd>{/if}
         {#if c.state.position}<dt>{t('trackers.position')}</dt><dd>{c.state.position}</dd>{/if}
         {#if !c.isPlayer && (c.state.relation || c.state.closeness)}
           <dt>{t('trackers.relation')}</dt>
@@ -254,7 +266,7 @@
           <dd class="chips">{#each c.state.inventory as it}<span class="chip">{it}</span>{/each}</dd>
         {/if}
       </dl>
-      {#if !c.state.position && !c.state.mood && !c.state.outfit && !c.state.inventory?.length && !c.state.relation && !c.state.closeness}
+      {#if !c.state.spot && !c.state.position && !c.state.mood && !c.state.outfit && !c.state.inventory?.length && !c.state.relation && !c.state.closeness}
         <p class="sub">{t('trackers.nothingYet')}</p>
       {/if}
     {/if}

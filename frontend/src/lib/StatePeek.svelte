@@ -13,10 +13,10 @@
   const items = $derived(state?.inventory ?? []);
   const closeness = $derived(isPlayer ? 0 : (state?.closeness ?? 0));
   const relation = $derived(isPlayer ? '' : (state?.relation ?? ''));
-  const empty = $derived(!state || (!state.position && !state.mood && !state.outfit && !items.length && !relation && !closeness));
+  const empty = $derived(!state || (!state.spot && !state.position && !state.mood && !state.outfit && !items.length && !relation && !closeness));
   // The folded line: where they are first, since it changes most, then how they feel.
   const line = $derived(
-    [state?.position, state?.mood || relation].filter(Boolean).join(' · ') ||
+    [state?.spot, state?.position, state?.mood || relation].filter(Boolean).join(' · ') ||
       t('trackers.carryingN', { n: items.length }),
   );
 </script>
@@ -32,6 +32,7 @@
     {/if}
   {:else}
     <dl>
+      {#if state.spot}<dt>{t('trackers.spot')}</dt><dd>{state.spot}</dd>{/if}
       {#if state.position}<dt>{t('trackers.position')}</dt><dd>{state.position}</dd>{/if}
       {#if state.mood}<dt>{t('trackers.mood')}</dt><dd>{state.mood}</dd>{/if}
       {#if relation || closeness}

@@ -272,6 +272,28 @@ func (s *ChatService) extractNext(ctx context.Context, worldID string, flush boo
 	return true, s.extractWindow(ctx, sc, "", sceneID, win)
 }
 
+// whereWas reads which parts of the place each person present stood in during a window, from
+// what the tracker passes recorded on its messages (and the record in force when it began).
+func (s *ChatService) whereWas(ctx context.Context, sceneID string, from, to int, present []string) ([]prompt.WhereWas, error) {
+	recs, err := s.st.SpotsFrom(ctx, sceneID, from, to)
+	if err != nil || len(recs) == 0 {
+		return nil, err
+	}
+	var out []prompt.WhereWas
+	for _, name := range present {
+		w := prompt.WhereWas{Name: name}
+		for _, r := range recs {
+			if spot := r[name]; spot != "" && (len(w.Spots) == 0 || w.Spots[len(w.Spots)-1] != spot) {
+				w.Spots = append(w.Spots, spot)
+			}
+		}
+		if len(w.Spots) > 0 {
+			out = append(out, w)
+		}
+	}
+	return out, nil
+}
+
 // remembered reports whether a message is story to extract (journeys are context only).
 func remembered(m store.Message) bool { return m.Role != store.RoleSystem && !m.Hidden }
 
@@ -337,6 +359,9 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 		before = before[len(before)-extractContext:]
 	}
 	in.Context = toLines(before)
+	if in.Where, err = s.whereWas(ctx, sceneID, from, to, present); err != nil {
+		return codedStorageErr(err)
+	}
 
 	s.queue.stage(worldID, StageRemembering)
 	msgs, grammar := prompt.BuildExtract(in)

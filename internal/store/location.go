@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -19,8 +20,10 @@ type Location struct {
 	// it onto the map (both empty for places made by hand).
 	LoreEntryID string `json:"loreEntryId"`
 	OriginMsg   string `json:"originMsg"`
-	CreatedAt   int64  `json:"createdAt"`
-	UpdatedAt   int64  `json:"updatedAt"`
+	// Spots are the named parts of the place ("bar", "hearth"), in the order they were found.
+	Spots     []string `json:"spots"`
+	CreatedAt int64    `json:"createdAt"`
+	UpdatedAt int64    `json:"updatedAt"`
 }
 
 // Connection is an undirected way between two locations, stored with A < B.
@@ -30,12 +33,26 @@ type Connection struct {
 	Minutes int    `json:"minutes"`
 }
 
-const locationColumns = `id, world_id, name, description, x, y, lore_entry_id, origin_msg, created_at, updated_at`
+const locationColumns = `id, world_id, name, description, x, y, lore_entry_id, origin_msg, spots, created_at, updated_at`
 
 func scanLocation(row interface{ Scan(...any) error }) (Location, error) {
 	var l Location
-	err := row.Scan(&l.ID, &l.WorldID, &l.Name, &l.Description, &l.X, &l.Y, &l.LoreEntryID, &l.OriginMsg, &l.CreatedAt, &l.UpdatedAt)
+	var spots string
+	err := row.Scan(&l.ID, &l.WorldID, &l.Name, &l.Description, &l.X, &l.Y, &l.LoreEntryID, &l.OriginMsg, &spots, &l.CreatedAt, &l.UpdatedAt)
+	if json.Unmarshal([]byte(spots), &l.Spots) != nil || l.Spots == nil {
+		l.Spots = []string{}
+	}
 	return l, err
+}
+
+// SetSpots replaces a place's named parts.
+func (s *Store) SetSpots(ctx context.Context, id string, spots []string) error {
+	if spots == nil {
+		spots = []string{}
+	}
+	b, _ := json.Marshal(spots)
+	return s.affectOne(ctx, "setting spots", `UPDATE locations SET spots = ?, updated_at = ? WHERE id = ?`,
+		string(b), time.Now().Unix(), id)
 }
 
 // CreateLocation adds a place to a world's map.
@@ -56,7 +73,7 @@ func (s *Store) CreateLocationFrom(ctx context.Context, worldID, name, descripti
 	}
 	now := time.Now().Unix()
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO locations (`+locationColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO locations (`+locationColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
 		id, worldID, name, strings.TrimSpace(description), x, y, loreEntryID, originMsg, now, now); err != nil {
 		if strings.Contains(err.Error(), "FOREIGN KEY") {
 			return Location{}, ErrNotFound

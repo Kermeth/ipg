@@ -41,6 +41,8 @@ type CastEntry struct {
 	// Position is where they are within the scene's place, for the player and those present
 	// ("" when not known).
 	Position string `json:"position"`
+	// Spot is the named part of the place they are in ("" when not known).
+	Spot string `json:"spot"`
 }
 
 // ChatView is everything the chat screen draws.
@@ -153,6 +155,7 @@ func castOf(ctx context.Context, st *store.Store, worldID, sceneID string) ([]Ca
 		e := CastEntry{Character: c, Present: in[c.ID] && !c.IsPlayer, LocationName: names[c.LocationID]}
 		if e.Present || c.IsPlayer {
 			e.Position = visiblePosition(states[c.ID], sceneID, joined)
+			e.Spot = visibleSpot(states[c.ID], sceneID, joined)
 		}
 		out = append(out, e)
 	}

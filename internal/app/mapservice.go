@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"ipg/internal/apperr"
+	"ipg/internal/prompt"
 	"ipg/internal/store"
 	"ipg/internal/world"
 )
@@ -92,6 +95,30 @@ func (s *MapService) UpdateLocation(ctx context.Context, worldID, id, name, desc
 		return MapView{}, err
 	}
 	if err := s.st.UpdateLocation(ctx, id, name, description); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, worldID)
+}
+
+// SetSpots replaces a place's named parts ("bar", "hearth"), as the user lists them: blanks
+// and repeats are dropped, names are clipped, at most prompt.MaxSpots are kept. People whose
+// spot is no longer listed keep it until the story moves them.
+func (s *MapService) SetSpots(ctx context.Context, worldID, id string, spots []string) (MapView, error) {
+	if err := s.locationIn(ctx, worldID, id); err != nil {
+		return MapView{}, err
+	}
+	out := []string{}
+	for _, sp := range spots {
+		sp = strings.Join(strings.Fields(sp), " ")
+		if r := []rune(sp); len(r) > prompt.MaxSpot {
+			sp = string(r[:prompt.MaxSpot])
+		}
+		if sp == "" || len(out) >= prompt.MaxSpots || slices.ContainsFunc(out, func(k string) bool { return prompt.SpotKey(k) == prompt.SpotKey(sp) }) {
+			continue
+		}
+		out = append(out, sp)
+	}
+	if err := s.st.SetSpots(ctx, id, out); err != nil {
 		return MapView{}, codedStorageErr(err)
 	}
 	return s.View(ctx, worldID)
