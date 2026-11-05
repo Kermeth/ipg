@@ -98,6 +98,31 @@ func TestTrackerPassAppliesAndUndoes(t *testing.T) {
 	}
 }
 
+// Undoing a pass that changed a character deleted since must not fail: deleting the reply
+// the pass read once reported a foreign key error.
+func TestUndoSkipsADeletedCharacter(t *testing.T) {
+	f := newChatFixture(t)
+	mira := f.npc(t, "Mira", "")
+	f.chat.SetPresent(f.ctx, f.world.ID, mira.ID, true)
+	f.model.replies = []string{"Mira frowns."}
+	f.chat.Send(f.ctx, f.world.ID, "Hello.", NarratorID)
+	f.model.picks = []string{`{"minutes": 2, "characters": [{"name": "Mira", "mood": "cross"}], "arrived": [], "left": []}`}
+	if _, err := f.chat.UpdateTrackers(f.ctx, f.world.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.chars.Delete(f.ctx, mira.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	cv, _ := f.chat.View(f.ctx, f.world.ID)
+	last := cv.Messages[len(cv.Messages)-1]
+	if _, err := f.chat.Delete(f.ctx, f.world.ID, last.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if v, _ := f.chat.Trackers(f.ctx, f.world.ID); v.CanUndo {
+		t.Error("the pass was not undone")
+	}
+}
+
 func TestTrackerPassRunsInTheBackgroundAfterAReply(t *testing.T) {
 	f := newChatFixture(t)
 	mira := f.npc(t, "Mira", "")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -42,7 +43,8 @@ func (s *Store) States(ctx context.Context, worldID string) (map[string]Characte
 	return out, rows.Err()
 }
 
-// SetState writes a character's tracked state whole.
+// SetState writes a character's tracked state whole, or ErrNotFound when the character
+// does not exist.
 func (s *Store) SetState(ctx context.Context, st CharacterState) error {
 	if st.Inventory == nil {
 		st.Inventory = []string{}
@@ -56,6 +58,10 @@ func (s *Store) SetState(ctx context.Context, st CharacterState) error {
 		     updated_at = excluded.updated_at`,
 		st.CharacterID, st.Outfit, string(inv), st.Mood, st.Relation, st.Closeness, time.Now().Unix())
 	if err != nil {
+		// The character is gone, e.g. deleted since the tracker pass that is now undone.
+		if strings.Contains(err.Error(), "FOREIGN KEY") {
+			return ErrNotFound
+		}
 		return fmt.Errorf("writing state: %w", err)
 	}
 	return nil
