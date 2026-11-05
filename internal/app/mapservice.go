@@ -5,6 +5,7 @@ import (
 
 	"ipg/internal/apperr"
 	"ipg/internal/store"
+	"ipg/internal/world"
 )
 
 // MapService edits a world's map: its locations, the ways between them, and who is where.
@@ -105,6 +106,69 @@ func (s *MapService) MoveLocation(ctx context.Context, worldID, id string, x, y 
 		return codedStorageErr(err)
 	}
 	return nil
+}
+
+// TidyResult is the map after tidying, and where every place was before, for undo.
+type TidyResult struct {
+	View   MapView               `json:"view"`
+	Before []store.LocationPoint `json:"before"`
+}
+
+// Tidy lays the whole map out again (world.Layout): places joined by a way sit at a distance
+// that grows with the journey, and no two places or names overlap. It moves places the user
+// arranged by hand, so it hands back where they were; MoveLocations with Before undoes it.
+func (s *MapService) Tidy(ctx context.Context, worldID string) (TidyResult, error) {
+	if _, err := s.st.World(ctx, worldID); err != nil {
+		return TidyResult{}, codedStorageErr(err)
+	}
+	locs, err := s.st.Locations(ctx, worldID)
+	if err != nil {
+		return TidyResult{}, codedStorageErr(err)
+	}
+	conns, err := s.st.Connections(ctx, worldID)
+	if err != nil {
+		return TidyResult{}, codedStorageErr(err)
+	}
+	idx := make(map[string]int, len(locs))
+	nodes := make([]world.LayoutNode, len(locs))
+	before := make([]store.LocationPoint, len(locs))
+	for i, l := range locs {
+		idx[l.ID] = i
+		nodes[i] = world.LayoutNode{X: l.X, Y: l.Y, Label: world.LabelWidth(l.Name)}
+		before[i] = store.LocationPoint{ID: l.ID, X: l.X, Y: l.Y}
+	}
+	edges := make([]world.LayoutEdge, 0, len(conns))
+	for _, c := range conns {
+		a, okA := idx[c.A]
+		b, okB := idx[c.B]
+		if okA && okB {
+			edges = append(edges, world.LayoutEdge{A: a, B: b, Minutes: c.Minutes})
+		}
+	}
+	after := world.Layout(nodes, edges)
+	points := make([]store.LocationPoint, len(locs))
+	for i, l := range locs {
+		points[i] = store.LocationPoint{ID: l.ID, X: after[i].X, Y: after[i].Y}
+	}
+	if err := s.st.MoveLocations(ctx, worldID, points); err != nil {
+		return TidyResult{}, codedStorageErr(err)
+	}
+	v, err := s.View(ctx, worldID)
+	if err != nil {
+		return TidyResult{}, err
+	}
+	return TidyResult{View: v, Before: before}, nil
+}
+
+// MoveLocations moves several places at once (undoing a tidy).
+func (s *MapService) MoveLocations(ctx context.Context, worldID string, points []store.LocationPoint) (MapView, error) {
+	if _, err := s.st.World(ctx, worldID); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	if err := s.st.MoveLocations(ctx, worldID, points); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, worldID)
 }
 
 // DeleteLocation removes a place. Whoever was there goes offstage.

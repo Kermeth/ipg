@@ -13,6 +13,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as store$0 from "../store/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -51,6 +55,13 @@ export function MoveLocation(worldID: string, id: string, x: number, y: number):
 }
 
 /**
+ * MoveLocations moves several places at once (undoing a tidy).
+ */
+export function MoveLocations(worldID: string, points: store$0.LocationPoint[] | null): $CancellablePromise<$models.MapView> {
+    return $Call.ByID(1507553523, worldID, points);
+}
+
+/**
  * PlaceCharacter puts a character at a place, or offstage with "". Placing someone where the
  * scene is brings them into it; moving someone present elsewhere takes them out.
  */
@@ -63,6 +74,15 @@ export function PlaceCharacter(worldID: string, characterID: string, locationID:
  */
 export function SetGrow(worldID: string, on: boolean): $CancellablePromise<$models.MapView> {
     return $Call.ByID(3510003271, worldID, on);
+}
+
+/**
+ * Tidy lays the whole map out again (world.Layout): places joined by a way sit at a distance
+ * that grows with the journey, and no two places or names overlap. It moves places the user
+ * arranged by hand, so it hands back where they were; MoveLocations with Before undoes it.
+ */
+export function Tidy(worldID: string): $CancellablePromise<$models.TidyResult> {
+    return $Call.ByID(361036308, worldID);
 }
 
 /**

@@ -25,9 +25,13 @@ what makes a rune legal outside a component, and renaming one to `.ts` breaks it
 build time.
 
 A world opens on `WorldHome` (tabs: `Chat`, `Map`, `Cast`, `Preset`; presets are global even
-though the tab sits in a world). `Map.svelte` draws locations in a fixed 1000×640 SVG space
-(positions are stored in it) with drag to move and a side panel for editing, ways and who is
-where. `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
+though the tab sits in a world). `Map.svelte` draws locations in map units (a new map fills the
+default 1000×640 canvas; a tidied or grown one spreads past it) through a `viewBox` that pans
+(drag the background) and zooms (wheel, the +/−/fit buttons), with drag to move and a side
+panel for editing, ways and who is where. Names are drawn in their own layer with a halo;
+zoomed out they hide except the selected, hovered, current and peopled places, and travel
+times show only on the lit place's ways until zoomed in. "Tidy layout" calls
+`MapService.Tidy` (`world.Layout`) and keeps its `before` for "Undo tidy". `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
 opens the clock. `clock.ts` only formats and does arithmetic; Go owns the breakdown.
 `system` messages (journeys) render as dividers in `Chat.svelte`, not as `Message`s.
 The chat's rail has three tabs (`railTab`): Scene, Trackers and Activity; the last two widen the rail rather than covering the transcript. `Trackers.svelte` is the Trackers tab; it listens to `trackers.updated` and

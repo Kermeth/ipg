@@ -49,15 +49,18 @@ func Place(dir string, near []Point, current *Point, existing []Point, key strin
 	default:
 		p = c
 	}
-	// Scatter round the spot, turning until it is clear of the others.
+	// Scatter round the spot, turning until it is clear of the others, and further out when
+	// the first ring is full. The map may have grown past the default canvas (a tidy spreads
+	// it), so a place stays within whatever is drawn.
 	angle := float64(hash(key)%360) * math.Pi / 180
+	clamp := bounds(existing)
 	best, bestGap := clamp(p), -1.0
-	for step := range 16 {
-		r := 70.0
+	for step := range 48 {
+		r := 70.0 * float64(1+step/16)
 		if step == 0 && len(near) == 0 && !hasDir && current == nil {
 			r = 0
 		}
-		a := angle + float64(step)*math.Pi/8
+		a := angle + float64(step%16)*math.Pi/8
 		cand := clamp(Point{p.X + r*math.Cos(a), p.Y + r*math.Sin(a)})
 		if step == 0 && (len(near) > 0 || hasDir) {
 			cand = clamp(p)
@@ -81,10 +84,16 @@ func nearest(p Point, others []Point) float64 {
 	return best
 }
 
-func clamp(p Point) Point {
-	return Point{
-		X: math.Min(math.Max(p.X, mapMargin), MapWidth-mapMargin),
-		Y: math.Min(math.Max(p.Y, mapMargin), MapHeight-mapMargin-14),
+// bounds returns a clamp to the default canvas, widened to take in every existing place.
+func bounds(existing []Point) func(Point) Point {
+	minX, minY := mapMargin, mapMargin
+	maxX, maxY := MapWidth-mapMargin, MapHeight-mapMargin-14
+	for _, e := range existing {
+		minX, maxX = math.Min(minX, e.X), math.Max(maxX, e.X)
+		minY, maxY = math.Min(minY, e.Y), math.Max(maxY, e.Y)
+	}
+	return func(p Point) Point {
+		return Point{X: math.Min(math.Max(p.X, minX), maxX), Y: math.Min(math.Max(p.Y, minY), maxY)}
 	}
 }
 

@@ -106,6 +106,15 @@ export interface Location {
 }
 
 /**
+ * LocationPoint is where the map draws one location.
+ */
+export interface LocationPoint {
+    "id": string;
+    "x": number;
+    "y": number;
+}
+
+/**
  * LoreEntry is one world-info entry.
  */
 export interface LoreEntry {

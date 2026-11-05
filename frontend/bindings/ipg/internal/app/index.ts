@@ -65,6 +65,7 @@ export type {
     StateInput,
     ThreadInput,
     ThreadPlace,
+    TidyResult,
     TrackedCharacter,
     TrackerChange,
     TrackerOptions,

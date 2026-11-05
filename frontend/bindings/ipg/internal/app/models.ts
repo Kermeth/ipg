@@ -666,6 +666,14 @@ export interface ThreadPlace {
 }
 
 /**
+ * TidyResult is the map after tidying, and where every place was before, for undo.
+ */
+export interface TidyResult {
+    "view": MapView;
+    "before": store$0.LocationPoint[] | null;
+}
+
+/**
  * TrackedCharacter is one person in the trackers panel.
  */
 export interface TrackedCharacter {

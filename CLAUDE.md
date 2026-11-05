@@ -166,7 +166,11 @@ recent events ~700, lore ~600, history ~9k.
   what is drawn, a near name resolves through the other entries' keys). `ParsePlaces` drops a
   place whose name is not in the entry's own title or keys. The current place's own lore entry is skipped in `loreBlocks`, since its
   text is already the location description. Growth never writes to the transcript: it reports
-  `map.updated` and the chat shows a passing note.
+  `map.updated` and the chat shows a passing note. The map is not bounded to the default
+  1000×640 canvas: `world.Place` stays within the canvas widened to every existing place,
+  and "Tidy layout" (`MapService.Tidy`, `world.Layout`: springs sized by journey time,
+  label-aware repulsion, then an overlap-removal pass) may spread it further; it returns the
+  old positions and `MoveLocations` undoes it.
 - **A world exports as one JSON archive, read and written from the live schema**
   (`store.ExportWorld` / `ImportWorld`, `archiveTables`). Every world table is listed with how
   its rows belong to the world and which columns are ids; import gives every row a fresh id

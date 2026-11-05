@@ -181,3 +181,38 @@ func entry(cast []CastEntry, name string) CastEntry {
 	}
 	return CastEntry{}
 }
+
+func TestTidyMovesEveryPlaceAndUndoes(t *testing.T) {
+	f := newChatFixture(t)
+	m := NewMapService(f.st, f.chat.queue)
+	threePlaces(t, f, m)
+	// Everything on one spot.
+	v, _ := m.View(f.ctx, f.world.ID)
+	pile := make([]store.LocationPoint, 0, len(v.Locations))
+	for _, l := range v.Locations {
+		pile = append(pile, store.LocationPoint{ID: l.ID, X: 500, Y: 300})
+	}
+	if _, err := m.MoveLocations(f.ctx, f.world.ID, pile); err != nil {
+		t.Fatal(err)
+	}
+	res, err := m.Tidy(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[[2]float64]bool{}
+	for _, l := range res.View.Locations {
+		seen[[2]float64{l.X, l.Y}] = true
+	}
+	if len(seen) != 4 || len(res.Before) != 4 || res.Before[0].X != 500 {
+		t.Fatalf("tidy: %d distinct spots, before=%+v", len(seen), res.Before)
+	}
+	back, err := m.MoveLocations(f.ctx, f.world.ID, res.Before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range back.Locations {
+		if l.X != 500 || l.Y != 300 {
+			t.Errorf("undo left %s at %v,%v", l.Name, l.X, l.Y)
+		}
+	}
+}

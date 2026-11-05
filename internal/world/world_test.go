@@ -1,6 +1,9 @@
 package world
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestClock(t *testing.T) {
 	cases := []struct {
@@ -78,5 +81,49 @@ func TestPlace(t *testing.T) {
 	}
 	if q := Place("e", []Point{{980, 600}}, nil, nil, "edge"); q.X > MapWidth-mapMargin || q.Y > MapHeight-mapMargin {
 		t.Errorf("off the canvas: %+v", q)
+	}
+}
+
+func TestLayout(t *testing.T) {
+	// A crowded map: a dozen places piled in the middle, a chain of ways, a few loose ones.
+	names := []string{"Gludio", "Ruins of Despair", "Talking Island", "Elven Ruins", "Dion",
+		"Fields of Massacre", "Execution Grounds", "Orc Village", "Imperial Tomb", "Giant's Cave",
+		"Faeron", "Hot Springs", "Hot Springs"}
+	nodes := make([]LayoutNode, len(names))
+	for i, n := range names {
+		nodes[i] = LayoutNode{X: 500 + float64(i%3)*10, Y: 320 + float64(i%2)*10, Label: LabelWidth(n)}
+	}
+	edges := []LayoutEdge{{0, 1, 30}, {0, 2, 120}, {2, 3, 120}, {4, 5, 60}, {4, 6, 30}, {7, 8, 720}}
+	p := Layout(nodes, edges)
+	if q := Layout(nodes, edges); q[3] != p[3] || q[11] != p[11] {
+		t.Error("not deterministic")
+	}
+	// No two places or names overlap.
+	for i := range p {
+		hi, ti, bi := box(nodes[i])
+		for j := i + 1; j < len(p); j++ {
+			hj, tj, bj := box(nodes[j])
+			ox := hi + hj - 2 - math.Abs(p[i].X-p[j].X)
+			oy := math.Min(p[i].Y+bi, p[j].Y+bj) - math.Max(p[i].Y+ti, p[j].Y+tj) - 2
+			if ox > 0 && oy > 0 {
+				t.Errorf("%s at %+v overlaps %s at %+v", names[i], p[i], names[j], p[j])
+			}
+		}
+	}
+	// Ways keep their places near each other, longer journeys further apart.
+	d := func(a, b int) float64 { return math.Hypot(p[a].X-p[b].X, p[a].Y-p[b].Y) }
+	for _, e := range edges {
+		if got := d(e.A, e.B); got > 2.5*wayLength(e.Minutes) {
+			t.Errorf("%s-%s %.0f apart, want about %.0f", names[e.A], names[e.B], got, wayLength(e.Minutes))
+		}
+	}
+	// It fits on the canvas when it can.
+	for i, q := range p {
+		if q.X < 0 || q.Y < 0 || q.X > MapWidth || q.Y > MapHeight {
+			t.Errorf("%s off the canvas at %+v", names[i], q)
+		}
+	}
+	if len(Layout(nil, nil)) != 0 || len(Layout([]LayoutNode{{X: 3, Y: 4}}, nil)) != 1 {
+		t.Error("small maps")
 	}
 }

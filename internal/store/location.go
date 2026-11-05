@@ -113,6 +113,30 @@ func (s *Store) MoveLocation(ctx context.Context, id string, x, y float64) error
 	return s.affectOne(ctx, "moving location", `UPDATE locations SET x = ?, y = ? WHERE id = ?`, x, y, id)
 }
 
+// LocationPoint is where the map draws one location.
+type LocationPoint struct {
+	ID string  `json:"id"`
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+}
+
+// MoveLocations moves several of a world's locations at once, all or none. Ids from another
+// world, or gone, are skipped.
+func (s *Store) MoveLocations(ctx context.Context, worldID string, points []LocationPoint) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, p := range points {
+		if _, err := tx.ExecContext(ctx, `UPDATE locations SET x = ?, y = ? WHERE id = ? AND world_id = ?`,
+			p.X, p.Y, p.ID, worldID); err != nil {
+			return fmt.Errorf("moving locations: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
 // DeleteLocation removes a location. Its connections go with it, characters there go
 // offstage, and scenes that were there forget where they were.
 func (s *Store) DeleteLocation(ctx context.Context, id string) error {

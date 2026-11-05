@@ -2,7 +2,7 @@
   import { Events } from '@wailsio/runtime';
   import { ChatService, LoreService, MapService } from '../../bindings/ipg/internal/app';
   import type { MapView, CastEntry } from '../../bindings/ipg/internal/app/models';
-  import type { Location, Connection } from '../../bindings/ipg/internal/store/models';
+  import type { Location, Connection, LocationPoint } from '../../bindings/ipg/internal/store/models';
   import Avatar from './Avatar.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
@@ -11,10 +11,15 @@
 
   let { worldId, onplay }: { worldId: string; onplay: () => void } = $props();
 
-  // The canvas is a fixed coordinate space scaled to fit; positions are stored in it.
+  // Positions are stored in map units. A new map fills the default 1000×640 canvas; a tidied or
+  // grown one may spread past it, and the view (the SVG's viewBox) pans and zooms over it.
   const W = 1000;
   const H = 640;
   const R = 22;
+  // Below this many screen pixels per map unit, names are hidden unless they matter; at or
+  // above showMins, every way shows how long it takes.
+  const hideNames = 0.55;
+  const showMins = 1.3;
 
   let map = $state<MapView | null>(null);
   let selected = $state('');
@@ -28,6 +33,18 @@
   let svg: SVGSVGElement | undefined = $state();
   // A drag in progress: which location and whether it has moved enough to count.
   let drag: { id: string; moved: boolean; dx: number; dy: number } | null = null;
+  // A pan of the background in progress, in screen pixels from where it began.
+  let pan = $state<{ sx: number; sy: number; vx: number; vy: number; moved: boolean } | null>(null);
+  // The part of the map on screen, and the screen size of the SVG.
+  let view = $state({ x: 0, y: 0, w: W, h: H });
+  let size = $state({ w: W, h: H });
+  // Screen pixels per map unit (the SVG letterboxes: preserveAspectRatio meet).
+  const scale = $derived(Math.min(size.w / view.w, size.h / view.h));
+  let hovered = $state('');
+  // Where places were before the last tidy, while it can still be undone.
+  let undo = $state<LocationPoint[] | null>(null);
+  // The world whose map the view was last fitted to: a world's map is fitted when it first loads.
+  let fitted = '';
 
   const locations = $derived(map?.locations ?? []);
   const connections = $derived(map?.connections ?? []);
@@ -53,7 +70,13 @@
 
   $effect(() => {
     const id = worldId;
-    void refresh(id);
+    undo = null;
+    void refresh(id).then(() => {
+      if (fitted !== id && worldId === id && map) {
+        fitted = id;
+        fit();
+      }
+    });
     const off = Events.On('map.updated', (e: any) => {
       if (e.data?.worldId === id && !drag) void refresh(id);
     });
@@ -76,6 +99,75 @@
   $effect(() => {
     markUnsaved(dirty);
   });
+
+  // Track the SVG's size, and zoom on the wheel (a listener that may prevent scrolling).
+  $effect(() => {
+    const el = svg;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) size = { w: r.width, h: r.height };
+    });
+    ro.observe(el);
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoom(Math.exp(e.deltaY * 0.0015), point(e));
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('wheel', wheel);
+    };
+  });
+
+  // An estimate of how wide a name is drawn, for fitting (world.LabelWidth is the Go side's).
+  function labelWidth(name: string) {
+    return name.length * 8.2;
+  }
+
+  // fit shows the whole map: the default canvas, widened to take in every place and its name.
+  function fit() {
+    let x0 = 0;
+    let y0 = 0;
+    let x1 = W;
+    let y1 = H;
+    for (const l of map?.locations ?? []) {
+      const half = Math.max(R, labelWidth(l.name) / 2) + 12;
+      x0 = Math.min(x0, l.x - half);
+      x1 = Math.max(x1, l.x + half);
+      y0 = Math.min(y0, l.y - R - 12);
+      y1 = Math.max(y1, l.y + R + 30);
+    }
+    view = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  // zoom scales the view by f (below 1 zooms in) about a point that stays put on screen.
+  function zoom(f: number, at?: { x: number; y: number }) {
+    const w = clamp(view.w * f, 200, 20000);
+    f = w / view.w;
+    const p = at ?? { x: view.x + view.w / 2, y: view.y + view.h / 2 };
+    view = { x: p.x - (p.x - view.x) * f, y: p.y - (p.y - view.y) * f, w, h: view.h * f };
+  }
+
+  async function tidy() {
+    errorCode = '';
+    try {
+      const r = await MapService.Tidy(worldId);
+      map = r.view;
+      undo = r.before ?? null;
+      fit();
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
+
+  async function undoTidy() {
+    const before = undo;
+    undo = null;
+    if (!before) return;
+    await act(() => MapService.MoveLocations(worldId, before));
+    fit();
+  }
 
   async function refresh(id = worldId) {
     try {
@@ -107,10 +199,10 @@
   }
 
   async function addPlace() {
-    // New places land near the middle, nudged so several in a row do not stack.
+    // New places land in the middle of the view, nudged so several in a row do not stack.
     const n = locations.length;
-    const x = W / 2 + ((n * 47) % 260) - 130;
-    const y = H / 2 + ((n * 83) % 200) - 100;
+    const x = Math.round(view.x + view.w / 2 + ((n * 47) % 260) - 130);
+    const y = Math.round(view.y + view.h / 2 + ((n * 83) % 200) - 100);
     const before = new Set(locations.map((l) => l.id));
     await act(() => MapService.CreateLocation(worldId, { name: t('map.newPlace'), description: '', x, y }));
     const made = locations.find((l) => !before.has(l.id));
@@ -161,8 +253,8 @@
     }
   }
 
-  // Pointer position in canvas coordinates.
-  function point(e: PointerEvent): { x: number; y: number } {
+  // Pointer position in map coordinates.
+  function point(e: PointerEvent | WheelEvent): { x: number; y: number } {
     const ctm = svg?.getScreenCTM();
     if (!svg || !ctm) return { x: 0, y: 0 };
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
@@ -176,13 +268,34 @@
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
   }
 
+  // Dragging the background pans; a click on it without moving clears the selection.
+  function backgroundDown(e: PointerEvent) {
+    if (e.button !== 0) return;
+    pan = { sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false };
+    svg?.setPointerCapture(e.pointerId);
+  }
+
+  function backgroundUp() {
+    const p = pan;
+    pan = null;
+    if (p && !p.moved) select('');
+  }
+
   function move(e: PointerEvent) {
+    if (pan) {
+      const dx = e.clientX - pan.sx;
+      const dy = e.clientY - pan.sy;
+      if (!pan.moved && Math.hypot(dx, dy) < 4) return;
+      pan.moved = true;
+      view = { ...view, x: pan.vx - dx / scale, y: pan.vy - dy / scale };
+      return;
+    }
     if (!drag || !map) return;
     const p = point(e);
     const l = map.locations?.find((x) => x.id === drag!.id);
     if (!l) return;
-    const x = clamp(p.x + drag.dx, R, W - R);
-    const y = clamp(p.y + drag.dy, R, H - R - 14);
+    const x = Math.round(p.x + drag.dx);
+    const y = Math.round(p.y + drag.dy);
     if (!drag.moved && Math.hypot(x - l.x, y - l.y) < 3) return;
     drag.moved = true;
     l.x = x;
@@ -212,12 +325,35 @@
   function residents(id: string): CastEntry[] {
     return characters.filter((c) => c.locationId === id);
   }
+
+  // A way is lit when it touches the selected or hovered place; lit ways are drawn last.
+  function lit(c: Connection) {
+    return [c.a, c.b].some((id) => id === selected || id === hovered);
+  }
+  const ways = $derived([...connections].sort((a, b) => Number(lit(a)) - Number(lit(b))));
+  // Names that show even zoomed far out: the selected and hovered places, the scene's, and
+  // anywhere with people. The selected and hovered ones are drawn last, on top.
+  function important(l: Location) {
+    return l.id === selected || l.id === hovered || l.id === map?.hereId || residents(l.id).length > 0;
+  }
+  function hot(l: Location) {
+    return l.id === selected || l.id === hovered;
+  }
+  const labels = $derived(
+    locations.filter((l) => scale >= hideNames || important(l)).sort((a, b) => Number(hot(a)) - Number(hot(b))),
+  );
 </script>
 
 <div class="map">
   <div class="canvas">
     <div class="toolbar">
       <button class="btn small" onclick={addPlace}>{t('map.addPlace')}</button>
+      {#if locations.length > 1}
+        <button class="btn small ghost" onclick={tidy} title={t('map.tidyHint')}>{t('map.tidy')}</button>
+      {/if}
+      {#if undo}
+        <button class="btn small ghost" onclick={undoTidy}>{t('map.undoTidy')}</button>
+      {/if}
       <span class="hint">{t('map.hint')}</span>
       <span class="grow"></span>
       {#if map && map.places.total > 0}
@@ -241,32 +377,50 @@
       {/if}
       {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}
     </div>
-    <svg bind:this={svg} viewBox="0 0 {W} {H}" role="presentation" onpointermove={move}
-      onpointerdown={() => select('')}>
-      {#each connections as c (c.a + c.b)}
+    <svg bind:this={svg} viewBox="{view.x} {view.y} {view.w} {view.h}" role="presentation"
+      class:panning={pan?.moved} onpointermove={move} onpointerdown={backgroundDown} onpointerup={backgroundUp}>
+      {#each ways as c (c.a + c.b)}
         {@const a = byId.get(c.a)}
         {@const b = byId.get(c.b)}
         {#if a && b}
-          <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="way"
-            class:active={c.a === selected || c.b === selected} />
-          <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 6} class="mins">{shortDuration(c.minutes)}</text>
+          {@const on = lit(c)}
+          <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="way" class:active={on} />
+          {#if on || scale >= showMins}
+            <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 6} class="mins" class:active={on}>{shortDuration(c.minutes)}</text>
+          {/if}
         {/if}
       {/each}
       {#each locations as l (l.id)}
         {@const people = residents(l.id)}
         <g class="node" class:selected={l.id === selected} class:here={l.id === map?.hereId}
           transform="translate({l.x} {l.y})" role="button" tabindex="0" aria-label={l.name}
-          onpointerdown={(e) => down(e, l)} onpointerup={() => up(l)}
+          onpointerdown={(e) => down(e, l)}
+          onpointerup={(e) => {
+            e.stopPropagation();
+            up(l);
+          }}
+          onpointerenter={() => (hovered = l.id)}
+          onpointerleave={() => {
+            if (hovered === l.id) hovered = '';
+          }}
           onkeydown={(e) => e.key === 'Enter' && select(l.id)}>
           <circle r={R} />
           {#if l.id === map?.hereId}<circle r={R + 6} class="ring" />{/if}
-          <text y={R + 16} class="name">{l.name}</text>
           {#if people.length}
             <text y="5" class="count">{people.length}</text>
           {/if}
         </g>
       {/each}
+      <!-- Names go over every circle and way, so a neighbour never hides one. -->
+      {#each labels as l (l.id)}
+        <text x={l.x} y={l.y + R + 16} class="name" class:hot={hot(l)}>{l.name}</text>
+      {/each}
     </svg>
+    <div class="zoom">
+      <button class="icon-btn" onclick={() => zoom(1 / 1.3)} title={t('map.zoomIn')}>+</button>
+      <button class="icon-btn" onclick={() => zoom(1.3)} title={t('map.zoomOut')}>−</button>
+      <button class="icon-btn" onclick={fit} title={t('map.fit')}>⤢</button>
+    </div>
     {#if locations.length === 0}
       <p class="empty overlay">{t('map.empty')}</p>
     {/if}
@@ -401,6 +555,22 @@
     user-select: none;
   }
 
+  svg.panning {
+    cursor: grabbing;
+  }
+
+  .zoom {
+    position: absolute;
+    inset: auto 0.6rem 0.6rem auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+  }
+
   .overlay {
     position: absolute;
     inset: 50% auto auto 50%;
@@ -417,10 +587,25 @@
     stroke: var(--accent);
   }
 
+  /* Text over the map gets a halo in the canvas colour, so a way or a neighbour crossing it
+     does not make it unreadable. */
+  .mins,
+  .name {
+    paint-order: stroke;
+    stroke: var(--bg-raised);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+
   .mins {
     fill: var(--fg-faint);
     font-size: 13px;
     text-anchor: middle;
+  }
+
+  .mins.active {
+    fill: var(--fg-muted);
   }
 
   .node {
@@ -445,10 +630,19 @@
     stroke-dasharray: 4 4;
   }
 
-  .node .name {
+  .name {
     fill: var(--fg);
     font-size: 15px;
     text-anchor: middle;
+  }
+
+  .name.hot {
+    fill: var(--accent);
+    font-weight: 600;
+  }
+
+  .node:hover circle:first-child {
+    stroke: var(--fg-muted);
   }
 
   .node .count {
