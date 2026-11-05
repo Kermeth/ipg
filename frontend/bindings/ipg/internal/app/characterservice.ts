@@ -15,6 +15,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as store$0 from "../store/models.js";
 
 /**
+ * CardLore names the lorebook a character's card added to the world on import, or "" when
+ * there is none (never tidied, restored, or the book deleted by hand).
+ */
+export function CardLore(id: string): $CancellablePromise<string> {
+    return $Call.ByID(2921611, id);
+}
+
+/**
  * Create adds a character to a world.
  */
 export function Create(worldID: string, f: store$0.CharacterFields): $CancellablePromise<store$0.Character> {
@@ -22,10 +30,12 @@ export function Create(worldID: string, f: store$0.CharacterFields): $Cancellabl
 }
 
 /**
- * Delete removes a character. Their lines stay in the transcript under their name.
+ * Delete removes a character. Their lines stay in the transcript under their name, and the
+ * memories nobody else witnessed go with them. withLore also deletes the lorebook their
+ * card's import tidy made, when it still exists.
  */
-export function Delete(id: string): $CancellablePromise<void> {
-    return $Call.ByID(3792256150, id);
+export function Delete(id: string, withLore: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3792256150, id, withLore);
 }
 
 /**

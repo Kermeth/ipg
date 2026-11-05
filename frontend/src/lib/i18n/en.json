@@ -27,7 +27,7 @@
   "app.tagline": "Roleplay that remembers",
   "cast.cardPrompts": "Card prompts",
   "cast.cardPrompts.hint": "Some cards carry their own system prompt and post-history instructions. They replace the preset's main prompt and reminder for this character, so they are off unless you switch them on. Read them first.",
-  "cast.confirmDelete": "Delete {name}? Their lines stay in the transcript.",
+  "cast.confirmDelete": "Delete {name}? Their lines stay in the transcript, and so do memories somebody else shares; memories only they held go with them.",
   "cast.delete": "Delete",
   "cast.description": "Description",
   "cast.description.hint": "Who they are, what they look like, what they want. Sent whenever they speak.",
@@ -505,5 +505,6 @@
   "chat.begin": "Begin the story",
   "chat.beginHint": "Optional: what kind of opening? (“at the guild hall, the day the exam results are posted”)",
   "chat.setting": "Setting the scene…",
-  "cast.loreAdded": "{name}'s card added {n} lore entries about the world, in the book “{book}” (Lore tab)."
+  "cast.loreAdded": "{name}'s card added {n} lore entries about the world, in the book “{book}” (Lore tab).",
+  "cast.deleteLore": "Also delete the lore their card added (“{book}”)"
 }

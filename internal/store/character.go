@@ -186,16 +186,44 @@ func (s *Store) Characters(ctx context.Context, worldID string) ([]Character, er
 	return out, rows.Err()
 }
 
-// DeleteCharacter removes a character. Their messages keep the speaker's name.
+// DeleteCharacter removes a character. Their messages keep the speaker's name. Memories they
+// were the last witness of go with them, since recall is by witness and nobody could recall
+// them again (their card's backstory, off-screen events of theirs alone); memories somebody
+// else witnessed stay.
 func (s *Store) DeleteCharacter(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM characters WHERE id = ?`, id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT event_id FROM event_witnesses WHERE character_id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("listing witnessed events: %w", err)
+	}
+	var seen []string
+	for rows.Next() {
+		var e string
+		if err := rows.Scan(&e); err != nil {
+			rows.Close()
+			return err
+		}
+		seen = append(seen, e)
+	}
+	rows.Close()
+	res, err := tx.ExecContext(ctx, `DELETE FROM characters WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("deleting character: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	for _, e := range seen {
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM events WHERE id = ? AND NOT EXISTS (SELECT 1 FROM event_witnesses WHERE event_id = ?)`, e, e); err != nil {
+			return fmt.Errorf("deleting unwitnessed event: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 // SetPlayer makes one character the world's player, unsetting whoever was. The player is

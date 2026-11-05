@@ -67,6 +67,7 @@
       draft = fieldsOf(character);
       saved = JSON.stringify(fieldsOf(character));
       errorCode = '';
+      deleting = null;
     });
   });
 
@@ -99,10 +100,25 @@
     }
   }
 
-  async function remove() {
-    if (!confirm(t('cast.confirmDelete', { name: character.name }))) return;
+  // The delete being confirmed: book names the lorebook their card added, if it still exists.
+  let deleting = $state<{ book: string } | null>(null);
+  let withLore = $state(true);
+
+  async function askDelete() {
+    errorCode = '';
     try {
-      await CharacterService.Delete(character.id);
+      deleting = { book: await CharacterService.CardLore(character.id) };
+      withLore = true;
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
+
+  async function remove() {
+    if (!deleting) return;
+    try {
+      await CharacterService.Delete(character.id, !!deleting.book && withLore);
+      deleting = null;
       markUnsaved(false);
       ondeleted();
     } catch (e) {
@@ -229,9 +245,25 @@
 
   <div class="actions">
     <button class="btn" onclick={save} disabled={busy || !dirty || !draft.name.trim()}>{t('cast.save')}</button>
-    <button class="btn danger" onclick={remove}>{t('cast.delete')}</button>
+    <button class="btn danger" onclick={askDelete} disabled={!!deleting}>{t('cast.delete')}</button>
     {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}
   </div>
+
+  {#if deleting}
+    <div class="confirm-delete">
+      <p>{t('cast.confirmDelete', { name: character.name })}</p>
+      {#if deleting.book}
+        <label class="check">
+          <input type="checkbox" bind:checked={withLore} />
+          <span>{t('cast.deleteLore', { book: deleting.book })}</span>
+        </label>
+      {/if}
+      <div class="actions">
+        <button class="btn danger" onclick={remove}>{t('cast.delete')}</button>
+        <button class="btn ghost" onclick={() => (deleting = null)}>{t('chat.cancel')}</button>
+      </div>
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -311,5 +343,18 @@
     display: flex;
     align-items: center;
     gap: 0.6rem;
+  }
+
+  .confirm-delete {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .confirm-delete p {
+    margin: 0;
   }
 </style>

@@ -257,7 +257,10 @@ recent events ~700, lore ~600, history ~9k.
   `MaxTidyLore` entries in a lorebook of its own, "From <name>'s card", and the scenario field
   is emptied. The replaced text is kept in `characters.original` (JSON, with the book's id) and
   `CharacterService.RestoreCard` puts it back and deletes the card's events and book (state
-  stays). A failed or skipped tidy leaves the card as imported. **A card's scenario never
+  stays). Deleting a character (`store.DeleteCharacter`) deletes the events they were the last
+  witness of (nobody could recall them), keeps shared ones, and, when asked
+  (`CharacterService.Delete(id, withLore)`; `CardLore` names the book for the confirmation),
+  deletes the card's book. A failed or skipped tidy leaves the card as imported. **A card's scenario never
   reaches a prompt** (`toPromptChar` leaves it out, and the editor hides it): it is a card
   author's world, which the world description and lore replace, and it would only ever reach
   the model on that character's turns. The derived core (`firstSentence` via

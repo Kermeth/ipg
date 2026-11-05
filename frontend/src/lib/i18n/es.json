@@ -27,7 +27,7 @@
   "app.tagline": "Rol que recuerda",
   "cast.cardPrompts": "Prompts de la ficha",
   "cast.cardPrompts.hint": "Algunas fichas traen su propio prompt de sistema e instrucciones posteriores al historial. Sustituyen al prompt principal y al recordatorio del preset para este personaje, así que están desactivados salvo que los actives. Léelos antes.",
-  "cast.confirmDelete": "¿Eliminar a {name}? Sus líneas se quedan en la transcripción.",
+  "cast.confirmDelete": "¿Eliminar a {name}? Sus líneas se quedan en la transcripción, igual que los recuerdos que comparte con otros; los que solo eran suyos se van con su ficha.",
   "cast.delete": "Eliminar",
   "cast.description": "Descripción",
   "cast.description.hint": "Quién es, qué aspecto tiene, qué quiere. Se envía cada vez que habla.",
@@ -505,5 +505,6 @@
   "chat.begin": "Empezar la historia",
   "chat.beginHint": "Opcional: ¿qué tipo de comienzo? («en el gremio, el día que salen los resultados del examen»)",
   "chat.setting": "Preparando la escena…",
-  "cast.loreAdded": "La ficha de {name} añadió {n} entradas de lore sobre el mundo, en el libro «{book}» (pestaña Lore)."
+  "cast.loreAdded": "La ficha de {name} añadió {n} entradas de lore sobre el mundo, en el libro «{book}» (pestaña Lore).",
+  "cast.deleteLore": "Borrar también el lore que trajo su ficha («{book}»)"
 }

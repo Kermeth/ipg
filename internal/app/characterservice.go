@@ -63,12 +63,38 @@ func (s *CharacterService) Update(ctx context.Context, id string, f store.Charac
 	return c, nil
 }
 
-// Delete removes a character. Their lines stay in the transcript under their name.
-func (s *CharacterService) Delete(ctx context.Context, id string) error {
+// Delete removes a character. Their lines stay in the transcript under their name, and the
+// memories nobody else witnessed go with them. withLore also deletes the lorebook their
+// card's import tidy made, when it still exists.
+func (s *CharacterService) Delete(ctx context.Context, id string, withLore bool) error {
+	var book store.Lorebook
+	if withLore {
+		c, err := s.st.Character(ctx, id)
+		if err != nil {
+			return codedStorageErr(err)
+		}
+		book, _ = cardBook(ctx, s.st, c)
+	}
 	if err := s.st.DeleteCharacter(ctx, id); err != nil {
 		return codedStorageErr(err)
 	}
+	if book.ID != "" {
+		if err := s.st.DeleteLorebook(ctx, book.ID); err != nil {
+			return codedStorageErr(err)
+		}
+	}
 	return nil
+}
+
+// CardLore names the lorebook a character's card added to the world on import, or "" when
+// there is none (never tidied, restored, or the book deleted by hand).
+func (s *CharacterService) CardLore(ctx context.Context, id string) (string, error) {
+	c, err := s.st.Character(ctx, id)
+	if err != nil {
+		return "", codedStorageErr(err)
+	}
+	b, _ := cardBook(ctx, s.st, c)
+	return b.Name, nil
 }
 
 // SetPlayer makes a character the one the user plays.

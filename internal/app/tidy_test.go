@@ -83,3 +83,51 @@ func TestTidyCardBadAnswerKeepsTheCard(t *testing.T) {
 		t.Errorf("card changed: %+v", c)
 	}
 }
+
+func TestDeleteTakesWhatOnlyTheyHeld(t *testing.T) {
+	f := newChatFixture(t)
+	niko, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Niko", Description: "A sorceress."})
+	f.model.picks = []string{tidyAnswer}
+	if _, err := f.chat.TidyCard(f.ctx, f.world.ID, niko.ID); err != nil {
+		t.Fatal(err)
+	}
+	if book, err := f.chars.CardLore(f.ctx, niko.ID); err != nil || book != "From Niko's card" {
+		t.Fatalf("card lore = %q, %v", book, err)
+	}
+	// Something she lived through with the player: it stays when she goes.
+	v, _ := f.chat.View(f.ctx, f.world.ID)
+	if _, err := f.st.AddEvent(f.ctx, f.world.ID, store.NewEvent{
+		Kind: "other", Importance: 5, Text: "Niko set the barn on fire.", Witnesses: []string{niko.ID, v.PlayerID},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.chars.Delete(f.ctx, niko.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	events, _ := f.st.Events(f.ctx, f.world.ID)
+	if len(events) != 1 || events[0].Text != "Niko set the barn on fire." {
+		t.Errorf("events = %+v", events)
+	}
+	if books, _ := f.st.Lorebooks(f.ctx, f.world.ID); len(books) != 0 {
+		t.Errorf("card lore left behind: %+v", books)
+	}
+}
+
+func TestDeleteCanKeepTheCardsLore(t *testing.T) {
+	f := newChatFixture(t)
+	niko, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Niko", Description: "A sorceress."})
+	f.model.picks = []string{tidyAnswer}
+	if _, err := f.chat.TidyCard(f.ctx, f.world.ID, niko.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.chars.Delete(f.ctx, niko.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if books, _ := f.st.Lorebooks(f.ctx, f.world.ID); len(books) != 1 {
+		t.Errorf("books = %+v", books)
+	}
+	if events, _ := f.st.Events(f.ctx, f.world.ID); len(events) != 0 {
+		t.Errorf("her backstory stayed: %+v", events)
+	}
+}
