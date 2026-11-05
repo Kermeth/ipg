@@ -104,6 +104,32 @@ func exitsOf(here string, locs []store.Location, conns []store.Connection) []pro
 	return out
 }
 
+// locateScene gives a scene with no location one, without a journey: the player and everyone
+// present are there now, and whoever lives there joins. It returns the scene as located.
+func locateScene(ctx context.Context, st *store.Store, worldID string, open store.Scene, playerID string,
+	present []string, chars []store.Character, locationID string) (store.Scene, error) {
+	if err := st.SetSceneLocation(ctx, open.ID, locationID); err != nil {
+		return open, err
+	}
+	open.LocationID = locationID
+	if err := st.SetCharacterLocation(ctx, playerID, locationID); err != nil {
+		return open, err
+	}
+	for _, id := range present {
+		if err := st.SetCharacterLocation(ctx, id, locationID); err != nil {
+			return open, err
+		}
+	}
+	for _, c := range chars {
+		if !c.IsPlayer && c.LocationID == locationID {
+			if err := joinScene(ctx, st, worldID, open, c.ID); err != nil {
+				return open, err
+			}
+		}
+	}
+	return open, nil
+}
+
 // Travel takes the player to a location. Companions (present characters) go along; everyone
 // else present stays where they were, and whoever is at the destination is there to meet
 // them. The scene ends and a new one opens, story time moves on by the quickest journey (none
@@ -143,24 +169,8 @@ func (s *ChatService) Travel(ctx context.Context, worldID, locationID string, co
 	}
 
 	if open.LocationID == "" {
-		if err := s.st.SetSceneLocation(ctx, open.ID, locationID); err != nil {
+		if _, err := locateScene(ctx, s.st, worldID, open, player.ID, present, chars, locationID); err != nil {
 			return ChatView{}, codedStorageErr(err)
-		}
-		open.LocationID = locationID
-		if err := s.st.SetCharacterLocation(ctx, player.ID, locationID); err != nil {
-			return ChatView{}, codedStorageErr(err)
-		}
-		for _, id := range present {
-			if err := s.st.SetCharacterLocation(ctx, id, locationID); err != nil {
-				return ChatView{}, codedStorageErr(err)
-			}
-		}
-		for _, c := range chars {
-			if !c.IsPlayer && c.LocationID == locationID {
-				if err := joinScene(ctx, s.st, worldID, open, c.ID); err != nil {
-					return ChatView{}, codedStorageErr(err)
-				}
-			}
 		}
 		return s.View(ctx, worldID)
 	}

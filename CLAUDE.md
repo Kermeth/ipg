@@ -212,7 +212,7 @@ recent events ~700, lore ~600, history ~9k.
   the clock by the shortest path (`world.Distance`; unreachable costs no time) and writes a
   `system` line. Travelling from a scene with no location only sets its location. **History
   spans scenes** (`WorldMessages`), so a journey never wipes context; memory (M5) will thin it.
-  A card's greeting fires only on an empty *world* transcript, never on arriving somewhere.
+  No card greeting is posted on arriving (the journey may still ask the narrator to describe it).
 - **The clock is app state.** `worlds.clock` is minutes since 00:00 on day 1 (new worlds start
   at 08:00), with an optional `calendar_start` date. `world.At` breaks it down; the frontend
   only formats. Every message records the clock it was written at (`messages.clock`, -1 when
@@ -257,6 +257,20 @@ recent events ~700, lore ~600, history ~9k.
   `CharacterService.RestoreCard` puts it back and deletes the card's events (state stays). A
   failed or skipped tidy leaves the card as imported. The derived core (`firstSentence` via
   `proseFrom`) skips headings, rules, `a | b` tag rows and quoted lines.
+- **A story opens with "Begin the story", never with a card greeting** (`ChatService.Begin`,
+  `app/opening.go`, `prompt.OpeningNudge`). **Place and company are app state, decided before
+  the narrator writes**: one grammar-constrained setup call (`prompt.BuildSetup`/`ParseSetup`)
+  picks a map place (only when the scene has none) and up to `MaxSetupWith` of the cast;
+  `setUpOpening` applies it with `locateScene` (shared with Travel from nowhere) and
+  `joinScene`. An unusable answer falls back to where a chosen, or any, placed character is.
+  Never leave this to the tracker pass: a small model reliably misses arrivals in an opening.
+  The narrator then writes the first message through the normal pipeline (`genOpening`: no
+  history, no roll) for the cast now present. With no history to scan, lore activation and
+  memory recall look up `openingSeed` (world, place, player, present cores, the user's
+  optional hint). The hint is kept
+  under `opening.hint.<world>` so regenerating the opening (`isOpening`) keeps it, and the
+  preview of an empty world with nobody addressed shows the opening. Cards still import and
+  export `first_mes` and alternate greetings, but nothing uses them and the editor hides them.
 - **Presets are global, stored whole as JSON, and the active one drives every generation.**
   The built-in (`preset.Default`, version `preset.BuiltinVersion`) is seeded on first use as an
   ordinary editable preset; bump the version whenever `Default` changes so stored copies show

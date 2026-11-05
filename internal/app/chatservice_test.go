@@ -228,26 +228,19 @@ func TestSendToTheNarratorWithNobodyPresent(t *testing.T) {
 	}
 }
 
-func TestPresenceGreetsWithSwipes(t *testing.T) {
+func TestPresenceDoesNotGreet(t *testing.T) {
 	f := newChatFixture(t)
 	torvin := f.npc(t, "Torvin", "{{char}} eyes {{user}}.", "Hm.")
 	v, err := f.chat.SetPresent(f.ctx, f.world.ID, torvin.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Messages) != 1 {
-		t.Fatalf("no greeting: %+v", v.Messages)
+	// Card greetings are not used: a story opens with Begin.
+	if len(v.Messages) != 0 {
+		t.Fatalf("greeting posted: %+v", v.Messages)
 	}
-	g := v.Messages[0]
-	if g.Content != "Torvin eyes You." || len(g.Swipes) != 2 || g.SpeakerID != torvin.ID {
-		t.Errorf("greeting = %+v", g)
-	}
-	// A second arrival does not greet into a scene already under way.
 	sera := f.npc(t, "Sera", "Sera waves.")
 	v, _ = f.chat.SetPresent(f.ctx, f.world.ID, sera.ID, true)
-	if len(v.Messages) != 1 {
-		t.Errorf("second greeting posted: %+v", v.Messages)
-	}
 	present := 0
 	for _, c := range v.Cast {
 		if c.Present {

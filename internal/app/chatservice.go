@@ -7,7 +7,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"ipg/internal/apperr"
-	"ipg/internal/prompt"
 	"ipg/internal/store"
 	"ipg/internal/world"
 )
@@ -150,9 +149,8 @@ func castOf(ctx context.Context, st *store.Store, worldID, sceneID string) ([]Ca
 func (s *ChatService) refuseWhileBusy() error { return s.queue.clear() }
 
 // SetPresent brings a character into the scene or sends them out (offstage, when the scene
-// has a location). The first character to arrive in a world with an empty transcript greets
-// with their card's first message, and its alternate greetings become swipes, as SillyTavern
-// does.
+// has a location). Arriving posts nothing: card greetings are not used, and a story opens
+// with Begin.
 func (s *ChatService) SetPresent(ctx context.Context, worldID, characterID string, present bool) (ChatView, error) {
 	if err := s.refuseWhileBusy(); err != nil {
 		return ChatView{}, err
@@ -175,37 +173,7 @@ func (s *ChatService) SetPresent(ctx context.Context, worldID, characterID strin
 	if err := move(ctx, s.st, worldID, sc, characterID); err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
-	if present {
-		if err := s.greet(ctx, worldID, sc.ID, c); err != nil {
-			return ChatView{}, codedStorageErr(err)
-		}
-	}
 	return s.View(ctx, worldID)
-}
-
-// greet posts a character's first message when the world's transcript is empty. A card's
-// greeting opens a story; it would make no sense on arriving in a later scene.
-func (s *ChatService) greet(ctx context.Context, worldID, sceneID string, c store.Character) error {
-	if strings.TrimSpace(c.FirstMes) == "" {
-		return nil
-	}
-	if has, err := s.st.HasMessages(ctx, worldID); err != nil || has {
-		return err
-	}
-	player, err := ensurePlayer(ctx, s.st, worldID)
-	if err != nil {
-		return err
-	}
-	vars := prompt.Vars{"char": c.Name, "user": player.Name}
-	swipes := []string{strings.TrimSpace(prompt.Expand(c.FirstMes, vars))}
-	for _, g := range c.AlternateGreetings {
-		swipes = append(swipes, strings.TrimSpace(prompt.Expand(g, vars)))
-	}
-	_, err = s.st.AppendMessage(ctx, store.NewMessage{
-		WorldID: worldID, SceneID: sceneID, Role: store.RoleCharacter,
-		SpeakerID: c.ID, SpeakerName: c.Name, Swipes: swipes,
-	})
-	return err
 }
 
 // Swipe shows another of a message's swipes. Going past the last one is Regenerate's job.

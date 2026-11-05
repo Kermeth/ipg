@@ -305,7 +305,12 @@ func (s *ChatService) Regenerate(ctx context.Context, worldID string) (ChatView,
 			return codedStorageErr(err)
 		}
 		sp := s.speakerOf(sc, last)
-		res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs[:len(sc.msgs)-1]})
+		req := genRequest{sc: sc, sp: sp, history: sc.msgs[:len(sc.msgs)-1]}
+		if isOpening(sc) {
+			hint, _ := s.st.Setting(ctx, openingHintKey(worldID), "")
+			req = genRequest{sc: sc, mode: genOpening, noRoll: true, hint: hint}
+		}
+		res, err := s.generate(ctx, req)
 		if res.text == "" && res.roll == nil {
 			return err
 		}
@@ -406,6 +411,8 @@ const (
 	genReply genMode = iota
 	genContinue
 	genImpersonate
+	// genOpening is the narrator's first message of a world, written over no history.
+	genOpening
 )
 
 // genRequest is one generation to build: who writes, over which history, and why. For a
@@ -421,6 +428,8 @@ type genRequest struct {
 	// nudge, when set, replaces the preset's continue nudge (the roll result, for instance)
 	// and forces nudge mode over prefill.
 	nudge string
+	// hint is the user's wish for an opening (genOpening only).
+	hint string
 }
 
 // genPlan is a built generation, ready to send or to preview.
@@ -495,6 +504,14 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		in.Impersonate = true
 		in.Nudge = ps.ImpersonationPrompt
 	}
+	// Lore and memory look things up from the latest messages; the opening has none, so it
+	// looks them up from the world, the place and the cast instead.
+	lookup := req.history
+	if req.mode == genOpening {
+		oi := openingInput(req.sc, req.hint)
+		in.Nudge = prompt.OpeningNudge(oi)
+		lookup = openingSeed(req.sc, oi)
+	}
 	// Messages that memory covers leave the history (beyond the latest few); the memory
 	// blocks speak for them instead.
 	mopts := loadMemoryOptions(ctx, s.st)
@@ -503,7 +520,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	if len(history) > 0 {
 		firstVisible = history[0].Idx
 	}
-	query := queryText(req.history)
+	query := queryText(lookup)
 	embed := s.lazyEmbed(ctx, query)
 	mem := s.recallBlocks(ctx, req.sc, scopeFor(req.sc, req.sp, req.mode), query, embed, firstVisible, mopts)
 	in.MemoryRecall, in.MemoryRecent = mem.recall, mem.recent
@@ -511,7 +528,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	if req.sc.location != nil {
 		skip = req.sc.location.LoreEntryID
 	}
-	lr := s.loreBlocks(ctx, req.sc.world.ID, req.history, embed, skip)
+	lr := s.loreBlocks(ctx, req.sc.world.ID, lookup, embed, skip)
 	in.LoreBefore, in.LoreAfter = lr.before, lr.after
 	in.History = toLines(history)
 	// Budgeted by estimate, not by the server's tokeniser: exact counting is one round trip
@@ -845,7 +862,13 @@ func (s *ChatService) Preview(ctx context.Context, worldID, addressee string) (P
 			sp = speaker{char: &c}
 		}
 	}
-	plan := s.buildPlan(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs})
+	req := genRequest{sc: sc, sp: sp, history: sc.msgs}
+	if len(sc.msgs) == 0 && addressee == "" {
+		// An empty world begins with the opening, unless somebody is addressed directly.
+		req = genRequest{sc: sc, mode: genOpening, noRoll: true}
+		sp = speaker{}
+	}
+	plan := s.buildPlan(ctx, req)
 	return PromptPreview{
 		SpeakerName:    sp.name(),
 		Messages:       plan.out.Messages,

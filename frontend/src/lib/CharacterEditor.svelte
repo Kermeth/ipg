@@ -200,26 +200,6 @@
       <textarea class="input" rows="2" bind:value={draft.scenario}></textarea>
     </label>
     <label class="field">
-      <span class="label">{t('cast.firstMes')}</span>
-      <textarea class="input" rows="4" bind:value={draft.firstMes}></textarea>
-      <span class="hint">{t('cast.firstMes.hint')}</span>
-    </label>
-
-    <div class="field">
-      <span class="label">{t('cast.greetings')}</span>
-      {#each draft.alternateGreetings ?? [] as _, i (i)}
-        <div class="greeting">
-          <textarea class="input" rows="2" bind:value={draft.alternateGreetings![i]}></textarea>
-          <button class="icon-btn" onclick={() => draft.alternateGreetings!.splice(i, 1)}
-            aria-label={t('cast.removeGreeting')}>×</button>
-        </div>
-      {/each}
-      <button class="btn small ghost add" onclick={() => (draft.alternateGreetings = [...(draft.alternateGreetings ?? []), ''])}>
-        {t('cast.addGreeting')}
-      </button>
-    </div>
-
-    <label class="field">
       <span class="label">{t('cast.mesExample')}</span>
       <textarea class="input mono" rows="5" bind:value={draft.mesExample}></textarea>
       <span class="hint">{t('cast.mesExample.hint')}</span>
@@ -286,16 +266,6 @@
     background: color-mix(in srgb, var(--accent) 18%, transparent);
     color: var(--fg);
     font-size: 0.8rem;
-  }
-
-  .greeting {
-    display: flex;
-    gap: 0.3rem;
-    align-items: flex-start;
-  }
-
-  .add {
-    align-self: start;
   }
 
   .mono {

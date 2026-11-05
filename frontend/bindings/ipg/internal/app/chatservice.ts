@@ -47,6 +47,17 @@ export function AdvanceClock(worldID: string, minutes: number): $CancellableProm
 }
 
 /**
+ * Begin writes the story's first message. One short call first chooses where it opens (when
+ * the scene has no place yet) and who of the cast is there; the app puts them there, and the
+ * narrator then opens that scene from the world, the place, the cast and their lore. Card greetings are not used; this replaces them.
+ * hint is the user's own wish for the opening and may be empty. A world that already has a
+ * transcript is refused.
+ */
+export function Begin(worldID: string, hint: string): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(4078782087, worldID, hint);
+}
+
+/**
  * Continue extends the last reply where it stopped.
  */
 export function Continue(worldID: string): $CancellablePromise<$models.ChatView> {
@@ -184,9 +195,8 @@ export function SetClock(worldID: string, $in: $models.ClockInput): $Cancellable
 
 /**
  * SetPresent brings a character into the scene or sends them out (offstage, when the scene
- * has a location). The first character to arrive in a world with an empty transcript greets
- * with their card's first message, and its alternate greetings become swipes, as SillyTavern
- * does.
+ * has a location). Arriving posts nothing: card greetings are not used, and a story opens
+ * with Begin.
  */
 export function SetPresent(worldID: string, characterID: string, present: boolean): $CancellablePromise<$models.ChatView> {
     return $Call.ByID(4013044781, worldID, characterID, present);

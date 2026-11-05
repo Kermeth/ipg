@@ -318,6 +318,7 @@
     if (stage === 'picking') return t('chat.picking');
     if (stage === 'drafting') return t('draft.drafting');
     if (stage === 'tidying') return t('chat.tidying');
+    if (stage === 'setting') return t('chat.setting');
     if (stage === 'tracking') return t('trackers.running');
     if (stage === 'remembering') return t('memory.running');
     if (impersonating) return t('chat.impersonating');
@@ -338,6 +339,9 @@
     }
   }
 
+  // The user's wish for the story's opening, if they have one.
+  let openingHint = $state('');
+
   async function togglePresent(c: CastEntry) {
     await act(() => ChatService.SetPresent(worldId, c.id, !c.present));
   }
@@ -357,7 +361,14 @@
         <p class="story-start">{t('chat.storyStart')}</p>
       {/if}
       {#if messages.length === 0 && !live}
-        <p class="empty">{t('chat.empty')}</p>
+        <div class="begin">
+          <p class="empty">{t('chat.empty')}</p>
+          <textarea class="input" rows="2" bind:value={openingHint} placeholder={t('chat.beginHint')}
+            disabled={busy}></textarea>
+          <button class="btn" disabled={busy} onclick={() => act(() => ChatService.Begin(worldId, openingHint))}>
+            {t('chat.begin')}
+          </button>
+        </div>
       {/if}
       {#each messages as m, i (m.id)}
         {#if m.role === 'system' && m.content.startsWith(ROLL_PREFIX)}
@@ -1100,5 +1111,17 @@
 
   .divider:hover .icon-btn {
     opacity: 1;
+  }
+
+  .begin {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    max-inline-size: 36rem;
+    margin: 2rem auto;
+  }
+
+  .begin .btn {
+    align-self: start;
   }
 </style>

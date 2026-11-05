@@ -129,18 +129,18 @@ func TestPresenceFollowsPlacement(t *testing.T) {
 	if e := entry(cv.Cast, "Mira"); !e.Present || e.LocationName != "Market" {
 		t.Errorf("brought in: %+v", e)
 	}
-	if len(cv.Messages) != 1 {
-		t.Errorf("greeting on an empty world: %d messages", len(cv.Messages))
+	if len(cv.Messages) != 0 {
+		t.Errorf("arriving posted %d messages", len(cv.Messages))
 	}
 	cv, _ = f.chat.SetPresent(f.ctx, f.world.ID, mira.ID, false)
 	if e := entry(cv.Cast, "Mira"); e.Present || e.LocationName != "" {
 		t.Errorf("sent out: %+v", e)
 	}
-	// A second arrival does not greet again, even in a new scene.
+	// Travelling writes its one line; arriving in the new scene adds nothing.
 	f.chat.Travel(f.ctx, f.world.ID, ids["Tavern"], nil)
 	cv, _ = f.chat.SetPresent(f.ctx, f.world.ID, mira.ID, true)
-	if len(cv.Messages) != 2 {
-		t.Errorf("greeted twice: %d messages", len(cv.Messages))
+	if len(cv.Messages) != 1 {
+		t.Errorf("after travel: %d messages", len(cv.Messages))
 	}
 
 	if _, err := m.PlaceCharacter(f.ctx, f.world.ID, cv.PlayerID, ids["Docks"]); apperr.CodeOf(err) != apperr.CodeInvalidInput {
