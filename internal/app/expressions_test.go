@@ -46,7 +46,7 @@ func TestExpressionsAreStoredByLabel(t *testing.T) {
 		t.Error("a bad label was taken")
 	}
 	c, _ := f.chars.Get(f.ctx, mira.ID)
-	if len(c.Expressions) != 2 || c.Expressions[0] != (store.Expression{Label: "anger", Version: 1}) || c.Expressions[1].Version != 2 {
+	if len(c.Expressions) != 2 || c.Expressions[0] != (store.Expression{Label: "anger", Version: 1, Sprite: true}) || c.Expressions[1].Version != 2 {
 		t.Errorf("expressions = %+v", c.Expressions)
 	}
 	if uri, _ := ps.GetExpression(f.ctx, mira.ID, "joy"); len(uri) < 30 {
@@ -199,5 +199,32 @@ func TestCardsAndPacksBringTheirExpressions(t *testing.T) {
 	got, err := ps.FromCard(f.ctx, odo.ID, charx)
 	if err != nil || got.Links != 1 || strings.Join(got.Added, ",") != "joy" || strings.Join(got.Skipped, ",") != "anger" {
 		t.Errorf("from card = %+v, %v", got, err)
+	}
+}
+
+func TestTheStageGetsWholePictures(t *testing.T) {
+	f := newChatFixture(t)
+	rin := f.npc(t, "Rin", "")
+	ps := NewPortraitService(f.st)
+	ps.SetExpression(f.ctx, rin.ID, "joy", pngDataURL(t, 80, 120))
+	if uri, err := ps.GetSprite(f.ctx, rin.ID, "joy"); err != nil || !strings.HasPrefix(uri, "data:image/") {
+		t.Errorf("sprite = %.30q, %v", uri, err)
+	}
+	if uri, _ := ps.GetSprite(f.ctx, rin.ID, "fear"); uri != "" {
+		t.Errorf("missing sprite = %.30q", uri)
+	}
+	if _, err := ps.Set(f.ctx, rin.ID, pngDataURL(t, 300, 500)); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := f.chars.Get(f.ctx, rin.ID)
+	if !c.HasStageImage {
+		t.Error("the main picture was not kept whole")
+	}
+	if uri, _ := ps.GetStage(f.ctx, rin.ID); !strings.HasPrefix(uri, "data:image/") {
+		t.Errorf("stage = %.30q", uri)
+	}
+	ps.Clear(f.ctx, rin.ID)
+	if c, _ := f.chars.Get(f.ctx, rin.ID); c.HasStageImage || c.HasPortrait {
+		t.Error("clearing the portrait kept the stage picture")
 	}
 }

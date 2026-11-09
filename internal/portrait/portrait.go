@@ -182,3 +182,44 @@ const (
 	spriteRatio = 1.25
 	headWidth   = 0.6
 )
+
+// SpriteBox is the largest a stage picture is kept at, either side: a figure standing on the
+// stage is drawn a few hundred pixels tall, twice that on a high-density screen.
+const SpriteBox = 1024
+
+// NormalizeSprite keeps a whole picture for the stage: scaled down (never up) to fit SpriteBox
+// either side, its proportions and transparency kept (PNG when it has any, JPEG otherwise).
+func NormalizeSprite(data []byte) ([]byte, string, error) {
+	if len(data) == 0 {
+		return nil, "", fmt.Errorf("no image data")
+	}
+	if len(data) > MaxInput {
+		return nil, "", fmt.Errorf("image is %d bytes, over the %d limit", len(data), MaxInput)
+	}
+	src, err := decode(data)
+	if err != nil {
+		return nil, "", err
+	}
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w > SpriteBox || h > SpriteBox {
+		if w >= h {
+			w, h = SpriteBox, max(1, h*SpriteBox/w)
+		} else {
+			w, h = max(1, w*SpriteBox/h), SpriteBox
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Src, nil)
+	var out bytes.Buffer
+	if !dst.Opaque() {
+		if err := png.Encode(&out, dst); err != nil {
+			return nil, "", fmt.Errorf("encoding sprite: %w", err)
+		}
+		return out.Bytes(), MIMEPNG, nil
+	}
+	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: quality}); err != nil {
+		return nil, "", fmt.Errorf("encoding sprite: %w", err)
+	}
+	return out.Bytes(), MIME, nil
+}

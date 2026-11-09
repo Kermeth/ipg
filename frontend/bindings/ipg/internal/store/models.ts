@@ -69,6 +69,11 @@ export interface Character {
      */
     "locationId": string;
     "hasPortrait": boolean;
+
+    /**
+     * HasStageImage says the main picture is also kept whole, for the stage.
+     */
+    "hasStageImage": boolean;
     "portraitVersion": number;
     "createdAt": number;
     "updatedAt": number;
@@ -136,6 +141,11 @@ export interface Connection {
 export interface Expression {
     "label": string;
     "version": number;
+
+    /**
+     * Sprite says the whole picture is kept for the stage, not only the avatar crop.
+     */
+    "sprite": boolean;
 }
 
 /**

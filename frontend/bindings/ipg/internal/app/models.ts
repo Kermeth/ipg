@@ -164,6 +164,11 @@ export interface CastEntry {
      */
     "locationId": string;
     "hasPortrait": boolean;
+
+    /**
+     * HasStageImage says the main picture is also kept whole, for the stage.
+     */
+    "hasStageImage": boolean;
     "portraitVersion": number;
     "createdAt": number;
     "updatedAt": number;
@@ -800,6 +805,11 @@ export interface TrackedCharacter {
      */
     "locationId": string;
     "hasPortrait": boolean;
+
+    /**
+     * HasStageImage says the main picture is also kept whole, for the stage.
+     */
+    "hasStageImage": boolean;
     "portraitVersion": number;
     "createdAt": number;
     "updatedAt": number;

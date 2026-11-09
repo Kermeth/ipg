@@ -84,3 +84,34 @@ export function expressionFor(characterId: string, label: string, version: numbe
   }
   return '';
 }
+
+// Whole pictures for the stage, cached the same way: by character, label and version.
+function cached(key: string, load: () => Promise<string>): string {
+  const hit = loaded[key];
+  if (hit !== undefined) return hit;
+  if (!inFlight.has(key)) {
+    inFlight.add(key);
+    void (async () => {
+      try {
+        loaded[key] = (await load()) ?? '';
+      } catch {
+        loaded[key] = '';
+      } finally {
+        inFlight.delete(key);
+      }
+    })();
+  }
+  return '';
+}
+
+/** One expression's whole sprite, or '' until loaded (or when none is kept). */
+export function spriteFor(characterId: string, label: string, version: number): string {
+  if (!characterId || !label) return '';
+  return cached(`${characterId}:s:${label}:${version}`, () => PortraitService.GetSprite(characterId, label));
+}
+
+/** A character's whole main picture, or '' until loaded (or when none is kept). */
+export function stageFor(characterId: string, version: number): string {
+  if (!characterId) return '';
+  return cached(`${characterId}:stage:${version}`, () => PortraitService.GetStage(characterId));
+}

@@ -41,11 +41,13 @@ type Character struct {
 	HasOriginal bool `json:"hasOriginal"`
 	IsPlayer    bool `json:"isPlayer"`
 	// LocationID is where the character is on the map, or "" when offstage.
-	LocationID      string `json:"locationId"`
-	HasPortrait     bool   `json:"hasPortrait"`
-	PortraitVersion int    `json:"portraitVersion"`
-	CreatedAt       int64  `json:"createdAt"`
-	UpdatedAt       int64  `json:"updatedAt"`
+	LocationID  string `json:"locationId"`
+	HasPortrait bool   `json:"hasPortrait"`
+	// HasStageImage says the main picture is also kept whole, for the stage.
+	HasStageImage   bool  `json:"hasStageImage"`
+	PortraitVersion int   `json:"portraitVersion"`
+	CreatedAt       int64 `json:"createdAt"`
+	UpdatedAt       int64 `json:"updatedAt"`
 }
 
 // CharacterFields is everything an author edits. The world, the player flag and the portrait
@@ -147,14 +149,14 @@ func (f CharacterFields) normalise() (CharacterFields, error) {
 
 const characterColumns = `id, world_id, name, description, personality, core, scenario, first_mes,
 	alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
-	strengths, weaknesses, bonds, character_book <> '', original <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, portrait_version, created_at, updated_at, expression_links, ` + expressionsColumn
+	strengths, weaknesses, bonds, character_book <> '', original <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, stage_image IS NOT NULL, portrait_version, created_at, updated_at, expression_links, ` + expressionsColumn
 
 func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	var c Character
 	var greetings, strengths, weaknesses, bonds, expressions, links string
 	err := row.Scan(&c.ID, &c.WorldID, &c.Name, &c.Description, &c.Personality, &c.Core, &c.Scenario,
 		&c.FirstMes, &greetings, &c.MesExample, &c.SystemPrompt, &c.PostHistory,
-		&c.HonourCardPrompts, &strengths, &weaknesses, &bonds, &c.HasCharacterBook, &c.HasOriginal, &c.IsPlayer, &c.LocationID, &c.HasPortrait,
+		&c.HonourCardPrompts, &strengths, &weaknesses, &bonds, &c.HasCharacterBook, &c.HasOriginal, &c.IsPlayer, &c.LocationID, &c.HasPortrait, &c.HasStageImage,
 		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt, &links, &expressions)
 	if err != nil {
 		return Character{}, err

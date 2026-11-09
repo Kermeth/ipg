@@ -217,3 +217,23 @@ func TestDeclaredSizeIsCheckedBeforeDecoding(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeSpriteKeepsTheWholeFigure(t *testing.T) {
+	sprite := image.NewRGBA(image.Rect(0, 0, 800, 1200))
+	for y := 0; y < 1200; y++ {
+		sprite.Set(400, y, color.RGBA{R: 255, A: 255})
+	}
+	out, mime, err := NormalizeSprite(encodePNG(t, sprite))
+	if err != nil || mime != MIMEPNG {
+		t.Fatalf("mime %q, err %v", mime, err)
+	}
+	img, _ := png.Decode(bytes.NewReader(out))
+	if b := img.Bounds(); b.Dx() != 682 || b.Dy() != SpriteBox {
+		t.Errorf("size = %v", b)
+	}
+	// A small picture is not blown up.
+	out, _, _ = NormalizeSprite(encodePNG(t, gradient(300, 200)))
+	if img, _, _ := image.Decode(bytes.NewReader(out)); img.Bounds().Dx() != 300 {
+		t.Errorf("small = %v", img.Bounds())
+	}
+}

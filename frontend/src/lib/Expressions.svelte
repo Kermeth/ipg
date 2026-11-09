@@ -22,8 +22,9 @@
   const list = $derived(character.expressions ?? []);
   const picked = $derived(faceFor(tryMood, list.map((e) => e.label)));
   const links = $derived(character.expressionLinks ?? {});
-  // Linked expressions not downloaded yet, and the sites they are on.
-  const missing = $derived(Object.keys(links).filter((l) => !list.some((e) => e.label === l)).sort());
+  // Linked expressions not downloaded yet, or kept only as an avatar crop (from before the
+  // stage), and the sites they are on.
+  const missing = $derived(Object.keys(links).filter((l) => !list.some((e) => e.label === l && e.sprite)).sort());
   const hosts = $derived(
     [...new Set(missing.map((l) => {
       try {

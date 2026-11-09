@@ -70,6 +70,20 @@ export function GetExpression(characterID: string, label: string): $CancellableP
 }
 
 /**
+ * GetSprite returns one expression's whole sprite as a data URI, or "" when none is kept.
+ */
+export function GetSprite(characterID: string, label: string): $CancellablePromise<string> {
+    return $Call.ByID(448176728, characterID, label);
+}
+
+/**
+ * GetStage returns a character's whole main picture as a data URI, or "" when none is kept.
+ */
+export function GetStage(characterID: string): $CancellablePromise<string> {
+    return $Call.ByID(1388402393, characterID);
+}
+
+/**
  * Set normalises an image and stores it against a character, returning the new version.
  * 
  * The input is a data URL exactly as FileReader.readAsDataURL produces it, which is what lets

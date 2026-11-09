@@ -39,7 +39,8 @@ func (s *Store) SetPortrait(ctx context.Context, characterID, mime string, data 
 func (s *Store) ClearPortrait(ctx context.Context, characterID string) error {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE characters
-		 SET portrait = NULL, portrait_mime = '', portrait_version = portrait_version + 1
+		 SET portrait = NULL, portrait_mime = '', stage_image = NULL, stage_mime = '',
+		     portrait_version = portrait_version + 1
 		 WHERE id = ?`, characterID)
 	if err != nil {
 		return fmt.Errorf("clearing portrait: %w", err)

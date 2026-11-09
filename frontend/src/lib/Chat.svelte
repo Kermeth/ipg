@@ -6,6 +6,7 @@
   import type { Message as StoredMessage } from '../../bindings/ipg/internal/store/models';
   import Message from './Message.svelte';
   import Avatar from './Avatar.svelte';
+  import Stage from './Stage.svelte';
   import DraftCast from './DraftCast.svelte';
   import PromptPreview from './PromptPreview.svelte';
   import SceneBar from './SceneBar.svelte';
@@ -73,6 +74,17 @@
   const cast = $derived(view?.cast ?? []);
   const npcs = $derived(cast.filter((c) => !c.isPlayer));
   const present = $derived(npcs.filter((c) => c.present));
+  // Who steps forward on the stage: the reply being written, else the last thing said if a
+  // character said it (the narrator and the player bring nobody forward).
+  const stageSpeaker = $derived.by(() => {
+    if (live) return live.speakerId;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.role === 'system' || m.hidden) continue;
+      return m.role === 'character' ? m.speakerId : '';
+    }
+    return '';
+  });
   const byId = $derived(new Map(cast.map((c) => [c.id, c])));
   const player = $derived(cast.find((c) => c.isPlayer));
   const pending = $derived(view?.pending ?? null);
@@ -351,6 +363,7 @@
   <div class="main">
     {#if view}
       <SceneBar {worldId} {view} {busy} {act} onarrive={() => act(() => ChatService.Send(worldId, '', NARRATOR))} />
+      <Stage people={present} moods={states} speakerId={stageSpeaker} onaddress={address} />
     {/if}
     <div class="transcript" bind:this={scroller} onscroll={onScroll}>
       {#if hasOlder}

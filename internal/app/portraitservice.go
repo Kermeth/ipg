@@ -62,6 +62,9 @@ func (s *PortraitService) Set(ctx context.Context, characterID, dataURL string) 
 		return 0, apperr.New(apperr.CodeImageUnreadable, "%v", err)
 	}
 
+	if err := keepStageImage(ctx, s.st, characterID, raw); err != nil {
+		return 0, codedStorageErr(err)
+	}
 	version, err := s.st.SetPortrait(ctx, characterID, portrait.MIME, normalized)
 	if err != nil {
 		return 0, codedStorageErr(err)
@@ -173,11 +176,11 @@ func (s *PortraitService) SetExpression(ctx context.Context, characterID, label,
 	if err != nil {
 		return 0, apperr.New(apperr.CodeImageUnreadable, "%v", err)
 	}
-	img, mime, err := portrait.NormalizeExpression(raw)
+	img, err := expressionImages(raw)
 	if err != nil {
 		return 0, apperr.New(apperr.CodeImageUnreadable, "%v", err)
 	}
-	version, err := s.st.SetExpression(ctx, characterID, label, mime, img)
+	version, err := s.st.SetExpression(ctx, characterID, label, img)
 	if err != nil {
 		return 0, codedStorageErr(err)
 	}
@@ -201,11 +204,11 @@ func (s *PortraitService) FetchExpression(ctx context.Context, characterID, labe
 	if err != nil {
 		return 0, apperr.New(apperr.CodeDownloadFailed, "%v", err)
 	}
-	img, mime, err := portrait.NormalizeExpression(raw)
+	img, err := expressionImages(raw)
 	if err != nil {
 		return 0, apperr.New(apperr.CodeImageUnreadable, "%v", err)
 	}
-	version, err := s.st.SetExpression(ctx, characterID, label, mime, img)
+	version, err := s.st.SetExpression(ctx, characterID, label, img)
 	if err != nil {
 		return 0, codedStorageErr(err)
 	}
@@ -292,12 +295,12 @@ func storeExpressions(ctx context.Context, st *store.Store, characterID string, 
 	}
 	sort.Strings(labels)
 	for _, l := range labels {
-		img, mime, err := portrait.NormalizeExpression(images[l])
+		img, err := expressionImages(images[l])
 		if err != nil || (!have[l] && len(have) >= MaxExpressions) {
 			skipped = append(skipped, l)
 			continue
 		}
-		if _, err := st.SetExpression(ctx, characterID, l, mime, img); err != nil {
+		if _, err := st.SetExpression(ctx, characterID, l, img); err != nil {
 			return added, skipped, codedStorageErr(err)
 		}
 		have[l] = true
@@ -317,6 +320,54 @@ func (s *PortraitService) ClearExpression(ctx context.Context, characterID, labe
 // GetExpression returns one expression portrait as a data URI, or "" when there is none.
 func (s *PortraitService) GetExpression(ctx context.Context, characterID, label string) (string, error) {
 	mime, data, err := s.st.ExpressionImage(ctx, characterID, expressionLabel(label))
+	if err == store.ErrNotFound {
+		return "", nil
+	}
+	if err != nil {
+		return "", codedStorageErr(err)
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
+// expressionImages makes both pictures of an expression from what arrived: the avatar crop
+// (the face) and the whole sprite for the stage.
+func expressionImages(raw []byte) (store.ExpressionImages, error) {
+	avatar, mime, err := portrait.NormalizeExpression(raw)
+	if err != nil {
+		return store.ExpressionImages{}, err
+	}
+	sprite, spriteMime, err := portrait.NormalizeSprite(raw)
+	if err != nil {
+		return store.ExpressionImages{}, err
+	}
+	return store.ExpressionImages{Mime: mime, Avatar: avatar, SpriteMime: spriteMime, Sprite: sprite}, nil
+}
+
+// keepStageImage keeps a main picture whole for the stage. One that will not scale is simply
+// not kept: the stage then frames the avatar portrait instead.
+func keepStageImage(ctx context.Context, st *store.Store, characterID string, raw []byte) error {
+	img, mime, err := portrait.NormalizeSprite(raw)
+	if err != nil {
+		return st.SetStageImage(ctx, characterID, "", nil)
+	}
+	return st.SetStageImage(ctx, characterID, mime, img)
+}
+
+// GetSprite returns one expression's whole sprite as a data URI, or "" when none is kept.
+func (s *PortraitService) GetSprite(ctx context.Context, characterID, label string) (string, error) {
+	mime, data, err := s.st.ExpressionSprite(ctx, characterID, expressionLabel(label))
+	if err == store.ErrNotFound {
+		return "", nil
+	}
+	if err != nil {
+		return "", codedStorageErr(err)
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
+// GetStage returns a character's whole main picture as a data URI, or "" when none is kept.
+func (s *PortraitService) GetStage(ctx context.Context, characterID string) (string, error) {
+	mime, data, err := s.st.StageImage(ctx, characterID)
 	if err == store.ErrNotFound {
 		return "", nil
 	}

@@ -150,6 +150,7 @@ func (s *CharacterService) Import(ctx context.Context, worldID, dataURL string) 
 	// An unusable picture costs the portrait and nothing else.
 	if len(card.Image) > 0 {
 		if jpeg, err := portrait.Normalize(card.Image); err == nil {
+			_ = keepStageImage(ctx, s.st, c.ID, card.Image)
 			if _, err := s.st.SetPortrait(ctx, c.ID, portrait.MIME, jpeg); err == nil {
 				c, _ = s.st.Character(ctx, c.ID)
 			}

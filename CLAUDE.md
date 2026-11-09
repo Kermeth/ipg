@@ -345,7 +345,12 @@ recent events ~700, lore ~600, history ~9k.
   for gigabytes) and turns a decoder panic into an unreadable image.
   Images a card carries (V3 PNG chunks, `.charx`) are stored at import; a ZIP pack goes
   through `SetExpressionsFromZip`; `FromCard` reads a card file again (links and images) for
-  a character imported before.
+  a character imported before. **The stage** (`Stage.svelte`, above the transcript) draws the
+  present cast standing, visual-novel style, so every expression also keeps its whole sprite
+  (`sprite` column, `portrait.NormalizeSprite`: fit in 1024px, transparency kept) and a
+  character their main picture uncropped (`characters.stage_image`, kept by `keepStageImage`
+  before `SetPortrait` bumps the version). Images from before migration 020 have no sprite; the
+  panel offers to download them again.
 - **A story opens with "Begin the story", never with a card greeting** (`ChatService.Begin`,
   `app/opening.go`, `prompt.OpeningNudge`). **Place and company are app state, decided before
   the narrator writes**: one grammar-constrained setup call (`prompt.BuildSetup`/`ParseSetup`)

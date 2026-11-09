@@ -152,6 +152,7 @@ func (s *ChatService) tidyGroup(ctx context.Context, client *llm.Client, c store
 		}
 	}
 	mime, picture, _ := s.st.Portrait(ctx, c.ID)
+	stageMime, stagePicture, _ := s.st.StageImage(ctx, c.ID)
 	var failed error
 	for i, m := range made {
 		target := c
@@ -163,6 +164,7 @@ func (s *ChatService) tidyGroup(ctx context.Context, client *llm.Client, c store
 			}
 			if len(picture) > 0 {
 				// A group picture serves each of them until they get their own.
+				_ = s.st.SetStageImage(ctx, target.ID, stageMime, stagePicture)
 				_, _ = s.st.SetPortrait(ctx, target.ID, mime, picture)
 			}
 		}

@@ -31,7 +31,10 @@ default 1000×640 canvas; a tidied or grown one spreads past it) through a `view
 panel for editing, ways and who is where. Names are drawn in their own layer with a halo;
 zoomed out they hide except the selected, hovered, current and peopled places, and travel
 times show only on the lit place's ways until zoomed in. "Tidy layout" calls
-`MapService.Tidy` (`world.Layout`) and keeps its `before` for "Undo tidy". `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
+`MapService.Tidy` (`world.Layout`) and keeps its `before` for "Undo tidy". `Stage.svelte` sits between the scene bar and the transcript: the present cast standing as
+sprites (mood → `faceFor` → sprite, else their neutral sprite, else the main picture framed),
+the latest character speaker forward and the rest dimmed, click to address; its height and
+collapse are per-viewer `localStorage` (wrapped in try/catch). `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
 opens the clock. `clock.ts` only formats and does arithmetic; Go owns the breakdown.
 `system` messages (journeys) render as dividers in `Chat.svelte`, not as `Message`s.
 The chat's rail has three tabs (`railTab`): Scene, Trackers and Activity; the last two widen the rail rather than covering the transcript. `Trackers.svelte` is the Trackers tab; it listens to `trackers.updated` and
