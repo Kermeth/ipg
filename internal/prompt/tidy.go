@@ -16,6 +16,12 @@ type TidyInput struct {
 	Description      string
 	Personality      string
 	Scenario         string
+	// Focus, when set, is the one character to draw out of a card that describes several:
+	// Others are the rest, who get cards of their own. NoLore skips the world lore, which
+	// another member's tidy already took.
+	Focus  string
+	Others []string
+	NoLore bool
 }
 
 // Tidy is the model's reorganisation of a card. Nothing in it is trusted: ParseTidy cleans it.
@@ -114,9 +120,11 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 		"when the card says nothing about the world.\n" +
 		"- bonds: relationships the card sets up from before the story, with {{user}} or with other named " +
 		"people: family, lovers, old friends, rivals, master and servant. Up to four. with: the other's name, " +
-		"or {{user}}; bond: one sentence of what they are to them and the history they share, from their " +
-		"side (\"her younger brother; she raised him after their parents died\"); closeness: -5 (bitter " +
-		"enemies) to 5 (inseparable). An empty list when the card sets up none; never invent one.\n" +
+		"or {{user}}; bond: one sentence saying who the other is to them, then the history they share " +
+		"(\"her younger brother; she raised him after their parents died\", \"his mother; he hides his plans from her\"); " +
+		"closeness: -5 (bitter enemies) to 5 (inseparable). Only ties that exist before the story begins: " +
+		"a stranger, guest or customer they meet in the opening is no bond. An empty list when the card " +
+		"sets up none; never invent one.\n" +
 		"Use only what the card says. Write their name rather than {{char}}; keep {{user}} as it is."
 	var u strings.Builder
 	world := in.WorldName
@@ -126,7 +134,18 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 	if world != "" {
 		u.WriteString("World: " + world + "\n\n")
 	}
-	u.WriteString("Name: " + strings.TrimSpace(in.Name) + "\n\nDescription:\n" + strings.TrimSpace(in.Description) + "\n")
+	if in.Focus != "" {
+		system += "\nThis card describes several characters: " + strings.Join(append([]string{in.Focus}, in.Others...), ", ") +
+			". Reorganise only " + in.Focus + "'s: every key is about " + in.Focus + " alone, and what is only " +
+			"about the others is left out, since they get cards of their own. Bonds include what " + in.Focus +
+			" is to each of them, as the card has it."
+		if in.NoLore {
+			system += " Answer lore with an empty list: the world lore is taken from this card once, elsewhere."
+		}
+		u.WriteString("Character: " + in.Focus + " (from the card \"" + strings.TrimSpace(in.Name) + "\")\n\nDescription:\n" + strings.TrimSpace(in.Description) + "\n")
+	} else {
+		u.WriteString("Name: " + strings.TrimSpace(in.Name) + "\n\nDescription:\n" + strings.TrimSpace(in.Description) + "\n")
+	}
 	if p := strings.TrimSpace(in.Personality); p != "" {
 		u.WriteString("\nPersonality:\n" + p + "\n")
 	}

@@ -156,7 +156,7 @@ func retidyFrom(ctx context.Context, t *testing.T, url, path string) {
 			t.Errorf("[%s] tidy: %v", name, err)
 			continue
 		}
-		t.Logf("[real card] %q -> %q", name, res.Character.Name)
+		t.Logf("[real card] %q -> %q (split %v)", name, res.Character.Name, res.Split)
 		for _, b := range res.Character.Bonds {
 			t.Logf("[real card]   bond: with %q (%+d): %s", b.With, b.Closeness, b.Bond)
 		}

@@ -7,6 +7,9 @@ import (
 	"ipg/internal/store"
 )
 
+// oneCard is the split call's answer for a card of one character.
+const oneCard = `{"people": [{"name": "Niko", "plays": "yes"}]}`
+
 const tidyAnswer = `{"description": "Who: Niko, 19, an F-rank sorceress.\nLook: freckles, crooked black hair.",
  "personality": "Acts before she thinks.", "core": "F-rank sorceress; loud, reckless; talks in fragments",
  "strengths": ["spellcasting"], "weaknesses": ["reckless"], "examples": ["Quest complete!"],
@@ -23,7 +26,7 @@ func TestTidyCardReorganisesAndRestores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.model.picks = []string{tidyAnswer}
+	f.model.picks = []string{oneCard, tidyAnswer}
 	res, err := f.chat.TidyCard(f.ctx, f.world.ID, niko.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +90,7 @@ func TestTidyCardBadAnswerKeepsTheCard(t *testing.T) {
 func TestDeleteTakesWhatOnlyTheyHeld(t *testing.T) {
 	f := newChatFixture(t)
 	niko, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Niko", Description: "A sorceress."})
-	f.model.picks = []string{tidyAnswer}
+	f.model.picks = []string{oneCard, tidyAnswer}
 	if _, err := f.chat.TidyCard(f.ctx, f.world.ID, niko.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +120,7 @@ func TestDeleteTakesWhatOnlyTheyHeld(t *testing.T) {
 func TestDeleteCanKeepTheCardsLore(t *testing.T) {
 	f := newChatFixture(t)
 	niko, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Niko", Description: "A sorceress."})
-	f.model.picks = []string{tidyAnswer}
+	f.model.picks = []string{oneCard, tidyAnswer}
 	if _, err := f.chat.TidyCard(f.ctx, f.world.ID, niko.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +143,7 @@ func TestTidyCardKeepsBondsAndDropsTheSubtitle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.model.picks = []string{`{"description": "Who: Lunaria, a high elf maid.", "core": "royal maid; prim",
+	f.model.picks = []string{oneCard, `{"description": "Who: Lunaria, a high elf maid.", "core": "royal maid; prim",
 		"backstory": [{"text": "Lunaria watched {{user}} for a year.", "importance": 8}],
 		"bonds": [{"with": "{{user}}", "bond": "{{user}}'s personal maid, devoted", "closeness": 4},
 		          {"with": "Aurelia", "bond": "childhood friend", "closeness": 3}]}`}
@@ -181,5 +184,73 @@ func TestBondsAreSavedFromTheEditor(t *testing.T) {
 	}
 	if len(next.Bonds) != 1 || next.Bonds[0] != (store.Bond{With: "Odo", Bond: "her brother", Closeness: 5}) {
 		t.Errorf("bonds = %+v", next.Bonds)
+	}
+}
+
+func TestTidyCardSplitsACardOfSeveral(t *testing.T) {
+	f := newChatFixture(t)
+	odo, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Odo", Description: "A barkeep."})
+	card, err := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{
+		Name: "The Thorn Sisters", Description: "Rhea and Ivy are twin witches. Odo the barkeep owes them.",
+		Scenario: "The marsh town of Fenwick.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.model.picks = []string{
+		`{"people": [{"name": "Rhea", "plays": "yes"}, {"name": "Ivy", "plays": "yes"}, {"name": "Odo", "plays": "yes"},
+		  {"name": "{{user}}", "plays": "yes"}, {"name": "Captain Varo", "plays": "no"}]}`,
+		`{"description": "Who: Rhea, the elder twin.", "core": "elder witch; stern",
+		  "lore": [{"title": "Fenwick", "keys": ["Fenwick"], "content": "A marsh town."}],
+		  "bonds": [{"with": "Ivy", "bond": "her twin sister", "closeness": 4}]}`,
+		`{"description": "Who: Ivy, the younger twin.", "core": "younger witch; playful",
+		  "lore": [{"title": "Fenwick", "keys": ["Fenwick"], "content": "A marsh town."}],
+		  "bonds": [{"with": "Rhea", "bond": "her twin sister", "closeness": 5}]}`,
+	}
+	res, err := f.chat.TidyCard(f.ctx, f.world.ID, card.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Odo is already in the world: named to the twins, not made again.
+	if strings.Join(res.Split, ",") != "Rhea,Ivy" || len(res.Untidied) != 0 || res.Character.ID != card.ID || res.Character.Name != "Rhea" {
+		t.Fatalf("split = %v untidied %v lead %q", res.Split, res.Untidied, res.Character.Name)
+	}
+	if res.Lore != 1 || res.LoreBook != "From The Thorn Sisters's card" {
+		t.Errorf("lore %d in %q", res.Lore, res.LoreBook)
+	}
+	cast, _ := f.chars.List(f.ctx, f.world.ID)
+	var ivy store.Character
+	n := 0
+	for _, c := range cast {
+		if c.Name == "Ivy" {
+			ivy = c
+		}
+		if c.Name == "Odo" {
+			n++
+		}
+	}
+	if ivy.ID == "" || !strings.HasPrefix(ivy.Description, "Who: Ivy") || ivy.Scenario != "" || len(ivy.Bonds) != 1 || !ivy.HasOriginal || n != 1 {
+		t.Fatalf("ivy = %+v, odos %d (odo %s)", ivy, n, odo.ID)
+	}
+	// The second tidy was told who it was for and to leave the lore alone.
+	sys := f.model.requests[2]["messages"].([]any)[0].(map[string]any)["content"].(string)
+	if !strings.Contains(sys, "Reorganise only Ivy's") || !strings.Contains(sys, "Answer lore with an empty list") {
+		t.Errorf("second tidy prompt:\n%s", sys)
+	}
+	if entries, _ := f.st.WorldLore(f.ctx, f.world.ID); len(entries) != 1 {
+		t.Errorf("lore entries = %d", len(entries))
+	}
+}
+
+func TestTidyCardSplitKeepsAFailedMember(t *testing.T) {
+	f := newChatFixture(t)
+	card, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Twins", Description: "Rhea and Ivy."})
+	f.model.picks = []string{`{"people": [{"name": "Rhea", "plays": "yes"}, {"name": "Ivy", "plays": "yes"}]}`, "no", `{"description": "Who: Ivy."}`}
+	res, err := f.chat.TidyCard(f.ctx, f.world.ID, card.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(res.Untidied, ",") != "Rhea" || res.Character.Name != "Rhea" || res.Character.HasOriginal {
+		t.Errorf("result = %+v", res)
 	}
 }

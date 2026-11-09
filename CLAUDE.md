@@ -303,6 +303,16 @@ recent events ~700, lore ~600, history ~9k.
   author's world, which the world description and lore replace, and it would only ever reach
   the model on that character's turns. The derived core (`firstSentence` via
   `proseFrom`) skips headings, rules, `a | b` tag rows and quoted lines.
+- **A card of several characters becomes one character each** (`tidyGroup`, `prompt/split.go`).
+  Before the tidy, one short call (`BuildSplit`/`ParseSplit`) classifies every named person as
+  `plays` yes or no (in the story's scenes, or only backstory); explicit classification, not
+  omission, is what keeps a card's past betrayers out. A card titled with one person's name
+  alone (no "&"/"and"/",") is that person's card whatever the answer says. With two or more,
+  the imported character takes the first name and the others are created with the card's
+  text and portrait (someone already in the world is not made again); each gets a focused
+  tidy (`TidyInput.Focus/Others`) with bonds to the rest, and only the first takes the world
+  lore. A failed member keeps the card's text and is reported in `CardTidy.Untidied`. Any
+  failure of the split call itself means a card of one. `TestLiveSplit` measures it.
 - **Bonds are relationships a card sets up before the story, and the user wants them**
   (siblings, old friends, the player's maid; `characters.bonds`, `store.Bond`,
   `prompt/bonds.go`). Each is `{with, bond, closeness}`, where `with` is a name (matched by

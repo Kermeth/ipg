@@ -490,6 +490,7 @@
   "trackers.history": "Historial",
   "trackers.lessHistory": "Mostrar solo la última",
   "cast.tidying": "Ordenando la ficha de {name} en sus campos…",
+  "cast.split": "«{card}» contenía {n} personajes, ahora cada uno con su ficha: {names}.",
   "cast.untidy": "Importada tal cual: {names}. {why}",
   "cast.tidied": "Ordenada en campos al importar: su pasado está en Memoria, lo que viste y lleva en Seguimiento, y lo que la ficha decía del mundo en Lore.",
   "cast.restore": "Restaurar el texto importado",

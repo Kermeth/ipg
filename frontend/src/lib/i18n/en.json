@@ -490,6 +490,7 @@
   "trackers.history": "History",
   "trackers.lessHistory": "Show only the latest",
   "cast.tidying": "Sorting {name}'s card into its fields…",
+  "cast.split": "“{card}” held {n} characters, now each their own: {names}.",
   "cast.untidy": "Imported as it was: {names}. {why}",
   "cast.tidied": "Sorted into fields on import: their past is in Memory, what they wear and carry in Trackers, and what the card said about the world in Lore.",
   "cast.restore": "Restore the imported text",

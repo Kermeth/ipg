@@ -88,6 +88,7 @@
     let last = '';
     const untidy: string[] = [];
     const lore: string[] = [];
+    const split: string[] = [];
     let why = '';
     for (const [i, f] of files.entries()) {
       let c;
@@ -102,6 +103,14 @@
       working = { name: c.name, i: i + 1, n: files.length, since: Date.now() };
       try {
         const res = await ChatService.TidyCard(worldId, c.id);
+        const members = res.split ?? [];
+        if (members.length > 1) {
+          split.push(t('cast.split', { card: c.name, n: members.length, names: members.join(', ') }));
+        }
+        if (res.untidied?.length) {
+          untidy.push(...res.untidied);
+          why ||= 'ERR_LLM_BAD_RESPONSE';
+        }
         if (res.lore > 0) lore.push(t('cast.loreAdded', { name: c.name, n: res.lore, book: res.loreBook }));
       } catch (err) {
         untidy.push(c.name);
@@ -109,7 +118,7 @@
       }
     }
     working = null;
-    const notes = [...lore];
+    const notes = [...split, ...lore];
     if (untidy.length) notes.push(t('cast.untidy', { names: untidy.join(', '), why: tError(why) }));
     note = notes.join(' ');
     await refresh();

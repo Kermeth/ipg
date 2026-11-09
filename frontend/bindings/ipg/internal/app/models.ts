@@ -81,6 +81,14 @@ export interface CardTidy {
      */
     "lore": number;
     "loreBook": string;
+
+    /**
+     * Split names everyone a card of several characters became, Character first; Untidied
+     * those of them whose tidy failed (they keep the whole card's text). Both empty for a card
+     * of one.
+     */
+    "split": string[] | null;
+    "untidied": string[] | null;
 }
 
 /**
