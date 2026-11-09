@@ -22,6 +22,8 @@ type Character struct {
 	// Strengths and weaknesses count for dice rolls.
 	Strengths  []string
 	Weaknesses []string
+	// Bonds are who they are to others from before the story.
+	Bonds []Bond
 }
 
 // NarratorName is how the narrator appears in transcripts and prompts.
@@ -372,7 +374,11 @@ func (in Input) marker(id string, ex func(string) string) string {
 	sp := in.Speaker
 	switch id {
 	case preset.MarkerCharDescription:
-		if d := ex(sp.Description); d != "" {
+		d := ex(sp.Description)
+		if t := in.bondLines(sp, ex); t != "" {
+			d = strings.TrimSpace(d + "\n\n" + t)
+		}
+		if d != "" {
 			return "About " + sp.Name + ":\n" + d
 		}
 	case preset.MarkerCharPersonality:
@@ -402,9 +408,10 @@ func (in Input) marker(id string, ex func(string) string) string {
 	case preset.MarkerTrackers:
 		return in.trackerBlock()
 	case preset.MarkerMemoryRecall:
-		return strings.TrimSpace(in.MemoryRecall)
+		// Events may carry card macros: a tidied card's backstory keeps {{user}}.
+		return ex(in.MemoryRecall)
 	case preset.MarkerMemoryRecent:
-		return strings.TrimSpace(in.MemoryRecent)
+		return ex(in.MemoryRecent)
 	case preset.MarkerWorldInfoBefore:
 		return strings.TrimSpace(in.LoreBefore)
 	case preset.MarkerWorldInfoAfter:
@@ -537,7 +544,11 @@ func (in Input) narratorRule() string {
 func (in Input) presentCast(ex func(string) string) string {
 	var lines []string
 	if in.Player.Name != "" {
-		lines = append(lines, "- "+in.Player.Name+" (played by the user)")
+		line := "- " + in.Player.Name + " (played by the user)"
+		if t := in.bondsHere(in.Player); t != "" {
+			line += " " + t
+		}
+		lines = append(lines, line)
 	}
 	for _, c := range in.Present {
 		if c.ID == in.Speaker.ID && !in.Narrating {
@@ -546,6 +557,9 @@ func (in Input) presentCast(ex func(string) string) string {
 		line := "- " + c.Name
 		if s := CoreOf(c, in.exFor(c)); s != "" {
 			line += ": " + s
+		}
+		if t := in.bondsHere(c); t != "" {
+			line += " " + t
 		}
 		lines = append(lines, line)
 	}

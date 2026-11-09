@@ -60,7 +60,7 @@
         description: '', personality: '', core: '', scenario: '', firstMes: '',
         alternateGreetings: [], mesExample: '', systemPrompt: '', postHistory: '',
         honourCardPrompts: false,
-        strengths: [], weaknesses: [],
+        strengths: [], weaknesses: [], bonds: [],
       });
       await refresh();
       selected = c.id;
@@ -170,7 +170,13 @@
 
   <div class="detail">
     {#if current}
-      <CharacterEditor character={current} {worldId} onsaved={saved} ondeleted={() => refresh()} />
+      <CharacterEditor
+        character={current}
+        {worldId}
+        others={cast.filter((x) => x.id !== current.id && !x.isPlayer).map((x) => x.name)}
+        onsaved={saved}
+        ondeleted={() => refresh()}
+      />
     {:else}
       <p class="empty">{t('cast.empty')}</p>
     {/if}

@@ -476,7 +476,7 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 		Kinds:      kinds,
 	}
 	if sc.location != nil {
-		in.Place, in.Spots = sc.location.Name, sc.location.Spots
+		in.Place, in.Spots = sc.location.Name, prompt.PlaceSpots(sc.location.Name, sc.location.Spots)
 	}
 	for _, c := range people {
 		byName[c.Name] = c

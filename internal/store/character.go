@@ -28,9 +28,11 @@ type Character struct {
 	PostHistory        string   `json:"postHistory"`
 	HonourCardPrompts  bool     `json:"honourCardPrompts"`
 	// Strengths and weaknesses add or take one from a roll they apply to.
-	Strengths        []string `json:"strengths"`
-	Weaknesses       []string `json:"weaknesses"`
-	HasCharacterBook bool     `json:"hasCharacterBook"`
+	Strengths  []string `json:"strengths"`
+	Weaknesses []string `json:"weaknesses"`
+	// Bonds are who they are to others before the story begins.
+	Bonds            []Bond `json:"bonds"`
+	HasCharacterBook bool   `json:"hasCharacterBook"`
 	// HasOriginal says an import tidy rewrote the card and its text can be put back.
 	HasOriginal bool `json:"hasOriginal"`
 	IsPlayer    bool `json:"isPlayer"`
@@ -58,6 +60,66 @@ type CharacterFields struct {
 	HonourCardPrompts  bool     `json:"honourCardPrompts"`
 	Strengths          []string `json:"strengths"`
 	Weaknesses         []string `json:"weaknesses"`
+	Bonds              []Bond   `json:"bonds"`
+}
+
+// Bond is a relationship a character has before the story: With is another character's name
+// (it need not be in the world yet) or "{{user}}" for the player; Bond says what they are to
+// them; Closeness, -5 to 5, is how close, and seeds tracked closeness toward the player.
+type Bond struct {
+	With      string `json:"with"`
+	Bond      string `json:"bond"`
+	Closeness int    `json:"closeness"`
+}
+
+// Caps on bonds.
+const (
+	MaxBonds     = 8
+	MaxBondWith  = 60
+	MaxBondText  = 240
+	MaxBondClose = 5
+)
+
+// CleanBonds trims every bond, drops those missing a name or a text, the second for the same
+// name, and caps their number, lengths and closeness.
+func CleanBonds(in []Bond) []Bond {
+	out := []Bond{}
+	seen := map[string]bool{}
+	for _, b := range in {
+		b.With = clipRunes(strings.Join(strings.Fields(b.With), " "), MaxBondWith)
+		b.Bond = clipRunes(strings.Join(strings.Fields(b.Bond), " "), MaxBondText)
+		b.Closeness = min(max(b.Closeness, -MaxBondClose), MaxBondClose)
+		k := strings.ToLower(b.With)
+		if b.With == "" || b.Bond == "" || seen[k] || len(out) == MaxBonds {
+			continue
+		}
+		seen[k] = true
+		out = append(out, b)
+	}
+	return out
+}
+
+func clipRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return strings.TrimSpace(string(r[:n]))
+	}
+	return s
+}
+
+func parseBonds(s string) []Bond {
+	var out []Bond
+	if json.Unmarshal([]byte(s), &out) != nil {
+		return []Bond{}
+	}
+	return CleanBonds(out)
+}
+
+func jsonBonds(b []Bond) string {
+	if b == nil {
+		b = []Bond{}
+	}
+	raw, _ := json.Marshal(b)
+	return string(raw)
 }
 
 // normalise trims what should be trimmed and drops blank greetings.
@@ -75,19 +137,20 @@ func (f CharacterFields) normalise() (CharacterFields, error) {
 	f.AlternateGreetings = greetings
 	f.Core = strings.Join(strings.Fields(f.Core), " ")
 	f.Strengths, f.Weaknesses = tags(f.Strengths), tags(f.Weaknesses)
+	f.Bonds = CleanBonds(f.Bonds)
 	return f, nil
 }
 
 const characterColumns = `id, world_id, name, description, personality, core, scenario, first_mes,
 	alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
-	strengths, weaknesses, character_book <> '', original <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, portrait_version, created_at, updated_at`
+	strengths, weaknesses, bonds, character_book <> '', original <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, portrait_version, created_at, updated_at`
 
 func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	var c Character
-	var greetings, strengths, weaknesses string
+	var greetings, strengths, weaknesses, bonds string
 	err := row.Scan(&c.ID, &c.WorldID, &c.Name, &c.Description, &c.Personality, &c.Core, &c.Scenario,
 		&c.FirstMes, &greetings, &c.MesExample, &c.SystemPrompt, &c.PostHistory,
-		&c.HonourCardPrompts, &strengths, &weaknesses, &c.HasCharacterBook, &c.HasOriginal, &c.IsPlayer, &c.LocationID, &c.HasPortrait,
+		&c.HonourCardPrompts, &strengths, &weaknesses, &bonds, &c.HasCharacterBook, &c.HasOriginal, &c.IsPlayer, &c.LocationID, &c.HasPortrait,
 		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		return Character{}, err
@@ -96,6 +159,7 @@ func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 		c.AlternateGreetings = []string{}
 	}
 	c.Strengths, c.Weaknesses = parseList(strengths), parseList(weaknesses)
+	c.Bonds = parseBonds(bonds)
 	return c, nil
 }
 
@@ -115,11 +179,11 @@ func (s *Store) CreateCharacter(ctx context.Context, worldID string, f Character
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO characters (id, world_id, name, description, personality, core, scenario, first_mes,
 		     alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
-		     strengths, weaknesses, character_book, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		     strengths, weaknesses, bonds, character_book, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, worldID, f.Name, f.Description, f.Personality, f.Core, f.Scenario, f.FirstMes,
 		string(greetings), f.MesExample, f.SystemPrompt, f.PostHistory, f.HonourCardPrompts,
-		jsonList(f.Strengths), jsonList(f.Weaknesses), characterBook, now, now)
+		jsonList(f.Strengths), jsonList(f.Weaknesses), jsonBonds(f.Bonds), characterBook, now, now)
 	if err != nil {
 		if strings.Contains(err.Error(), "FOREIGN KEY") {
 			return Character{}, ErrNotFound
@@ -139,11 +203,11 @@ func (s *Store) UpdateCharacter(ctx context.Context, id string, f CharacterField
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE characters SET name = ?, description = ?, personality = ?, core = ?, scenario = ?,
 		     first_mes = ?, alternate_greetings = ?, mes_example = ?, system_prompt = ?,
-		     post_history = ?, honour_card_prompts = ?, strengths = ?, weaknesses = ?, updated_at = ?
+		     post_history = ?, honour_card_prompts = ?, strengths = ?, weaknesses = ?, bonds = ?, updated_at = ?
 		 WHERE id = ?`,
 		f.Name, f.Description, f.Personality, f.Core, f.Scenario, f.FirstMes, string(greetings),
 		f.MesExample, f.SystemPrompt, f.PostHistory, f.HonourCardPrompts,
-		jsonList(f.Strengths), jsonList(f.Weaknesses), time.Now().Unix(), id)
+		jsonList(f.Strengths), jsonList(f.Weaknesses), jsonBonds(f.Bonds), time.Now().Unix(), id)
 	if err != nil {
 		return Character{}, fmt.Errorf("updating character: %w", err)
 	}

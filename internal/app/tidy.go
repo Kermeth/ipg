@@ -23,6 +23,9 @@ type originalCard struct {
 	Strengths   []string `json:"strengths"`
 	Weaknesses  []string `json:"weaknesses"`
 	Scenario    string   `json:"scenario"`
+	// Name and Bonds are absent from originals kept before bonds existed: then they stay.
+	Name  string       `json:"name,omitempty"`
+	Bonds []store.Bond `json:"bonds,omitempty"`
 	// LoreBook is the book the tidy made for the card's world lore, if any.
 	LoreBook string `json:"loreBook,omitempty"`
 }
@@ -71,7 +74,7 @@ func (s *ChatService) TidyCard(ctx context.Context, worldID, characterID string)
 		s.queue.stage(worldID, StageTidying)
 		msgs, grammar := prompt.BuildTidy(prompt.TidyInput{
 			WorldName: w.Name, WorldDescription: w.Description,
-			Name: c.Name, Description: c.Description, Personality: c.Personality, Scenario: c.Scenario,
+			Name: prompt.CardName(c.Name), Description: c.Description, Personality: c.Personality, Scenario: c.Scenario,
 		})
 		t := 0.4
 		res, err := client.Chat(ctx, llm.ChatRequest{
@@ -103,10 +106,15 @@ func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td promp
 	o := originalCard{
 		Description: c.Description, Personality: c.Personality, Core: c.Core, MesExample: c.MesExample,
 		Strengths: c.Strengths, Weaknesses: c.Weaknesses, Scenario: c.Scenario,
+		Name: c.Name, Bonds: c.Bonds,
 	}
+	if o.Bonds == nil {
+		o.Bonds = []store.Bond{}
+	}
+	name := prompt.CardName(c.Name)
 	// The card's world lore goes in a book of its own, so it can be switched off or removed whole.
 	if len(td.Lore) > 0 {
-		b, err := s.st.CreateLorebook(ctx, defaultBook(c.WorldID, cardBookName(c.Name)))
+		b, err := s.st.CreateLorebook(ctx, defaultBook(c.WorldID, cardBookName(name)))
 		if err != nil {
 			return res, codedStorageErr(err)
 		}
@@ -127,7 +135,13 @@ func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td promp
 	}
 	f := fieldsOf(c)
 	f.Scenario = ""
+	f.Name = name
 	f.Description = td.Description
+	if len(f.Bonds) == 0 {
+		for _, b := range td.Bonds {
+			f.Bonds = append(f.Bonds, store.Bond{With: b.With, Bond: b.Bond, Closeness: b.Closeness})
+		}
+	}
 	if td.Personality != "" {
 		f.Personality = td.Personality
 	}
@@ -148,8 +162,15 @@ func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td promp
 		return res, codedStorageErr(err)
 	}
 	res.Character = next
-	// What they wear and carry is tracked state, seeded only when nothing tracks it yet.
-	if td.Outfit != "" || len(td.Inventory) > 0 {
+	// What they wear and carry, and how close they are to the player, is tracked state, seeded
+	// only when nothing tracks it yet.
+	toPlayer := 0
+	for _, b := range next.Bonds {
+		if prompt.BondIsPlayer(b.With) {
+			toPlayer = b.Closeness * prompt.MaxCloseness / store.MaxBondClose
+		}
+	}
+	if td.Outfit != "" || len(td.Inventory) > 0 || toPlayer != 0 {
 		states, err := s.st.States(ctx, c.WorldID)
 		if err != nil {
 			return res, codedStorageErr(err)
@@ -158,8 +179,16 @@ func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td promp
 		if !ok {
 			st = store.CharacterState{CharacterID: c.ID}
 		}
-		if st.Outfit == "" && len(st.Inventory) == 0 {
+		changed := false
+		if st.Outfit == "" && len(st.Inventory) == 0 && (td.Outfit != "" || len(td.Inventory) > 0) {
 			st.Outfit, st.Inventory = td.Outfit, td.Inventory
+			changed = true
+		}
+		if st.Relation == "" && st.Closeness == 0 && toPlayer != 0 {
+			st.Closeness = toPlayer
+			changed = true
+		}
+		if changed {
 			if err := s.st.SetState(ctx, st); err != nil {
 				return res, codedStorageErr(err)
 			}
@@ -168,7 +197,7 @@ func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td promp
 	// Their past is memory only they hold, from before the story began.
 	for _, p := range td.Backstory {
 		if _, err := s.st.AddEvent(ctx, c.WorldID, store.NewEvent{
-			Kind: "other", Importance: p.Importance, Text: p.Text, Characters: []string{c.Name},
+			Kind: "other", Importance: p.Importance, Text: p.Text, Characters: []string{name},
 			Persist: true, Origin: store.OriginCard, Witnesses: []string{c.ID},
 		}); err != nil {
 			return res, codedStorageErr(err)
@@ -196,6 +225,9 @@ func (s *CharacterService) RestoreCard(ctx context.Context, id string) (store.Ch
 	f := fieldsOf(c)
 	f.Description, f.Personality, f.Core, f.MesExample = o.Description, o.Personality, o.Core, o.MesExample
 	f.Strengths, f.Weaknesses, f.Scenario = o.Strengths, o.Weaknesses, o.Scenario
+	if o.Name != "" {
+		f.Name, f.Bonds = o.Name, o.Bonds
+	}
 	if _, err := s.st.UpdateCharacter(ctx, id, f); err != nil {
 		return store.Character{}, codedStorageErr(err)
 	}
@@ -238,5 +270,6 @@ func fieldsOf(c store.Character) store.CharacterFields {
 		Scenario: c.Scenario, FirstMes: c.FirstMes, AlternateGreetings: c.AlternateGreetings,
 		MesExample: c.MesExample, SystemPrompt: c.SystemPrompt, PostHistory: c.PostHistory,
 		HonourCardPrompts: c.HonourCardPrompts, Strengths: c.Strengths, Weaknesses: c.Weaknesses,
+		Bonds: c.Bonds,
 	}
 }

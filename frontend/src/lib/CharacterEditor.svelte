@@ -12,11 +12,14 @@
   let {
     character,
     worldId,
+    others = [],
     onsaved,
     ondeleted,
   }: {
     character: Character;
     worldId: string;
+    /** The other cast's names, offered for a bond. */
+    others?: string[];
     onsaved: (c: Character) => void;
     ondeleted: () => void;
   } = $props();
@@ -48,8 +51,19 @@
       honourCardPrompts: c.honourCardPrompts,
       strengths: [...(c.strengths ?? [])],
       weaknesses: [...(c.weaknesses ?? [])],
+      bonds: (c.bonds ?? []).map((b) => ({ ...b })),
     };
   }
+
+  // A bond's "with" is a name or {{user}}; the field shows the player as a word instead.
+  const PLAYER = '{{user}}';
+  function addBond() {
+    draft.bonds = [...(draft.bonds ?? []), { with: '', bond: '', closeness: 0 }];
+  }
+  function removeBond(i: number) {
+    draft.bonds = (draft.bonds ?? []).filter((_, j) => j !== i);
+  }
+  const closenessSteps = [5, 4, 3, 2, 1, 0, -1, -2, -3, -4, -5];
 
   let draft = $state<CharacterFields>(untrack(() => fieldsOf(character)));
   let saved = $state(untrack(() => JSON.stringify(fieldsOf(character))));
@@ -206,6 +220,36 @@
       </label>
     </div>
   {/if}
+
+  <div class="panel">
+    <h3>{t('cast.section.bonds')}</h3>
+    <p class="hint">{t('cast.bonds.hint')}</p>
+    {#each draft.bonds ?? [] as b, i (i)}
+      <div class="bond">
+        <input
+          class="input with"
+          list="bond-names"
+          bind:value={b.with}
+          placeholder={t('cast.bonds.with')}
+          aria-label={t('cast.bonds.with')}
+        />
+        <input class="input what" bind:value={b.bond} placeholder={t('cast.bonds.placeholder')} aria-label={t('cast.bonds.what')} />
+        <select class="input close" bind:value={b.closeness} aria-label={t('cast.bonds.closeness')} title={t('cast.bonds.closeness')}>
+          {#each closenessSteps as n (n)}
+            <option value={n}>{n > 0 ? `+${n}` : n}</option>
+          {/each}
+        </select>
+        <button class="icon-btn" onclick={() => removeBond(i)} aria-label={t('cast.bonds.remove')} title={t('cast.bonds.remove')}>×</button>
+      </div>
+    {/each}
+    <datalist id="bond-names">
+      {#if !character.isPlayer}<option value={PLAYER}>{t('cast.bonds.player')}</option>{/if}
+      {#each others as n (n)}<option value={n}></option>{/each}
+    </datalist>
+    <div class="row">
+      <button class="btn small ghost" onclick={addBond} disabled={(draft.bonds?.length ?? 0) >= 8}>{t('cast.bonds.add')}</button>
+    </div>
+  </div>
 
   <div class="panel">
     <h3>{t('cast.section.dice')}</h3>
@@ -389,6 +433,27 @@
   @media (max-width: 700px) {
     .tags {
       grid-template-columns: 1fr;
+    }
+  }
+
+  .bond {
+    display: grid;
+    grid-template-columns: minmax(7rem, 1fr) 3fr auto auto;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .close {
+    inline-size: 4.2rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 700px) {
+    .bond {
+      grid-template-columns: 1fr auto auto;
+    }
+    .bond .with {
+      grid-column: 1 / -1;
     }
   }
 

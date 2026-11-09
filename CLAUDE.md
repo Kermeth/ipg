@@ -303,6 +303,16 @@ recent events ~700, lore ~600, history ~9k.
   author's world, which the world description and lore replace, and it would only ever reach
   the model on that character's turns. The derived core (`firstSentence` via
   `proseFrom`) skips headings, rules, `a | b` tag rows and quoted lines.
+- **Bonds are relationships a card sets up before the story, and the user wants them**
+  (siblings, old friends, the player's maid; `characters.bonds`, `store.Bond`,
+  `prompt/bonds.go`). Each is `{with, bond, closeness}`, where `with` is a name (matched by
+  `prompt.SameName`, so the other card may come later) or `{{user}}`. The tidy extracts up to
+  `MaxTidyBonds` and drops a card site's " - subtitle" from the name (`prompt.CardName`; both
+  undone by `RestoreCard`); a bond toward the player seeds `character_state.closeness` (x2)
+  when nothing tracks it yet. The speaker's card block lists all their bonds; the present
+  cast shows only bonds between people who are here. Bonds are card data, never tracker
+  state: the tracker's `relation` is toward the player only, and `ParseTracker` drops one
+  that names someone else. Memory blocks are macro-expanded, since card events keep `{{user}}`.
 - **A story opens with "Begin the story", never with a card greeting** (`ChatService.Begin`,
   `app/opening.go`, `prompt.OpeningNudge`). **Place and company are app state, decided before
   the narrator writes**: one grammar-constrained setup call (`prompt.BuildSetup`/`ParseSetup`)

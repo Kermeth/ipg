@@ -32,6 +32,15 @@ type Tidy struct {
 	// Lore is what the card says about the world rather than the character: it becomes
 	// entries in a lorebook of its own.
 	Lore []LoreNote `json:"lore"`
+	// Bonds are who they are to the player or to other named people before the story.
+	Bonds []TidyBond `json:"bonds"`
+}
+
+// TidyBond is one relationship a card sets up. With is a name or "{{user}}".
+type TidyBond struct {
+	With      string `json:"with"`
+	Bond      string `json:"bond"`
+	Closeness int    `json:"closeness"`
 }
 
 // LoreNote is one world-info entry a card brings.
@@ -56,11 +65,14 @@ const (
 	MaxTidyPast     = 8
 	maxTidyExamples = 3
 	MaxTidyLore     = 5
+	MaxTidyBonds    = 4
+	maxBondText     = 240
 	maxLoreKeys     = 6
 	maxLoreContent  = 1500
 )
 
-const tidyGrammar = `root ::= "{" ws "\"description\":" ws str "," ws "\"personality\":" ws str "," ws "\"core\":" ws str "," ws "\"strengths\":" ws list "," ws "\"weaknesses\":" ws list "," ws "\"examples\":" ws list "," ws "\"outfit\":" ws str "," ws "\"inventory\":" ws list "," ws "\"backstory\":" ws "[" ws (past ("," ws past)*)? ws "]" "," ws "\"lore\":" ws "[" ws (note ("," ws note)*)? ws "]" ws "}"
+const tidyGrammar = `root ::= "{" ws "\"description\":" ws str "," ws "\"personality\":" ws str "," ws "\"core\":" ws str "," ws "\"strengths\":" ws list "," ws "\"weaknesses\":" ws list "," ws "\"examples\":" ws list "," ws "\"outfit\":" ws str "," ws "\"inventory\":" ws list "," ws "\"backstory\":" ws "[" ws (past ("," ws past)*)? ws "]" "," ws "\"lore\":" ws "[" ws (note ("," ws note)*)? ws "]" "," ws "\"bonds\":" ws "[" ws (bond ("," ws bond)*)? ws "]" ws "}"
+bond ::= "{" ws "\"with\":" ws str "," ws "\"bond\":" ws str "," ws "\"closeness\":" ws "-"? [0-5] ws "}"
 note ::= "{" ws "\"title\":" ws str "," ws "\"keys\":" ws list "," ws "\"content\":" ws str ws "}"
 past ::= "{" ws "\"text\":" ws str "," ws "\"importance\":" ws [0-9] [0-9]? ws "}"
 list ::= "[" ws (str ("," ws str)*)? ws "]"
@@ -100,6 +112,11 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 		"title, two to four keys (words that will come up in the story when the entry matters) and its " +
 		"content in a few sentences. What concerns them goes in the description instead. An empty list " +
 		"when the card says nothing about the world.\n" +
+		"- bonds: relationships the card sets up from before the story, with {{user}} or with other named " +
+		"people: family, lovers, old friends, rivals, master and servant. Up to four. with: the other's name, " +
+		"or {{user}}; bond: one sentence of what they are to them and the history they share, from their " +
+		"side (\"her younger brother; she raised him after their parents died\"); closeness: -5 (bitter " +
+		"enemies) to 5 (inseparable). An empty list when the card sets up none; never invent one.\n" +
 		"Use only what the card says. Write their name rather than {{char}}; keep {{user}} as it is."
 	var u strings.Builder
 	world := in.WorldName
@@ -120,6 +137,23 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 		{Role: llm.RoleSystem, Content: system},
 		{Role: llm.RoleUser, Content: u.String()},
 	}, tidyGrammar
+}
+
+// CardName drops the subtitle card sites put after a character's name ("Alise - Betrayed In
+// The Dungeon", "Mira | The Witch"): a separator with spaces around it. A name that would come
+// out empty is kept whole.
+func CardName(name string) string {
+	name = strings.Join(strings.Fields(name), " ")
+	cut := len(name)
+	for _, sep := range []string{" - ", " – ", " — ", " | ", " ~ "} {
+		if i := strings.Index(name, sep); i >= 0 && i < cut {
+			cut = i
+		}
+	}
+	if n := strings.TrimSpace(name[:cut]); n != "" {
+		return n
+	}
+	return name
 }
 
 // ErrNoTidy means the answer held no usable description.
@@ -189,6 +223,26 @@ func ParseTidy(answer string) (Tidy, error) {
 		notes = append(notes, n)
 	}
 	t.Lore = notes
+	var bonds []TidyBond
+	seen := map[string]bool{}
+	for _, b := range t.Bonds {
+		b.With = strings.Trim(strings.Join(strings.Fields(b.With), " "), `"`)
+		b.Bond = strings.Join(strings.Fields(b.Bond), " ")
+		if r := []rune(b.Bond); len(r) > maxBondText {
+			b.Bond = string(r[:maxBondText])
+		}
+		b.Closeness = min(max(b.Closeness, -5), 5)
+		k := strings.ToLower(b.With)
+		if BondIsPlayer(b.With) {
+			b.With, k = "{{user}}", "{{user}}"
+		}
+		if b.With == "" || b.Bond == "" || seen[k] || len(bonds) == MaxTidyBonds {
+			continue
+		}
+		seen[k] = true
+		bonds = append(bonds, b)
+	}
+	t.Bonds = bonds
 	if t.Description == "" {
 		return Tidy{}, ErrNoTidy
 	}

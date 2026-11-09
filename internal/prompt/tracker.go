@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"ipg/internal/llm"
 )
@@ -132,12 +133,12 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	case in.spotsOn() && len(in.Spots) > 0:
 		charRules = append(charRules,
 			"  - spot: which part of "+in.Place+" they are in, one of: "+strings.Join(in.Spots, ", ")+
-				". Only when the lines show them in a part not listed, a new short name of one to three words (\"cellar\"). "+
+				". Only when the lines show them in a part not listed, a new short name of one to three words (\"cellar\"; never "+in.Place+" itself). "+
 				"Only if it changed (null otherwise); anyone who arrived, or whose spot is unknown and the lines show it, gets one.")
 	case in.spotsOn():
 		charRules = append(charRules,
 			"  - spot: which part of "+in.Place+" they are in, as a short name of one to three words "+
-				"(\"bar\", \"hearth\", \"back room\"), the same name for everyone there. Only if it changed (null otherwise).")
+				"(\"bar\", \"hearth\", \"back room\"; never "+in.Place+" itself), the same name for everyone there. Only if it changed (null otherwise).")
 	default:
 		charRules = append(charRules, "  - spot: null.")
 	}
@@ -161,7 +162,7 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	if in.Kinds.Relations {
 		charRules = append(charRules,
 			"  - mood: their mood now in one to three words, only if it changed (null otherwise).",
-			"  - relation: how they now regard "+in.PlayerName+", two to four words, only if it changed (null otherwise; always null for "+in.PlayerName+").",
+			"  - relation: how they now regard "+in.PlayerName+" (only "+in.PlayerName+", never anyone else), two to four words, only if it changed (null otherwise; always null for "+in.PlayerName+").",
 			"  - closeness: change in warmth toward "+in.PlayerName+" from -2 to 2. Usually 0; only a real shift counts.")
 	} else {
 		charRules = append(charRules, "  - mood and relation: null. closeness: 0.")
@@ -369,7 +370,7 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 			out.Position = clip(c.Position, MaxPosition)
 		}
 		if in.spotsOn() {
-			out.Spot = spotOf(c.Spot, in.Spots, &d.NewSpots)
+			out.Spot = spotOf(c.Spot, in.Place, in.Spots, &d.NewSpots)
 		}
 		if in.Kinds.Wardrobe {
 			out.Outfit = clip(c.Outfit, MaxOutfit)
@@ -380,6 +381,9 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 			out.Mood = clip(c.Mood, MaxMood)
 			if !who.IsPlayer {
 				out.Relation = clip(c.Relation, MaxRelation)
+				if out.Relation != nil && aboutSomeoneElse(*out.Relation, who.Name, in) {
+					out.Relation = nil
+				}
 				out.Closeness = min(max(c.Closeness, -2), 2)
 			}
 		}
@@ -399,13 +403,14 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 // spotOf maps a spot the model wrote onto the place's own name for it ("the Bar" is "bar"). A
 // name the place lacks is a new spot while there is room (MaxSpots in all, MaxNewSpots a
 // pass); otherwise, or when it is no short name at all, it is no change.
-func spotOf(p *string, known []string, added *[]string) *string {
+func spotOf(p *string, place string, known []string, added *[]string) *string {
 	v := clip(p, MaxSpot*2)
 	if v == nil {
 		return nil
 	}
 	s := SpotKey(*v)
-	if s == "" || len(strings.Fields(s)) > 4 || len([]rune(s)) > MaxSpot {
+	// The place itself is no part of it: "Giran" in Giran says nothing about earshot.
+	if s == "" || len(strings.Fields(s)) > 4 || len([]rune(s)) > MaxSpot || s == SpotKey(place) {
 		return nil
 	}
 	for _, k := range append(slices.Clone(known), *added...) {
@@ -419,6 +424,42 @@ func spotOf(p *string, known []string, added *[]string) *string {
 	}
 	*added = append(*added, s)
 	return &s
+}
+
+// PlaceSpots is a place's spots without one named after the place itself, which older passes
+// could write.
+func PlaceSpots(place string, spots []string) []string {
+	return slices.DeleteFunc(slices.Clone(spots), func(s string) bool { return SpotKey(s) == SpotKey(place) })
+}
+
+// aboutSomeoneElse says a relation names another person and not the player: "hostile toward
+// Lunaria" is how they regard Lunaria, which the player's relation field cannot hold.
+func aboutSomeoneElse(rel, self string, in TrackerInput) bool {
+	words := map[string]bool{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(rel), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\''
+	}) {
+		words[strings.TrimSuffix(w, "'s")] = true
+	}
+	first := func(n string) string {
+		if f := strings.Fields(strings.ToLower(n)); len(f) > 0 {
+			return f[0]
+		}
+		return ""
+	}
+	if p := first(in.PlayerName); p != "" && words[p] {
+		return false
+	}
+	names := slices.Clone(in.Absent)
+	for _, c := range in.Present {
+		names = append(names, c.Name)
+	}
+	for _, n := range names {
+		if f := first(n); f != "" && f != first(self) && !strings.EqualFold(n, in.PlayerName) && words[f] {
+			return true
+		}
+	}
+	return false
 }
 
 // SpotKey is a spot's name for comparing: lower case, without a leading article or trailing

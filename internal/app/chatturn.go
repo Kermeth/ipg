@@ -502,7 +502,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		in.LocationDescription = l.Description
 		in.Exits = req.sc.exits
 		if loadTrackerOptions(ctx, s.st).Positions {
-			in.Spots = l.Spots
+			in.Spots = prompt.PlaceSpots(l.Name, l.Spots)
 		}
 	}
 	switch req.mode {
@@ -733,7 +733,16 @@ func toPromptChar(c store.Character) prompt.Character {
 		MesExample:  c.MesExample,
 		Strengths:   c.Strengths,
 		Weaknesses:  c.Weaknesses,
+		Bonds:       promptBonds(c.Bonds),
 	}
+}
+
+func promptBonds(in []store.Bond) []prompt.Bond {
+	out := make([]prompt.Bond, 0, len(in))
+	for _, b := range in {
+		out = append(out, prompt.Bond{With: b.With, Bond: b.Bond})
+	}
+	return out
 }
 
 func toLines(msgs []store.Message) []prompt.Line {

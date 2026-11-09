@@ -131,3 +131,55 @@ func TestDeleteCanKeepTheCardsLore(t *testing.T) {
 		t.Errorf("her backstory stayed: %+v", events)
 	}
 }
+
+func TestTidyCardKeepsBondsAndDropsTheSubtitle(t *testing.T) {
+	f := newChatFixture(t)
+	luna, err := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{
+		Name: "Lunaria - The Royal Maid", Description: "{{user}}'s personal maid, a high elf.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.model.picks = []string{`{"description": "Who: Lunaria, a high elf maid.", "core": "royal maid; prim",
+		"backstory": [{"text": "Lunaria watched {{user}} for a year.", "importance": 8}],
+		"bonds": [{"with": "{{user}}", "bond": "{{user}}'s personal maid, devoted", "closeness": 4},
+		          {"with": "Aurelia", "bond": "childhood friend", "closeness": 3}]}`}
+	res, err := f.chat.TidyCard(f.ctx, f.world.ID, luna.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := res.Character
+	if c.Name != "Lunaria" || len(c.Bonds) != 2 || c.Bonds[0].With != "{{user}}" || c.Bonds[1].Closeness != 3 {
+		t.Fatalf("tidied = %q %+v", c.Name, c.Bonds)
+	}
+	states, _ := f.st.States(f.ctx, f.world.ID)
+	if st := states[luna.ID]; st.Closeness != 8 || st.Relation != "" {
+		t.Errorf("closeness to the player = %+v", st)
+	}
+	events, _ := f.st.Events(f.ctx, f.world.ID)
+	if len(events) != 1 || events[0].Characters[0] != "Lunaria" {
+		t.Errorf("events = %+v", events)
+	}
+
+	back, err := f.chars.RestoreCard(f.ctx, luna.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Name != "Lunaria - The Royal Maid" || len(back.Bonds) != 0 {
+		t.Errorf("restored = %q %+v", back.Name, back.Bonds)
+	}
+}
+
+func TestBondsAreSavedFromTheEditor(t *testing.T) {
+	f := newChatFixture(t)
+	c, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Mira"})
+	fields := fieldsOf(c)
+	fields.Bonds = []store.Bond{{With: " Odo ", Bond: "her  brother", Closeness: 9}, {With: "odo", Bond: "again"}, {With: "", Bond: "x"}}
+	next, err := f.chars.Update(f.ctx, c.ID, fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(next.Bonds) != 1 || next.Bonds[0] != (store.Bond{With: "Odo", Bond: "her brother", Closeness: 5}) {
+		t.Errorf("bonds = %+v", next.Bonds)
+	}
+}

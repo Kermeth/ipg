@@ -111,6 +111,11 @@ export interface CastEntry {
      */
     "strengths": string[] | null;
     "weaknesses": string[] | null;
+
+    /**
+     * Bonds are who they are to others before the story begins.
+     */
+    "bonds": store$0.Bond[] | null;
     "hasCharacterBook": boolean;
 
     /**
@@ -732,6 +737,11 @@ export interface TrackedCharacter {
      */
     "strengths": string[] | null;
     "weaknesses": string[] | null;
+
+    /**
+     * Bonds are who they are to others before the story begins.
+     */
+    "bonds": store$0.Bond[] | null;
     "hasCharacterBook": boolean;
 
     /**
