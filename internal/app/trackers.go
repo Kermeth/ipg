@@ -103,6 +103,8 @@ type trackerSnapshot struct {
 	LocationSpots []string `json:"locationSpots,omitempty"`
 	MsgID         string   `json:"msgId,omitempty"`
 	MsgSpots      *string  `json:"msgSpots,omitempty"`
+	// MsgMoods are the moods the pass recorded over on the messages it read, by message id.
+	MsgMoods map[string]string `json:"msgMoods,omitempty"`
 }
 
 // Trackers returns the trackers panel's state.
@@ -417,6 +419,11 @@ func (s *ChatService) undoPass(ctx context.Context, worldID string, u store.Trac
 			return err
 		}
 	}
+	for id, mood := range snap.MsgMoods {
+		if err := s.st.SetMessageMood(ctx, id, mood); err != nil {
+			return err
+		}
+	}
 	if err := s.st.SetTrackedIdx(ctx, worldID, snap.TrackedIdx); err != nil {
 		return err
 	}
@@ -547,6 +554,11 @@ func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerD
 	if err != nil {
 		return err
 	}
+	// moodNow is everyone's mood after the pass, by id, for the faces of the messages it read.
+	moodNow := map[string]string{}
+	for _, st := range sc.states {
+		moodNow[st.CharacterID] = st.Mood
+	}
 	for _, cd := range d.Characters {
 		c, ok := byName[cd.Name]
 		if !ok {
@@ -574,6 +586,7 @@ func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerD
 		if cd.Mood != nil {
 			next.Mood = *cd.Mood
 		}
+		moodNow[c.ID] = next.Mood
 		if cd.Relation != nil {
 			next.Relation = *cd.Relation
 		}
@@ -607,6 +620,9 @@ func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerD
 		return err
 	}
 	if err := s.applySpots(ctx, sc, d, byName, spotNow, last, &snap); err != nil {
+		return err
+	}
+	if err := s.applyMoods(ctx, sc, moodNow, read, last.Idx, &snap); err != nil {
 		return err
 	}
 	if err := s.st.SetTrackedIdx(ctx, sc.world.ID, last.Idx); err != nil {
@@ -657,6 +673,28 @@ func (s *ChatService) applySpots(ctx context.Context, sc scene, d prompt.Tracker
 	}
 	snap.MsgID, snap.MsgSpots = last.ID, &prev
 	return s.st.SetMessageSpots(ctx, last.ID, raw)
+}
+
+// applyMoods records on each message the pass read the mood its speaker is in after it, so
+// the message keeps the face it was said with. Undone with the pass.
+func (s *ChatService) applyMoods(ctx context.Context, sc scene, moodNow map[string]string, read, last int, snap *trackerSnapshot) error {
+	for _, m := range sc.msgs {
+		if m.Idx <= read || m.Idx > last || m.SpeakerID == "" {
+			continue
+		}
+		mood := moodNow[m.SpeakerID]
+		if mood == m.Mood {
+			continue
+		}
+		if snap.MsgMoods == nil {
+			snap.MsgMoods = map[string]string{}
+		}
+		snap.MsgMoods[m.ID] = m.Mood
+		if err := s.st.SetMessageMood(ctx, m.ID, mood); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // trackedChar is a character's state as the prompt package sees it.

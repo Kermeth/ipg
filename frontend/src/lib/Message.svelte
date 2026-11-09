@@ -11,6 +11,8 @@
     speakerId = '',
     speakerName = '',
     portraitVersion = 0,
+    expressions = [],
+    mood = '',
     content,
     reasoning = '',
     live = false,
@@ -28,6 +30,8 @@
     speakerId?: string;
     speakerName?: string;
     portraitVersion?: number;
+    expressions?: { label: string; version: number }[] | null;
+    mood?: string;
     content: string;
     // What a thinking model wrote before replying. Shown collapsed; never part of the story.
     reasoning?: string;
@@ -74,7 +78,7 @@
 </script>
 
 <article class="msg" class:player={role === 'player'} class:system={role === 'system'}>
-  <Avatar characterId={speakerId} version={portraitVersion} name={speakerName} {narrator} size="md" />
+  <Avatar characterId={speakerId} version={portraitVersion} name={speakerName} {narrator} {expressions} {mood} size="md" />
   <div class="body">
     <header>
       <span class="name">{name}</span>

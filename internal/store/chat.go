@@ -41,8 +41,10 @@ type Message struct {
 	// Reasoning is what a thinking model wrote before its latest generation here.
 	Reasoning string `json:"reasoning"`
 	// Clock is the story time it was written at, or -1 from before the clock existed.
-	Clock     int   `json:"clock"`
-	CreatedAt int64 `json:"createdAt"`
+	Clock int `json:"clock"`
+	// Mood is the speaker's tracked mood once a tracker pass read this message, or "".
+	Mood      string `json:"mood"`
+	CreatedAt int64  `json:"createdAt"`
 }
 
 // NewMessage is the input to AppendMessage. Swipes must hold at least one entry.
@@ -206,13 +208,13 @@ func (s *Store) SetPresence(ctx context.Context, worldID, sceneID, characterID s
 }
 
 const messageColumns = `id, world_id, scene_id, idx, role, COALESCE(speaker_id, ''), speaker_name,
-	content, swipes, active_swipe, hidden, reasoning, COALESCE(clock, -1), created_at`
+	content, swipes, active_swipe, hidden, reasoning, COALESCE(clock, -1), mood, created_at`
 
 func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var m Message
 	var swipes string
 	if err := row.Scan(&m.ID, &m.WorldID, &m.SceneID, &m.Idx, &m.Role, &m.SpeakerID, &m.SpeakerName,
-		&m.Content, &swipes, &m.ActiveSwipe, &m.Hidden, &m.Reasoning, &m.Clock, &m.CreatedAt); err != nil {
+		&m.Content, &swipes, &m.ActiveSwipe, &m.Hidden, &m.Reasoning, &m.Clock, &m.Mood, &m.CreatedAt); err != nil {
 		return Message{}, err
 	}
 	if json.Unmarshal([]byte(swipes), &m.Swipes) != nil || len(m.Swipes) == 0 {

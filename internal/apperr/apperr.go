@@ -49,12 +49,17 @@ const (
 	CodeNotALorebook = "ERR_NOT_A_LOREBOOK"
 	// CodeNotAWorld means the file is not a world exported by this app (or one too new).
 	CodeNotAWorld = "ERR_NOT_A_WORLD"
+	// CodeDownloadFailed means an image a card links to could not be fetched: the site is
+	// down or refused, or the link is not one the app will follow (not https, or to this
+	// machine or its local network).
+	CodeDownloadFailed = "ERR_DOWNLOAD_FAILED"
 )
 
 // AllCodes lists every code. Kept in sync by TestCatalogsCoverEveryErrorCode, which fails
 // if a code has no translation in the UI catalogs.
 func AllCodes() []string {
 	return []string{
+		CodeDownloadFailed,
 		CodeLLMUnreachable,
 		CodeLLMBadStatus,
 		CodeLLMBadResponse,

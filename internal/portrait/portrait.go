@@ -12,12 +12,14 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"image/png"
 
 	// Decoders register themselves with image.Decode. GIF is included because a user
 	// grabbing a picture off the web will sooner or later hand us one.
 	_ "image/gif"
 	_ "image/jpeg"
-	_ "image/png"
+	// WebP is how image sites (Chub's expression packs among them) serve pictures.
+	_ "golang.org/x/image/webp"
 
 	"golang.org/x/image/draw"
 )
@@ -57,11 +59,10 @@ func Normalize(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("image is %d bytes, over the %d limit", len(data), MaxInput)
 	}
 
-	src, format, err := image.Decode(bytes.NewReader(data))
+	src, err := decode(data)
 	if err != nil {
-		return nil, fmt.Errorf("decoding image: %w", err)
+		return nil, err
 	}
-	_ = format // decoded successfully; the format itself does not matter downstream
 
 	square := centreSquare(src)
 
@@ -91,3 +92,93 @@ func centreSquare(src image.Image) image.Rectangle {
 	off := (h - w) / 2
 	return image.Rect(b.Min.X, b.Min.Y+off, b.Max.X, b.Min.Y+off+w)
 }
+
+// Pixel limits, checked on the header before anything is decoded. A decoder allocates the
+// whole picture from the size its header declares, so a file of a few kilobytes claiming
+// 50000x50000 would ask for gigabytes: MaxInput bounds bytes, these bound pixels.
+const (
+	MaxSide   = 8192
+	MaxPixels = 40_000_000
+)
+
+// decode reads an image that came from a stranger: its declared size is checked first, and
+// a decoder that panics on malformed input is an unreadable image, not a crash.
+func decode(data []byte) (img image.Image, err error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("decoding image: %w", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxSide || cfg.Height > MaxSide ||
+		int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
+		return nil, fmt.Errorf("image is %dx%d, over the %d-pixel or %d-per-side limit", cfg.Width, cfg.Height, MaxPixels, MaxSide)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			img, err = nil, fmt.Errorf("decoding image: %v", r)
+		}
+	}()
+	img, _, err = image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("decoding image: %w", err)
+	}
+	return img, nil
+}
+
+// MIMEPNG is the type of an expression kept with its transparency.
+const MIMEPNG = "image/png"
+
+// NormalizeExpression is Normalize for an expression image, which is often a sprite: a tall,
+// full-length figure on a transparent ground (SillyTavern's expression packs). A tall image
+// is cropped square from the top, where the face is, rather than about its middle, and one
+// with transparency stays a PNG so the figure keeps its outline. It returns the bytes and
+// their type.
+func NormalizeExpression(data []byte) ([]byte, string, error) {
+	if len(data) == 0 {
+		return nil, "", fmt.Errorf("no image data")
+	}
+	if len(data) > MaxInput {
+		return nil, "", fmt.Errorf("image is %d bytes, over the %d limit", len(data), MaxInput)
+	}
+	src, err := decode(data)
+	if err != nil {
+		return nil, "", err
+	}
+	square := topSquare(src)
+	dst := image.NewRGBA(image.Rect(0, 0, Size, Size))
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, square, draw.Src, nil)
+	var out bytes.Buffer
+	if !dst.Opaque() {
+		if err := png.Encode(&out, dst); err != nil {
+			return nil, "", fmt.Errorf("encoding expression: %w", err)
+		}
+		return out.Bytes(), MIMEPNG, nil
+	}
+	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: quality}); err != nil {
+		return nil, "", fmt.Errorf("encoding expression: %w", err)
+	}
+	return out.Bytes(), MIME, nil
+}
+
+// topSquare is centreSquare for a tall image taken from its top edge. A full-length sprite
+// (at least spriteRatio times taller than wide) gets a tighter square, headWidth of its width,
+// centred: its head, at the size of a face in a small avatar, rather than head and torso.
+func topSquare(src image.Image) image.Rectangle {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if h <= w {
+		return centreSquare(src)
+	}
+	if float64(h) >= spriteRatio*float64(w) {
+		side := int(headWidth * float64(w))
+		x := b.Min.X + (w-side)/2
+		return image.Rect(x, b.Min.Y, x+side, b.Min.Y+side)
+	}
+	return image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+w)
+}
+
+// A tall image at least spriteRatio times taller than wide is a full-length sprite, whose
+// head is about the middle headWidth of its width, at the top.
+const (
+	spriteRatio = 1.25
+	headWidth   = 0.6
+)

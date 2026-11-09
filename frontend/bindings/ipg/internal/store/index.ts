@@ -7,6 +7,7 @@ export type {
     CharacterFields,
     CharacterState,
     Connection,
+    Expression,
     Location,
     LocationPoint,
     LoreEntry,

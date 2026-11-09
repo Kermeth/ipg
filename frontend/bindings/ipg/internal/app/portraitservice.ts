@@ -16,11 +16,40 @@
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 /**
  * Clear removes a character's portrait.
  */
 export function Clear(characterID: string): $CancellablePromise<void> {
     return $Call.ByID(3691691528, characterID);
+}
+
+/**
+ * ClearExpression removes one of a character's expression portraits.
+ */
+export function ClearExpression(characterID: string, label: string): $CancellablePromise<void> {
+    return $Call.ByID(1860294346, characterID, label);
+}
+
+/**
+ * FetchExpression downloads the image a character's card links to for one expression and
+ * stores it, returning its version. The frontend calls it once per label, after the user
+ * asked, so it can show progress.
+ */
+export function FetchExpression(characterID: string, label: string): $CancellablePromise<number> {
+    return $Call.ByID(1647523623, characterID, label);
+}
+
+/**
+ * FromCard reads a card file's expressions for a character already in the world (imported
+ * before they were kept): it keeps the card's links, and stores the images the card carries
+ * (a V3 PNG or a .charx). Nothing is downloaded.
+ */
+export function FromCard(characterID: string, dataURL: string): $CancellablePromise<$models.CardExpressions> {
+    return $Call.ByID(3589767677, characterID, dataURL);
 }
 
 /**
@@ -34,6 +63,13 @@ export function Get(characterID: string): $CancellablePromise<string> {
 }
 
 /**
+ * GetExpression returns one expression portrait as a data URI, or "" when there is none.
+ */
+export function GetExpression(characterID: string, label: string): $CancellablePromise<string> {
+    return $Call.ByID(2391069335, characterID, label);
+}
+
+/**
  * Set normalises an image and stores it against a character, returning the new version.
  * 
  * The input is a data URL exactly as FileReader.readAsDataURL produces it, which is what lets
@@ -41,4 +77,22 @@ export function Get(characterID: string): $CancellablePromise<string> {
  */
 export function Set(characterID: string, dataURL: string): $CancellablePromise<number> {
     return $Call.ByID(2298255405, characterID, dataURL);
+}
+
+/**
+ * SetExpression stores the portrait for one of a character's expressions (a label such as
+ * "joy", or a file name such as "joy.png"), returning its new version. A sprite keeps its
+ * face and its transparency (portrait.NormalizeExpression).
+ */
+export function SetExpression(characterID: string, label: string, dataURL: string): $CancellablePromise<number> {
+    return $Call.ByID(3518592595, characterID, label, dataURL);
+}
+
+/**
+ * SetExpressionsFromZip stores an expression pack: a ZIP of images named after their
+ * expressions, as SillyTavern shares them. Added lists the labels stored; Skipped the files
+ * that are no usable label, not an image, or past MaxExpressions.
+ */
+export function SetExpressionsFromZip(characterID: string, dataURL: string): $CancellablePromise<$models.CardExpressions> {
+    return $Call.ByID(3494876639, characterID, dataURL);
 }

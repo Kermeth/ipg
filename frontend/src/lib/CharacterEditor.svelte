@@ -4,6 +4,7 @@
   import type { Character, CharacterFields } from '../../bindings/ipg/internal/store/models';
   import PortraitPicker from './PortraitPicker.svelte';
   import TagInput from './TagInput.svelte';
+  import Expressions from './Expressions.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
@@ -220,6 +221,8 @@
       </label>
     </div>
   {/if}
+
+  <Expressions {character} onchange={onsaved} />
 
   <div class="panel">
     <h3>{t('cast.section.bonds')}</h3>

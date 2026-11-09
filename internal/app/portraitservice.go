@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"sort"
 	"strings"
 
 	"ipg/internal/apperr"
+	"ipg/internal/cards"
 	"ipg/internal/portrait"
 	"ipg/internal/store"
 )
@@ -27,11 +29,13 @@ const maxDataURL = (portrait.MaxInput * 4 / 3) + 1024
 // frontend fetches each portrait once and caches it by id and version.
 type PortraitService struct {
 	st *store.Store
+	// fetch downloads a linked image; tests replace it.
+	fetch func(ctx context.Context, link string) ([]byte, error)
 }
 
 // NewPortraitService builds the service over an open store.
 func NewPortraitService(st *store.Store) *PortraitService {
-	return &PortraitService{st: st}
+	return &PortraitService{st: st, fetch: fetchImage}
 }
 
 // Set normalises an image and stores it against a character, returning the new version.
@@ -116,4 +120,208 @@ func decodeDataURL(s string) ([]byte, error) {
 		return nil, fmt.Errorf("decoding base64: %w", err)
 	}
 	return raw, nil
+}
+
+// MaxExpressions caps how many expression portraits one character keeps; SillyTavern's set
+// is 28.
+const MaxExpressions = 40
+
+// expressionLabel is a label as stored: lower case, letters, digits, '_' and '-', at most 24
+// characters. A file name works ("Joy.png" is "joy"); anything else is "".
+func expressionLabel(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if i := strings.LastIndexAny(s, `/\`); i >= 0 {
+		s = s[i+1:]
+	}
+	if i := strings.LastIndex(s, "."); i > 0 {
+		s = s[:i]
+	}
+	if s == "" || len(s) > 24 {
+		return ""
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return ""
+		}
+	}
+	return s
+}
+
+// SetExpression stores the portrait for one of a character's expressions (a label such as
+// "joy", or a file name such as "joy.png"), returning its new version. A sprite keeps its
+// face and its transparency (portrait.NormalizeExpression).
+func (s *PortraitService) SetExpression(ctx context.Context, characterID, label, dataURL string) (int, error) {
+	label = expressionLabel(label)
+	if strings.TrimSpace(characterID) == "" || label == "" {
+		return 0, apperr.New(apperr.CodeInvalidInput, "no character or label")
+	}
+	if len(dataURL) > maxDataURL {
+		return 0, apperr.New(apperr.CodeImageUnreadable, "data url is %d bytes", len(dataURL))
+	}
+	c, err := s.st.Character(ctx, characterID)
+	if err != nil {
+		return 0, codedStorageErr(err)
+	}
+	known := false
+	for _, e := range c.Expressions {
+		known = known || e.Label == label
+	}
+	if !known && len(c.Expressions) >= MaxExpressions {
+		return 0, apperr.New(apperr.CodeInvalidInput, "too many expressions")
+	}
+	raw, err := decodeDataURL(dataURL)
+	if err != nil {
+		return 0, apperr.New(apperr.CodeImageUnreadable, "%v", err)
+	}
+	img, mime, err := portrait.NormalizeExpression(raw)
+	if err != nil {
+		return 0, apperr.New(apperr.CodeImageUnreadable, "%v", err)
+	}
+	version, err := s.st.SetExpression(ctx, characterID, label, mime, img)
+	if err != nil {
+		return 0, codedStorageErr(err)
+	}
+	return version, nil
+}
+
+// FetchExpression downloads the image a character's card links to for one expression and
+// stores it, returning its version. The frontend calls it once per label, after the user
+// asked, so it can show progress.
+func (s *PortraitService) FetchExpression(ctx context.Context, characterID, label string) (int, error) {
+	c, err := s.st.Character(ctx, characterID)
+	if err != nil {
+		return 0, codedStorageErr(err)
+	}
+	label = cards.ExpressionLabel(label)
+	link, ok := c.ExpressionLinks[label]
+	if !ok {
+		return 0, apperr.New(apperr.CodeNotFound, "no link for %q", label)
+	}
+	raw, err := s.fetch(ctx, link)
+	if err != nil {
+		return 0, apperr.New(apperr.CodeDownloadFailed, "%v", err)
+	}
+	img, mime, err := portrait.NormalizeExpression(raw)
+	if err != nil {
+		return 0, apperr.New(apperr.CodeImageUnreadable, "%v", err)
+	}
+	version, err := s.st.SetExpression(ctx, characterID, label, mime, img)
+	if err != nil {
+		return 0, codedStorageErr(err)
+	}
+	return version, nil
+}
+
+// maxCardDataURL caps a card, .charx or expression pack sent as a data URL: they may carry
+// many images, each bounded again inside (cards.MaxAsset).
+const maxCardDataURL = (cards.MaxInput * 4 / 3) + 1024
+
+// CardExpressions is what a card file brought for a character's expressions.
+type CardExpressions struct {
+	// Links are the images the card links to, for the panel to offer a download.
+	Links int `json:"links"`
+	// Added are the labels of the images it carried, now stored; Skipped those it could not
+	// store (not an image, or past MaxExpressions).
+	Added   []string `json:"added"`
+	Skipped []string `json:"skipped"`
+}
+
+// FromCard reads a card file's expressions for a character already in the world (imported
+// before they were kept): it keeps the card's links, and stores the images the card carries
+// (a V3 PNG or a .charx). Nothing is downloaded.
+func (s *PortraitService) FromCard(ctx context.Context, characterID, dataURL string) (CardExpressions, error) {
+	out := CardExpressions{Added: []string{}, Skipped: []string{}}
+	if len(dataURL) > maxCardDataURL {
+		return out, apperr.New(apperr.CodeNotACard, "file too large")
+	}
+	raw, err := decodeDataURL(dataURL)
+	if err != nil {
+		return out, apperr.New(apperr.CodeNotACard, "%v", err)
+	}
+	card, err := cards.Parse(raw)
+	if err != nil {
+		return out, apperr.New(apperr.CodeNotACard, "%v", err)
+	}
+	if err := s.st.SetExpressionLinks(ctx, characterID, card.ExpressionLinks); err != nil {
+		return out, codedStorageErr(err)
+	}
+	out.Links = len(card.ExpressionLinks)
+	out.Added, out.Skipped, err = storeExpressions(ctx, s.st, characterID, card.ExpressionImages)
+	return out, err
+}
+
+// SetExpressionsFromZip stores an expression pack: a ZIP of images named after their
+// expressions, as SillyTavern shares them. Added lists the labels stored; Skipped the files
+// that are no usable label, not an image, or past MaxExpressions.
+func (s *PortraitService) SetExpressionsFromZip(ctx context.Context, characterID, dataURL string) (CardExpressions, error) {
+	out := CardExpressions{Added: []string{}, Skipped: []string{}}
+	if len(dataURL) > maxCardDataURL {
+		return out, apperr.New(apperr.CodeImageUnreadable, "file too large")
+	}
+	raw, err := decodeDataURL(dataURL)
+	if err != nil {
+		return out, apperr.New(apperr.CodeImageUnreadable, "%v", err)
+	}
+	pack, bad, err := cards.ExpressionPack(raw)
+	if err != nil {
+		return out, apperr.New(apperr.CodeImageUnreadable, "%v", err)
+	}
+	out.Added, out.Skipped, err = storeExpressions(ctx, s.st, characterID, pack)
+	out.Skipped = append(bad, out.Skipped...)
+	return out, err
+}
+
+// storeExpressions normalises and stores images by label, in label order, while the
+// character has room (MaxExpressions; replacing one they have always fits).
+func storeExpressions(ctx context.Context, st *store.Store, characterID string, images map[string][]byte) ([]string, []string, error) {
+	added, skipped := []string{}, []string{}
+	if len(images) == 0 {
+		return added, skipped, nil
+	}
+	c, err := st.Character(ctx, characterID)
+	if err != nil {
+		return added, skipped, codedStorageErr(err)
+	}
+	have := map[string]bool{}
+	for _, e := range c.Expressions {
+		have[e.Label] = true
+	}
+	labels := make([]string, 0, len(images))
+	for l := range images {
+		labels = append(labels, l)
+	}
+	sort.Strings(labels)
+	for _, l := range labels {
+		img, mime, err := portrait.NormalizeExpression(images[l])
+		if err != nil || (!have[l] && len(have) >= MaxExpressions) {
+			skipped = append(skipped, l)
+			continue
+		}
+		if _, err := st.SetExpression(ctx, characterID, l, mime, img); err != nil {
+			return added, skipped, codedStorageErr(err)
+		}
+		have[l] = true
+		added = append(added, l)
+	}
+	return added, skipped, nil
+}
+
+// ClearExpression removes one of a character's expression portraits.
+func (s *PortraitService) ClearExpression(ctx context.Context, characterID, label string) error {
+	if err := s.st.DeleteExpression(ctx, characterID, expressionLabel(label)); err != nil {
+		return codedStorageErr(err)
+	}
+	return nil
+}
+
+// GetExpression returns one expression portrait as a data URI, or "" when there is none.
+func (s *PortraitService) GetExpression(ctx context.Context, characterID, label string) (string, error) {
+	mime, data, err := s.st.ExpressionImage(ctx, characterID, expressionLabel(label))
+	if err == store.ErrNotFound {
+		return "", nil
+	}
+	if err != nil {
+		return "", codedStorageErr(err)
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
 }

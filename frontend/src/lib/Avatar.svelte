@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { portraitFor } from './portraits.svelte';
+  import { expressionFor, portraitFor } from './portraits.svelte';
+  import { faceFor } from './expression';
   import { t } from './i18n/index.svelte';
 
   let {
@@ -8,6 +9,8 @@
     name = '',
     size = 'md',
     narrator = false,
+    expressions = [],
+    mood = '',
     onclick = undefined,
   }: {
     characterId?: string;
@@ -17,10 +20,19 @@
     // The Narrator is not a character and has no portrait, so they get a mark of their own
     // rather than initials that would read as a person.
     narrator?: boolean;
+    // Their expression portraits, and the mood that picks one; without a match, or until it
+    // has loaded, the main portrait shows.
+    expressions?: { label: string; version: number }[] | null;
+    mood?: string;
     onclick?: (() => void) | undefined;
   } = $props();
 
-  const src = $derived(narrator ? '' : portraitFor(characterId, version));
+  const look = $derived(narrator ? '' : faceFor(mood, (expressions ?? []).map((e) => e.label)));
+  const src = $derived.by(() => {
+    if (narrator) return '';
+    const e = look ? (expressions ?? []).find((x) => x.label === look) : undefined;
+    return (e && expressionFor(characterId, e.label, e.version)) || portraitFor(characterId, version);
+  });
 
   // Initials from the first two words, so "Torvin Blackhand" is TB and "Torvin" is T.
   const initials = $derived(
@@ -44,7 +56,9 @@
 
 {#snippet face()}
   {#if src}
-    <img {src} alt={t('portrait.of', { name })} />
+    {#key src}
+      <img {src} alt={t('portrait.of', { name })} title={look || undefined} />
+    {/key}
   {:else if narrator}
     <span class="glyph" aria-hidden="true">✒</span>
   {:else}
@@ -122,6 +136,20 @@
     block-size: 100%;
     object-fit: cover;
     display: block;
+    /* A changed face fades in rather than snapping. */
+    animation: face-in 0.35s ease-out;
+  }
+
+  @keyframes face-in {
+    from {
+      opacity: 0.2;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    img {
+      animation: none;
+    }
   }
 
   .glyph {

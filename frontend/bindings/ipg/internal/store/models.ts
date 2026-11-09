@@ -46,6 +46,16 @@ export interface Character {
      * Bonds are who they are to others before the story begins.
      */
     "bonds": Bond[] | null;
+
+    /**
+     * Expressions are their portraits by expression, besides the main one.
+     */
+    "expressions": Expression[] | null;
+
+    /**
+     * ExpressionLinks are the expression images their card links to, label -> URL.
+     */
+    "expressionLinks": { [_ in string]?: string } | null;
     "hasCharacterBook": boolean;
 
     /**
@@ -117,6 +127,15 @@ export interface Connection {
     "a": string;
     "b": string;
     "minutes": number;
+}
+
+/**
+ * Expression names one of a character's portraits by expression, at the version the
+ * frontend caches it under.
+ */
+export interface Expression {
+    "label": string;
+    "version": number;
 }
 
 /**
@@ -219,6 +238,11 @@ export interface Message {
      * Clock is the story time it was written at, or -1 from before the clock existed.
      */
     "clock": number;
+
+    /**
+     * Mood is the speaker's tracked mood once a tracker pass read this message, or "".
+     */
+    "mood": string;
     "createdAt": number;
 }
 

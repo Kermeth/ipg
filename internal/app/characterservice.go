@@ -105,13 +105,13 @@ func (s *CharacterService) SetPlayer(ctx context.Context, worldID, id string) er
 	return nil
 }
 
-// Import reads a SillyTavern card (PNG or JSON, as a data URL) and adds it to the world, with
+// Import reads a SillyTavern card (PNG, JSON or .charx, as a data URL) and adds it to the world, with
 // the card's picture as the portrait. A file that is not a card is ERR_NOT_A_CARD.
 //
 // The card's override prompts arrive quarantined: stored and exported with the card, never
 // sent to the model (instructions come from the preset alone; see internal/cards).
 func (s *CharacterService) Import(ctx context.Context, worldID, dataURL string) (store.Character, error) {
-	if len(dataURL) > maxDataURL {
+	if len(dataURL) > maxCardDataURL {
 		return store.Character{}, apperr.New(apperr.CodeNotACard, "file too large")
 	}
 	raw, err := decodeDataURL(dataURL)
@@ -135,6 +135,17 @@ func (s *CharacterService) Import(ctx context.Context, worldID, dataURL string) 
 	}, string(card.CharacterBook))
 	if err != nil {
 		return store.Character{}, codedStorageErr(err)
+	}
+	// Linked images are downloaded only when the user asks, from the Expressions panel; the
+	// ones the card carries (a V3 PNG, a .charx) are stored now. Neither costs the import.
+	if len(card.ExpressionLinks) > 0 {
+		_ = s.st.SetExpressionLinks(ctx, c.ID, card.ExpressionLinks)
+	}
+	if len(card.ExpressionImages) > 0 {
+		_, _, _ = storeExpressions(ctx, s.st, c.ID, card.ExpressionImages)
+	}
+	if len(card.ExpressionLinks) > 0 || len(card.ExpressionImages) > 0 {
+		c, _ = s.st.Character(ctx, c.ID)
 	}
 	// An unusable picture costs the portrait and nothing else.
 	if len(card.Image) > 0 {

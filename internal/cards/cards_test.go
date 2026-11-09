@@ -246,3 +246,38 @@ func TestChunkScanIsBounded(t *testing.T) {
 		t.Errorf("the scan ran past its bound: %v", err)
 	}
 }
+
+func TestExpressionLinksAreRead(t *testing.T) {
+	c, err := Parse([]byte(`{"spec": "chara_card_v3", "data": {"name": "Rin",
+		"extensions": {"chub": {"expressions": {"expressions": {
+			"joy": "https://avatars.example/joy.webp",
+			"Anger": "https://avatars.example/anger.webp",
+			"spy": "http://avatars.example/plain.webp",
+			"local": "file:///C:/secret.png",
+			"bad label!": "https://avatars.example/x.webp",
+			"odd": 42}}}},
+		"assets": [{"type": "emotion", "name": "fear", "uri": "https://avatars.example/fear.png"},
+		           {"type": "emotion", "name": "relief", "uri": "__asset:3"},
+		           {"type": "icon", "name": "main", "uri": "https://avatars.example/icon.png"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"joy": "https://avatars.example/joy.webp", "anger": "https://avatars.example/anger.webp",
+		"fear": "https://avatars.example/fear.png",
+	}
+	if len(c.ExpressionLinks) != len(want) {
+		t.Fatalf("links = %v", c.ExpressionLinks)
+	}
+	for k, v := range want {
+		if c.ExpressionLinks[k] != v {
+			t.Errorf("%s = %q", k, c.ExpressionLinks[k])
+		}
+	}
+
+	// A malformed extension costs the links, never the card.
+	c, err = Parse([]byte(`{"name": "Rin", "extensions": {"chub": {"expressions": "lots"}}, "assets": "none"}`))
+	if err != nil || c.Name != "Rin" || c.ExpressionLinks != nil {
+		t.Errorf("malformed: %+v, %v", c.ExpressionLinks, err)
+	}
+}

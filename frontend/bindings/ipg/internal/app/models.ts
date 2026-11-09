@@ -71,6 +71,23 @@ export interface ActivityView {
 }
 
 /**
+ * CardExpressions is what a card file brought for a character's expressions.
+ */
+export interface CardExpressions {
+    /**
+     * Links are the images the card links to, for the panel to offer a download.
+     */
+    "links": number;
+
+    /**
+     * Added are the labels of the images it carried, now stored; Skipped those it could not
+     * store (not an image, or past MaxExpressions).
+     */
+    "added": string[] | null;
+    "skipped": string[] | null;
+}
+
+/**
  * CardTidy is a tidied card and what it brought to the world.
  */
 export interface CardTidy {
@@ -124,6 +141,16 @@ export interface CastEntry {
      * Bonds are who they are to others before the story begins.
      */
     "bonds": store$0.Bond[] | null;
+
+    /**
+     * Expressions are their portraits by expression, besides the main one.
+     */
+    "expressions": store$0.Expression[] | null;
+
+    /**
+     * ExpressionLinks are the expression images their card links to, label -> URL.
+     */
+    "expressionLinks": { [_ in string]?: string } | null;
     "hasCharacterBook": boolean;
 
     /**
@@ -750,6 +777,16 @@ export interface TrackedCharacter {
      * Bonds are who they are to others before the story begins.
      */
     "bonds": store$0.Bond[] | null;
+
+    /**
+     * Expressions are their portraits by expression, besides the main one.
+     */
+    "expressions": store$0.Expression[] | null;
+
+    /**
+     * ExpressionLinks are the expression images their card links to, label -> URL.
+     */
+    "expressionLinks": { [_ in string]?: string } | null;
     "hasCharacterBook": boolean;
 
     /**

@@ -66,6 +66,8 @@ var archiveTables = []archiveTable{
 	{name: "characters", where: "world_id = ?", own: "id", prefix: prefixCharacter,
 		refs:     map[string]string{"world_id": "worlds", "location_id": "locations"},
 		nullRefs: map[string]bool{"location_id": true}},
+	{name: "character_expressions", where: "character_id IN (SELECT id FROM characters WHERE world_id = ?)",
+		refs: map[string]string{"character_id": "characters"}},
 	{name: "character_state", where: "character_id IN (SELECT id FROM characters WHERE world_id = ?)",
 		refs: map[string]string{"character_id": "characters", "position_scene": "scenes"}},
 	{name: "scenes", where: "world_id = ?", own: "id", prefix: prefixScene,

@@ -23,7 +23,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 )
@@ -34,8 +36,9 @@ var ErrNotACard = errors.New("not a character card")
 // Limits. A card is a file downloaded from a stranger, so every one of these is checked
 // before the allocation it guards, not after.
 const (
-	// MaxInput bounds the whole file. Generous for a card with a portrait in it.
-	MaxInput = 8 << 20
+	// MaxInput bounds the whole file: generous for a card with its expression images in it
+	// (a V3 PNG or a .charx). Each image inside is bounded again by MaxAsset.
+	MaxInput = 64 << 20
 	// maxChunk bounds one PNG chunk's declared length. A four-byte length field can claim
 	// 4 GiB, and a truncated file will.
 	maxChunk = 8 << 20
@@ -51,6 +54,9 @@ const (
 	maxField     = 32 << 10 // runes per text field
 	maxGreetings = 32
 	maxBookBytes = 1 << 20
+	// MaxExpressionLinks caps the expression links kept; SillyTavern's set is 28.
+	MaxExpressionLinks = 40
+	maxLinkBytes       = 2048
 )
 
 // Card is one imported character, in SillyTavern's own terms. Macros such as {{char}} and
@@ -70,6 +76,14 @@ type Card struct {
 	CharacterBook []byte
 	// Image is the PNG the card travelled in, for the portrait. Nil for a bare .json.
 	Image []byte
+	// ExpressionLinks are expression portraits the card points at (label -> https URL), from
+	// Chub's expressions extension or V3 "emotion" assets. Only links: nothing is fetched here.
+	ExpressionLinks map[string]string
+	// ExpressionImages are expression images the card carries itself (label -> image bytes,
+	// not yet decoded): V3 emotion assets embedded in a PNG or a .charx.
+	ExpressionImages map[string][]byte
+	// assets is the V3 asset list, resolved against the file the card came in.
+	assets []assetRef
 }
 
 // Parse reads a SillyTavern card from a .json file or from a PNG carrying one.
@@ -81,8 +95,11 @@ func Parse(data []byte) (Card, error) {
 		return Card{}, fmt.Errorf("%w: %d bytes is over the %d limit", ErrNotACard, len(data), MaxInput)
 	}
 
+	if bytes.HasPrefix(data, []byte(zipSignature)) {
+		return fromCharX(data)
+	}
 	if bytes.HasPrefix(data, []byte(pngSignature)) {
-		meta, err := pngMetadata(data)
+		meta, chunks, err := pngMetadata(data)
 		if err != nil {
 			return Card{}, err
 		}
@@ -91,6 +108,11 @@ func Parse(data []byte) (Card, error) {
 			return Card{}, err
 		}
 		card.Image = data
+		if len(chunks) > 0 {
+			// The picture alone: embedded assets would push the file past a portrait's limit.
+			card.Image = withoutText(data)
+			card.resolveAssets(pngAssetFinder(chunks))
+		}
 		return card, nil
 	}
 	return fromJSON(data)
@@ -98,21 +120,23 @@ func Parse(data []byte) (Card, error) {
 
 const pngSignature = "\x89PNG\r\n\x1a\n"
 
-// pngMetadata walks the chunk stream by hand and returns the decoded card JSON.
+// pngMetadata walks the chunk stream by hand and returns the decoded card JSON, and the raw
+// (base64) embedded asset chunks by key, at most maxAssetChunks.
 //
 // By hand rather than by decoding the image: the metadata is what is wanted, and decoding a
 // hostile PNG to reach a text chunk would expand it to pixels first.
-func pngMetadata(data []byte) ([]byte, error) {
+func pngMetadata(data []byte) ([]byte, map[string][]byte, error) {
 	rest := data[len(pngSignature):]
 
 	// Two keywords, in preference order. ccv3 is the newer spec and, when both are present,
 	// the more complete of the two.
 	var found = map[string][]byte{}
+	assets := map[string][]byte{}
 
 	for chunks := 0; chunks < maxChunks && len(rest) >= 8; chunks++ {
 		length := binary.BigEndian.Uint32(rest[:4])
 		if length > maxChunk {
-			return nil, fmt.Errorf("%w: chunk declares %d bytes", ErrNotACard, length)
+			return nil, nil, fmt.Errorf("%w: chunk declares %d bytes", ErrNotACard, length)
 		}
 		kind := string(rest[4:8])
 		// 8 header bytes + payload + 4 CRC. Checked against what is actually left, so a
@@ -134,6 +158,9 @@ func pngMetadata(data []byte) ([]byte, error) {
 					found[keyword] = text
 				}
 			}
+			if key, ok := strings.CutPrefix(keyword, assetChunkKey); ok && len(assets) < maxAssetChunks {
+				assets[strings.TrimPrefix(key, ":")] = text
+			}
 		case "IEND":
 			rest = nil
 		}
@@ -146,12 +173,12 @@ func pngMetadata(data []byte) ([]byte, error) {
 		if raw, ok := found[keyword]; ok {
 			decoded, err := decodeBase64(raw)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			return decoded, nil
+			return decoded, assets, nil
 		}
 	}
-	return nil, fmt.Errorf("%w: the image carries no character data", ErrNotACard)
+	return nil, nil, fmt.Errorf("%w: the image carries no character data", ErrNotACard)
 }
 
 // textChunk splits one PNG text chunk into its keyword and its text.
@@ -244,6 +271,9 @@ type spec struct {
 	SystemPrompt            string          `json:"system_prompt"`
 	PostHistoryInstructions string          `json:"post_history_instructions"`
 	CharacterBook           json.RawMessage `json:"character_book"`
+	// Read apart and tolerantly: a malformed extension must never cost the card.
+	Extensions json.RawMessage `json:"extensions"`
+	Assets     json.RawMessage `json:"assets"`
 }
 
 // fromJSON maps a card of any version.
@@ -299,7 +329,81 @@ func fromJSON(data []byte) (Card, error) {
 	if book := bytes.TrimSpace(raw.CharacterBook); len(book) > 0 && len(book) <= maxBookBytes && !bytes.Equal(book, []byte("null")) {
 		c.CharacterBook = append([]byte(nil), book...)
 	}
+	c.ExpressionLinks = expressionLinks(raw.Extensions, raw.Assets)
+	c.assets = assetRefs(raw.Assets)
 	return c, nil
+}
+
+// expressionLinks gathers the expression images a card points at: Chub's
+// extensions.chub.expressions.expressions (label -> URL) and V3 assets of type "emotion"
+// (name, uri). Only https links with a clean label are kept, at most MaxExpressionLinks;
+// anything unreadable is skipped, never an error.
+func expressionLinks(extensions, assets json.RawMessage) map[string]string {
+	out := map[string]string{}
+	add := func(label, link string) {
+		label, link = ExpressionLabel(label), strings.TrimSpace(link)
+		if label == "" || len(out) >= MaxExpressionLinks || len(link) > maxLinkBytes {
+			return
+		}
+		if u, err := url.Parse(link); err != nil || u.Scheme != "https" || u.Host == "" {
+			return
+		}
+		if _, seen := out[label]; !seen {
+			out[label] = link
+		}
+	}
+	var ext struct {
+		Chub struct {
+			Expressions struct {
+				Expressions map[string]json.RawMessage `json:"expressions"`
+			} `json:"expressions"`
+		} `json:"chub"`
+	}
+	if json.Unmarshal(extensions, &ext) == nil {
+		labels := make([]string, 0, len(ext.Chub.Expressions.Expressions))
+		for l := range ext.Chub.Expressions.Expressions {
+			labels = append(labels, l)
+		}
+		sort.Strings(labels)
+		for _, l := range labels {
+			var link string
+			if json.Unmarshal(ext.Chub.Expressions.Expressions[l], &link) == nil {
+				add(l, link)
+			}
+		}
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(assets, &list) == nil {
+		for _, raw := range list {
+			var a struct {
+				Type string `json:"type"`
+				Name string `json:"name"`
+				URI  string `json:"uri"`
+			}
+			if json.Unmarshal(raw, &a) == nil && a.Type == "emotion" {
+				add(a.Name, a.URI)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// ExpressionLabel is an expression's label as stored: lower case, letters, digits, '_' and
+// '-', at most 24 characters; anything else is "".
+func ExpressionLabel(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" || len(s) > 24 {
+		return ""
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return ""
+		}
+	}
+	return s
 }
 
 // legacy is the pre-V2 spelling of the {{char}} and {{user}} macros.

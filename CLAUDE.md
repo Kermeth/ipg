@@ -7,10 +7,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 `D:\AI\ipg` is the repository root: a **Wails 3 (v3.0.0-beta.10) desktop app** with a Go backend
 and a Svelte 5 + TypeScript + Vite frontend, tracking `origin` at https://github.com/Kermeth/ipg.git.
 
-**Branch `rewrite` is a from-scratch rebuild.** `main` holds the previous app, an agentic TTRPG
-engine (dice, tags, Director, chronicler) whose design notes live in its own `CLAUDE.md` files.
-Nothing from it is carried over unless named below. If you are looking for an old pattern, check
-`git show main:<path>` before reinventing it.
+**`main` is this app; work happens on a branch off `main` per feature** (`feature/<name>`).
+It was rebuilt from scratch on the `rewrite` branch, which `main` was fast-forwarded to after
+commit `09aafe7`. Before that, `main` held an agentic TTRPG engine (dice, tags, Director,
+chronicler); nothing from it is carried over unless named below. To look for an old pattern,
+check `git show 5905ed9:<path>` (the old app's last commit) before reinventing it.
 
 The new app is **memory-first roleplay on any OpenAI-compatible endpoint**, local-first with
 KoboldCpp. The plan is `C:\Users\denze\.claude\plans\hello-claude-i-would-deep-muffin.md`. Read
@@ -323,6 +324,28 @@ recent events ~700, lore ~600, history ~9k.
   cast shows only bonds between people who are here. Bonds are card data, never tracker
   state: the tracker's `relation` is toward the player only, and `ParseTracker` drops one
   that names someone else. Memory blocks are macro-expanded, since card events keep `{{user}}`.
+- **Faces follow the tracked mood; the prompts never see them** (`character_expressions`,
+  `messages.mood`, `frontend/src/lib/expression.ts`). A character may have a portrait per
+  expression label, SillyTavern's 28 or any name (`expressionLabel`: the file name's stem), stored
+  by `PortraitService.SetExpression` through `portrait.NormalizeExpression`, which crops a tall
+  sprite square from the top and keeps a transparent one a PNG. Each pass records on every
+  message it read the speaker's mood after it (`applyMoods`, undone with the pass through
+  `MsgMoods`), so an old message keeps the face it was said with. Matching a mood to a label is
+  presentation only and lives in the frontend (`faceFor`: the mood's words in order, the label
+  itself, then the expression the word means, then the nearest one the character has; a
+  negated word is skipped; nothing matched is the main portrait). A tall sprite is cropped to
+  its head (`topSquare`). Cards often only *link* their expression pack (Chub's
+  `extensions.chub.expressions`): import keeps the links (`characters.expression_links`) and the
+  Expressions panel downloads them only when asked, one `FetchExpression` per label, through
+  `app/fetch.go`, which follows https only and refuses at connect time any address on this
+  machine or its network (the model server is on localhost; `publicIP` also refuses CGNAT and
+  tailnets, NAT64 and other special-use ranges), with a timeout and a size cap. **Every image
+  from outside goes through `portrait.decode`**, which refuses a declared size past `MaxSide`
+  or `MaxPixels` before decoding (decoders allocate from the header, so a tiny file can ask
+  for gigabytes) and turns a decoder panic into an unreadable image.
+  Images a card carries (V3 PNG chunks, `.charx`) are stored at import; a ZIP pack goes
+  through `SetExpressionsFromZip`; `FromCard` reads a card file again (links and images) for
+  a character imported before.
 - **A story opens with "Begin the story", never with a card greeting** (`ChatService.Begin`,
   `app/opening.go`, `prompt.OpeningNudge`). **Place and company are app state, decided before
   the narrator writes**: one grammar-constrained setup call (`prompt.BuildSetup`/`ParseSetup`)

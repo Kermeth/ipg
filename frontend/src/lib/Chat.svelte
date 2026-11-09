@@ -389,6 +389,8 @@
           speakerId={m.speakerId}
           speakerName={m.speakerName}
           portraitVersion={versionOf(m.speakerId)}
+          expressions={byId.get(m.speakerId)?.expressions}
+          mood={m.mood}
           content={m.content}
           reasoning={m.reasoning}
           swipeIndex={m.activeSwipe}
@@ -409,6 +411,8 @@
           speakerId={live.speakerId}
           speakerName={live.speakerName}
           portraitVersion={versionOf(live.speakerId)}
+          expressions={byId.get(live.speakerId)?.expressions}
+          mood={states.get(live.speakerId)?.mood}
           content={hidePartialMarker(live.text)}
           reasoning={live.reasoning}
           live
@@ -561,7 +565,8 @@
         </h3>
         {#if player}
           <button class="who" aria-expanded={!!peek[player.id]} onclick={() => togglePeek(player.id)}>
-            <Avatar characterId={player.id} version={player.portraitVersion} name={player.name} size="sm" />
+            <Avatar characterId={player.id} version={player.portraitVersion} name={player.name} size="sm"
+              expressions={player.expressions} mood={states.get(player.id)?.mood} />
             <span class="who-text grow">
               <span>{player.name}</span>
               {#if !peek[player.id]}<StatePeek state={states.get(player.id)} isPlayer />{/if}
@@ -602,7 +607,8 @@
       {#each present as c (c.id)}
         <div class="who-row">
           <button class="who" class:selected={addressee === c.id} onclick={() => address(c.id)}>
-            <Avatar characterId={c.id} version={c.portraitVersion} name={c.name} size="sm" />
+            <Avatar characterId={c.id} version={c.portraitVersion} name={c.name} size="sm"
+              expressions={c.expressions} mood={states.get(c.id)?.mood} />
             <span class="who-text grow">
               <span>{c.name}</span>
               {#if !peek[c.id]}<StatePeek state={states.get(c.id)} />{/if}

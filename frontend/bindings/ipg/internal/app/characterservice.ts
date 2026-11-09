@@ -46,7 +46,7 @@ export function Get(id: string): $CancellablePromise<store$0.Character> {
 }
 
 /**
- * Import reads a SillyTavern card (PNG or JSON, as a data URL) and adds it to the world, with
+ * Import reads a SillyTavern card (PNG, JSON or .charx, as a data URL) and adds it to the world, with
  * the card's picture as the portrait. A file that is not a card is ERR_NOT_A_CARD.
  * 
  * The card's override prompts arrive quarantined: stored and exported with the card, never

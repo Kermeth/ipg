@@ -60,3 +60,27 @@ export function forgetPortrait(characterId: string): void {
     if (key.startsWith(prefix)) delete loaded[key];
   }
 }
+
+/**
+ * One of a character's expression portraits at a given version, or '' until it has loaded
+ * (or when it is gone): the caller draws the main portrait meanwhile.
+ */
+export function expressionFor(characterId: string, label: string, version: number): string {
+  if (!characterId || !label) return '';
+  const key = `${characterId}:x:${label}:${version}`;
+  const hit = loaded[key];
+  if (hit !== undefined) return hit;
+  if (!inFlight.has(key)) {
+    inFlight.add(key);
+    void (async () => {
+      try {
+        loaded[key] = (await PortraitService.GetExpression(characterId, label)) ?? '';
+      } catch {
+        loaded[key] = '';
+      } finally {
+        inFlight.delete(key);
+      }
+    })();
+  }
+  return '';
+}

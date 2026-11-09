@@ -31,8 +31,12 @@ type Character struct {
 	Strengths  []string `json:"strengths"`
 	Weaknesses []string `json:"weaknesses"`
 	// Bonds are who they are to others before the story begins.
-	Bonds            []Bond `json:"bonds"`
-	HasCharacterBook bool   `json:"hasCharacterBook"`
+	Bonds []Bond `json:"bonds"`
+	// Expressions are their portraits by expression, besides the main one.
+	Expressions []Expression `json:"expressions"`
+	// ExpressionLinks are the expression images their card links to, label -> URL.
+	ExpressionLinks  map[string]string `json:"expressionLinks"`
+	HasCharacterBook bool              `json:"hasCharacterBook"`
 	// HasOriginal says an import tidy rewrote the card and its text can be put back.
 	HasOriginal bool `json:"hasOriginal"`
 	IsPlayer    bool `json:"isPlayer"`
@@ -143,15 +147,15 @@ func (f CharacterFields) normalise() (CharacterFields, error) {
 
 const characterColumns = `id, world_id, name, description, personality, core, scenario, first_mes,
 	alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
-	strengths, weaknesses, bonds, character_book <> '', original <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, portrait_version, created_at, updated_at`
+	strengths, weaknesses, bonds, character_book <> '', original <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, portrait_version, created_at, updated_at, expression_links, ` + expressionsColumn
 
 func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	var c Character
-	var greetings, strengths, weaknesses, bonds string
+	var greetings, strengths, weaknesses, bonds, expressions, links string
 	err := row.Scan(&c.ID, &c.WorldID, &c.Name, &c.Description, &c.Personality, &c.Core, &c.Scenario,
 		&c.FirstMes, &greetings, &c.MesExample, &c.SystemPrompt, &c.PostHistory,
 		&c.HonourCardPrompts, &strengths, &weaknesses, &bonds, &c.HasCharacterBook, &c.HasOriginal, &c.IsPlayer, &c.LocationID, &c.HasPortrait,
-		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt)
+		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt, &links, &expressions)
 	if err != nil {
 		return Character{}, err
 	}
@@ -160,6 +164,10 @@ func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	}
 	c.Strengths, c.Weaknesses = parseList(strengths), parseList(weaknesses)
 	c.Bonds = parseBonds(bonds)
+	c.Expressions = parseExpressions(expressions)
+	if json.Unmarshal([]byte(links), &c.ExpressionLinks) != nil || c.ExpressionLinks == nil {
+		c.ExpressionLinks = map[string]string{}
+	}
 	return c, nil
 }
 

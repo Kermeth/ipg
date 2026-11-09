@@ -141,7 +141,7 @@
     <div class="list-actions">
       <button class="btn small" onclick={create}>{t('cast.new')}</button>
       <button class="btn small ghost" onclick={() => fileInput?.click()} disabled={busy}>{t('cast.import')}</button>
-      <input bind:this={fileInput} type="file" accept=".png,.json,image/png,application/json" multiple hidden onchange={importCards} />
+      <input bind:this={fileInput} type="file" accept=".png,.json,.charx,image/png,application/json" multiple hidden onchange={importCards} />
     </div>
     {#if working}
       <div class="working" role="status" aria-live="polite">
