@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calendarLabel, hhmm, shortDuration, untilNext } from './clock.ts';
+import { calendarLabel, hhmm, partEmoji, shortDuration, untilNext } from './clock.ts';
 
 test('hhmm pads', () => {
   assert.equal(hhmm({ hour: 8, minute: 5 }), '08:05');
@@ -21,4 +21,11 @@ test('shortDuration', () => {
 test('calendarLabel keeps the date in UTC', () => {
   assert.equal(calendarLabel('', 'en'), null);
   assert.match(calendarLabel('1892-03-14', 'en') ?? '', /Monday.*14.*1892/);
+});
+
+test('every part of the day has a sign', () => {
+  for (const part of ['night', 'dawn', 'morning', 'midday', 'afternoon', 'evening']) {
+    assert.ok(partEmoji(part), part);
+  }
+  assert.equal(partEmoji('teatime'), '');
 });

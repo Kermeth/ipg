@@ -49,3 +49,17 @@ export function shortDuration(minutes: number): string {
   if (m && !d) parts.push(`${m} min`);
   return parts.join(' ');
 }
+
+/** A sign for each part of the day (Go's world.Part* keys), shown on the time chip. */
+const PART_EMOJI: Record<string, string> = {
+  night: '🌙',
+  dawn: '🌅',
+  morning: '🌤️',
+  midday: '☀️',
+  afternoon: '🌇',
+  evening: '🌆',
+};
+
+export function partEmoji(part: string): string {
+  return PART_EMOJI[part] ?? '';
+}

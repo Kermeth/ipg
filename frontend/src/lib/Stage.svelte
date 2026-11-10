@@ -9,12 +9,14 @@
   import { backdropFor, expressionFor, portraitFor, spriteFor, stageFor } from './portraits.svelte';
   import { t } from './i18n/index.svelte';
   import { colourOf } from './colours.svelte';
+  import { lightAt } from './light';
 
   let {
     people,
     moods,
     speakerId = '',
     place = null,
+    minute = null,
     onaddress,
   }: {
     people: CastEntry[];
@@ -22,6 +24,8 @@
     speakerId?: string;
     // Where the scene is: its backdrop is drawn behind everyone.
     place?: Location | null;
+    // The story clock's minute of the day: the stage takes the light of the hour. null: none.
+    minute?: number | null;
     onaddress?: (id: string) => void;
   } = $props();
 
@@ -121,6 +125,8 @@
     if (backdrop) lastBackdrop = backdrop;
   });
 
+  const light = $derived(minute === null ? null : lightAt(minute));
+
   const speaking = $derived(people.some((c) => c.id === speakerId) ? speakerId : '');
 </script>
 
@@ -130,12 +136,19 @@
       <button class="btn small ghost" onclick={toggle}>{t('stage.show')}</button>
     </div>
   {:else}
-    <section class="stage" class:scenic={!!backdrop} class:full style="--stage-h: {height}px" aria-label={t('stage.label')}>
+    <section class="stage" class:scenic={!!backdrop} class:full
+      style="--stage-h: {height}px"
+      style:--light-tint={light?.tint ?? '#ffffff'}
+      style:--light-alpha={light?.alpha ?? 0}
+      style:--light-dim={light?.dim ?? 1}
+      style:--light-figures={light?.figures ?? 1}
+      aria-label={t('stage.label')}>
       {#if backdrop}
         {#key backdrop}
           <img class="backdrop" src={backdrop} alt="" transition:fade={{ duration: 600 }} />
         {/key}
       {/if}
+      <div class="light" aria-hidden="true"></div>
       <div class="floor">
         {#each shown as { c, view } (c.id)}
           <button
@@ -207,8 +220,42 @@
     max-inline-size: none;
     object-fit: cover;
     object-position: center 60%;
-    filter: brightness(var(--backdrop-dim)) saturate(var(--backdrop-saturate)) blur(var(--backdrop-blur));
+    filter: brightness(calc(var(--backdrop-dim) * var(--light-dim))) saturate(var(--backdrop-saturate))
+      blur(var(--backdrop-blur));
     transform: scale(1.04);
+    transition: filter 2s ease;
+  }
+
+  /* The light of the hour: a tint laid over the scene (dawn rose, dusk amber, night blue), and
+     a fainter one over the people, who are also dimmed less, so they stay readable. */
+  .light {
+    position: absolute;
+    inset: 0;
+    background: var(--light-tint);
+    opacity: var(--light-alpha);
+    mix-blend-mode: multiply;
+    pointer-events: none;
+    transition:
+      background-color 2s ease,
+      opacity 2s ease;
+  }
+
+  .floor {
+    filter: brightness(var(--light-figures));
+    transition: filter 2s ease;
+  }
+
+  .floor::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--light-tint);
+    opacity: calc(var(--light-alpha) * 0.35);
+    mix-blend-mode: multiply;
+    pointer-events: none;
+    transition:
+      background-color 2s ease,
+      opacity 2s ease;
   }
 
   .scenic::after {

@@ -378,7 +378,8 @@
   <div class="main">
     {#if view}
       <SceneBar {worldId} {view} {busy} {act} onarrive={() => act(() => ChatService.Send(worldId, '', NARRATOR))} />
-      <Stage people={present} moods={states} speakerId={stageSpeaker} place={view?.location ?? null} onaddress={address} />
+      <Stage people={present} moods={states} speakerId={stageSpeaker} place={view?.location ?? null}
+      minute={view ? view.clock.hour * 60 + view.clock.minute : null} onaddress={address} />
     {/if}
     <div class="transcript" bind:this={scroller} onscroll={onScroll}>
       {#if hasOlder}

@@ -2,7 +2,7 @@
   import { ChatService } from '../../bindings/ipg/internal/app';
   import type { ChatView } from '../../bindings/ipg/internal/app/models';
   import { t, locale } from './i18n/index.svelte';
-  import { calendarLabel, hhmm, shortDuration, untilNext } from './clock';
+  import { calendarLabel, hhmm, partEmoji, shortDuration, untilNext } from './clock';
 
   // Where and when the scene is, with travel and the clock beside it. Every change returns a
   // fresh view through act(), so errors land in the chat's status row.
@@ -60,6 +60,10 @@
 
   async function advance(minutes: number) {
     await act(() => ChatService.AdvanceClock(worldId, minutes));
+    // The fields below follow the clock, or a Set after a quick move would put back the time
+    // the panel was opened at.
+    day = view.clock.day;
+    time = hhmm(view.clock);
   }
 
   async function setClock() {
@@ -79,6 +83,7 @@
   </button>
   <button class="chip" class:open={panel === 'clock'} onclick={() => open('clock')} title={t('scene.clockHint')}>
     <span class="label">{t('scene.time')}</span>
+    {#if partEmoji(clock.part)}<span aria-hidden="true">{partEmoji(clock.part)}</span>{/if}
     <span>{dateLabel ?? t('scene.day', { n: clock.day })} · {hhmm(clock)} · {t(`clock.${clock.part}`)}</span>
   </button>
 </div>
