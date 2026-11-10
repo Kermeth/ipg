@@ -215,6 +215,9 @@ func TestDeclaredSizeIsCheckedBeforeDecoding(t *testing.T) {
 		if _, _, err := NormalizeExpression(data); err == nil {
 			t.Errorf("%s: expression accepted", name)
 		}
+		if _, err := NormalizeBackdrop(data); err == nil {
+			t.Errorf("%s: backdrop accepted", name)
+		}
 	}
 }
 
@@ -234,6 +237,28 @@ func TestNormalizeSpriteKeepsTheWholeFigure(t *testing.T) {
 	// A small picture is not blown up.
 	out, _, _ = NormalizeSprite(encodePNG(t, gradient(300, 200)))
 	if img, _, _ := image.Decode(bytes.NewReader(out)); img.Bounds().Dx() != 300 {
+		t.Errorf("small = %v", img.Bounds())
+	}
+}
+
+func TestNormalizeBackdropFitsAndFlattens(t *testing.T) {
+	wide := image.NewRGBA(image.Rect(0, 0, 3840, 1600)) // see-through everywhere
+	out, err := NormalizeBackdrop(encodePNG(t, wide))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatalf("not a JPEG: %v", err)
+	}
+	if b := img.Bounds(); b.Dx() != BackdropBox || b.Dy() != 800 {
+		t.Errorf("size = %v", b)
+	}
+	if r, g, b, _ := img.At(10, 10).RGBA(); r+g+b > 3*0x0800 {
+		t.Errorf("transparency not laid over black: %v %v %v", r, g, b)
+	}
+	out, _ = NormalizeBackdrop(encodePNG(t, gradient(640, 360)))
+	if img, _ := jpeg.Decode(bytes.NewReader(out)); img.Bounds().Dx() != 640 {
 		t.Errorf("small = %v", img.Bounds())
 	}
 }

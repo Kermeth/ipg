@@ -223,3 +223,39 @@ func NormalizeSprite(data []byte) ([]byte, string, error) {
 	}
 	return out.Bytes(), MIME, nil
 }
+
+// BackdropBox bounds a place's backdrop: wide enough for the stage on a large screen.
+const BackdropBox = 1920
+
+// NormalizeBackdrop scales a place's backdrop to fit in BackdropBox, keeping its shape and
+// never enlarging it, and stores it as a JPEG: a backdrop is a scene, never see-through
+// (transparency is laid over black).
+func NormalizeBackdrop(data []byte) ([]byte, error) {
+	if len(data) == 0 {
+		return nil, fmt.Errorf("no image data")
+	}
+	if len(data) > MaxInput {
+		return nil, fmt.Errorf("image is %d bytes, over the %d limit", len(data), MaxInput)
+	}
+	src, err := decode(data)
+	if err != nil {
+		return nil, err
+	}
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w > BackdropBox || h > BackdropBox {
+		if w >= h {
+			w, h = BackdropBox, max(1, h*BackdropBox/w)
+		} else {
+			w, h = max(1, w*BackdropBox/h), BackdropBox
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(dst, dst.Bounds(), image.Black, image.Point{}, draw.Src)
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: quality}); err != nil {
+		return nil, fmt.Errorf("encoding backdrop: %w", err)
+	}
+	return out.Bytes(), nil
+}

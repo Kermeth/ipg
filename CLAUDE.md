@@ -350,7 +350,12 @@ recent events ~700, lore ~600, history ~9k.
   (`sprite` column, `portrait.NormalizeSprite`: fit in 1024px, transparency kept) and a
   character their main picture uncropped (`characters.stage_image`, kept by `keepStageImage`
   before `SetPortrait` bumps the version). Images from before migration 020 have no sprite; the
-  panel offers to download them again.
+  panel offers to download them again. **A place may have a backdrop** (`locations.backdrop`,
+  `app/backdrop.go`: from a file or an https link through the same guarded fetch, scaled by
+  `portrait.NormalizeBackdrop` to fit 1920px, always JPEG), drawn behind the stage while the
+  scene is there (the stage shows even with nobody present when there is one); set in the
+  Map's side panel. Every stored picture goes out through `imageDataURL`, which trusts the
+  stored type only if it is one the app writes: an archive could carry any text there.
 - **Each character has a colour, hex only, and the prompts never see it** (`characters.colour`,
   `CharacterService.SetColour`, `frontend/src/lib/colour.ts`, `colours.svelte.ts`). The user
   may pick one; empty, the screen takes the most vivid hue of the portrait (`vividHue`, sampled

@@ -115,3 +115,9 @@ export function stageFor(characterId: string, version: number): string {
   if (!characterId) return '';
   return cached(`${characterId}:stage:${version}`, () => PortraitService.GetStage(characterId));
 }
+
+/** A place's backdrop, or '' until loaded (or when it has none). */
+export function backdropFor(locationId: string, version: number): string {
+  if (!locationId || version <= 0) return '';
+  return cached(`${locationId}:backdrop:${version}`, () => PortraitService.GetBackdrop(locationId));
+}

@@ -89,13 +89,7 @@ func (s *PortraitService) Get(ctx context.Context, characterID string) (string, 
 	if err != nil {
 		return "", codedStorageErr(err)
 	}
-	if len(data) == 0 {
-		return "", nil
-	}
-	if mime == "" {
-		mime = portrait.MIME
-	}
-	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+	return imageDataURL(mime, data), nil
 }
 
 // decodeDataURL pulls the bytes out of `data:<mime>;base64,<payload>`.
@@ -340,7 +334,7 @@ func (s *PortraitService) GetExpression(ctx context.Context, characterID, label 
 	if err != nil {
 		return "", codedStorageErr(err)
 	}
-	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+	return imageDataURL(mime, data), nil
 }
 
 // expressionImages makes both pictures of an expression from what arrived: the avatar crop
@@ -376,7 +370,7 @@ func (s *PortraitService) GetSprite(ctx context.Context, characterID, label stri
 	if err != nil {
 		return "", codedStorageErr(err)
 	}
-	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+	return imageDataURL(mime, data), nil
 }
 
 // GetStage returns a character's whole main picture as a data URI, or "" when none is kept.
@@ -388,5 +382,5 @@ func (s *PortraitService) GetStage(ctx context.Context, characterID string) (str
 	if err != nil {
 		return "", codedStorageErr(err)
 	}
-	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+	return imageDataURL(mime, data), nil
 }

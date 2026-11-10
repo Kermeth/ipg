@@ -30,6 +30,8 @@
 </script>
 
 <div class="app">
+  <!-- In a world, its own bar carries the name and Settings, so the story gets the height. -->
+  {#if !(openWorld && view !== 'settings')}
   <header>
     <div class="brand">
       <h1>{t('app.name')}</h1>
@@ -41,12 +43,13 @@
       </button>
     </nav>
   </header>
+  {/if}
 
-  <main>
+  <main class:tight={openWorld && view !== 'settings'}>
     {#if view === 'settings'}
       <Settings />
     {:else if openWorld}
-      <WorldHome worldId={openWorld} onBack={() => leave(() => (openWorld = ''))} />
+      <WorldHome worldId={openWorld} onBack={() => leave(() => (openWorld = ''))} onSettings={toggleSettings} />
     {:else}
       <Worlds onOpen={(id) => (openWorld = id)} />
     {/if}
@@ -121,5 +124,10 @@
     overflow-y: auto;
     padding-block: 1.5rem;
     padding-inline: 2rem;
+  }
+
+  main.tight {
+    padding-block: 0.6rem 0.75rem;
+    padding-inline: 1.25rem;
   }
 </style>

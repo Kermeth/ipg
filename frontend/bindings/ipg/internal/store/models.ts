@@ -175,6 +175,13 @@ export interface Location {
      * Spots are the named parts of the place ("bar", "hearth"), in the order they were found.
      */
     "spots": string[] | null;
+
+    /**
+     * HasBackdrop says the place has a picture for the stage; BackdropVersion is bumped on
+     * every write, and the screen caches the picture by it.
+     */
+    "hasBackdrop": boolean;
+    "backdropVersion": number;
     "createdAt": number;
     "updatedAt": number;
 }

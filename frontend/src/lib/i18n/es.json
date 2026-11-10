@@ -556,5 +556,13 @@
   "map.spotsHint": "barra, hogar, trastienda (separadas por comas; la historia añade más)",
   "cast.colour.pick": "Su color: el nombre en el chat, en el escenario y en el panel",
   "cast.colour.auto": "Auto",
-  "cast.colour.auto.hint": "Volver al color tomado de su retrato"
+  "cast.colour.auto.hint": "Volver al color tomado de su retrato",
+  "map.backdrop": "Fondo",
+  "map.backdrop.none": "Sin imagen: el escenario muestra un fondo liso aquí.",
+  "map.backdrop.choose": "Elegir imagen…",
+  "map.backdrop.link": "Desde un enlace…",
+  "map.backdrop.fetch": "Descargar",
+  "map.backdrop.remove": "Quitar",
+  "stage.full": "Mostrarlos de cuerpo entero",
+  "stage.close": "Encuadrarlos más cerca"
 }

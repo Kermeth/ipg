@@ -4,6 +4,7 @@
   import type { MapView, CastEntry } from '../../bindings/ipg/internal/app/models';
   import type { Location, Connection, LocationPoint } from '../../bindings/ipg/internal/store/models';
   import Avatar from './Avatar.svelte';
+  import BackdropPicker from './BackdropPicker.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
@@ -450,6 +451,7 @@
         <input class="input" bind:value={spots} placeholder={t('map.spotsHint')} />
       </label>
       {#if current.loreEntryId}<p class="hint">{t('map.fromLore')}</p>{/if}
+      <BackdropPicker place={current} onchange={() => refresh()} />
       <div class="row">
         <button class="btn small" disabled={!dirty} onclick={save}>{t('map.save')}</button>
         {#if current.id !== map?.hereId}

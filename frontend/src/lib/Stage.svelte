@@ -4,8 +4,9 @@
   // Pictures only, nothing written: the user wants no HUD.
   import { fade } from 'svelte/transition';
   import type { CastEntry } from '../../bindings/ipg/internal/app/models';
+  import type { Location } from '../../bindings/ipg/internal/store/models';
   import { faceFor } from './expression';
-  import { expressionFor, portraitFor, spriteFor, stageFor } from './portraits.svelte';
+  import { backdropFor, expressionFor, portraitFor, spriteFor, stageFor } from './portraits.svelte';
   import { t } from './i18n/index.svelte';
   import { colourOf } from './colours.svelte';
 
@@ -13,11 +14,14 @@
     people,
     moods,
     speakerId = '',
+    place = null,
     onaddress,
   }: {
     people: CastEntry[];
     moods: Map<string, { mood?: string } | undefined>;
     speakerId?: string;
+    // Where the scene is: its backdrop is drawn behind everyone.
+    place?: Location | null;
     onaddress?: (id: string) => void;
   } = $props();
 
@@ -40,6 +44,15 @@
   }
   let height = $state(Number(stored(HEIGHT_KEY)) || 300);
   let collapsed = $state(stored(COLLAPSED_KEY) === null ? window.innerWidth < 900 : stored(COLLAPSED_KEY) === '1');
+
+  // Close framing crops a figure at the thighs, as visual novels do: bigger, and no feet
+  // floating over a backdrop. Full shows them head to toe.
+  const FRAMING_KEY = 'ipg.stage.framing';
+  let full = $state(stored(FRAMING_KEY) === 'full');
+  function toggleFraming() {
+    full = !full;
+    store(FRAMING_KEY, full ? 'full' : 'close');
+  }
 
   function toggle() {
     collapsed = !collapsed;
@@ -98,16 +111,31 @@
     }
   });
 
+  // The place's backdrop; the last one stays up while a new one loads (after travel).
+  let lastBackdrop = $state('');
+  const backdrop = $derived.by(() => {
+    const src = place?.hasBackdrop ? backdropFor(place.id, place.backdropVersion) : '';
+    return src || (place?.hasBackdrop ? lastBackdrop : '');
+  });
+  $effect(() => {
+    if (backdrop) lastBackdrop = backdrop;
+  });
+
   const speaking = $derived(people.some((c) => c.id === speakerId) ? speakerId : '');
 </script>
 
-{#if people.length > 0}
+{#if people.length > 0 || place?.hasBackdrop}
   {#if collapsed}
     <div class="bar">
       <button class="btn small ghost" onclick={toggle}>{t('stage.show')}</button>
     </div>
   {:else}
-    <section class="stage" style="--stage-h: {height}px" aria-label={t('stage.label')}>
+    <section class="stage" class:scenic={!!backdrop} class:full style="--stage-h: {height}px" aria-label={t('stage.label')}>
+      {#if backdrop}
+        {#key backdrop}
+          <img class="backdrop" src={backdrop} alt="" transition:fade={{ duration: 600 }} />
+        {/key}
+      {/if}
       <div class="floor">
         {#each shown as { c, view } (c.id)}
           <button
@@ -128,11 +156,15 @@
                 <span class="blank">{c.name.slice(0, 1)}</span>
               {/if}
             </span>
-            <span class="name" style:color={colourOf(c) || undefined}>{c.name}</span>
+            <span class="name">{c.name}</span>
           </button>
         {/each}
       </div>
-      <button class="icon-btn hide" onclick={toggle} title={t('stage.hide')} aria-label={t('stage.hide')}>×</button>
+      <div class="tools">
+        <button class="icon-btn" onclick={toggleFraming} title={full ? t('stage.close') : t('stage.full')}
+          aria-label={full ? t('stage.close') : t('stage.full')}>{full ? '⤡' : '⤢'}</button>
+        <button class="icon-btn" onclick={toggle} title={t('stage.hide')} aria-label={t('stage.hide')}>×</button>
+      </div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="grip" onpointerdown={startResize} title={t('stage.resize')}></div>
     </section>
@@ -158,12 +190,46 @@
       linear-gradient(to bottom, color-mix(in srgb, var(--fg) 4%, var(--bg)), var(--bg-raised));
   }
 
+  /* The place behind everyone, pushed back as visual novels do: dimmed, a little blurred
+     (scaled up so the blur has no soft edge), with darkened edges and a darker foot so the
+     figures stand out. The three knobs are here. */
+  .stage {
+    --backdrop-dim: 0.68;
+    --backdrop-blur: 1.5px;
+    --backdrop-saturate: 0.85;
+  }
+
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    max-inline-size: none;
+    object-fit: cover;
+    object-position: center 60%;
+    filter: brightness(var(--backdrop-dim)) saturate(var(--backdrop-saturate)) blur(var(--backdrop-blur));
+    transform: scale(1.04);
+  }
+
+  .scenic::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse at 50% 45%, transparent 55%, rgb(0 0 0 / 0.45)),
+      linear-gradient(to bottom, transparent 60%, rgb(0 0 0 / 0.4));
+    pointer-events: none;
+  }
+
+  /* Everyone spread over the positions of a visual novel: one in the middle, two at the
+     thirds, three at left, centre and right. */
   .floor {
+    position: relative;
+    z-index: 1;
     block-size: 100%;
     display: flex;
-    justify-content: center;
+    justify-content: space-evenly;
     align-items: flex-end;
-    gap: 1rem;
     padding-inline: 1rem;
   }
 
@@ -197,18 +263,19 @@
     z-index: 1;
   }
 
-  /* Old and new pictures share one cell, so a changed face crossfades in place. */
-  /* The one row is sized by the stage, not by the picture, so a tall sprite shrinks to fit
-     rather than overflowing: the picture takes the row's height and its width follows. */
+  /* Old and new pictures share one cell, so a changed face crossfades in place. The one row
+     is sized by the stage, not by the picture, so the picture takes the row's height and its
+     width follows. */
   .pic {
     position: relative;
     display: grid;
     grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, auto);
-    block-size: calc(100% - 1.6rem);
+    block-size: 100%;
     min-block-size: 0;
-    align-items: end;
+    align-items: start;
     justify-items: center;
+    transition: filter 0.3s ease;
   }
 
   .pic > :global(*) {
@@ -216,29 +283,51 @@
   }
 
   img {
-    block-size: 100%;
-    inline-size: auto;
-    max-inline-size: 100%;
-    object-fit: contain;
-    object-position: bottom;
     display: block;
+    object-fit: contain;
   }
 
+  /* Close: the sprite is drawn half as tall again as the stage, from just under its top, and
+     the stage's edge crops it at the thighs. */
   .pic:not(.framed) img {
+    block-size: 150%;
+    inline-size: auto;
+    max-inline-size: none;
+    margin-block-start: 3%;
     filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35));
   }
 
+  /* Full: head to toe, standing on the stage's foot above the name. */
+  .full .pic:not(.framed) {
+    block-size: calc(100% - 2.2rem);
+    align-items: end;
+  }
+
+  .full .pic:not(.framed) img {
+    block-size: 100%;
+    max-inline-size: 100%;
+    margin-block-start: 0;
+    object-position: bottom;
+  }
+
+  /* A main picture with its own background, faded into the scene at the edges rather than
+     pasted on it as a card. */
   .framed {
-    block-size: calc(85% - 1.6rem);
-    align-self: center;
-    margin-block-end: auto;
-    margin-block-start: auto;
+    block-size: 100%;
+    align-items: end;
   }
 
   .framed img {
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+    block-size: 100%;
+    inline-size: auto;
+    max-inline-size: 100%;
+    -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 55%, transparent 100%);
+    mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 55%, transparent 100%);
+  }
+
+  /* Whoever speaks is lit by their own colour. */
+  .who.speaking .pic {
+    filter: drop-shadow(0 0 14px color-mix(in srgb, var(--who) 60%, transparent));
   }
 
   .blank {
@@ -246,55 +335,56 @@
     place-items: center;
     aspect-ratio: 3 / 4;
     block-size: 60%;
+    align-self: center;
     border-radius: 12px;
     border: 1px dashed var(--border);
     font-size: 2rem;
     color: var(--fg-faint);
   }
 
+  /* The name on a small dark pill in their colour, readable over any backdrop. */
   .name {
-    block-size: 1.6rem;
+    position: absolute;
+    inset-block-end: 0.55rem;
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    padding: 0.1rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--who) 55%, transparent);
+    background: rgb(0 0 0 / 0.6);
+    color: var(--who);
     font-size: 0.8rem;
-    color: var(--fg-muted);
     white-space: nowrap;
   }
 
   .speaking .name {
     font-weight: 600;
+    background: rgb(0 0 0 / 0.75);
+    border-color: var(--who);
   }
 
-  /* The one speaking stands in a pool of their own colour. */
-  .who::before {
-    content: '';
+  .tools {
     position: absolute;
-    inset-inline: 10%;
-    inset-block-end: 1rem;
-    block-size: 2.2rem;
-    border-radius: 50%;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--who) 55%, transparent), transparent);
-    opacity: 0;
-    transition: opacity 0.3s ease;
-    pointer-events: none;
-  }
-
-  .who.speaking::before {
-    opacity: 1;
-  }
-
-  .hide {
-    position: absolute;
+    z-index: 2;
     inset-block-start: 0.4rem;
     inset-inline-end: 0.4rem;
+    display: flex;
+    gap: 0.1rem;
     opacity: 0.5;
   }
 
-  .hide:hover,
-  .hide:focus-visible {
+  .tools:hover,
+  .tools:focus-within {
     opacity: 1;
+  }
+
+  .scenic .tools .icon-btn {
+    background: rgb(0 0 0 / 0.45);
   }
 
   .grip {
     position: absolute;
+    z-index: 2;
     inset-inline: 0;
     inset-block-end: 0;
     block-size: 8px;
@@ -306,7 +396,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .who {
+    .who,
+    .pic {
       transition: none;
     }
   }

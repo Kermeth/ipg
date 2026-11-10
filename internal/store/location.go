@@ -21,9 +21,13 @@ type Location struct {
 	LoreEntryID string `json:"loreEntryId"`
 	OriginMsg   string `json:"originMsg"`
 	// Spots are the named parts of the place ("bar", "hearth"), in the order they were found.
-	Spots     []string `json:"spots"`
-	CreatedAt int64    `json:"createdAt"`
-	UpdatedAt int64    `json:"updatedAt"`
+	Spots []string `json:"spots"`
+	// HasBackdrop says the place has a picture for the stage; BackdropVersion is bumped on
+	// every write, and the screen caches the picture by it.
+	HasBackdrop     bool  `json:"hasBackdrop"`
+	BackdropVersion int   `json:"backdropVersion"`
+	CreatedAt       int64 `json:"createdAt"`
+	UpdatedAt       int64 `json:"updatedAt"`
 }
 
 // Connection is an undirected way between two locations, stored with A < B.
@@ -35,10 +39,14 @@ type Connection struct {
 
 const locationColumns = `id, world_id, name, description, x, y, lore_entry_id, origin_msg, spots, created_at, updated_at`
 
+// locationSelect is what a location is read with: its columns, and whether it has a backdrop
+// (the picture itself is read only when asked for).
+const locationSelect = locationColumns + `, backdrop IS NOT NULL, backdrop_version`
+
 func scanLocation(row interface{ Scan(...any) error }) (Location, error) {
 	var l Location
 	var spots string
-	err := row.Scan(&l.ID, &l.WorldID, &l.Name, &l.Description, &l.X, &l.Y, &l.LoreEntryID, &l.OriginMsg, &spots, &l.CreatedAt, &l.UpdatedAt)
+	err := row.Scan(&l.ID, &l.WorldID, &l.Name, &l.Description, &l.X, &l.Y, &l.LoreEntryID, &l.OriginMsg, &spots, &l.CreatedAt, &l.UpdatedAt, &l.HasBackdrop, &l.BackdropVersion)
 	if json.Unmarshal([]byte(spots), &l.Spots) != nil || l.Spots == nil {
 		l.Spots = []string{}
 	}
@@ -85,7 +93,7 @@ func (s *Store) CreateLocationFrom(ctx context.Context, worldID, name, descripti
 
 // Location reads one location, or ErrNotFound.
 func (s *Store) Location(ctx context.Context, id string) (Location, error) {
-	l, err := scanLocation(s.db.QueryRowContext(ctx, `SELECT `+locationColumns+` FROM locations WHERE id = ?`, id))
+	l, err := scanLocation(s.db.QueryRowContext(ctx, `SELECT `+locationSelect+` FROM locations WHERE id = ?`, id))
 	if isNoRows(err) {
 		return Location{}, ErrNotFound
 	}
@@ -98,7 +106,7 @@ func (s *Store) Location(ctx context.Context, id string) (Location, error) {
 // Locations lists a world's places by name.
 func (s *Store) Locations(ctx context.Context, worldID string) ([]Location, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+locationColumns+` FROM locations WHERE world_id = ? ORDER BY name COLLATE NOCASE`, worldID)
+		`SELECT `+locationSelect+` FROM locations WHERE world_id = ? ORDER BY name COLLATE NOCASE`, worldID)
 	if err != nil {
 		return nil, fmt.Errorf("listing locations: %w", err)
 	}
@@ -254,7 +262,7 @@ func (s *Store) LinkLocationLore(ctx context.Context, locationID, loreEntryID st
 // LocationsFrom lists the places a message brought onto the map.
 func (s *Store) LocationsFrom(ctx context.Context, worldID, messageID string) ([]Location, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+locationColumns+` FROM locations WHERE world_id = ? AND origin_msg = ?`, worldID, messageID)
+		`SELECT `+locationSelect+` FROM locations WHERE world_id = ? AND origin_msg = ?`, worldID, messageID)
 	if err != nil {
 		return nil, fmt.Errorf("listing locations from message: %w", err)
 	}
@@ -268,4 +276,55 @@ func (s *Store) LocationsFrom(ctx context.Context, worldID, messageID string) ([
 		out = append(out, l)
 	}
 	return out, rows.Err()
+}
+
+// SetBackdrop stores a place's backdrop and returns its new version.
+func (s *Store) SetBackdrop(ctx context.Context, locationID, mime string, data []byte) (int, error) {
+	if len(data) == 0 {
+		return 0, fmt.Errorf("backdrop is empty")
+	}
+	return s.writeBackdrop(ctx, locationID, mime, data)
+}
+
+// ClearBackdrop removes a place's backdrop, still bumping the version so caches drop it.
+func (s *Store) ClearBackdrop(ctx context.Context, locationID string) error {
+	_, err := s.writeBackdrop(ctx, locationID, "", nil)
+	return err
+}
+
+func (s *Store) writeBackdrop(ctx context.Context, locationID, mime string, data []byte) (int, error) {
+	var blob any
+	if data != nil {
+		blob = data
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE locations SET backdrop = ?, backdrop_mime = ?, backdrop_version = backdrop_version + 1
+		 WHERE id = ?`, blob, mime, locationID)
+	if err != nil {
+		return 0, fmt.Errorf("storing backdrop: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return 0, ErrNotFound
+	}
+	var version int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT backdrop_version FROM locations WHERE id = ?`, locationID).Scan(&version); err != nil {
+		return 0, fmt.Errorf("reading backdrop version: %w", err)
+	}
+	return version, nil
+}
+
+// Backdrop returns a place's backdrop, or empty values when it has none.
+func (s *Store) Backdrop(ctx context.Context, locationID string) (string, []byte, error) {
+	var mime string
+	var data []byte
+	err := s.db.QueryRowContext(ctx,
+		`SELECT backdrop_mime, backdrop FROM locations WHERE id = ?`, locationID).Scan(&mime, &data)
+	if isNoRows(err) {
+		return "", nil, ErrNotFound
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("reading backdrop: %w", err)
+	}
+	return mime, data, nil
 }

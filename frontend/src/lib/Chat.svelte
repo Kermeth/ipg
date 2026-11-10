@@ -86,6 +86,17 @@
     }
     return '';
   });
+  // The composer starts at one line and grows with what is typed, up to a cap (then scrolls),
+  // so an empty one leaves the story the height.
+  let composer: HTMLTextAreaElement | undefined = $state();
+  $effect(() => {
+    void text;
+    const el = composer;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight + 2, 200)}px`;
+  });
+
   const byId = $derived(new Map(cast.map((c) => [c.id, c])));
   // Who a narrator's quotes may belong to: the cast but the player, whom the narrator names
   // mostly as the one spoken to.
@@ -367,7 +378,7 @@
   <div class="main">
     {#if view}
       <SceneBar {worldId} {view} {busy} {act} onarrive={() => act(() => ChatService.Send(worldId, '', NARRATOR))} />
-      <Stage people={present} moods={states} speakerId={stageSpeaker} onaddress={address} />
+      <Stage people={present} moods={states} speakerId={stageSpeaker} place={view?.location ?? null} onaddress={address} />
     {/if}
     <div class="transcript" bind:this={scroller} onscroll={onScroll}>
       {#if hasOlder}
@@ -520,8 +531,9 @@
         {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}
       </div>
       <textarea
-        class="input"
-        rows="3"
+        class="input composer"
+        rows="1"
+        bind:this={composer}
         bind:value={text}
         onkeydown={keydown}
         placeholder={t('chat.placeholder')}
@@ -1150,5 +1162,11 @@
 
   .begin .btn {
     align-self: start;
+  }
+
+  .composer {
+    resize: none;
+    overflow-y: auto;
+    min-block-size: 0;
   }
 </style>

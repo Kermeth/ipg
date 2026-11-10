@@ -11,7 +11,7 @@
   import { codeOf } from './errors';
   import { hasUnsaved, markUnsaved } from './unsaved.svelte';
 
-  let { worldId, onBack }: { worldId: string; onBack: () => void } = $props();
+  let { worldId, onBack, onSettings }: { worldId: string; onBack: () => void; onSettings: () => void } = $props();
 
   type Tab = 'chat' | 'map' | 'cast' | 'memory' | 'lore' | 'preset';
   let tab = $state<Tab>('chat');
@@ -38,7 +38,10 @@
 </script>
 
 <section class="home">
+  <!-- One row for everything above the story: the app's name, the way back, the world and its
+       tabs, Settings. It is also the window's drag handle, as the app header is elsewhere. -->
   <div class="bar">
+    <span class="brand">{t('app.name')}</span>
     <button class="back" onclick={onBack}>{t('nav.back')}</button>
     <h2>{world?.name ?? ''}</h2>
     <nav class="tabs">
@@ -48,6 +51,8 @@
       <button class:active={tab === 'memory'} onclick={() => go('memory')}>{t('nav.memory')}</button>
       <button class:active={tab === 'lore'} onclick={() => go('lore')}>{t('nav.lore')}</button>
       <button class:active={tab === 'preset'} onclick={() => go('preset')}>{t('nav.preset')}</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button onclick={onSettings}>{t('nav.settings')}</button>
     </nav>
   </div>
   {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
@@ -71,7 +76,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 0.6rem;
     min-block-size: 0;
   }
 
@@ -79,6 +84,24 @@
     display: flex;
     align-items: center;
     gap: 0.9rem;
+    --wails-draggable: drag;
+  }
+
+  .bar button {
+    --wails-draggable: no-drag;
+  }
+
+  .brand {
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .sep {
+    inline-size: 1px;
+    align-self: stretch;
+    margin-inline: 0.3rem;
+    background: var(--border);
   }
 
   h2 {

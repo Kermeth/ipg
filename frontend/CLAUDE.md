@@ -25,7 +25,9 @@ what makes a rune legal outside a component, and renaming one to `.ts` breaks it
 build time.
 
 A world opens on `WorldHome` (tabs: `Chat`, `Map`, `Cast`, `Preset`; presets are global even
-though the tab sits in a world). `Map.svelte` draws locations in map units (a new map fills the
+though the tab sits in a world). Inside a world the app header is not drawn: `WorldHome`'s one bar carries the app's name,
+the way back, the tabs and Settings (and is the window's drag handle), and the chat's composer
+starts at one line and grows, so the story keeps the height. `Map.svelte` draws locations in map units (a new map fills the
 default 1000×640 canvas; a tidied or grown one spreads past it) through a `viewBox` that pans
 (drag the background) and zooms (wheel, the +/−/fit buttons), with drag to move and a side
 panel for editing, ways and who is where. Names are drawn in their own layer with a halo;
@@ -33,7 +35,7 @@ zoomed out they hide except the selected, hovered, current and peopled places, a
 times show only on the lit place's ways until zoomed in. "Tidy layout" calls
 `MapService.Tidy` (`world.Layout`) and keeps its `before` for "Undo tidy". `Stage.svelte` sits between the scene bar and the transcript: the present cast standing as
 sprites (mood → `faceFor` → sprite, else their neutral sprite, else the mood's head crop framed, else the main picture framed),
-the latest character speaker forward (in a pool of their colour, `colourOf`) and the rest dimmed, click to address; its height and
+the latest character speaker forward (in a pool of their colour, `colourOf`) and the rest dimmed, click to address, over the place's backdrop (`BackdropPicker.svelte` in the Map panel sets it); its height and
 collapse are per-viewer `localStorage` (wrapped in try/catch). `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
 opens the clock. `clock.ts` only formats and does arithmetic; Go owns the breakdown.
 `system` messages (journeys) render as dividers in `Chat.svelte`, not as `Message`s.

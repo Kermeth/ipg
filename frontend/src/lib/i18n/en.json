@@ -556,5 +556,13 @@
   "map.spotsHint": "bar, hearth, back room (comma-separated; the story adds more)",
   "cast.colour.pick": "Their colour: names in the chat, on the stage and in the rail",
   "cast.colour.auto": "Auto",
-  "cast.colour.auto.hint": "Go back to the colour taken from their portrait"
+  "cast.colour.auto.hint": "Go back to the colour taken from their portrait",
+  "map.backdrop": "Backdrop",
+  "map.backdrop.none": "No picture: the stage shows a plain ground here.",
+  "map.backdrop.choose": "Choose image…",
+  "map.backdrop.link": "From a link…",
+  "map.backdrop.fetch": "Download",
+  "map.backdrop.remove": "Remove",
+  "stage.full": "Show them head to toe",
+  "stage.close": "Frame them closer"
 }

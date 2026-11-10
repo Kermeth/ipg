@@ -28,10 +28,26 @@ export function Clear(characterID: string): $CancellablePromise<void> {
 }
 
 /**
+ * ClearBackdrop removes a place's backdrop.
+ */
+export function ClearBackdrop(locationID: string): $CancellablePromise<void> {
+    return $Call.ByID(4064937802, locationID);
+}
+
+/**
  * ClearExpression removes one of a character's expression portraits.
  */
 export function ClearExpression(characterID: string, label: string): $CancellablePromise<void> {
     return $Call.ByID(1860294346, characterID, label);
+}
+
+/**
+ * FetchBackdrop downloads a place's backdrop from an https link (through the same guarded
+ * client as expression packs: nothing on this machine or its network) and returns its new
+ * version.
+ */
+export function FetchBackdrop(locationID: string, link: string): $CancellablePromise<number> {
+    return $Call.ByID(2765491459, locationID, link);
 }
 
 /**
@@ -64,6 +80,13 @@ export function Get(characterID: string): $CancellablePromise<string> {
 }
 
 /**
+ * GetBackdrop returns a place's backdrop as a data URL, or "" when it has none.
+ */
+export function GetBackdrop(locationID: string): $CancellablePromise<string> {
+    return $Call.ByID(3740978899, locationID);
+}
+
+/**
  * GetExpression returns one expression portrait as a data URI, or "" when there is none.
  */
 export function GetExpression(characterID: string, label: string): $CancellablePromise<string> {
@@ -92,6 +115,14 @@ export function GetStage(characterID: string): $CancellablePromise<string> {
  */
 export function Set(characterID: string, dataURL: string): $CancellablePromise<number> {
     return $Call.ByID(2298255405, characterID, dataURL);
+}
+
+/**
+ * SetBackdrop stores a place's backdrop from an image file (as a data URL) and returns its new
+ * version.
+ */
+export function SetBackdrop(locationID: string, dataURL: string): $CancellablePromise<number> {
+    return $Call.ByID(3307556575, locationID, dataURL);
 }
 
 /**
