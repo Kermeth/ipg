@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { ChatService } from '../../bindings/ipg/internal/app';
-  import type { ChatView, CastEntry } from '../../bindings/ipg/internal/app/models';
+  import type { ChatView, CastEntry, SceneStarted } from '../../bindings/ipg/internal/app/models';
   import type { Message as StoredMessage } from '../../bindings/ipg/internal/store/models';
   import Message from './Message.svelte';
   import Avatar from './Avatar.svelte';
@@ -111,8 +111,18 @@
   });
   const RAIL_THREADS = 3;
 
+  // A new scene's title card, up for a few seconds from the moment Go starts the scene.
+  let titleCard = $state<SceneStarted | null>(null);
+  let titleTimer: ReturnType<typeof setTimeout> | undefined;
+  const TITLE_MS = 4500;
+  function dismissTitle() {
+    clearTimeout(titleTimer);
+    titleCard = null;
+  }
+
   $effect(() => {
     const id = worldId;
+    dismissTitle();
     void refresh(id);
     void refreshTrackers(id);
     const offState = Events.On('chat.state', (e: any) => {
@@ -161,6 +171,16 @@
       }
       if (qstate === 'idle') void refresh(id);
     });
+    // A scene has begun: its card goes up, and the view reloads at once, so the new place and
+    // company are on the stage before the narrator has written a word.
+    const offScene = Events.On('scene.started', (e: any) => {
+      const d = e.data as SceneStarted | undefined;
+      if (!d || d.worldId !== id) return;
+      clearTimeout(titleTimer);
+      titleCard = d;
+      titleTimer = setTimeout(() => (titleCard = null), TITLE_MS);
+      void refresh(id);
+    });
     const offTrackers = Events.On('trackers.updated', (e: any) => {
       if (e.data?.worldId !== id) return;
       void refreshTrackers(id);
@@ -170,6 +190,8 @@
       offState();
       offStream();
       offTrackers();
+      offScene();
+      clearTimeout(titleTimer);
       offMap();
       offActivity();
       clearTimeout(mapNoteTimer);
@@ -380,7 +402,8 @@
     {#if view}
       <SceneBar {worldId} {view} {busy} {act} onarrive={() => act(() => ChatService.Send(worldId, '', NARRATOR))} />
       <Stage people={present} moods={states} speakerId={stageSpeaker} place={view?.location ?? null}
-      minute={view ? view.clock.hour * 60 + view.clock.minute : null} onaddress={address} />
+      minute={view ? view.clock.hour * 60 + view.clock.minute : null} card={titleCard} ondismiss={dismissTitle}
+      onaddress={address} />
     {/if}
     <div class="transcript" bind:this={scroller} onscroll={onScroll}>
       {#if hasOlder}

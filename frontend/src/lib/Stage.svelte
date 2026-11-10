@@ -10,6 +10,8 @@
   import { t } from './i18n/index.svelte';
   import { colourOf } from './colours.svelte';
   import { lightAt } from './light';
+  import TitleCard from './TitleCard.svelte';
+  import type { SceneStarted } from '../../bindings/ipg/internal/app/models';
 
   let {
     people,
@@ -17,6 +19,8 @@
     speakerId = '',
     place = null,
     minute = null,
+    card = null,
+    ondismiss,
     onaddress,
   }: {
     people: CastEntry[];
@@ -26,6 +30,9 @@
     place?: Location | null;
     // The story clock's minute of the day: the stage takes the light of the hour. null: none.
     minute?: number | null;
+    // A new scene's title card, shown over the stage (or on its own while the stage is hidden).
+    card?: SceneStarted | null;
+    ondismiss?: () => void;
     onaddress?: (id: string) => void;
   } = $props();
 
@@ -130,6 +137,20 @@
   const speaking = $derived(people.some((c) => c.id === speakerId) ? speakerId : '');
 </script>
 
+{#snippet titleCard()}
+  {#if card}
+    {#key card.sceneId}
+      <TitleCard {card} ondismiss={() => ondismiss?.()} />
+    {/key}
+  {/if}
+{/snippet}
+
+{#if !(people.length > 0 || place?.hasBackdrop) || collapsed}
+  <!-- No stage to lay the card over: it shows on a strip of its own while it lasts. -->
+  {#if card}
+    <div class="solo">{@render titleCard()}</div>
+  {/if}
+{/if}
 {#if people.length > 0 || place?.hasBackdrop}
   {#if collapsed}
     <div class="bar">
@@ -178,6 +199,7 @@
           aria-label={full ? t('stage.close') : t('stage.full')}>{full ? '⤡' : '⤢'}</button>
         <button class="icon-btn" onclick={toggle} title={t('stage.hide')} aria-label={t('stage.hide')}>×</button>
       </div>
+      {@render titleCard()}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="grip" onpointerdown={startResize} title={t('stage.resize')}></div>
     </section>
@@ -185,6 +207,15 @@
 {/if}
 
 <style>
+  .solo {
+    position: relative;
+    flex: none;
+    block-size: 8.5rem;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+
   .bar {
     display: flex;
     justify-content: flex-end;

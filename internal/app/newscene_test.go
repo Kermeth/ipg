@@ -58,6 +58,12 @@ func TestEndingASceneProposesAndBeginsTheNext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each new scene was announced for its title card, before the narrator wrote.
+	if ev := f.scenesStarted(); len(ev) != 2 || ev[0].Kind != SceneKindOpening || ev[0].Place != "Harbour" ||
+		ev[1].Kind != SceneKindScene || ev[1].Title != "The Tower" || ev[1].Place != "Tower" || ev[1].Elapsed != 9*60+30 ||
+		ev[1].SceneID != v.SceneID || ev[1].World != "Saltmarsh" {
+		t.Errorf("scene events = %+v", ev)
+	}
 	open, _ := f.st.OpenScene(f.ctx, f.world.ID)
 	ids, _ := f.st.PresentIDs(f.ctx, open.ID)
 	if open.LocationID != tower.ID || strings.Join(ids, ",") != niko.ID+","+keeper.ID && strings.Join(ids, ",") != keeper.ID+","+niko.ID {
@@ -109,4 +115,15 @@ func TestEndingASceneProposesAndBeginsTheNext(t *testing.T) {
 	if _, err := f.chat.NewScene(f.ctx, f.world.ID, SceneChoice{Place: "Atlantis"}); apperr.CodeOf(err) != apperr.CodeNotFound {
 		t.Errorf("unknown place: %v", err)
 	}
+}
+
+// scenesStarted are the scene announcements so far, in order.
+func (f *chatFixture) scenesStarted() []SceneStarted {
+	var out []SceneStarted
+	for _, e := range f.events {
+		if s, ok := e.(SceneStarted); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }

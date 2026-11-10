@@ -735,6 +735,32 @@ export interface SceneChoice {
 }
 
 /**
+ * SceneStarted is the payload of EventScene.
+ */
+export interface SceneStarted {
+    "worldId": string;
+    "sceneId": string;
+    "kind": string;
+
+    /**
+     * Title is the scene's own title (a chosen card's), or "".
+     */
+    "title": string;
+    "world": string;
+
+    /**
+     * Place is where the scene is, or "".
+     */
+    "place": string;
+
+    /**
+     * Elapsed is the minutes that passed since the scene before (a journey's included).
+     */
+    "elapsed": number;
+    "clock": world$0.Clock;
+}
+
+/**
  * Settings is the app-level configuration surfaced to the UI. The API key itself never
  * crosses back over the bridge once saved: the screen only needs to know one is set.
  */

@@ -20,6 +20,7 @@ func init() {
 	application.RegisterEvent[app.TrackersUpdated](app.EventTrackers)
 	application.RegisterEvent[app.MemoryUpdated](app.EventMemory)
 	application.RegisterEvent[app.MapUpdated](app.EventMap)
+	application.RegisterEvent[app.SceneStarted](app.EventScene)
 	application.RegisterEvent[app.ActivityUpdated](app.EventActivity)
 	application.RegisterEvent[app.EmbedProgress](app.EventEmbedProgress)
 }

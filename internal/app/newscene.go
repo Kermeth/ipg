@@ -181,9 +181,13 @@ func (s *ChatService) NewScene(ctx context.Context, worldID string, choice Scene
 		if err := s.st.ClearPendingRoll(ctx, worldID); err != nil {
 			return codedStorageErr(err)
 		}
-		next, elapsed, err := s.startNextScene(ctx, sc, choice)
+		next, passed, err := s.startNextScene(ctx, sc, choice)
 		if err != nil {
 			return err
+		}
+		elapsed := ""
+		if passed > 0 {
+			elapsed = world.Duration(passed)
 		}
 		pitch := strings.TrimSpace(choice.Pitch)
 		kept, _ := json.Marshal(scenePitch{Scene: next.ID, Pitch: pitch, Elapsed: elapsed})
@@ -193,6 +197,7 @@ func (s *ChatService) NewScene(ctx context.Context, worldID string, choice Scene
 		if sc, err = s.load(ctx, worldID); err != nil {
 			return err
 		}
+		s.announceScene(sc, SceneKindScene, strings.TrimSpace(choice.Title), passed)
 		res, err := s.generate(ctx, genRequest{sc: sc, history: sc.msgs, mode: genSceneOpening, noRoll: true,
 			hint: pitch, elapsed: elapsed})
 		if res.text == "" {
@@ -215,9 +220,8 @@ func (s *ChatService) NewScene(ctx context.Context, worldID string, choice Scene
 }
 
 // startNextScene applies a choice: opens the next scene, moves the clock, the player and the
-// cast, and writes the transcript's line. It returns the scene and the time that passed,
-// written out ("" for none).
-func (s *ChatService) startNextScene(ctx context.Context, sc scene, choice SceneChoice) (store.Scene, string, error) {
+// cast, and writes the transcript's line. It returns the scene and the minutes that passed.
+func (s *ChatService) startNextScene(ctx context.Context, sc scene, choice SceneChoice) (store.Scene, int, error) {
 	worldID := sc.world.ID
 	from := sc.open.LocationID
 	dest := from
@@ -228,7 +232,7 @@ func (s *ChatService) startNextScene(ctx context.Context, sc scene, choice Scene
 	if p := strings.TrimSpace(choice.Place); p != "" {
 		locs, err := s.st.Locations(ctx, worldID)
 		if err != nil {
-			return store.Scene{}, "", codedStorageErr(err)
+			return store.Scene{}, 0, codedStorageErr(err)
 		}
 		found := false
 		for _, l := range locs {
@@ -238,14 +242,14 @@ func (s *ChatService) startNextScene(ctx context.Context, sc scene, choice Scene
 			}
 		}
 		if !found {
-			return store.Scene{}, "", apperr.New(apperr.CodeNotFound, "no place %q", p)
+			return store.Scene{}, 0, apperr.New(apperr.CodeNotFound, "no place %q", p)
 		}
 	}
 	minutes := min(max(choice.Hours, 0), prompt.MaxSceneHours) * 60
 	if dest != from && from != "" && dest != "" {
 		conns, err := s.st.Connections(ctx, worldID)
 		if err != nil {
-			return store.Scene{}, "", codedStorageErr(err)
+			return store.Scene{}, 0, codedStorageErr(err)
 		}
 		minutes += max(world.Distance(from, dest, edgesOf(conns)), 0)
 	}
@@ -260,16 +264,16 @@ func (s *ChatService) startNextScene(ctx context.Context, sc scene, choice Scene
 
 	next, err := s.st.StartScene(ctx, worldID, dest)
 	if err != nil {
-		return store.Scene{}, "", codedStorageErr(err)
+		return store.Scene{}, 0, codedStorageErr(err)
 	}
 	if minutes > 0 {
 		if err := s.st.AdvanceClock(ctx, worldID, minutes); err != nil {
-			return store.Scene{}, "", codedStorageErr(err)
+			return store.Scene{}, 0, codedStorageErr(err)
 		}
 	}
 	if dest != "" {
 		if err := s.st.SetCharacterLocation(ctx, sc.player.ID, dest); err != nil {
-			return store.Scene{}, "", codedStorageErr(err)
+			return store.Scene{}, 0, codedStorageErr(err)
 		}
 	}
 	var here []string
@@ -280,12 +284,12 @@ func (s *ChatService) startNextScene(ctx context.Context, sc scene, choice Scene
 			// Named by the choice, or living where the scene moves to: there.
 			here = append(here, c.Name)
 			if err := joinScene(ctx, s.st, worldID, next, c.ID); err != nil {
-				return store.Scene{}, "", codedStorageErr(err)
+				return store.Scene{}, 0, codedStorageErr(err)
 			}
 		case isPresent(sc.present, c.ID) && dest == from && from != "":
 			// Was here and is not in the new scene: gone their own way.
 			if err := s.st.SetCharacterLocation(ctx, c.ID, ""); err != nil {
-				return store.Scene{}, "", codedStorageErr(err)
+				return store.Scene{}, 0, codedStorageErr(err)
 			}
 		}
 	}
@@ -297,9 +301,9 @@ func (s *ChatService) startNextScene(ctx context.Context, sc scene, choice Scene
 	if _, err := s.st.AppendMessage(ctx, store.NewMessage{
 		WorldID: worldID, SceneID: next.ID, Role: store.RoleSystem, Swipes: []string{line},
 	}); err != nil {
-		return store.Scene{}, "", codedStorageErr(err)
+		return store.Scene{}, 0, codedStorageErr(err)
 	}
-	return next, elapsed, nil
+	return next, minutes, nil
 }
 
 // sceneLine is the transcript's record of a new scene, in English like every prompt.

@@ -395,6 +395,12 @@ recent events ~700, lore ~600, history ~9k.
   `prompt.SceneNudge`). The pitch is kept under `scene.pitch.<world>` with the scene id, so
   regenerating that opening (`sceneOpeningOf`) reuses it. The background run after it
   remembers the ended scene and runs meanwhile, as after travel.
+- **A new scene gets a title card, which the prompts never see** (`app/titlecard.go`,
+  `TitleCard.svelte`). The opening (`Begin`), `Travel` and `NewScene` emit `scene.started`
+  (`SceneStarted`: kind, the card's title, place, minutes passed, clock) as soon as the scene
+  is set up, before the narrator writes; the chat shows the card over the stage (on a strip of
+  its own while the stage is hidden or empty) for a few seconds and reloads the view at once,
+  so the new place and company are up while the opening streams. Nothing is stored for it.
 - **Presets are global, stored whole as JSON, and the active one drives every generation.**
   The built-in (`preset.Default`, version `preset.BuiltinVersion`) is seeded on first use as an
   ordinary editable preset; bump the version whenever `Default` changes so stored copies show

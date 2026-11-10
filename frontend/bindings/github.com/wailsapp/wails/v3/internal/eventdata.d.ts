@@ -18,6 +18,7 @@ declare module "@wailsio/runtime" {
             "embed.progress": app$0.EmbedProgress;
             "map.updated": app$0.MapUpdated;
             "memory.updated": app$0.MemoryUpdated;
+            "scene.started": app$0.SceneStarted;
             "trackers.updated": app$0.TrackersUpdated;
         }
     }
