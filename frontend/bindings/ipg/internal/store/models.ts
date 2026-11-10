@@ -74,6 +74,11 @@ export interface Character {
      * HasStageImage says the main picture is also kept whole, for the stage.
      */
     "hasStageImage": boolean;
+
+    /**
+     * Colour is the one the user picked (#rrggbb), or "" to take one from the portrait.
+     */
+    "colour": string;
     "portraitVersion": number;
     "createdAt": number;
     "updatedAt": number;

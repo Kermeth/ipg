@@ -4,9 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"ipg/internal/theme"
 )
 
 // Character is a card living in one world. The portrait bytes never travel with it: only
@@ -44,10 +47,12 @@ type Character struct {
 	LocationID  string `json:"locationId"`
 	HasPortrait bool   `json:"hasPortrait"`
 	// HasStageImage says the main picture is also kept whole, for the stage.
-	HasStageImage   bool  `json:"hasStageImage"`
-	PortraitVersion int   `json:"portraitVersion"`
-	CreatedAt       int64 `json:"createdAt"`
-	UpdatedAt       int64 `json:"updatedAt"`
+	HasStageImage bool `json:"hasStageImage"`
+	// Colour is the one the user picked (#rrggbb), or "" to take one from the portrait.
+	Colour          string `json:"colour"`
+	PortraitVersion int    `json:"portraitVersion"`
+	CreatedAt       int64  `json:"createdAt"`
+	UpdatedAt       int64  `json:"updatedAt"`
 }
 
 // CharacterFields is everything an author edits. The world, the player flag and the portrait
@@ -149,7 +154,7 @@ func (f CharacterFields) normalise() (CharacterFields, error) {
 
 const characterColumns = `id, world_id, name, description, personality, core, scenario, first_mes,
 	alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
-	strengths, weaknesses, bonds, character_book <> '', original <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, stage_image IS NOT NULL, portrait_version, created_at, updated_at, expression_links, ` + expressionsColumn
+	strengths, weaknesses, bonds, character_book <> '', original <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, stage_image IS NOT NULL, portrait_version, created_at, updated_at, expression_links, colour, ` + expressionsColumn
 
 func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	var c Character
@@ -157,7 +162,7 @@ func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	err := row.Scan(&c.ID, &c.WorldID, &c.Name, &c.Description, &c.Personality, &c.Core, &c.Scenario,
 		&c.FirstMes, &greetings, &c.MesExample, &c.SystemPrompt, &c.PostHistory,
 		&c.HonourCardPrompts, &strengths, &weaknesses, &bonds, &c.HasCharacterBook, &c.HasOriginal, &c.IsPlayer, &c.LocationID, &c.HasPortrait, &c.HasStageImage,
-		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt, &links, &expressions)
+		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt, &links, &c.Colour, &expressions)
 	if err != nil {
 		return Character{}, err
 	}
@@ -167,6 +172,12 @@ func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	c.Strengths, c.Weaknesses = parseList(strengths), parseList(weaknesses)
 	c.Bonds = parseBonds(bonds)
 	c.Expressions = parseExpressions(expressions)
+	// Checked again on the way out: an archive could carry anything in the column.
+	if col, ok := theme.NormalizeColor(c.Colour); ok {
+		c.Colour = col
+	} else {
+		c.Colour = ""
+	}
 	if json.Unmarshal([]byte(links), &c.ExpressionLinks) != nil || c.ExpressionLinks == nil {
 		c.ExpressionLinks = map[string]string{}
 	}
@@ -225,6 +236,29 @@ func (s *Store) UpdateCharacter(ctx context.Context, id string, f CharacterField
 		return Character{}, ErrNotFound
 	}
 	return s.Character(ctx, id)
+}
+
+// ErrNotAColour is a colour that is not #rgb or #rrggbb.
+var ErrNotAColour = errors.New("not a hex colour")
+
+// SetCharacterColour sets the colour a character is shown in; "" goes back to the one taken
+// from their portrait. Anything but a hex colour is ErrNotAColour.
+func (s *Store) SetCharacterColour(ctx context.Context, id, colour string) error {
+	if colour != "" {
+		norm, ok := theme.NormalizeColor(colour)
+		if !ok {
+			return ErrNotAColour
+		}
+		colour = norm
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE characters SET colour = ? WHERE id = ?`, colour, id)
+	if err != nil {
+		return fmt.Errorf("setting colour: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // Character reads one character, or ErrNotFound.

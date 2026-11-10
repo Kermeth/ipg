@@ -5,16 +5,27 @@
   // coloured by exactly the same code — a partial reply that reads differently from the
   // finished one would make every turn appear to change as it lands.
   import { parseProse } from './prose';
+  import { voiceColours, type Voice } from './voices';
 
   // `live` marks a reply still arriving, which draws the caret. It lives here rather than in
   // the caller because the caret has to follow the last run's text, and only this component
   // knows where that ends.
-  let { text, live = false }: { text: string; live?: boolean } = $props();
+  // Speech takes a character's colour: `voice` is the speaker's own (every quote is theirs);
+  // `voices` lets a narrator's quotes each go to whoever voiceColours places them with.
+  let {
+    text,
+    live = false,
+    voice = '',
+    voices = [],
+  }: { text: string; live?: boolean; voice?: string; voices?: Voice[] } = $props();
 
   const runs = $derived(parseProse(text));
+  const colours = $derived(
+    voice ? runs.map((r) => (r.kind === 'speech' ? voice : '')) : voices.length ? voiceColours(runs, voices) : [],
+  );
 </script>
 
-<p class:live>{#each runs as run, i (i)}<span class={run.kind}>{run.text}</span>{/each}</p>
+<p class:live>{#each runs as run, i (i)}<span class={run.kind} style:color={colours[i] || undefined}>{run.text}</span>{/each}</p>
 
 <style>
   /* white-space: pre-wrap keeps the paragraph breaks a model writes; overflow-wrap stops one

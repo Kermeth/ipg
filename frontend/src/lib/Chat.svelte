@@ -19,6 +19,7 @@
   import { ROLL_PREFIX, bandOf, hidePartialMarker, rollCommand } from './dice';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
+  import { colourOf } from './colours.svelte';
 
   let { worldId }: { worldId: string } = $props();
 
@@ -86,6 +87,9 @@
     return '';
   });
   const byId = $derived(new Map(cast.map((c) => [c.id, c])));
+  // Who a narrator's quotes may belong to: the cast but the player, whom the narrator names
+  // mostly as the one spoken to.
+  const voices = $derived(cast.filter((c) => !c.isPlayer).map((c) => ({ name: c.name, colour: colourOf(c) })));
   const player = $derived(cast.find((c) => c.isPlayer));
   const pending = $derived(view?.pending ?? null);
   const states = $derived(new Map((trackers?.characters ?? []).map((c) => [c.id, c.state])));
@@ -403,6 +407,8 @@
           speakerName={m.speakerName}
           portraitVersion={versionOf(m.speakerId)}
           expressions={byId.get(m.speakerId)?.expressions}
+          colour={colourOf(byId.get(m.speakerId))}
+          {voices}
           mood={m.mood}
           content={m.content}
           reasoning={m.reasoning}
@@ -425,6 +431,8 @@
           speakerName={live.speakerName}
           portraitVersion={versionOf(live.speakerId)}
           expressions={byId.get(live.speakerId)?.expressions}
+          colour={colourOf(byId.get(live.speakerId))}
+          {voices}
           mood={states.get(live.speakerId)?.mood}
           content={hidePartialMarker(live.text)}
           reasoning={live.reasoning}
@@ -581,7 +589,7 @@
             <Avatar characterId={player.id} version={player.portraitVersion} name={player.name} size="sm"
               expressions={player.expressions} mood={states.get(player.id)?.mood} />
             <span class="who-text grow">
-              <span>{player.name}</span>
+              <span style:color={colourOf(player) || undefined}>{player.name}</span>
               {#if !peek[player.id]}<StatePeek state={states.get(player.id)} isPlayer />{/if}
             </span>
             <span class="chev" class:open={peek[player.id]}>›</span>
@@ -623,7 +631,7 @@
             <Avatar characterId={c.id} version={c.portraitVersion} name={c.name} size="sm"
               expressions={c.expressions} mood={states.get(c.id)?.mood} />
             <span class="who-text grow">
-              <span>{c.name}</span>
+              <span style:color={colourOf(c) || undefined}>{c.name}</span>
               {#if !peek[c.id]}<StatePeek state={states.get(c.id)} />{/if}
             </span>
           </button>

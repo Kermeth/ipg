@@ -73,6 +73,14 @@ export function RestoreCard(id: string): $CancellablePromise<store$0.Character> 
 }
 
 /**
+ * SetColour sets the colour a character is shown in (#rgb or #rrggbb); "" goes back to the one
+ * the screen takes from their portrait. Anything else is ERR_INVALID_INPUT.
+ */
+export function SetColour(id: string, colour: string): $CancellablePromise<void> {
+    return $Call.ByID(3006877447, id, colour);
+}
+
+/**
  * SetPlayer makes a character the one the user plays.
  */
 export function SetPlayer(worldID: string, id: string): $CancellablePromise<void> {

@@ -553,5 +553,8 @@
   "trackers.spotNow": "at the {spot}",
   "trackers.newSpots": "New parts of the place: {spots}",
   "map.spots": "Parts of this place",
-  "map.spotsHint": "bar, hearth, back room (comma-separated; the story adds more)"
+  "map.spotsHint": "bar, hearth, back room (comma-separated; the story adds more)",
+  "cast.colour.pick": "Their colour: names in the chat, on the stage and in the rail",
+  "cast.colour.auto": "Auto",
+  "cast.colour.auto.hint": "Go back to the colour taken from their portrait"
 }

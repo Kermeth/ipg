@@ -7,6 +7,7 @@
   import { faceFor } from './expression';
   import { expressionFor, portraitFor, spriteFor, stageFor } from './portraits.svelte';
   import { t } from './i18n/index.svelte';
+  import { colourOf } from './colours.svelte';
 
   let {
     people,
@@ -115,6 +116,7 @@
             class:dim={speaking !== '' && speaking !== c.id}
             onclick={() => onaddress?.(c.id)}
             title={c.name}
+            style:--who={colourOf(c) || 'var(--accent)'}
             transition:fade={{ duration: 300 }}
           >
             <span class="pic" class:framed={!view.sprite}>
@@ -126,7 +128,7 @@
                 <span class="blank">{c.name.slice(0, 1)}</span>
               {/if}
             </span>
-            <span class="name">{c.name}</span>
+            <span class="name" style:color={colourOf(c) || undefined}>{c.name}</span>
           </button>
         {/each}
       </div>
@@ -199,6 +201,7 @@
   /* The one row is sized by the stage, not by the picture, so a tall sprite shrinks to fit
      rather than overflowing: the picture takes the row's height and its width follows. */
   .pic {
+    position: relative;
     display: grid;
     grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, auto);
@@ -257,8 +260,25 @@
   }
 
   .speaking .name {
-    color: var(--fg);
     font-weight: 600;
+  }
+
+  /* The one speaking stands in a pool of their own colour. */
+  .who::before {
+    content: '';
+    position: absolute;
+    inset-inline: 10%;
+    inset-block-end: 1rem;
+    block-size: 2.2rem;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--who) 55%, transparent), transparent);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    pointer-events: none;
+  }
+
+  .who.speaking::before {
+    opacity: 1;
   }
 
   .hide {

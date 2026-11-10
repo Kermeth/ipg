@@ -553,5 +553,8 @@
   "trackers.spotNow": "en {spot}",
   "trackers.newSpots": "Nuevas partes del lugar: {spots}",
   "map.spots": "Partes de este lugar",
-  "map.spotsHint": "barra, hogar, trastienda (separadas por comas; la historia añade más)"
+  "map.spotsHint": "barra, hogar, trastienda (separadas por comas; la historia añade más)",
+  "cast.colour.pick": "Su color: el nombre en el chat, en el escenario y en el panel",
+  "cast.colour.auto": "Auto",
+  "cast.colour.auto.hint": "Volver al color tomado de su retrato"
 }

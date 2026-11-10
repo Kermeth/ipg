@@ -3,6 +3,7 @@
   import Prose from './Prose.svelte';
   import { splitRolls, bandOf } from './dice';
   import { t } from './i18n/index.svelte';
+  import type { Voice } from './voices';
 
   // Flat props rather than a store.Message, because the reply being streamed is not a message
   // yet: it has a speaker and text and nothing else.
@@ -13,6 +14,8 @@
     portraitVersion = 0,
     expressions = [],
     mood = '',
+    colour = '',
+    voices = [],
     content,
     reasoning = '',
     live = false,
@@ -32,6 +35,10 @@
     portraitVersion?: number;
     expressions?: { label: string; version: number }[] | null;
     mood?: string;
+    // The speaker's colour (#rrggbb), for their name; '' leaves it plain.
+    colour?: string;
+    // The cast's colours, so a narrator's quotes can take their speakers'.
+    voices?: Voice[];
     content: string;
     // What a thinking model wrote before replying. Shown collapsed; never part of the story.
     reasoning?: string;
@@ -81,7 +88,7 @@
   <Avatar characterId={speakerId} version={portraitVersion} name={speakerName} {narrator} {expressions} {mood} size="md" />
   <div class="body">
     <header>
-      <span class="name">{name}</span>
+      <span class="name" style:color={narrator ? undefined : colour || undefined}>{name}</span>
       {#if !live && !editing}
         <span class="tools">
           {#if isReply && (swipeCount > 1 || isLast)}
@@ -117,7 +124,7 @@
         {#if seg.kind === 'roll'}
           <div class="roll {bandOf(seg.text)}">🎲 {seg.text}</div>
         {:else}
-          <Prose text={seg.text} {live} />
+          <Prose text={seg.text} {live} voice={narrator ? '' : colour} voices={narrator ? voices : []} />
         {/if}
       {/each}
     {/if}

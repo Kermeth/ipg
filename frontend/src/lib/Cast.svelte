@@ -5,6 +5,7 @@
   import CharacterEditor from './CharacterEditor.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
+  import { colourOf } from './colours.svelte';
   import { hasUnsaved, markUnsaved } from './unsaved.svelte';
   // hasUnsaved also lights the dot on the selected row while its editor holds edits.
 
@@ -156,7 +157,7 @@
       <button class="row" class:selected={c.id === selected} onclick={() => choose(c.id)}>
         <Avatar characterId={c.id} version={c.portraitVersion} name={c.name} size="sm" />
         <span class="who">
-          <span class="name">
+          <span class="name" style:color={colourOf(c) || undefined}>
             {c.name}
             {#if c.id === selected && hasUnsaved()}<span class="dot" title={t('cast.unsaved')}></span>{/if}
           </span>

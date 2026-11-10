@@ -97,6 +97,19 @@ func (s *CharacterService) CardLore(ctx context.Context, id string) (string, err
 	return b.Name, nil
 }
 
+// SetColour sets the colour a character is shown in (#rgb or #rrggbb); "" goes back to the one
+// the screen takes from their portrait. Anything else is ERR_INVALID_INPUT.
+func (s *CharacterService) SetColour(ctx context.Context, id, colour string) error {
+	err := s.st.SetCharacterColour(ctx, id, colour)
+	if errors.Is(err, store.ErrNotAColour) {
+		return apperr.New(apperr.CodeInvalidInput, "%q is not a hex colour", colour)
+	}
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	return nil
+}
+
 // SetPlayer makes a character the one the user plays.
 func (s *CharacterService) SetPlayer(ctx context.Context, worldID, id string) error {
 	if err := s.st.SetPlayer(ctx, worldID, id); err != nil {

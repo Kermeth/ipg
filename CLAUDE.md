@@ -351,6 +351,17 @@ recent events ~700, lore ~600, history ~9k.
   character their main picture uncropped (`characters.stage_image`, kept by `keepStageImage`
   before `SetPortrait` bumps the version). Images from before migration 020 have no sprite; the
   panel offers to download them again.
+- **Each character has a colour, hex only, and the prompts never see it** (`characters.colour`,
+  `CharacterService.SetColour`, `frontend/src/lib/colour.ts`, `colours.svelte.ts`). The user
+  may pick one; empty, the screen takes the most vivid hue of the portrait (`vividHue`, sampled
+  once per portrait version on a canvas), else a hue from the name. Every colour is pulled
+  into a lightness band that reads on the dark ground (`readable`) and shown on names (the
+  transcript, the rail, Cast, the stage, where the speaker also stands in a pool of it) and on
+  speech: a character's own quotes, and a narrator's quotes placed by `voices.ts` (a guess: a speech tag first, a nameless one such as "the dockworker bellows" leaving it uncoloured, then
+  the first name of the nearest sentence before it in its paragraph, else a speech tag after
+  it, else the last person named; the player is never a candidate). It
+  reaches style attributes, so like palette colours it is `theme.NormalizeColor` on the way in
+  and again on the way out of storage (an archive could carry anything).
 - **A story opens with "Begin the story", never with a card greeting** (`ChatService.Begin`,
   `app/opening.go`, `prompt.OpeningNudge`). **Place and company are app state, decided before
   the narrator writes**: one grammar-constrained setup call (`prompt.BuildSetup`/`ParseSetup`)

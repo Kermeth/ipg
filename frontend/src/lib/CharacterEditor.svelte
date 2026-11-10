@@ -9,6 +9,7 @@
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
   import { estimateTokens } from './tokens';
+  import { colourOf } from './colours.svelte';
 
   let {
     character,
@@ -160,6 +161,18 @@
   const cardTokens = $derived(
     estimateTokens([draft.description, draft.personality, draft.mesExample].join(' ')),
   );
+
+  // The colour they are shown in, saved as soon as it is picked: like the portrait, it is not
+  // part of the card's text.
+  const shownColour = $derived(colourOf(character));
+  async function setColour(colour: string) {
+    try {
+      await CharacterService.SetColour(character.id, colour);
+      onsaved({ ...character, colour });
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
 </script>
 
 <section class="editor">
@@ -175,8 +188,21 @@
       <div class="name-row">
         <label class="field grow">
           <span class="label">{t('cast.name')}</span>
-          <input class="input name" bind:value={draft.name} />
+          <input class="input name" bind:value={draft.name} style:color={shownColour || undefined} />
         </label>
+        <div class="colour">
+          <label class="swatch" title={t('cast.colour.pick')} style:background={shownColour || 'var(--fg-faint)'}>
+            <input
+              type="color"
+              value={shownColour || '#a0a0ff'}
+              aria-label={t('cast.colour.pick')}
+              onchange={(e) => setColour((e.currentTarget as HTMLInputElement).value)}
+            />
+          </label>
+          {#if character.colour}
+            <button class="icon-btn" onclick={() => setColour('')} title={t('cast.colour.auto.hint')}>{t('cast.colour.auto')}</button>
+          {/if}
+        </div>
         {#if character.isPlayer}
           <span class="badge">{t('cast.player')}</span>
         {:else}
@@ -356,6 +382,37 @@
     flex-direction: row;
     align-items: flex-start;
     gap: 1.25rem;
+  }
+
+  .colour {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+    align-self: flex-end;
+    margin-block-end: 0.35rem;
+  }
+
+  .swatch {
+    position: relative;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    cursor: pointer;
+  }
+
+  .swatch:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .swatch input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    cursor: pointer;
   }
 
   .ident {

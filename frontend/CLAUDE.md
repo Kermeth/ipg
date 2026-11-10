@@ -33,7 +33,7 @@ zoomed out they hide except the selected, hovered, current and peopled places, a
 times show only on the lit place's ways until zoomed in. "Tidy layout" calls
 `MapService.Tidy` (`world.Layout`) and keeps its `before` for "Undo tidy". `Stage.svelte` sits between the scene bar and the transcript: the present cast standing as
 sprites (mood → `faceFor` → sprite, else their neutral sprite, else the mood's head crop framed, else the main picture framed),
-the latest character speaker forward and the rest dimmed, click to address; its height and
+the latest character speaker forward (in a pool of their colour, `colourOf`) and the rest dimmed, click to address; its height and
 collapse are per-viewer `localStorage` (wrapped in try/catch). `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
 opens the clock. `clock.ts` only formats and does arithmetic; Go owns the breakdown.
 `system` messages (journeys) render as dividers in `Chat.svelte`, not as `Message`s.
