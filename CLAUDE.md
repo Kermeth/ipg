@@ -63,6 +63,9 @@ recent events ~700, lore ~600, history ~9k.
   One roll per generation: a continuation after a roll, and impersonation, run with
   `noRoll` and strip markers. A player's roll (who is the player, "you", or blank) becomes a
   `pending_rolls` row and the turn ends; `ResolveRoll` continues the reply from the result.
+  The player's rolls (`ResolveRoll`, `RollManual`) also emit `dice.rolled` with Go's result,
+  and the chat throws two dice on screen that land on it (`DiceThrow.svelte`, presentation
+  only) while the reply continues; NPC rolls are not thrown.
   Anyone else rolls at once (an uncarded name rolls with no tags) and the reply continues in
   the same queue job. The roll is written into the message as a line starting with
   `dice.RollPrefix`, which the UI shows as a chip and the model and memory read as text. Any

@@ -17,3 +17,17 @@ export interface Part {
     "label": string;
     "value": number;
 }
+
+/**
+ * Result is a roll made.
+ */
+export interface Result {
+    "who": string;
+    "action": string;
+    "difficulty": string;
+    "modifier": number;
+    "parts": Part[] | null;
+    "dice": number[];
+    "total": number;
+    "band": string;
+}

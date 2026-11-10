@@ -10,6 +10,17 @@ import (
 	"ipg/internal/store"
 )
 
+// diceRolled are the player's rolls the screen was told of, in order.
+func (f *chatFixture) diceRolled() []DiceRolled {
+	var out []DiceRolled
+	for _, e := range f.events {
+		if d, ok := e.(DiceRolled); ok {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 func TestNPCRollResolvesInTheSameTurn(t *testing.T) {
 	f := newChatFixture(t)
 	odo, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Odo", Strengths: []string{"brawling"}})
@@ -34,6 +45,9 @@ func TestNPCRollResolvesInTheSameTurn(t *testing.T) {
 	}
 	if v.Pending != nil {
 		t.Errorf("an NPC roll left a pending roll: %+v", v.Pending)
+	}
+	if ev := f.diceRolled(); len(ev) != 0 {
+		t.Errorf("an NPC roll was thrown on screen: %+v", ev)
 	}
 	first, last := f.model.requests[0], f.model.lastRequest()
 	if stop, _ := json.Marshal(first["stop"]); !strings.HasPrefix(string(stop), `["]]"`) {
@@ -73,6 +87,10 @@ func TestPlayerRollWaitsAndNeverRerolls(t *testing.T) {
 	first := v.Messages[len(v.Messages)-1].Content
 	if v.Pending != nil || !strings.Contains(first, "[🎲 You — pick the lock (normal): ") || !strings.HasSuffix(first, "*The tumblers give.*") {
 		t.Errorf("after rolling: %q pending=%v", first, v.Pending)
+	}
+	// The screen was told the roll as it was made, and it is the roll in the transcript.
+	if ev := f.diceRolled(); len(ev) != 1 || !strings.Contains(first, ev[0].Result.Line()) || ev[0].WorldID != f.world.ID {
+		t.Errorf("dice events = %+v", ev)
 	}
 	if _, err := f.chat.ResolveRoll(f.ctx, f.world.ID, true); apperr.CodeOf(err) != apperr.CodeNothingToRetry {
 		t.Errorf("resolving twice: %v", err)
@@ -119,6 +137,9 @@ func TestManualRoll(t *testing.T) {
 	r := dice.Resolve(dice.NewCheck("You", "climb the wall", "easy", []string{"climbing"}, []string{"climbing"}, nil), w.Seed, m.Idx, 0)
 	if m.Role != store.RoleSystem || m.Content != r.Line() || r.Modifier != 2 {
 		t.Errorf("manual roll = %q, want %q", m.Content, r.Line())
+	}
+	if ev := f.diceRolled(); len(ev) != 1 || ev[0].Result.Line() != r.Line() {
+		t.Errorf("dice events = %+v", ev)
 	}
 	if _, err := f.chat.RollManual(f.ctx, f.world.ID, " ", "", nil); apperr.CodeOf(err) != apperr.CodeInvalidInput {
 		t.Errorf("empty action: %v", err)

@@ -40,6 +40,7 @@ export type {
     DebugHit,
     DebugQuery,
     Destination,
+    DiceRolled,
     EmbedProgress,
     EventInput,
     EventView,

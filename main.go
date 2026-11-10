@@ -21,6 +21,7 @@ func init() {
 	application.RegisterEvent[app.MemoryUpdated](app.EventMemory)
 	application.RegisterEvent[app.MapUpdated](app.EventMap)
 	application.RegisterEvent[app.SceneStarted](app.EventScene)
+	application.RegisterEvent[app.DiceRolled](app.EventDice)
 	application.RegisterEvent[app.ActivityUpdated](app.EventActivity)
 	application.RegisterEvent[app.EmbedProgress](app.EventEmbedProgress)
 }

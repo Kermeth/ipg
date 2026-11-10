@@ -135,6 +135,7 @@ func (s *ChatService) ResolveRoll(ctx context.Context, worldID string, roll bool
 		}
 		pv := pendingView(p, sc.player)
 		r := dice.Resolve(pv.Check, sc.world.Seed, msg.Idx, 0)
+		s.announceRoll(worldID, r)
 		return s.continueAfterRoll(ctx, worldID, msg.ID, sp, r.Line(), resultNudge(r))
 	})
 	if err != nil {
@@ -179,5 +180,20 @@ func (s *ChatService) RollManual(ctx context.Context, worldID, action, difficult
 	}); err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
+	s.announceRoll(worldID, r)
 	return s.View(ctx, worldID)
+}
+
+// EventDice says the player's dice have just been rolled, so the screen can throw them while
+// the reply goes on. The result is Go's; the animation only lands on it.
+const EventDice = "dice.rolled"
+
+// DiceRolled is the payload of EventDice.
+type DiceRolled struct {
+	WorldID string      `json:"worldId"`
+	Result  dice.Result `json:"result"`
+}
+
+func (s *ChatService) announceRoll(worldID string, r dice.Result) {
+	s.queue.report(EventDice, DiceRolled{WorldID: worldID, Result: r})
 }

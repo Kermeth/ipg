@@ -2,7 +2,9 @@
   import { tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { ChatService } from '../../bindings/ipg/internal/app';
-  import type { ChatView, CastEntry, SceneStarted } from '../../bindings/ipg/internal/app/models';
+  import type { ChatView, CastEntry, DiceRolled, SceneStarted } from '../../bindings/ipg/internal/app/models';
+  import type { Result as DiceResult } from '../../bindings/ipg/internal/dice/models';
+  import DiceThrow from './DiceThrow.svelte';
   import type { Message as StoredMessage } from '../../bindings/ipg/internal/store/models';
   import Message from './Message.svelte';
   import Avatar from './Avatar.svelte';
@@ -111,6 +113,9 @@
   });
   const RAIL_THREADS = 3;
 
+  // The player's dice, thrown on screen as Go rolls them; n keys each throw.
+  let thrown = $state<{ n: number; result: DiceResult } | null>(null);
+
   // A new scene's title card, up for a few seconds from the moment Go starts the scene.
   let titleCard = $state<SceneStarted | null>(null);
   let titleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -123,6 +128,7 @@
   $effect(() => {
     const id = worldId;
     dismissTitle();
+    thrown = null;
     void refresh(id);
     void refreshTrackers(id);
     const offState = Events.On('chat.state', (e: any) => {
@@ -173,6 +179,11 @@
     });
     // A scene has begun: its card goes up, and the view reloads at once, so the new place and
     // company are on the stage before the narrator has written a word.
+    const offDice = Events.On('dice.rolled', (e: any) => {
+      const d = e.data as DiceRolled | undefined;
+      if (!d || d.worldId !== id || !d.result) return;
+      thrown = { n: (thrown?.n ?? 0) + 1, result: d.result };
+    });
     const offScene = Events.On('scene.started', (e: any) => {
       const d = e.data as SceneStarted | undefined;
       if (!d || d.worldId !== id) return;
@@ -191,6 +202,7 @@
       offStream();
       offTrackers();
       offScene();
+      offDice();
       clearTimeout(titleTimer);
       offMap();
       offActivity();
@@ -404,6 +416,11 @@
       <Stage people={present} moods={states} speakerId={stageSpeaker} place={view?.location ?? null}
       minute={view ? view.clock.hour * 60 + view.clock.minute : null} card={titleCard} ondismiss={dismissTitle}
       onaddress={address} />
+    {/if}
+    {#if thrown}
+      {#key thrown.n}
+        <DiceThrow result={thrown.result} ondone={() => (thrown = null)} />
+      {/key}
     {/if}
     <div class="transcript" bind:this={scroller} onscroll={onScroll}>
       {#if hasOlder}
@@ -714,6 +731,7 @@
   }
 
   .main {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-block-size: 0;

@@ -3,5 +3,6 @@
 
 export type {
     Odds,
-    Part
+    Part,
+    Result
 } from "./models.js";

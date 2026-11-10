@@ -365,6 +365,14 @@ export interface Destination {
 }
 
 /**
+ * DiceRolled is the payload of EventDice.
+ */
+export interface DiceRolled {
+    "worldId": string;
+    "result": dice$0.Result;
+}
+
+/**
  * EmbedProgress is the payload of EventEmbedProgress.
  */
 export interface EmbedProgress {
