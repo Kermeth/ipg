@@ -63,6 +63,7 @@ export type {
     PresetSummary,
     PresetView,
     PromptPreview,
+    SceneChoice,
     Settings,
     StateInput,
     ThreadInput,

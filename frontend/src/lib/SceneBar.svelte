@@ -2,6 +2,7 @@
   import { ChatService } from '../../bindings/ipg/internal/app';
   import type { ChatView } from '../../bindings/ipg/internal/app/models';
   import { t, locale } from './i18n/index.svelte';
+  import NewScene from './NewScene.svelte';
   import { calendarLabel, hhmm, partEmoji, shortDuration, untilNext } from './clock';
 
   // Where and when the scene is, with travel and the clock beside it. Every change returns a
@@ -20,7 +21,7 @@
     onarrive: () => void;
   } = $props();
 
-  let panel = $state<'' | 'travel' | 'clock'>('');
+  let panel = $state<'' | 'travel' | 'clock' | 'end'>('');
   // Travel panel.
   let companions = $state<Record<string, boolean>>({});
   let narrate = $state(true);
@@ -35,7 +36,7 @@
   const placed = $derived(view.location != null);
   const dateLabel = $derived(calendarLabel(clock.date, locale()));
 
-  function open(next: 'travel' | 'clock') {
+  function open(next: 'travel' | 'clock' | 'end') {
     if (panel === next) {
       panel = '';
       return;
@@ -86,6 +87,10 @@
     {#if partEmoji(clock.part)}<span aria-hidden="true">{partEmoji(clock.part)}</span>{/if}
     <span>{dateLabel ?? t('scene.day', { n: clock.day })} · {hhmm(clock)} · {t(`clock.${clock.part}`)}</span>
   </button>
+  {#if (view.messages ?? []).length > 0}
+    <button class="chip end" class:open={panel === 'end'} onclick={() => open('end')} disabled={busy}
+      title={t('scene.end.title')}>{t('scene.end.button')}</button>
+  {/if}
 </div>
 
 {#if panel === 'travel'}
@@ -121,6 +126,8 @@
       {/if}
     {/if}
   </div>
+{:else if panel === 'end'}
+  <NewScene {worldId} {view} {busy} {act} onclose={() => (panel = '')} />
 {:else if panel === 'clock'}
   <div class="panel">
     <div class="quick">
@@ -169,6 +176,11 @@
     font: inherit;
     font-size: 0.86rem;
     cursor: pointer;
+  }
+
+  .chip.end {
+    margin-inline-start: auto;
+    color: var(--fg-muted);
   }
 
   .chip.open {

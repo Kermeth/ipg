@@ -381,6 +381,20 @@ recent events ~700, lore ~600, history ~9k.
   under `opening.hint.<world>` so regenerating the opening (`isOpening`) keeps it, and the
   preview of an empty world with nobody addressed shows the opening. Cards still import and
   export `first_mes` and alternate greetings, but nothing uses them and the editor hides them.
+- **A scene can end without travel** (`app/newscene.go`, `prompt/scenes.go`, `NewScene.svelte`
+  behind the scene bar's "End scene"). `SuggestScenes` makes one grammar-constrained call for
+  three cards in fixed directions (`prompt.SceneDirections`: follow, character, complication;
+  fixed because a small model asked for three ideas writes one three times), each an emoji,
+  title and pitch **plus app state**: a map place (here first; never a new one), hours passed
+  (capped at `MaxSceneHours`) and up to `MaxSceneWith` of the cast. It changes nothing.
+  `NewScene` applies a card or the player's own wish ("Just begin": here, a chosen time,
+  everyone present) like Travel: `StartScene`, the clock (hours plus any journey), the player,
+  the named cast join, the unnamed present leave (offstage when the scene stays, behind when it
+  moves), residents of a new place meet them; a `system` line ("A new scene begins: …") marks
+  it, then the narrator writes the opening over the history (`genSceneOpening`,
+  `prompt.SceneNudge`). The pitch is kept under `scene.pitch.<world>` with the scene id, so
+  regenerating that opening (`sceneOpeningOf`) reuses it. The background run after it
+  remembers the ended scene and runs meanwhile, as after travel.
 - **Presets are global, stored whole as JSON, and the active one drives every generation.**
   The built-in (`preset.Default`, version `preset.BuiltinVersion`) is seeded on first use as an
   ordinary editable preset; bump the version whenever `Default` changes so stored copies show

@@ -346,6 +346,7 @@
     if (stage === 'drafting') return t('draft.drafting');
     if (stage === 'tidying') return t('chat.tidying');
     if (stage === 'setting') return t('chat.setting');
+    if (stage === 'scenes') return t('scene.end.suggesting');
     if (stage === 'tracking') return t('trackers.running');
     if (stage === 'remembering') return t('memory.running');
     if (impersonating) return t('chat.impersonating');

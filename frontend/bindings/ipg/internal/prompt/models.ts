@@ -38,6 +38,19 @@ export interface NewThread {
 }
 
 /**
+ * SceneCard is one proposed opening. Every name in it is one of the input's.
+ */
+export interface SceneCard {
+    "direction": string;
+    "emoji": string;
+    "title": string;
+    "pitch": string;
+    "place": string;
+    "hours": number;
+    "with": string[] | null;
+}
+
+/**
  * ThreadClosed is a thread the story settled.
  */
 export interface ThreadClosed {

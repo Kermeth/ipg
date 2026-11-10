@@ -705,6 +705,36 @@ export interface PromptPreview {
 }
 
 /**
+ * SceneChoice is how the next scene begins: a card's, or the player's own.
+ */
+export interface SceneChoice {
+    /**
+     * Title names the scene in the transcript's divider; may be empty.
+     */
+    "title": string;
+
+    /**
+     * Pitch is what the scene opens on: the card's pitch, or the player's wish.
+     */
+    "pitch": string;
+
+    /**
+     * Place is a map place's name, or "" for here.
+     */
+    "place": string;
+
+    /**
+     * Hours is how much time passes, besides any journey.
+     */
+    "hours": number;
+
+    /**
+     * With names the cast who are there.
+     */
+    "with": string[] | null;
+}
+
+/**
  * Settings is the app-level configuration surfaced to the UI. The API key itself never
  * crosses back over the bridge once saved: the screen only needs to know one is set.
  */

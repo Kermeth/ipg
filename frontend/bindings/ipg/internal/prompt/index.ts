@@ -5,6 +5,7 @@ export type {
     BlockCost,
     CharDelta,
     NewThread,
+    SceneCard,
     ThreadClosed,
     ThreadDelta,
     ThreadNote,

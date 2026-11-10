@@ -314,6 +314,10 @@ func (s *ChatService) Regenerate(ctx context.Context, worldID string) (ChatView,
 		if isOpening(sc) {
 			hint, _ := s.st.Setting(ctx, openingHintKey(worldID), "")
 			req = genRequest{sc: sc, mode: genOpening, noRoll: true, hint: hint}
+		} else if p, ok := s.sceneOpeningOf(ctx, sc); ok {
+			// Regenerating a new scene's opening writes it again from the same pitch.
+			req = genRequest{sc: sc, history: sc.msgs[:len(sc.msgs)-1], mode: genSceneOpening, noRoll: true,
+				hint: p.Pitch, elapsed: p.Elapsed}
 		}
 		res, err := s.generate(ctx, req)
 		if res.text == "" && res.roll == nil {
@@ -418,6 +422,8 @@ const (
 	genImpersonate
 	// genOpening is the narrator's first message of a world, written over no history.
 	genOpening
+	// genSceneOpening is the narrator's opening of a scene NewScene began, over the history.
+	genSceneOpening
 )
 
 // genRequest is one generation to build: who writes, over which history, and why. For a
@@ -433,8 +439,11 @@ type genRequest struct {
 	// nudge, when set, replaces the preset's continue nudge (the roll result, for instance)
 	// and forces nudge mode over prefill.
 	nudge string
-	// hint is the user's wish for an opening (genOpening only).
+	// hint is the user's wish for an opening (genOpening), or the new scene's pitch
+	// (genSceneOpening).
 	hint string
+	// elapsed is how much time passed before a new scene, written out (genSceneOpening).
+	elapsed string
 }
 
 // genPlan is a built generation, ready to send or to preview.
@@ -527,6 +536,18 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		oi := openingInput(req.sc, req.hint)
 		in.Nudge = prompt.OpeningNudge(oi)
 		lookup = openingSeed(req.sc, oi)
+	}
+	if req.mode == genSceneOpening {
+		oi := openingInput(req.sc, req.hint)
+		place := ""
+		if req.sc.location != nil {
+			place = req.sc.location.Name
+		}
+		in.Nudge = prompt.SceneNudge(prompt.SceneOpeningInput{
+			PlayerName: req.sc.player.Name, Pitch: req.hint, Elapsed: req.elapsed, Place: place, Present: oi.Present,
+		})
+		// Lore and memory look up the new scene as well as how the last one ended.
+		lookup = append(append([]store.Message{}, req.history...), openingSeed(req.sc, oi)...)
 	}
 	// Messages that memory covers leave the history (beyond the latest few); the memory
 	// blocks speak for them instead.

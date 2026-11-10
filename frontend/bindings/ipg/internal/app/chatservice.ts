@@ -12,6 +12,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as prompt$0 from "../prompt/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -120,6 +123,17 @@ export function Message(worldID: string, id: string): $CancellablePromise<store$
 }
 
 /**
+ * NewScene ends the scene and begins the next as choice says: at a place on the map (travelling
+ * there, with the journey's time) or here, after Hours more, with the cast it names; whoever
+ * was present and is not named leaves (offstage when the scene stays here, behind at the old
+ * place when it moves), and whoever is at a new place is there to meet them. A line in the
+ * transcript marks the change, and the narrator opens the scene from the choice's pitch.
+ */
+export function NewScene(worldID: string, choice: $models.SceneChoice): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(1153779076, worldID, choice);
+}
+
+/**
  * Older returns up to limit messages before the message index before, oldest first, for the
  * chat screen to show as the user scrolls up.
  */
@@ -215,6 +229,15 @@ export function SetThreadStatus(worldID: string, threadID: string, status: strin
  */
 export function SetTrackerOptions(worldID: string, o: $models.TrackerOptions): $CancellablePromise<$models.TrackerView> {
     return $Call.ByID(2242962260, worldID, o);
+}
+
+/**
+ * SuggestScenes proposes three ways the next scene could open, pulled in different directions
+ * (prompt.SceneDirections), from how this one ended, the cast, the map, the open threads and
+ * the player's wish (hint, may be empty). It changes nothing.
+ */
+export function SuggestScenes(worldID: string, hint: string): $CancellablePromise<prompt$0.SceneCard[] | null> {
+    return $Call.ByID(2912505017, worldID, hint);
 }
 
 /**
