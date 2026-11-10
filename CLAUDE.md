@@ -362,7 +362,9 @@ recent events ~700, lore ~600, history ~9k.
 - **Each character has a colour, hex only, and the prompts never see it** (`characters.colour`,
   `CharacterService.SetColour`, `frontend/src/lib/colour.ts`, `colours.svelte.ts`). The user
   may pick one; empty, the screen takes the most vivid hue of the portrait (`vividHue`, sampled
-  once per portrait version on a canvas), else a hue from the name. Every colour is pulled
+  once per portrait version on a canvas), else a hue from the name. Characters whose portraits
+  are the same image (a split card's members) are spread evenly round the wheel from its hue
+  in name order (`spreadHue`), so they never share a colour. Every colour is pulled
   into a lightness band that reads on the dark ground (`readable`) and shown on names (the
   transcript, the rail, Cast, the stage, where the speaker also stands in a pool of it) and on
   speech: a character's own quotes, and a narrator's quotes placed by `voices.ts` (a guess: a speech tag first, a nameless one such as "the dockworker bellows" leaving it uncoloured, then

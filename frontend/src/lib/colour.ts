@@ -65,6 +65,17 @@ export function nameColour(name: string): string {
 }
 
 /**
+ * The k-th of n colours spread evenly round the wheel from one, keeping its saturation and
+ * lightness: for characters who share a picture (a card of several people), whose portraits
+ * would otherwise give them all the same colour. The 0th is the colour itself.
+ */
+export function spreadHue(hex: string, k: number, n: number): string {
+  const c = hexToHsl(hex);
+  if (!c || n <= 1 || k <= 0) return c ? hslToHex(c) : '';
+  return hslToHex({ ...c, h: (c.h + (360 * k) / n) % 360 });
+}
+
+/**
  * The most vivid hue of a picture, from its RGBA pixels (as a canvas gives them), or '' when
  * it has none (a grey or empty picture). Hues are binned, each pixel weighted by how vivid it
  * is, so a red jumper outweighs a wider spread of skin and a dull background.

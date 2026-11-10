@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hexToHsl, hslToHex, isHex, nameColour, readable, vividHue } from './colour.ts';
+import { hexToHsl, hslToHex, isHex, nameColour, readable, spreadHue, vividHue } from './colour.ts';
 
 test('hex round-trips through hsl', () => {
   for (const hex of ['#cc3333', '#336699', '#ffffff', '#000000', '#7f7f00']) {
@@ -48,4 +48,15 @@ test('the vivid colour of a picture wins over a wider dull spread', () => {
 test('a grey or see-through picture has no vivid colour', () => {
   assert.equal(vividHue(px([[120, 120, 120, 255]], 50)), '');
   assert.equal(vividHue(px([[255, 0, 0, 0]], 50)), '');
+});
+
+test('a shared picture spreads its colour evenly round the wheel', () => {
+  const base = '#cc3333';
+  assert.equal(spreadHue(base, 0, 3), base);
+  assert.equal(spreadHue(base, 2, 1), base);
+  const hues = [0, 1, 2].map((k) => hexToHsl(spreadHue(base, k, 3))!.h);
+  const h0 = hexToHsl(base)!.h;
+  assert.ok(Math.abs(hues[1] - ((h0 + 120) % 360)) < 1.5, String(hues));
+  assert.ok(Math.abs(hues[2] - ((h0 + 240) % 360)) < 1.5, String(hues));
+  assert.equal(spreadHue('red', 1, 2), '');
 });
