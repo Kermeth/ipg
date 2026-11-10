@@ -564,5 +564,7 @@
   "map.backdrop.fetch": "Descargar",
   "map.backdrop.remove": "Quitar",
   "stage.full": "Mostrarlos de cuerpo entero",
-  "stage.close": "Encuadrarlos más cerca"
+  "stage.close": "Encuadrarlos más cerca",
+  "map.indoors": "Interior",
+  "map.indoorsHint": "Bajo techo: de noche el escenario se ilumina con lámparas en vez de luz de luna"
 }

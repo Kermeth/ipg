@@ -24,7 +24,9 @@ type Location struct {
 	Spots []string `json:"spots"`
 	// HasBackdrop says the place has a picture for the stage; BackdropVersion is bumped on
 	// every write, and the screen caches the picture by it.
-	HasBackdrop     bool  `json:"hasBackdrop"`
+	HasBackdrop bool `json:"hasBackdrop"`
+	// Indoors says the place is under a roof, lit by lamps at night on the stage.
+	Indoors         bool  `json:"indoors"`
 	BackdropVersion int   `json:"backdropVersion"`
 	CreatedAt       int64 `json:"createdAt"`
 	UpdatedAt       int64 `json:"updatedAt"`
@@ -41,12 +43,12 @@ const locationColumns = `id, world_id, name, description, x, y, lore_entry_id, o
 
 // locationSelect is what a location is read with: its columns, and whether it has a backdrop
 // (the picture itself is read only when asked for).
-const locationSelect = locationColumns + `, backdrop IS NOT NULL, backdrop_version`
+const locationSelect = locationColumns + `, backdrop IS NOT NULL, backdrop_version, indoors`
 
 func scanLocation(row interface{ Scan(...any) error }) (Location, error) {
 	var l Location
 	var spots string
-	err := row.Scan(&l.ID, &l.WorldID, &l.Name, &l.Description, &l.X, &l.Y, &l.LoreEntryID, &l.OriginMsg, &spots, &l.CreatedAt, &l.UpdatedAt, &l.HasBackdrop, &l.BackdropVersion)
+	err := row.Scan(&l.ID, &l.WorldID, &l.Name, &l.Description, &l.X, &l.Y, &l.LoreEntryID, &l.OriginMsg, &spots, &l.CreatedAt, &l.UpdatedAt, &l.HasBackdrop, &l.BackdropVersion, &l.Indoors)
 	if json.Unmarshal([]byte(spots), &l.Spots) != nil || l.Spots == nil {
 		l.Spots = []string{}
 	}
@@ -61,6 +63,12 @@ func (s *Store) SetSpots(ctx context.Context, id string, spots []string) error {
 	b, _ := json.Marshal(spots)
 	return s.affectOne(ctx, "setting spots", `UPDATE locations SET spots = ?, updated_at = ? WHERE id = ?`,
 		string(b), time.Now().Unix(), id)
+}
+
+// SetIndoors says whether a place is under a roof.
+func (s *Store) SetIndoors(ctx context.Context, id string, indoors bool) error {
+	return s.affectOne(ctx, "setting indoors", `UPDATE locations SET indoors = ?, updated_at = ? WHERE id = ?`,
+		indoors, time.Now().Unix(), id)
 }
 
 // CreateLocation adds a place to a world's map.

@@ -564,5 +564,7 @@
   "map.backdrop.fetch": "Download",
   "map.backdrop.remove": "Remove",
   "stage.full": "Show them head to toe",
-  "stage.close": "Frame them closer"
+  "stage.close": "Frame them closer",
+  "map.indoors": "Indoors",
+  "map.indoorsHint": "Under a roof: the stage is lit by lamps at night instead of moonlight"
 }

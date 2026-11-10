@@ -28,3 +28,13 @@ test('any minute wraps into the day', () => {
   assert.deepEqual(lightAt(24 * 60 + 12 * 60), lightAt(12 * 60));
   assert.deepEqual(lightAt(-60), lightAt(23 * 60));
 });
+
+test('indoors, night is warm lamplight rather than moonlight', () => {
+  const warm = (hex: string) => parseInt(hex.slice(1, 3), 16) > parseInt(hex.slice(5, 7), 16);
+  const lamps = lightAt(23 * 60, true);
+  assert.ok(warm(lamps.tint), lamps.tint);
+  assert.ok(lamps.dim > lightAt(23 * 60).dim, 'lamps are brighter than the night outside');
+  // By day a room is a little dimmer than the street, and blends into lamplight at dusk.
+  assert.ok(lightAt(12 * 60, true).dim < 1);
+  assert.ok(Math.abs(lightAt(23 * 60 + 59, true).dim - lightAt(0, true).dim) < 0.01);
+});

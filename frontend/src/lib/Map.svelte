@@ -451,6 +451,11 @@
         <input class="input" bind:value={spots} placeholder={t('map.spotsHint')} />
       </label>
       {#if current.loreEntryId}<p class="hint">{t('map.fromLore')}</p>{/if}
+      <label class="check" title={t('map.indoorsHint')}>
+        <input type="checkbox" checked={current.indoors}
+          onchange={(e) => act(() => MapService.SetIndoors(worldId, current.id, (e.currentTarget as HTMLInputElement).checked))} />
+        {t('map.indoors')}
+      </label>
       <BackdropPicker place={current} onchange={() => refresh()} />
       <div class="row">
         <button class="btn small" disabled={!dirty} onclick={save}>{t('map.save')}</button>
@@ -557,6 +562,14 @@
 
   .grow-toggle {
     font-size: 0.85rem;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+    cursor: pointer;
   }
 
   svg {

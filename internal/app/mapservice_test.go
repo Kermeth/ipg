@@ -216,3 +216,28 @@ func TestTidyMovesEveryPlaceAndUndoes(t *testing.T) {
 		}
 	}
 }
+
+func TestPlacesCanBeIndoors(t *testing.T) {
+	f := newChatFixture(t)
+	m := NewMapService(f.st, f.chat.queue)
+	ids := threePlaces(t, f, m)
+	v, err := m.SetIndoors(f.ctx, f.world.ID, ids["Tavern"], true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range v.Locations {
+		if l.Indoors != (l.Name == "Tavern") {
+			t.Errorf("%s indoors = %v", l.Name, l.Indoors)
+		}
+	}
+	v, _ = m.SetIndoors(f.ctx, f.world.ID, ids["Tavern"], false)
+	for _, l := range v.Locations {
+		if l.Indoors {
+			t.Errorf("%s still indoors", l.Name)
+		}
+	}
+	other, _ := f.st.CreateWorld(f.ctx, "Elsewhere", "")
+	if _, err := m.SetIndoors(f.ctx, other.ID, ids["Tavern"], true); err == nil {
+		t.Error("set from another world")
+	}
+}

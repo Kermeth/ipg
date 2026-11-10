@@ -32,19 +32,31 @@ const KEYS: Key[] = [
   { at: h(22), tint: [26, 42, 108], alpha: 0.45, dim: 0.55, figures: 0.8 }, // night
 ];
 
+// Under a roof: daylight through windows, a little dimmer than outside, then warm lamplight
+// from evening to morning instead of moonlight.
+const INDOOR_KEYS: Key[] = [
+  { at: h(0), tint: [255, 150, 60], alpha: 0.26, dim: 0.72, figures: 0.93 }, // lamps
+  { at: h(5), tint: [255, 150, 60], alpha: 0.26, dim: 0.72, figures: 0.93 },
+  { at: h(7), tint: [255, 236, 205], alpha: 0.06, dim: 0.95, figures: 1 }, // morning windows
+  { at: h(12), tint: [255, 255, 255], alpha: 0, dim: 0.95, figures: 1 },
+  { at: h(17), tint: [255, 214, 150], alpha: 0.1, dim: 0.92, figures: 1 }, // late sun
+  { at: h(19, 30), tint: [255, 150, 60], alpha: 0.26, dim: 0.72, figures: 0.93 }, // lamps lit
+];
+
 const DAY = 24 * 60;
 
 function hex([r, g, b]: number[]): string {
   return '#' + [r, g, b].map((v) => Math.round(Math.min(Math.max(v, 0), 255)).toString(16).padStart(2, '0')).join('');
 }
 
-/** The light at a minute of the day (any integer: it wraps). */
-export function lightAt(minuteOfDay: number): Light {
+/** The light at a minute of the day (any integer: it wraps), outdoors or under a roof. */
+export function lightAt(minuteOfDay: number, indoors = false): Light {
+  const keys = indoors ? INDOOR_KEYS : KEYS;
   const m = ((Math.round(minuteOfDay) % DAY) + DAY) % DAY;
-  let i = KEYS.length - 1;
-  while (i > 0 && KEYS[i].at > m) i--;
-  const a = KEYS[i];
-  const b = KEYS[i + 1] ?? { ...KEYS[0], at: DAY };
+  let i = keys.length - 1;
+  while (i > 0 && keys[i].at > m) i--;
+  const a = keys[i];
+  const b = keys[i + 1] ?? { ...keys[0], at: DAY };
   const t = b.at === a.at ? 0 : (m - a.at) / (b.at - a.at);
   const mix = (x: number, y: number) => x + (y - x) * t;
   return {

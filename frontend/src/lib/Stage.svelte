@@ -125,7 +125,7 @@
     if (backdrop) lastBackdrop = backdrop;
   });
 
-  const light = $derived(minute === null ? null : lightAt(minute));
+  const light = $derived(minute === null ? null : lightAt(minute, place?.indoors ?? false));
 
   const speaking = $derived(people.some((c) => c.id === speakerId) ? speakerId : '');
 </script>

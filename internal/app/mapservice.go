@@ -102,6 +102,18 @@ func (s *MapService) UpdateLocation(ctx context.Context, worldID, id, name, desc
 
 // SetSpots replaces a place's named parts ("bar", "hearth"), as the user lists them: blanks
 // and repeats are dropped, names are clipped, at most prompt.MaxSpots are kept. People whose
+// SetIndoors says whether a place is under a roof: the stage lights it with lamps at night
+// rather than moonlight. Presentation only.
+func (s *MapService) SetIndoors(ctx context.Context, worldID, id string, indoors bool) (MapView, error) {
+	if err := s.locationIn(ctx, worldID, id); err != nil {
+		return MapView{}, err
+	}
+	if err := s.st.SetIndoors(ctx, id, indoors); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, worldID)
+}
+
 // spot is no longer listed keep it until the story moves them.
 func (s *MapService) SetSpots(ctx context.Context, worldID, id string, spots []string) (MapView, error) {
 	if err := s.locationIn(ctx, worldID, id); err != nil {

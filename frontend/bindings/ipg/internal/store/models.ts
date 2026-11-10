@@ -181,6 +181,11 @@ export interface Location {
      * every write, and the screen caches the picture by it.
      */
     "hasBackdrop": boolean;
+
+    /**
+     * Indoors says the place is under a roof, lit by lamps at night on the stage.
+     */
+    "indoors": boolean;
     "backdropVersion": number;
     "createdAt": number;
     "updatedAt": number;

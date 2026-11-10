@@ -79,6 +79,14 @@ export function SetGrow(worldID: string, on: boolean): $CancellablePromise<$mode
 /**
  * SetSpots replaces a place's named parts ("bar", "hearth"), as the user lists them: blanks
  * and repeats are dropped, names are clipped, at most prompt.MaxSpots are kept. People whose
+ * SetIndoors says whether a place is under a roof: the stage lights it with lamps at night
+ * rather than moonlight. Presentation only.
+ */
+export function SetIndoors(worldID: string, id: string, indoors: boolean): $CancellablePromise<$models.MapView> {
+    return $Call.ByID(599872584, worldID, id, indoors);
+}
+
+/**
  * spot is no longer listed keep it until the story moves them.
  */
 export function SetSpots(worldID: string, id: string, spots: string[] | null): $CancellablePromise<$models.MapView> {
