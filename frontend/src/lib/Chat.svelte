@@ -5,6 +5,8 @@
   import type { ChatView, CastEntry, DiceRolled, SceneStarted } from '../../bindings/ipg/internal/app/models';
   import type { Result as DiceResult } from '../../bindings/ipg/internal/dice/models';
   import DiceThrow from './DiceThrow.svelte';
+  import ShortcutsHelp from './ShortcutsHelp.svelte';
+  import { shortcutOf, withKey } from './shortcuts';
   import type { Message as StoredMessage } from '../../bindings/ipg/internal/store/models';
   import Message from './Message.svelte';
   import Avatar from './Avatar.svelte';
@@ -359,6 +361,80 @@
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       void send();
+    } else if (e.key === 'ArrowUp' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && text === '' && !busy) {
+      // An empty box: ↑ edits your last message, as in chat apps.
+      const mine = [...messages].reverse().find((m) => m.role === 'player');
+      if (mine && msgRefs[mine.id]) {
+        e.preventDefault();
+        msgRefs[mine.id].startEdit();
+      }
+    }
+  }
+
+  // Keyboard shortcuts (shortcuts.ts); F1 lists them.
+  let helping = $state(false);
+  let stageRef = $state<ReturnType<typeof Stage>>();
+  const msgRefs: Record<string, ReturnType<typeof Message>> = $state({});
+
+  function lastReply() {
+    const m = messages[messages.length - 1];
+    return m && (m.role === 'character' || m.role === 'narrator') ? m : null;
+  }
+
+  function shortcut(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing) return;
+    const action = shortcutOf(e);
+    if (!action) return;
+    // Another dialog open owns the keyboard, but for its own Esc.
+    if (previewing || casting) return;
+    if (action === 'help') {
+      e.preventDefault();
+      helping = !helping;
+      return;
+    }
+    if (helping) return;
+    if (action === 'escape') {
+      if (busy) {
+        e.preventDefault();
+        void ChatService.Abort();
+      } else if (rolling) {
+        e.preventDefault();
+        rolling = false;
+      }
+      return;
+    }
+    e.preventDefault();
+    if (action === 'stage') return stageRef?.toggle();
+    if (action === 'preview') {
+      previewing = true;
+      return;
+    }
+    if (busy || !view) return;
+    const last = lastReply();
+    switch (action) {
+      case 'regenerate':
+        if (messages.length > 0) void act(() => ChatService.Regenerate(worldId));
+        break;
+      case 'continue':
+        if (messages.length > 0 && messages[messages.length - 1].role !== 'player') void act(() => ChatService.Continue(worldId));
+        break;
+      case 'impersonate':
+        void impersonate();
+        break;
+      case 'talk':
+        if (present.length >= 2) void act(() => ChatService.LetThemTalk(worldId));
+        break;
+      case 'roll':
+        openRoll();
+        break;
+      case 'swipePrev':
+        if (last && last.activeSwipe > 0) void actOn(last.id, () => ChatService.Swipe(worldId, last.id, last.activeSwipe - 1));
+        break;
+      case 'swipeNext':
+        if (!last) break;
+        if (last.activeSwipe < (last.swipes?.length ?? 1) - 1) void actOn(last.id, () => ChatService.Swipe(worldId, last.id, last.activeSwipe + 1));
+        else void act(() => ChatService.Regenerate(worldId));
+        break;
     }
   }
 
@@ -409,11 +485,13 @@
   }
 </script>
 
+<svelte:window onkeydown={shortcut} />
+
 <div class="chat" class:wide={railTab !== 'scene'}>
   <div class="main">
     {#if view}
       <SceneBar {worldId} {view} {busy} {act} onarrive={() => act(() => ChatService.Send(worldId, '', NARRATOR))} />
-      <Stage people={present} moods={states} speakerId={stageSpeaker} place={view?.location ?? null}
+      <Stage bind:this={stageRef} people={present} moods={states} speakerId={stageSpeaker} place={view?.location ?? null}
       minute={view ? view.clock.hour * 60 + view.clock.minute : null} card={titleCard} ondismiss={dismissTitle}
       onaddress={address} />
     {/if}
@@ -455,6 +533,7 @@
           </div>
         {:else}
         <Message
+          bind:this={msgRefs[m.id]}
           role={m.role}
           speakerId={m.speakerId}
           speakerName={m.speakerName}
@@ -582,27 +661,32 @@
       ></textarea>
       <div class="actions">
         {#if busy}
-          <button class="btn danger" onclick={() => ChatService.Abort()}>{t('chat.stop')}</button>
+          <button class="btn danger" onclick={() => ChatService.Abort()} title={withKey(t('chat.stop'), 'escape')}>{t('chat.stop')}</button>
         {:else}
           <button class="btn" onclick={send}>{t('chat.send')}</button>
           <button class="btn ghost" onclick={() => act(() => ChatService.Regenerate(worldId))}
-            disabled={messages.length === 0}>{t('chat.regenerate')}</button>
+            disabled={messages.length === 0} title={withKey(t('chat.regenerate'), 'regenerate')}>{t('chat.regenerate')}</button>
           <button class="btn ghost" onclick={() => act(() => ChatService.Continue(worldId))}
-            disabled={messages.length === 0 || messages[messages.length - 1].role === 'player'}>{t('chat.continue')}</button>
-          <button class="btn ghost" onclick={impersonate} title={t('chat.impersonateHint')}>{t('chat.impersonate')}</button>
-          <button class="btn ghost" class:on={rolling} onclick={openRoll} title={t('dice.manualHint')}>🎲</button>
+            disabled={messages.length === 0 || messages[messages.length - 1].role === 'player'}
+            title={withKey(t('chat.continue'), 'continue')}>{t('chat.continue')}</button>
+          <button class="btn ghost" onclick={impersonate} title={withKey(t('chat.impersonateHint'), 'impersonate')}>{t('chat.impersonate')}</button>
           {#if present.length >= 2}
             <button class="btn ghost" onclick={() => act(() => ChatService.LetThemTalk(worldId))}
-              title={t('chat.letThemTalkHint')}>{t('chat.letThemTalk')}</button>
+              title={withKey(t('chat.letThemTalkHint'), 'talk')}>{t('chat.letThemTalk')}</button>
           {/if}
+          <button class="btn ghost" class:on={rolling} onclick={openRoll} title={withKey(t('dice.manualHint'), 'roll')}>🎲</button>
           <span class="grow"></span>
-          <button class="btn ghost" onclick={() => (previewing = true)}>{t('chat.preview')}</button>
+          <button class="btn ghost keys" onclick={() => (helping = true)} title={t('keys.open')} aria-label={t('keys.open')}>⌨</button>
+          <button class="btn ghost" onclick={() => (previewing = true)} title={withKey(t('chat.preview'), 'preview')}>{t('chat.preview')}</button>
         {/if}
       </div>
     </div>
   </div>
 
 
+  {#if helping}
+    <ShortcutsHelp onclose={() => (helping = false)} />
+  {/if}
   {#if previewing}
     <PromptPreview {worldId} addressee={addressee} onclose={() => (previewing = false)} />
   {/if}

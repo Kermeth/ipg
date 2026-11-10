@@ -65,7 +65,8 @@
     store(FRAMING_KEY, full ? 'full' : 'close');
   }
 
-  function toggle() {
+  /** Shows or hides the stage (also the chat's Alt+S). */
+  export function toggle() {
     collapsed = !collapsed;
     store(COLLAPSED_KEY, collapsed ? '1' : '0');
   }

@@ -3,7 +3,7 @@
   import type { ChatView } from '../../bindings/ipg/internal/app/models';
   import { t, locale } from './i18n/index.svelte';
   import NewScene from './NewScene.svelte';
-  import { calendarLabel, hhmm, partEmoji, shortDuration, untilNext } from './clock';
+  import { PART_HOURS, calendarLabel, hhmm, partEmoji, shortDuration, untilNext } from './clock';
 
   // Where and when the scene is, with travel and the clock beside it. Every change returns a
   // fresh view through act(), so errors land in the chat's status row.
@@ -29,6 +29,7 @@
   let day = $state(1);
   let time = $state('08:00');
   let calendar = $state('');
+  let calendarOpen = $state(false);
 
   const clock = $derived(view.clock);
   const present = $derived((view.cast ?? []).filter((c) => c.present));
@@ -48,6 +49,7 @@
       day = clock.day;
       time = hhmm(clock);
       calendar = clock.calendarStart ?? '';
+      calendarOpen = calendar !== '';
     }
   }
 
@@ -130,30 +132,63 @@
   <NewScene {worldId} {view} {busy} {act} onclose={() => (panel = '')} />
 {:else if panel === 'clock'}
   <div class="panel">
-    <div class="quick">
-      <button class="btn small ghost" onclick={() => advance(10)}>+10 min</button>
-      <button class="btn small ghost" onclick={() => advance(60)}>+1 h</button>
-      <button class="btn small ghost" onclick={() => advance(8 * 60)}>+8 h</button>
-      <button class="btn small ghost" onclick={() => advance(untilNext(clock.minutes, 8))}>{t('clock.nextMorning')}</button>
-      <button class="btn small ghost" onclick={() => advance(untilNext(clock.minutes, 20))}>{t('clock.nextEvening')}</button>
-      <button class="btn small ghost" onclick={() => advance(-10)}>−10 min</button>
+    <p class="now">
+      {#if partEmoji(clock.part)}<span aria-hidden="true">{partEmoji(clock.part)}</span>{/if}
+      <span>{dateLabel ?? t('scene.day', { n: clock.day })} · {hhmm(clock)} · {t(`clock.${clock.part}`)}</span>
+    </p>
+    <div class="group">
+      <span class="label">{t('clock.skipTo')}</span>
+      <div class="quick">
+        {#each PART_HOURS as p (p.part)}
+          <button class="btn small ghost part" class:current={clock.part === p.part}
+            onclick={() => advance(untilNext(clock.minutes, p.hour))}
+            title={clock.part === p.part ? t('clock.skipToTomorrow') : undefined}>
+            <span aria-hidden="true">{partEmoji(p.part)}</span> {t(`clock.${p.part}`)}
+          </button>
+        {/each}
+      </div>
     </div>
-    <div class="set">
-      <label class="field">
-        <span class="label">{t('clock.day')}</span>
-        <input class="input" type="number" min="1" bind:value={day} />
-      </label>
-      <label class="field">
-        <span class="label">{t('clock.timeOfDay')}</span>
-        <input class="input" type="time" bind:value={time} />
-      </label>
-      <label class="field">
-        <span class="label">{t('clock.calendar')}</span>
-        <input class="input" type="date" bind:value={calendar} />
-      </label>
-      <button class="btn small" onclick={setClock}>{t('clock.set')}</button>
+    <div class="group">
+      <span class="label">{t('clock.nudge')}</span>
+      <div class="quick">
+        <button class="btn small ghost" onclick={() => advance(-60)}>−1 h</button>
+        <button class="btn small ghost" onclick={() => advance(-10)}>−10 min</button>
+        <button class="btn small ghost" onclick={() => advance(10)}>+10 min</button>
+        <button class="btn small ghost" onclick={() => advance(60)}>+1 h</button>
+        <button class="btn small ghost" onclick={() => advance(8 * 60)}>+8 h</button>
+        <button class="btn small ghost" onclick={() => advance(24 * 60)}>{t('clock.plusDay')}</button>
+      </div>
     </div>
-    <p class="hint">{t('clock.calendarHint')}</p>
+    <div class="group">
+      <span class="label">{t('clock.setExactly')}</span>
+      <div class="set">
+        <div class="field">
+          <span class="label">{t('clock.day')}</span>
+          <div class="stepper">
+            <button class="icon-btn" onclick={() => (day = Math.max(1, Math.floor(day) - 1))} disabled={day <= 1}
+              aria-label={t('clock.dayBefore')}>‹</button>
+            <input class="input day" type="number" min="1" bind:value={day} aria-label={t('clock.day')} />
+            <button class="icon-btn" onclick={() => (day = Math.floor(day) + 1)} aria-label={t('clock.dayAfter')}>›</button>
+          </div>
+        </div>
+        <label class="field">
+          <span class="label">{t('clock.timeOfDay')}</span>
+          <input class="input time" type="time" bind:value={time} />
+        </label>
+        <button class="btn small" onclick={setClock}>{t('clock.set')}</button>
+      </div>
+    </div>
+    <details class="calendar" bind:open={calendarOpen}>
+      <summary>{t('clock.calendarTitle')}</summary>
+      <div class="set">
+        <label class="field">
+          <span class="label">{t('clock.calendar')}</span>
+          <input class="input" type="date" bind:value={calendar} />
+        </label>
+        <button class="btn small" onclick={setClock}>{t('clock.set')}</button>
+      </div>
+      <p class="hint">{t('clock.calendarHint')}</p>
+    </details>
   </div>
 {/if}
 
@@ -257,6 +292,67 @@
 
   .set .input {
     inline-size: 9rem;
+  }
+
+  .now {
+    display: flex;
+    gap: 0.45rem;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .quick {
+    gap: 0.4rem;
+  }
+
+  .part {
+    text-transform: capitalize;
+  }
+
+  .part.current {
+    border-color: var(--accent);
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .stepper {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .set .input.day {
+    inline-size: 4.5rem;
+    text-align: center;
+  }
+
+  .set .input.time {
+    inline-size: 8rem;
+  }
+
+  .calendar summary {
+    cursor: pointer;
+    font-size: 0.85rem;
+    color: var(--fg-muted);
+  }
+
+  .calendar[open] summary {
+    margin-block-end: 0.5rem;
+  }
+
+  .calendar .hint {
+    margin: 0.4rem 0 0;
   }
 
   .narrate {

@@ -51,7 +51,12 @@ person opens `DraftCast` with `bringIn={false}`), the recall debug query, and op
 reloads on `memory.updated`. `dice.ts` splits roll lines (written by Go, starting `[🎲 `) out
 of message text so `Message.svelte` and `Chat.svelte` show them as chips, and hides a half-
 streamed marker. `Chat.svelte` shows the pending roll panel (modifier parts, odds, Roll / Back
-off) and the manual roll popover (also `/roll <action>`). `Lore.svelte` is the Lore tab: books
+off) and the manual roll popover (also `/roll <action>`). Keyboard shortcuts live in `shortcuts.ts` (`shortcutOf`: Alt+key by physical `code`,
+never with Ctrl, since AltGr is Ctrl+Alt on Windows and types characters; F1 or Ctrl+/ for
+the list; Esc), handled by `Chat.svelte`'s window listener, which stands aside while another
+dialog is open; `ShortcutsHelp.svelte` lists `SHORTCUT_GROUPS`, and buttons show their key in
+the title (`withKey`). ↑ in an empty composer opens the last player message's editor
+(`Message.startEdit`); Alt+S calls `Stage.toggle`. `Lore.svelte` is the Lore tab: books
 on the left with import and an activation test, the selected book's settings and entries on
 the right. A card with an embedded book offers "Add it to the world's lore" in its editor. The Map tab
 has the "Grow from lore" toggle and the place-reading status; `map.updated` reloads the map

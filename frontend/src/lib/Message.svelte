@@ -62,9 +62,15 @@
   const isReply = $derived(role === 'character' || role === 'narrator');
   const name = $derived(narrator ? t('portrait.narrator') : speakerName);
 
-  function startEdit() {
+  /** Opens the editor (also from the chat's ↑ shortcut), focused at the end of the text. */
+  export function startEdit() {
     draft = content;
     editing = true;
+  }
+
+  function focusEnd(node: HTMLTextAreaElement) {
+    node.focus();
+    node.setSelectionRange(node.value.length, node.value.length);
   }
 
   function save() {
@@ -107,7 +113,7 @@
       {/if}
     </header>
     {#if editing}
-      <textarea class="input" rows="5" bind:value={draft} onkeydown={keydown}></textarea>
+      <textarea class="input" rows="5" bind:value={draft} onkeydown={keydown} use:focusEnd></textarea>
       <div class="edit-actions">
         <button class="btn small" onclick={save}>{t('chat.saveEdit')}</button>
         <button class="btn small ghost" onclick={() => (editing = false)}>{t('chat.cancel')}</button>

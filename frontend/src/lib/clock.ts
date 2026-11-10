@@ -37,6 +37,17 @@ export function untilNext(minutes: number, hour: number): number {
   return delta;
 }
 
+/** The parts of the day in order (Go's world.Part* keys), with the hour a jump to each lands
+ *  on: inside the part as Go bounds it (world.PartOf), at the hour a scene there would open. */
+export const PART_HOURS: { part: string; hour: number }[] = [
+  { part: 'dawn', hour: 6 },
+  { part: 'morning', hour: 8 },
+  { part: 'midday', hour: 12 },
+  { part: 'afternoon', hour: 15 },
+  { part: 'evening', hour: 19 },
+  { part: 'night', hour: 22 },
+];
+
 /** A journey time, short: "25 min", "1 h 30 min", "2 d 3 h". */
 export function shortDuration(minutes: number): string {
   if (minutes <= 0) return '0 min';
