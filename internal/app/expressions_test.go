@@ -200,6 +200,10 @@ func TestCardsAndPacksBringTheirExpressions(t *testing.T) {
 	if err != nil || got.Links != 1 || strings.Join(got.Added, ",") != "joy" || strings.Join(got.Skipped, ",") != "anger" {
 		t.Errorf("from card = %+v, %v", got, err)
 	}
+	// It also gives them the card's picture whole for the stage, leaving the portrait alone.
+	if c, _ := f.chars.Get(f.ctx, odo.ID); !c.HasStageImage || c.HasPortrait {
+		t.Errorf("odo stage %v portrait %v", c.HasStageImage, c.HasPortrait)
+	}
 }
 
 func TestTheStageGetsWholePictures(t *testing.T) {

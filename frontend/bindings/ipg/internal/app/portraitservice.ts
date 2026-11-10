@@ -46,7 +46,8 @@ export function FetchExpression(characterID: string, label: string): $Cancellabl
 /**
  * FromCard reads a card file's expressions for a character already in the world (imported
  * before they were kept): it keeps the card's links, and stores the images the card carries
- * (a V3 PNG or a .charx). Nothing is downloaded.
+ * (a V3 PNG or a .charx), and its picture uncropped for the stage when the character has
+ * none. Nothing is downloaded.
  */
 export function FromCard(characterID: string, dataURL: string): $CancellablePromise<$models.CardExpressions> {
     return $Call.ByID(3589767677, characterID, dataURL);

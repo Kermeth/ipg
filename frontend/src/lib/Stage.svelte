@@ -5,7 +5,7 @@
   import { fade } from 'svelte/transition';
   import type { CastEntry } from '../../bindings/ipg/internal/app/models';
   import { faceFor } from './expression';
-  import { portraitFor, spriteFor, stageFor } from './portraits.svelte';
+  import { expressionFor, portraitFor, spriteFor, stageFor } from './portraits.svelte';
   import { t } from './i18n/index.svelte';
 
   let {
@@ -66,13 +66,19 @@
   type Shown = { src: string; sprite: boolean };
 
   // What each person would show now: the sprite their mood picks, else their neutral sprite,
-  // else their main picture (framed), else their avatar portrait (framed). '' while loading.
+  // else the face their mood picks among expressions kept only as a crop (framed, so the mood
+  // still shows), else their main picture (framed), else their avatar portrait (framed).
+  // '' while loading.
   function wanted(c: CastEntry): Shown {
-    const sprites = (c.expressions ?? []).filter((e) => e.sprite);
-    const label = faceFor(moods.get(c.id)?.mood ?? '', sprites.map((e) => e.label)) ||
+    const mood = moods.get(c.id)?.mood ?? '';
+    const all = c.expressions ?? [];
+    const sprites = all.filter((e) => e.sprite);
+    const label = faceFor(mood, sprites.map((e) => e.label)) ||
       (sprites.some((e) => e.label === 'neutral') ? 'neutral' : '');
     const e = sprites.find((x) => x.label === label);
     if (e) return { src: spriteFor(c.id, e.label, e.version), sprite: true };
+    const crop = all.find((x) => x.label === faceFor(mood, all.map((y) => y.label)));
+    if (crop) return { src: expressionFor(c.id, crop.label, crop.version), sprite: false };
     if (c.hasStageImage) return { src: stageFor(c.id, c.portraitVersion), sprite: false };
     return { src: c.hasPortrait ? portraitFor(c.id, c.portraitVersion) : '', sprite: false };
   }
@@ -190,8 +196,12 @@
   }
 
   /* Old and new pictures share one cell, so a changed face crossfades in place. */
+  /* The one row is sized by the stage, not by the picture, so a tall sprite shrinks to fit
+     rather than overflowing: the picture takes the row's height and its width follows. */
   .pic {
     display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, auto);
     block-size: calc(100% - 1.6rem);
     min-block-size: 0;
     align-items: end;
@@ -203,9 +213,11 @@
   }
 
   img {
-    max-block-size: 100%;
+    block-size: 100%;
+    inline-size: auto;
     max-inline-size: 100%;
     object-fit: contain;
+    object-position: bottom;
     display: block;
   }
 

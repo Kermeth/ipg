@@ -231,7 +231,8 @@ type CardExpressions struct {
 
 // FromCard reads a card file's expressions for a character already in the world (imported
 // before they were kept): it keeps the card's links, and stores the images the card carries
-// (a V3 PNG or a .charx). Nothing is downloaded.
+// (a V3 PNG or a .charx), and its picture uncropped for the stage when the character has
+// none. Nothing is downloaded.
 func (s *PortraitService) FromCard(ctx context.Context, characterID, dataURL string) (CardExpressions, error) {
 	out := CardExpressions{Added: []string{}, Skipped: []string{}}
 	if len(dataURL) > maxCardDataURL {
@@ -249,6 +250,19 @@ func (s *PortraitService) FromCard(ctx context.Context, characterID, dataURL str
 		return out, codedStorageErr(err)
 	}
 	out.Links = len(card.ExpressionLinks)
+	// A character imported before the stage has no uncropped picture: the card's own is it.
+	// The portrait itself is left alone.
+	if len(card.Image) > 0 {
+		c, err := s.st.Character(ctx, characterID)
+		if err != nil {
+			return out, codedStorageErr(err)
+		}
+		if !c.HasStageImage {
+			if err := keepStageImage(ctx, s.st, characterID, card.Image); err != nil {
+				return out, codedStorageErr(err)
+			}
+		}
+	}
 	out.Added, out.Skipped, err = storeExpressions(ctx, s.st, characterID, card.ExpressionImages)
 	return out, err
 }
