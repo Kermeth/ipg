@@ -82,6 +82,14 @@ export interface ActivityView {
 }
 
 /**
+ * Adopted is a new character, and whether they came into the scene.
+ */
+export interface Adopted {
+    "character": store$0.Character;
+    "present": boolean;
+}
+
+/**
  * CaptureStatus is the replay bench's state for the settings screen.
  */
 export interface CaptureStatus {
@@ -331,6 +339,42 @@ export interface ClockInput {
 }
 
 /**
+ * ConceiveRequest is what a new character is invented from. Every field may be empty but
+ * not all of them: an idea, a name or traits at least.
+ */
+export interface ConceiveRequest {
+    "idea": string;
+    "name": string;
+
+    /**
+     * Traits are rolled rows by table id (inspire.Tables); the text is Go's, never the screen's.
+     */
+    "traits": { [_ in string]?: number } | null;
+
+    /**
+     * PlaceID is a map place they belong to.
+     */
+    "placeId": string;
+
+    /**
+     * BondTo is a cast name or "{{user}}", Bond what they are to them.
+     */
+    "bondTo": string;
+    "bond": string;
+}
+
+/**
+ * Conceived is a proposed character, nothing of it stored.
+ */
+export interface Conceived {
+    "fields": store$0.CharacterFields;
+    "outfit": string;
+    "inventory": string[] | null;
+    "backstory": prompt$0.Past[] | null;
+    "placeId": string;
+}
+
+/**
  * ConnectionInput is what the settings screen saves. An empty APIKey keeps the stored one,
  * so the field can stay blank on every later visit; ClearAPIKey removes it.
  */
@@ -498,6 +542,59 @@ export interface FaceImport {
      * Version is the stored expression's new version.
      */
     "version": number;
+}
+
+/**
+ * Idea is somebody the world already implies: a person the story keeps mentioning, a place
+ * nobody lives at, or an open thread with nobody of the cast in it. Ideas cost no model call;
+ * the screen turns one into a draft or an idea to invent from.
+ */
+export interface Idea {
+    /**
+     * person | place | thread
+     */
+    "kind": string;
+    "name": string;
+    "note": string;
+
+    /**
+     * Person: the suggestion, how often the story brought them up, and the latest message.
+     */
+    "suggestionId": string;
+    "mentions": number;
+    "messageId": string;
+
+    /**
+     * Place and thread: what they point at.
+     */
+    "placeId": string;
+    "threadId": string;
+}
+
+/**
+ * InterviewLine is one line of an interview: the player's question, or the character's answer.
+ */
+export interface InterviewLine {
+    "player": boolean;
+    "text": string;
+}
+
+/**
+ * InterviewRequest is a card as the screen holds it and the talk so far, ending on the
+ * player's line.
+ */
+export interface InterviewRequest {
+    "fields": store$0.CharacterFields;
+    "lines": InterviewLine[] | null;
+}
+
+/**
+ * InterviewStream is a piece of an interview reply.
+ */
+export interface InterviewStream {
+    "worldId": string;
+    "chunk": string;
+    "reset": boolean;
 }
 
 /**
@@ -791,6 +888,27 @@ export interface PromptPreview {
 }
 
 /**
+ * RecurringPerson is the payload of EventRecurring: the suggestion, and the latest message
+ * that brought them up (for drafting their card from).
+ */
+export interface RecurringPerson {
+    "worldId": string;
+    "suggestionId": string;
+    "name": string;
+    "mentions": number;
+    "messageId": string;
+}
+
+/**
+ * ReworkRequest is a card as the screen holds it and the field to rewrite.
+ */
+export interface ReworkRequest {
+    "fields": store$0.CharacterFields;
+    "field": string;
+    "instruction": string;
+}
+
+/**
  * SceneChoice is how the next scene begins: a card's, or the player's own.
  */
 export interface SceneChoice {
@@ -856,6 +974,20 @@ export interface Settings {
     "chatModel": string;
     "embedModel": string;
     "uiLang": string;
+}
+
+/**
+ * Spark is a proposed person, with the map place's id when it names one.
+ */
+export interface Spark {
+    "direction": string;
+    "emoji": string;
+    "name": string;
+    "pitch": string;
+    "place": string;
+    "with": string;
+    "bond": string;
+    "placeId": string;
 }
 
 /**

@@ -309,48 +309,61 @@ func (s *ChatService) applyTidy(ctx context.Context, c store.Character, td promp
 		return res, codedStorageErr(err)
 	}
 	res.Character = next
-	// What they wear and carry, and how close they are to the player, is tracked state, seeded
-	// only when nothing tracks it yet.
+	if err := s.seedCardState(ctx, next, td.Outfit, td.Inventory); err != nil {
+		return res, err
+	}
+	if err := s.addBackstory(ctx, next, name, td.Backstory); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// seedCardState seeds what a card says they wear and carry, and how close a bond puts them to
+// the player, as tracked state, only when nothing tracks it yet.
+func (s *ChatService) seedCardState(ctx context.Context, c store.Character, outfit string, inventory []string) error {
 	toPlayer := 0
-	for _, b := range next.Bonds {
+	for _, b := range c.Bonds {
 		if prompt.BondIsPlayer(b.With) {
 			toPlayer = b.Closeness * prompt.MaxCloseness / store.MaxBondClose
 		}
 	}
-	if td.Outfit != "" || len(td.Inventory) > 0 || toPlayer != 0 {
-		states, err := s.st.States(ctx, c.WorldID)
-		if err != nil {
-			return res, codedStorageErr(err)
-		}
-		st, ok := states[c.ID]
-		if !ok {
-			st = store.CharacterState{CharacterID: c.ID}
-		}
-		changed := false
-		if st.Outfit == "" && len(st.Inventory) == 0 && (td.Outfit != "" || len(td.Inventory) > 0) {
-			st.Outfit, st.Inventory = td.Outfit, td.Inventory
-			changed = true
-		}
-		if st.Relation == "" && st.Closeness == 0 && toPlayer != 0 {
-			st.Closeness = toPlayer
-			changed = true
-		}
-		if changed {
-			if err := s.st.SetState(ctx, st); err != nil {
-				return res, codedStorageErr(err)
-			}
-		}
+	if outfit == "" && len(inventory) == 0 && toPlayer == 0 {
+		return nil
 	}
-	// Their past is memory only they hold, from before the story began.
-	for _, p := range td.Backstory {
+	states, err := s.st.States(ctx, c.WorldID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	st, ok := states[c.ID]
+	if !ok {
+		st = store.CharacterState{CharacterID: c.ID}
+	}
+	changed := false
+	if st.Outfit == "" && len(st.Inventory) == 0 && (outfit != "" || len(inventory) > 0) {
+		st.Outfit, st.Inventory = outfit, inventory
+		changed = true
+	}
+	if st.Relation == "" && st.Closeness == 0 && toPlayer != 0 {
+		st.Closeness = toPlayer
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return codedStorageErr(s.st.SetState(ctx, st))
+}
+
+// addBackstory writes a card's past as memory only they hold, from before the story began.
+func (s *ChatService) addBackstory(ctx context.Context, c store.Character, name string, past []prompt.Past) error {
+	for _, p := range past {
 		if _, err := s.st.AddEvent(ctx, c.WorldID, store.NewEvent{
 			Kind: "other", Importance: p.Importance, Text: p.Text, Characters: []string{name},
 			Persist: true, Origin: store.OriginCard, Witnesses: []string{c.ID},
 		}); err != nil {
-			return res, codedStorageErr(err)
+			return codedStorageErr(err)
 		}
 	}
-	return res, nil
+	return nil
 }
 
 // RestoreCard puts back the card text a tidy replaced and removes the backstory and the

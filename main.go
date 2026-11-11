@@ -25,6 +25,8 @@ func init() {
 	application.RegisterEvent[app.DiceRolled](app.EventDice)
 	application.RegisterEvent[app.ActivityUpdated](app.EventActivity)
 	application.RegisterEvent[app.EmbedProgress](app.EventEmbedProgress)
+	application.RegisterEvent[app.InterviewStream](app.EventInterview)
+	application.RegisterEvent[app.RecurringPerson](app.EventRecurring)
 }
 
 func main() {

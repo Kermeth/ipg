@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -797,6 +798,7 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 			PlayerName:       sc.player.Name,
 			Who:              who,
 			Recent:           toLines(recent),
+			Known:            s.knownAbout(ctx, worldID, sc.player.ID, who),
 		}
 		msgs, grammar := prompt.BuildDraft(din)
 		t := 0.7
@@ -826,6 +828,33 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 		return nil
 	})
 	return out, err
+}
+
+// maxDraftKnown is how many remembered events about somebody a draft reads.
+const maxDraftKnown = 6
+
+// knownAbout is what the player has witnessed of somebody named who, from memory: the latest
+// few events naming them, oldest first. Words like "the farmer" match nothing, which is fine.
+func (s *ChatService) knownAbout(ctx context.Context, worldID, playerID, who string) []string {
+	evs, err := s.st.Events(ctx, worldID)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for i := len(evs) - 1; i >= 0 && len(out) < maxDraftKnown; i-- {
+		e := evs[i]
+		if !slices.Contains(e.Witnesses, playerID) {
+			continue
+		}
+		for _, n := range e.Characters {
+			if prompt.SameName(n, who) {
+				out = append(out, e.Text)
+				break
+			}
+		}
+	}
+	slices.Reverse(out)
+	return out
 }
 
 // Impersonate writes the player's next turn and returns it for the composer. Nothing is

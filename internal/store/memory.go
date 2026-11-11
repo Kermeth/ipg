@@ -483,6 +483,18 @@ type Suggestion struct {
 	Note      string `json:"note"`
 	MessageID string `json:"messageId"`
 	Status    string `json:"status"`
+	// Mentions counts the memory windows that brought them up; Nudged says the chat has
+	// offered to make them a character.
+	Mentions int  `json:"mentions"`
+	Nudged   bool `json:"nudged"`
+}
+
+const suggestionColumns = `id, kind, name, note, message_id, status, mentions, nudged`
+
+func scanSuggestion(sc interface{ Scan(...any) error }, extra ...any) (Suggestion, error) {
+	var g Suggestion
+	err := sc.Scan(append([]any{&g.ID, &g.Kind, &g.Name, &g.Note, &g.MessageID, &g.Status, &g.Mentions, &g.Nudged}, extra...)...)
+	return g, err
 }
 
 // AddSuggestion records a suggestion unless one with that name and kind exists (in any status:
@@ -502,10 +514,43 @@ func (s *Store) AddSuggestion(ctx context.Context, worldID, kind, name, note, me
 	return nil
 }
 
+// MentionPerson records that a memory window brought up somebody with no card. An open
+// suggestion for them counts one more mention and points at the latest message; with create,
+// one is made when none exists. A dismissed or added one is left alone. It returns the
+// suggestion as it now stands, or ErrNotFound when there is none.
+func (s *Store) MentionPerson(ctx context.Context, worldID, name, note, messageID string, create bool) (Suggestion, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Suggestion{}, ErrNotFound
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE memory_suggestions SET mentions = mentions + 1, message_id = ?
+		 WHERE world_id = ? AND kind = 'person' AND lower(name) = lower(?) AND status = 'open'`, messageID, worldID, name)
+	if err != nil {
+		return Suggestion{}, fmt.Errorf("counting a mention: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 && create {
+		if err := s.AddSuggestion(ctx, worldID, "person", name, note, messageID); err != nil {
+			return Suggestion{}, err
+		}
+	}
+	g, err := scanSuggestion(s.db.QueryRowContext(ctx,
+		`SELECT `+suggestionColumns+` FROM memory_suggestions WHERE world_id = ? AND kind = 'person' AND lower(name) = lower(?)`, worldID, name))
+	if isNoRows(err) {
+		return Suggestion{}, ErrNotFound
+	}
+	return g, err
+}
+
+// SetSuggestionNudged records that the chat has offered to make a suggested person a character.
+func (s *Store) SetSuggestionNudged(ctx context.Context, id string) error {
+	return s.affectOne(ctx, "updating suggestion", `UPDATE memory_suggestions SET nudged = 1 WHERE id = ?`, id)
+}
+
 // Suggestions lists a world's open suggestions.
 func (s *Store) Suggestions(ctx context.Context, worldID string) ([]Suggestion, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, kind, name, note, message_id, status FROM memory_suggestions
+		`SELECT `+suggestionColumns+` FROM memory_suggestions
 		 WHERE world_id = ? AND status = 'open' ORDER BY created_at, rowid`, worldID)
 	if err != nil {
 		return nil, fmt.Errorf("listing suggestions: %w", err)
@@ -513,8 +558,8 @@ func (s *Store) Suggestions(ctx context.Context, worldID string) ([]Suggestion, 
 	defer rows.Close()
 	out := []Suggestion{}
 	for rows.Next() {
-		var g Suggestion
-		if err := rows.Scan(&g.ID, &g.Kind, &g.Name, &g.Note, &g.MessageID, &g.Status); err != nil {
+		g, err := scanSuggestion(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, g)
@@ -524,11 +569,9 @@ func (s *Store) Suggestions(ctx context.Context, worldID string) ([]Suggestion, 
 
 // Suggestion reads one suggestion with the world it belongs to.
 func (s *Store) Suggestion(ctx context.Context, id string) (Suggestion, string, error) {
-	var g Suggestion
 	var world string
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, kind, name, note, message_id, status, world_id FROM memory_suggestions WHERE id = ?`, id).
-		Scan(&g.ID, &g.Kind, &g.Name, &g.Note, &g.MessageID, &g.Status, &world)
+	g, err := scanSuggestion(s.db.QueryRowContext(ctx,
+		`SELECT `+suggestionColumns+`, world_id FROM memory_suggestions WHERE id = ?`, id), &world)
 	if isNoRows(err) {
 		return Suggestion{}, "", ErrNotFound
 	}

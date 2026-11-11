@@ -77,6 +77,21 @@ func replayParse(rec capture.Record) (out any, perr error, bad error) {
 		out, perr = ParseTidy(rec.Raw)
 	case capture.Draft:
 		out, perr = ParseDraft(rec.Raw)
+	case capture.Conceive:
+		var x ConceiveInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParseConceive(rec.Raw, x)
+		}
+	case capture.Sparks:
+		var x SparksInput
+		if bad = in(&x); bad == nil {
+			out = ParseSparks(rec.Raw, x)
+		}
+	case capture.Rework:
+		var x ReworkInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParseRework(rec.Raw, x)
+		}
 	case capture.Pick:
 		var x PickInput
 		if bad = in(&x); bad == nil {
@@ -163,6 +178,21 @@ func replayBuild(rec capture.Record) string {
 		var x OutfitInput
 		if in(&x) {
 			_, g = BuildOutfit(x)
+		}
+	case capture.Conceive:
+		var x ConceiveInput
+		if in(&x) {
+			_, g = BuildConceive(x)
+		}
+	case capture.Sparks:
+		var x SparksInput
+		if in(&x) {
+			_, g = BuildSparks(x)
+		}
+	case capture.Rework:
+		var x ReworkInput
+		if in(&x) {
+			_, g = BuildRework(x)
 		}
 	case capture.Pick:
 		var x PickInput

@@ -17,6 +17,8 @@ type DraftInput struct {
 	Who string
 	// Recent is the transcript up to and including the message they appeared in.
 	Recent []Line
+	// Known is what memory holds about them from earlier in the story, oldest first.
+	Known []string
 }
 
 // Draft is the model's proposal. Nothing is stored until the user saves it.

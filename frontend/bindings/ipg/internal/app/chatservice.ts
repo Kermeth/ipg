@@ -43,6 +43,17 @@ export function AddThread(worldID: string, $in: $models.ThreadInput): $Cancellab
 }
 
 /**
+ * AdoptCharacter stores a conceived character as the user left it: the card, what they wear
+ * and carry, their past as memory only they hold, and their place on the map. A place that is
+ * where the scene is brings them into it only with bringIn; otherwise they wait offstage, since
+ * presence and position move together. How they look is drafted for the image prompts last,
+ * and a failure there costs only that.
+ */
+export function AdoptCharacter(worldID: string, c: $models.Conceived, bringIn: boolean): $CancellablePromise<$models.Adopted> {
+    return $Call.ByID(2059216619, worldID, c, bringIn);
+}
+
+/**
  * AdvanceClock moves story time on by minutes (back, if negative).
  */
 export function AdvanceClock(worldID: string, minutes: number): $CancellablePromise<$models.ChatView> {
@@ -58,6 +69,14 @@ export function AdvanceClock(worldID: string, minutes: number): $CancellableProm
  */
 export function Begin(worldID: string, hint: string): $CancellablePromise<$models.ChatView> {
     return $Call.ByID(4078782087, worldID, hint);
+}
+
+/**
+ * Conceive invents a character from the request, to fit the world: the lore the idea
+ * activates and the cast are in the call. Nothing is stored.
+ */
+export function Conceive(worldID: string, req: $models.ConceiveRequest): $CancellablePromise<$models.Conceived> {
+    return $Call.ByID(921685836, worldID, req);
 }
 
 /**
@@ -141,6 +160,16 @@ export function Impersonate(worldID: string): $CancellablePromise<string> {
 }
 
 /**
+ * Interview writes the character's answer to the talk so far, through the active preset with
+ * the card as it stands, the player as the one they talk to, and nothing of the story: no
+ * memory, trackers, positions, lore or place, and no rolls. The answer streams as
+ * interview.stream and is returned; nothing is stored.
+ */
+export function Interview(worldID: string, req: $models.InterviewRequest): $CancellablePromise<string> {
+    return $Call.ByID(1206467865, worldID, req);
+}
+
+/**
  * LetThemTalk lets the characters present carry the conversation for up to talkTurns replies,
  * without the player saying anything. Each reply goes to whoever should speak next among the
  * others (never the last speaker twice running); it stops early when that pick says it is the
@@ -198,6 +227,14 @@ export function Regenerate(worldID: string): $CancellablePromise<$models.ChatVie
  */
 export function ResolveRoll(worldID: string, roll: boolean): $CancellablePromise<$models.ChatView> {
     return $Call.ByID(1677496077, worldID, roll);
+}
+
+/**
+ * Rework rewrites one field of a card by the user's instruction and returns its new text
+ * (for examples, the example block). Nothing is stored: the screen puts it in the field.
+ */
+export function Rework(worldID: string, req: $models.ReworkRequest): $CancellablePromise<string> {
+    return $Call.ByID(2609248442, worldID, req);
 }
 
 /**
@@ -264,6 +301,16 @@ export function SetThreadStatus(worldID: string, threadID: string, status: strin
  */
 export function SetTrackerOptions(worldID: string, o: $models.TrackerOptions): $CancellablePromise<$models.TrackerView> {
     return $Call.ByID(2242962260, worldID, o);
+}
+
+/**
+ * SuggestCharacters proposes three people who could join the world, pulled in different
+ * directions (prompt.SparkDirections), from the world, the map (empty places first), the
+ * cast, the open threads, the lore's titles, the user's wish and any rolled traits. It works
+ * before the story begins and changes nothing.
+ */
+export function SuggestCharacters(worldID: string, hint: string, traits: { [_ in string]?: number } | null): $CancellablePromise<$models.Spark[] | null> {
+    return $Call.ByID(1133732604, worldID, hint, traits);
 }
 
 /**

@@ -39,10 +39,16 @@ const (
 	Appearance = "appearance"
 	// Outfit is the image prompts' detailed outfit.
 	Outfit = "outfit"
+	// Conceive invents a character from an idea.
+	Conceive = "conceive"
+	// Sparks proposes three people who could join the world.
+	Sparks = "sparks"
+	// Rework rewrites one field of a card.
+	Rework = "rework"
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework}
 
 // Version is the record format.
 const Version = 1

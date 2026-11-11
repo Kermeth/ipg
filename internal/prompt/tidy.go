@@ -1,7 +1,6 @@
 package prompt
 
 import (
-	"encoding/json"
 	"errors"
 	"strings"
 
@@ -181,25 +180,9 @@ var ErrNoTidy = errors.New("no usable card in the answer")
 // ParseTidy reads the model's answer as untrusted text: it finds the JSON object, repairs a
 // truncated one, trims and caps every list, and requires a description.
 func ParseTidy(answer string) (Tidy, error) {
-	s := strings.TrimSpace(answer)
-	s = strings.TrimPrefix(s, "```json")
-	s = strings.TrimPrefix(s, "```")
-	s = strings.TrimSuffix(strings.TrimSpace(s), "```")
-	i := strings.Index(s, "{")
-	if i < 0 {
-		return Tidy{}, ErrNoTidy
-	}
-	s = escapeRawControls(s[i:])
 	var t Tidy
-	if err := json.Unmarshal([]byte(s), &t); err != nil {
-		if j := strings.LastIndex(s, "}"); j >= 0 && json.Unmarshal([]byte(s[:j+1]), &t) == nil {
-			err = nil
-		} else if json.Unmarshal([]byte(llm.CloseJSON(s)), &t) == nil {
-			err = nil
-		}
-		if err != nil {
-			return Tidy{}, ErrNoTidy
-		}
+	if !decodeObject(answer, &t) {
+		return Tidy{}, ErrNoTidy
 	}
 	t.Description = tidyParagraphs(t.Description)
 	t.Personality = strings.TrimSpace(t.Personality)

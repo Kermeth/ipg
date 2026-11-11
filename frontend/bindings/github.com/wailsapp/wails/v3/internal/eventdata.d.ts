@@ -13,10 +13,12 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "activity.updated": app$0.ActivityUpdated;
+            "cast.recurring": app$0.RecurringPerson;
             "chat.state": app$0.ChatState;
             "chat.stream": app$0.ChatStream;
             "dice.rolled": app$0.DiceRolled;
             "embed.progress": app$0.EmbedProgress;
+            "interview.stream": app$0.InterviewStream;
             "map.updated": app$0.MapUpdated;
             "memory.updated": app$0.MemoryUpdated;
             "scene.started": app$0.SceneStarted;

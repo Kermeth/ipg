@@ -12,7 +12,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as inspire$0 from "../inspire/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
 
 /**
  * CardLore names the lorebook a character's card added to the world on import, or "" when
@@ -46,6 +53,14 @@ export function Get(id: string): $CancellablePromise<store$0.Character> {
 }
 
 /**
+ * Ideas lists the people a world implies but has no card for, most mentioned first, then the
+ * places nobody lives at, then the open threads that name nobody of the cast.
+ */
+export function Ideas(worldID: string): $CancellablePromise<$models.Idea[] | null> {
+    return $Call.ByID(793398479, worldID);
+}
+
+/**
  * Import reads a SillyTavern card (PNG, JSON or .charx, as a data URL) and adds it to the world, with
  * the card's picture as the portrait. A file that is not a card is ERR_NOT_A_CARD.
  * 
@@ -70,6 +85,13 @@ export function List(worldID: string): $CancellablePromise<store$0.Character[] |
  */
 export function RestoreCard(id: string): $CancellablePromise<store$0.Character> {
     return $Call.ByID(142638639, id);
+}
+
+/**
+ * RollTraits rolls the inspiration tables, keeping the locked rows. No model call.
+ */
+export function RollTraits(locked: { [_ in string]?: number } | null): $CancellablePromise<inspire$0.Trait[] | null> {
+    return $Call.ByID(709531735, locked);
 }
 
 /**

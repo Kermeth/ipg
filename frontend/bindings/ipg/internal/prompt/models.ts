@@ -38,6 +38,14 @@ export interface NewThread {
 }
 
 /**
+ * Past is one episode of a character's life before the story, kept as a memory event.
+ */
+export interface Past {
+    "text": string;
+    "importance": number;
+}
+
+/**
  * SceneCard is one proposed opening. Every name in it is one of the input's.
  */
 export interface SceneCard {

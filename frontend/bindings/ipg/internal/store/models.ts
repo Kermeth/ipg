@@ -300,6 +300,13 @@ export interface Suggestion {
     "note": string;
     "messageId": string;
     "status": string;
+
+    /**
+     * Mentions counts the memory windows that brought them up; Nudged says the chat has
+     * offered to make them a character.
+     */
+    "mentions": number;
+    "nudged": boolean;
 }
 
 /**
