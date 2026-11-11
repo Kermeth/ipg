@@ -1,0 +1,70 @@
+{
+  "v": 1,
+  "purpose": "tracker",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Aria",
+    "Present": [
+      {
+        "Name": "Aria",
+        "IsPlayer": true,
+        "Position": "at the gate"
+      },
+      {
+        "Name": "Mira",
+        "Position": "beside Aria at the gate",
+        "Spot": "gate"
+      },
+      {
+        "Name": "Odo Brannick",
+        "Position": "leaning on the wall",
+        "Spot": "gate"
+      }
+    ],
+    "New": [
+      {
+        "Name": "Aria",
+        "Role": "player",
+        "Content": "\"See you tonight, then.\""
+      },
+      {
+        "Name": "Narrator",
+        "Role": "narrator",
+        "Content": "*Mira bows stiffly, cheeks colouring. Then she turns on her heel and hurries away down the street toward the market. Odo snorts and stays where he is.*"
+      }
+    ],
+    "Kinds": {
+      "time": true,
+      "wardrobe": true,
+      "relations": true,
+      "presence": true,
+      "positions": true
+    },
+    "Place": "Town Gate",
+    "Spots": [
+      "gate"
+    ]
+  },
+  "raw": "{\"minutes\":1,\"arrived\":[],\"left\":[\"Mira\"],\"characters\":[{\"name\":\"Mira\",\"spot\":\"market\",\"position\":\"walking down the street\",\"outfit\":null,\"gained\":[],\"lost\":[],\"mood\":\"flustered\",\"relation\":null,\"closeness\":0}]}",
+  "flag": {
+    "note": "Mira hurried away; the departure guard wanted her name and an exit word in one sentence",
+    "at": 0
+  },
+  "want": {
+    "left": [
+      "Mira"
+    ],
+    "characters": [
+      {
+        "name": "Mira",
+        "spot": null,
+        "position": null
+      }
+    ]
+  },
+  "absent": [
+    "newSpots"
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "v": 1,
+  "purpose": "tracker",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Aria",
+    "Present": [
+      {
+        "Name": "Aria",
+        "IsPlayer": true,
+        "Position": "by the wine racks"
+      }
+    ],
+    "Absent": [
+      "Mira",
+      "Odo Brannick"
+    ],
+    "Before": [
+      {
+        "Name": "Narrator",
+        "Role": "narrator",
+        "Content": "*Something shifts behind the barrels at the back of the cellar, and a held breath catches in the dark.*"
+      }
+    ],
+    "New": [
+      {
+        "Name": "Aria",
+        "Role": "player",
+        "Content": "\"Mira? Is that you back there?\" *I pull the nearest barrel aside.*"
+      },
+      {
+        "Name": "Narrator",
+        "Role": "narrator",
+        "Content": "*Behind it, Mira is crouched against the wall, cobwebs in her hair, clutching a stolen ledger to her chest. She flinches at the lamplight.* \"Don't tell Odo,\" *she whispers.*"
+      }
+    ],
+    "Kinds": {
+      "time": true,
+      "wardrobe": true,
+      "relations": true,
+      "presence": true,
+      "positions": true
+    },
+    "Place": "Cellar",
+    "Spots": [
+      "wine racks"
+    ]
+  },
+  "raw": "{\"minutes\":1,\"arrived\":[],\"left\":[],\"characters\":[{\"name\":\"Aria\",\"spot\":\"barrels\",\"position\":\"crouched beside Mira\",\"outfit\":null,\"gained\":[],\"lost\":[],\"mood\":\"surprised\",\"relation\":null,\"closeness\":0},{\"name\":\"Mira\",\"spot\":\"barrels\",\"position\":\"crouched against the wall behind the barrels\",\"outfit\":null,\"gained\":[],\"lost\":[],\"mood\":\"frightened\",\"relation\":\"pleading\",\"closeness\":0}]}",
+  "flag": {
+    "note": "Mira was found hiding in the room: the model placed her but left arrived empty",
+    "at": 0
+  },
+  "want": {
+    "arrived": [
+      "Mira"
+    ]
+  }
+}

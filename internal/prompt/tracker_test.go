@@ -104,3 +104,41 @@ func TestTrackerBlock(t *testing.T) {
 		t.Errorf("block =\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestDepartureShownFollowsTheLastNamed(t *testing.T) {
+	cast := []string{"Aria", "Mira", "Odo Brannick"}
+	for text, want := range map[string]bool{
+		"Mira bows. Then she hurries away down the street.":          true,
+		"Mira bows. Odo grunts. She hurries away down the street.":   false, // "she" is Odo's sentence's
+		"Mira bows.\nShe hurries away down the street.":              false, // a new paragraph names nobody
+		"Mira turns away and studies the fire.":                      false,
+		"\"Go back to the bar and talk to Odo.\" Mira sips her tea.": false,
+		"Odo passes Mira a cup and she makes her way to the door.":   true, // she: the last named is Mira
+		"Mira glances at Odo Brannick. He heads out into the rain.":  false,
+	} {
+		lines := []Line{{Name: "Narrator", Role: LineNarrator, Content: text}}
+		if got := departureShown(lines, "Mira", cast); got != want {
+			t.Errorf("departureShown(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+func TestParseTrackerPlacedAbsentArrives(t *testing.T) {
+	in := trackerInput()
+	in.Kinds.Positions = true
+	in.New = []Line{{Name: "Narrator", Role: LineNarrator, Content: "Behind the curtain, Sera is crouched against the wall."}}
+	d, err := ParseTracker(`{"arrived":[],"left":[],"characters":[{"name":"Sera","position":"crouched behind the curtain","mood":"scared"}]}`, in)
+	if err != nil || len(d.Arrived) != 1 || d.Arrived[0] != "Sera" || len(d.Characters) != 1 {
+		t.Fatalf("placed and named: %+v %v", d, err)
+	}
+	// Placed but never named in the new lines: the model is guessing, so nobody arrives.
+	in.New = []Line{{Name: "Torvin", Role: LineCharacter, Content: "Torvin wipes the counter."}}
+	if d, _ := ParseTracker(`{"arrived":[],"left":[],"characters":[{"name":"Sera","position":"at the bar"}]}`, in); len(d.Arrived) != 0 || len(d.Characters) != 0 {
+		t.Fatalf("placed, not named: %+v", d)
+	}
+	// A mood alone says nothing about where they are.
+	in.New = []Line{{Name: "Torvin", Role: LineCharacter, Content: "Sera will be furious."}}
+	if d, _ := ParseTracker(`{"arrived":[],"left":[],"characters":[{"name":"Sera","mood":"furious"}]}`, in); len(d.Arrived) != 0 {
+		t.Fatalf("mood only: %+v", d)
+	}
+}

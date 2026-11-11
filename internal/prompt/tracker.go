@@ -128,6 +128,20 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	} else {
 		rules = append(rules, "- minutes: always 0.")
 	}
+	// Presence comes before the people, in the rules and in the answer: the model settles who is
+	// here first, and a newcomer then gets their state. Asked after, small models describe a
+	// newcomer in full and leave arrived empty.
+	if in.Kinds.Presence {
+		rules = append(rules,
+			"- arrived: people from the \"Cast not in the scene\" who are here by the end of the new lines: "+
+				"they came in, or turned out to be here all along (found, revealed, stepping out of hiding), "+
+				"or the new lines show them acting, speaking or being touched here.",
+			"- left: people who were here and went out of this place in the new lines (through a door, "+
+				"upstairs, away down the road). Someone across the room, at another table, asleep or "+
+				"silent, or simply not mentioned, is still here: never list them.")
+	} else {
+		rules = append(rules, "- arrived and left: empty lists.")
+	}
 	charRules := []string{"- characters: one entry per person whose state changed, and nobody else. For each:"}
 	switch {
 	case in.spotsOn() && len(in.Spots) > 0:
@@ -168,19 +182,10 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 		charRules = append(charRules, "  - mood and relation: null. closeness: 0.")
 	}
 	rules = append(rules, strings.Join(charRules, "\n"))
-	if in.Kinds.Presence {
-		rules = append(rules,
-			"- arrived: people from the cast who were not here and came into the scene in the new lines.",
-			"- left: people who were here and went out of this place in the new lines (through a door, "+
-				"upstairs, away down the road). Someone across the room, at another table, asleep or "+
-				"silent, or simply not mentioned, is still here: never list them.")
-	} else {
-		rules = append(rules, "- arrived and left: empty lists.")
-	}
-	nothing := `{"minutes":0,"characters":[],"arrived":[],"left":[]}`
+	nothing := `{"minutes":0,"arrived":[],"left":[],"characters":[]}`
 	if in.Kinds.Threads {
 		rules = append(rules, threadRules(in))
-		nothing = `{"minutes":0,"characters":[],"arrived":[],"left":[],"threads":{"opened":[],"advanced":[],"closed":[],"heard":[]}}`
+		nothing = `{"minutes":0,"arrived":[],"left":[],"characters":[],"threads":{"opened":[],"advanced":[],"closed":[],"heard":[]}}`
 	}
 	rules = append(rules, "Report only what the new lines show. Do not invent changes. If nothing changed, answer "+nothing+".")
 
@@ -262,10 +267,10 @@ func trackerGrammar(in TrackerInput) string {
 	if len(people) == 0 {
 		chars = `chars ::= "[" ws "]"`
 	}
-	root := `root ::= "{" ws "\"minutes\":" ws num "," ws "\"characters\":" ws chars "," ws "\"arrived\":" ws arrived "," ws "\"left\":" ws left ws "}"`
+	root := `root ::= "{" ws "\"minutes\":" ws num "," ws "\"arrived\":" ws arrived "," ws "\"left\":" ws left "," ws "\"characters\":" ws chars ws "}"`
 	var extra []string
 	if in.Kinds.Threads {
-		root = `root ::= "{" ws "\"minutes\":" ws num "," ws "\"characters\":" ws chars "," ws "\"arrived\":" ws arrived "," ws "\"left\":" ws left "," ws "\"threads\":" ws threads ws "}"`
+		root = `root ::= "{" ws "\"minutes\":" ws num "," ws "\"arrived\":" ws arrived "," ws "\"left\":" ws left "," ws "\"characters\":" ws chars "," ws "\"threads\":" ws threads ws "}"`
 		extra = threadGrammar(in)
 	}
 	return strings.Join(append([]string{
@@ -337,6 +342,10 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 		d.Minutes = min(max(raw.Minutes, 0), MaxTrackerMinutes)
 	}
 	if in.Kinds.Presence {
+		cast := slices.Clone(in.Absent)
+		for _, c := range in.Present {
+			cast = append(cast, c.Name)
+		}
 		for _, n := range raw.Arrived {
 			if name, ok := absent[strings.ToLower(strings.TrimSpace(n))]; ok && !slices.Contains(d.Arrived, name) {
 				d.Arrived = append(d.Arrived, name)
@@ -346,8 +355,21 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 			// Nobody walks out unwritten: a small model lists the person the talk moved away
 			// from ("go back to the bar and talk to Odo"), so a departure needs a sentence of
 			// the new lines that shows that person going.
-			if c, ok := present[strings.ToLower(strings.TrimSpace(n))]; ok && !c.IsPlayer && !slices.Contains(d.Left, c.Name) && departureShown(in.New, c.Name) {
+			if c, ok := present[strings.ToLower(strings.TrimSpace(n))]; ok && !c.IsPlayer && !slices.Contains(d.Left, c.Name) && departureShown(in.New, c.Name, cast) {
 				d.Left = append(d.Left, c.Name)
+			}
+		}
+		// A spot or position says where someone is in this place, so the model that gives one to
+		// somebody of the absent cast has seen them here, whatever its arrived list says: small
+		// models describe a person found in the room in full and leave arrived empty, since to
+		// them she was there all along. The new lines must name them, or be theirs.
+		for _, c := range raw.Characters {
+			name, ok := absent[strings.ToLower(strings.TrimSpace(c.Name))]
+			if !ok || slices.Contains(d.Arrived, name) || (clip(c.Position, MaxPosition) == nil && clip(c.Spot, MaxSpot) == nil) {
+				continue
+			}
+			if (in.Kinds.Positions || in.spotsOn()) && shownIn(in.New, name) {
+				d.Arrived = append(d.Arrived, name)
 			}
 		}
 	}
@@ -366,10 +388,13 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 		}
 		seen[who.Name] = true
 		out := CharDelta{Name: who.Name}
-		if in.Kinds.Positions {
+		// Someone who left is in no part of this place: the spot a model gives them is where
+		// they went ("council room"), which must not become a part of here.
+		gone := slices.Contains(d.Left, who.Name)
+		if in.Kinds.Positions && !gone {
 			out.Position = clip(c.Position, MaxPosition)
 		}
-		if in.spotsOn() {
+		if in.spotsOn() && !gone {
 			out.Spot = spotOf(c.Spot, in.Place, in.Spots, &d.NewSpots)
 		}
 		if in.Kinds.Wardrobe {
@@ -543,23 +568,76 @@ var exitCues = []string{
 	"through the door", "out into", "outside", "upstairs", "downstairs", "disappears",
 	"disappeared", "vanishes", "vanished", "is gone", "has gone", "takes his leave",
 	"takes her leave", "takes their leave",
+	// "Away" and "off" only with a going verb or a way: "turns away" and "back to the bar" are
+	// moves inside the place.
+	"walks away", "walked away", "hurries away", "hurried away", "runs away", "ran away",
+	"rushes away", "rushed away", "strides away", "strode away", "slips away", "slipped away",
+	"storms away", "stormed away", "away down", "away up", "away into", "away toward", "away towards",
+	"walks off", "walked off", "hurries off", "hurried off", "heads off", "headed off",
+	"storms off", "stormed off", "off down", "off toward", "off towards",
+	"makes her way", "makes his way", "makes their way", "made her way", "made his way",
+	"for the door", "toward the door", "towards the door", "out of the room", "out of sight",
+	"down the corridor", "down the hall", "into the corridor", "into the hall",
+	"goes home", "went home", "heads home", "headed home", "retreats", "retreated",
 	"sale", "salió", "se va", "se marcha", "se marchó", "se fue", "por la puerta", "afuera",
 }
 
-// departureShown reports whether the lines show someone going: a sentence that names them
-// and has an exit cue, or any such sentence in a line they speak themselves ("He heads out").
-func departureShown(lines []Line, name string) bool {
+// departureShown reports whether the lines show someone going: a sentence about them with an
+// exit cue. A sentence is about them when it names them, when it is in a line they speak
+// themselves ("He heads out"), or when it names nobody of the cast and they are the last of
+// it named before it in the paragraph ("Lena bows. She hurries away."). cast is everyone
+// who could be named.
+func departureShown(lines []Line, name string, cast []string) bool {
 	for _, l := range lines {
 		own := strings.EqualFold(strings.TrimSpace(l.Name), strings.TrimSpace(name))
-		for _, s := range strings.FieldsFunc(l.Content, func(r rune) bool { return strings.ContainsRune(".!?\n", r) }) {
-			if !own && !namedAs(s, name) {
-				continue
-			}
-			for _, cue := range exitCues {
-				if namedIn(s, cue) {
-					return true
+		for _, para := range strings.Split(l.Content, "\n") {
+			last := ""
+			for _, s := range strings.FieldsFunc(para, func(r rune) bool { return strings.ContainsRune(".!?", r) }) {
+				named := lastNamed(s, cast)
+				about := own || namedAs(s, name) || (named == "" && last == name)
+				if named != "" {
+					last = named
+				}
+				if !about {
+					continue
+				}
+				for _, cue := range exitCues {
+					if namedIn(s, cue) {
+						return true
+					}
 				}
 			}
+		}
+	}
+	return false
+}
+
+// lastNamed is whoever of the cast is named furthest into a sentence (by full name, or first
+// name as namedAs allows), or "" when it names nobody: who a following "she" most likely means.
+func lastNamed(s string, cast []string) string {
+	low, best, at := strings.ToLower(s), "", -1
+	for _, n := range cast {
+		if !namedAs(s, n) {
+			continue
+		}
+		forms := []string{strings.ToLower(n)}
+		if f := strings.Fields(n); len(f) > 1 {
+			forms = append(forms, strings.ToLower(f[0]))
+		}
+		for _, f := range forms {
+			if i := strings.LastIndex(low, f); i > at {
+				best, at = n, i
+			}
+		}
+	}
+	return best
+}
+
+// shownIn reports whether the lines name someone, or one of them is theirs.
+func shownIn(lines []Line, name string) bool {
+	for _, l := range lines {
+		if strings.EqualFold(strings.TrimSpace(l.Name), strings.TrimSpace(name)) || namedAs(l.Content, name) {
+			return true
 		}
 	}
 	return false
