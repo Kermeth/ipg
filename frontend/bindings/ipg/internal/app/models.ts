@@ -6,6 +6,9 @@
 import * as dice$0 from "../dice/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as imgprompt$0 from "../imgprompt/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as llm$0 from "../llm/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -145,6 +148,18 @@ export interface CastEntry {
      * prompt against drift. Empty: derived from the description and personality.
      */
     "core": string;
+
+    /**
+     * Appearance is how they look as image tags, for the image prompts the user copies.
+     */
+    "appearance": string;
+
+    /**
+     * OutfitTags is what they wear in detail as image tags, written for the tracked outfit
+     * OutfitFrom; once the tracker's outfit differs, it is stale. Image prompts only.
+     */
+    "outfitTags": string;
+    "outfitFrom": string;
     "scenario": string;
     "firstMes": string;
     "alternateGreetings": string[] | null;
@@ -216,6 +231,25 @@ export interface CastEntry {
      * Spot is the named part of the place they are in ("" when not known).
      */
     "spot": string;
+}
+
+/**
+ * CharacterImage is a character's prompt and what it dressed them in.
+ */
+export interface CharacterImage {
+    "prompt": imgprompt$0.Prompt;
+
+    /**
+     * Wearing is the tracker's outfit now.
+     */
+    "wearing": string;
+
+    /**
+     * Detailed: the prompt used the detailed outfit. Stale: there is one, but it was written
+     * for another tracked outfit, so the prompt used Wearing.
+     */
+    "detailed": boolean;
+    "stale": boolean;
 }
 
 /**
@@ -448,6 +482,22 @@ export interface EventView {
      * When is the story time it happened, or "".
      */
     "when": string;
+}
+
+/**
+ * FaceImport is where an image added to a character's expressions went.
+ */
+export interface FaceImport {
+    /**
+     * Label is the expression it was stored under, or "" when it could not be told: then
+     * nothing was stored, and the panel asks the user.
+     */
+    "label": string;
+
+    /**
+     * Version is the stored expression's new version.
+     */
+    "version": number;
 }
 
 /**
@@ -861,6 +911,18 @@ export interface TrackedCharacter {
      * prompt against drift. Empty: derived from the description and personality.
      */
     "core": string;
+
+    /**
+     * Appearance is how they look as image tags, for the image prompts the user copies.
+     */
+    "appearance": string;
+
+    /**
+     * OutfitTags is what they wear in detail as image tags, written for the tracked outfit
+     * OutfitFrom; once the tracker's outfit differs, it is stale. Image prompts only.
+     */
+    "outfitTags": string;
+    "outfitFrom": string;
     "scenario": string;
     "firstMes": string;
     "alternateGreetings": string[] | null;

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"ipg/internal/apperr"
 	"ipg/internal/cards"
+	"ipg/internal/imgprompt"
 	"ipg/internal/portrait"
 	"ipg/internal/store"
 )
@@ -315,6 +317,52 @@ func storeExpressions(ctx context.Context, st *store.Store, characterID string, 
 		added = append(added, l)
 	}
 	return added, skipped, nil
+}
+
+// FaceImport is where an image added to a character's expressions went.
+type FaceImport struct {
+	// Label is the expression it was stored under, or "" when it could not be told: then
+	// nothing was stored, and the panel asks the user.
+	Label string `json:"label"`
+	// Version is the stored expression's new version.
+	Version int `json:"version"`
+}
+
+// AddExpressionImage stores an image made for one of a character's expressions, telling which
+// from its file name when that is an expression ("joy.png"), else from the prompt an image
+// tool wrote into it (InvokeAI names its files by id, but keeps the prompt), matched against
+// the expression tags the image prompts use. Only SillyTavern's labels and those the
+// character has are candidates, so an id is never taken for a label.
+func (s *PortraitService) AddExpressionImage(ctx context.Context, characterID, fileName, dataURL string) (FaceImport, error) {
+	if len(dataURL) > maxDataURL {
+		return FaceImport{}, apperr.New(apperr.CodeImageUnreadable, "data url is %d bytes", len(dataURL))
+	}
+	c, err := s.st.Character(ctx, characterID)
+	if err != nil {
+		return FaceImport{}, codedStorageErr(err)
+	}
+	labels := slices.Clone(imgprompt.ExpressionLabels)
+	for _, e := range c.Expressions {
+		if !slices.Contains(labels, e.Label) {
+			labels = append(labels, e.Label)
+		}
+	}
+	label := expressionLabel(fileName)
+	if !slices.Contains(labels, label) {
+		raw, err := decodeDataURL(dataURL)
+		if err != nil {
+			return FaceImport{}, apperr.New(apperr.CodeImageUnreadable, "%v", err)
+		}
+		label = expressionLabel(imgprompt.LabelOf(cards.ImagePrompt(raw), labels))
+	}
+	if label == "" {
+		return FaceImport{}, nil
+	}
+	v, err := s.SetExpression(ctx, characterID, label, dataURL)
+	if err != nil {
+		return FaceImport{}, err
+	}
+	return FaceImport{Label: label, Version: v}, nil
 }
 
 // ClearExpression removes one of a character's expression portraits.

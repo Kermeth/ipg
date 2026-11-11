@@ -21,6 +21,17 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AddExpressionImage stores an image made for one of a character's expressions, telling which
+ * from its file name when that is an expression ("joy.png"), else from the prompt an image
+ * tool wrote into it (InvokeAI names its files by id, but keeps the prompt), matched against
+ * the expression tags the image prompts use. Only SillyTavern's labels and those the
+ * character has are candidates, so an id is never taken for a label.
+ */
+export function AddExpressionImage(characterID: string, fileName: string, dataURL: string): $CancellablePromise<$models.FaceImport> {
+    return $Call.ByID(2382576301, characterID, fileName, dataURL);
+}
+
+/**
  * Clear removes a character's portrait.
  */
 export function Clear(characterID: string): $CancellablePromise<void> {

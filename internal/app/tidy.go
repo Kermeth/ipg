@@ -58,7 +58,8 @@ func cardBookName(name string) string { return "From " + name + "'s card" }
 // none), the outfit and inventory (when nothing tracks them yet), the stories of their past,
 // which become memory events only they witnessed, their bonds, and what the card says about
 // the world (its scenario, mostly), which becomes a lorebook of its own; the scenario field is
-// then emptied, since nothing reads it. The replaced text is kept for RestoreCard. A card
+// then emptied, since nothing reads it. One more short call then drafts how they look as image
+// tags, for the image prompts, when nothing is written there yet. The replaced text is kept for RestoreCard. A card
 // already tidied is returned unchanged.
 func (s *ChatService) TidyCard(ctx context.Context, worldID, characterID string) (CardTidy, error) {
 	var out CardTidy
@@ -97,11 +98,18 @@ func (s *ChatService) TidyCard(ctx context.Context, worldID, characterID string)
 				return err
 			}
 			name := prompt.CardName(c.Name)
-			out, err = s.applyTidy(ctx, c, td, name, cardBookName(name))
+			if out, err = s.applyTidy(ctx, c, td, name, cardBookName(name)); err != nil {
+				return err
+			}
+			s.seedAppearance(ctx, client, c.ID)
+			out.Character, _ = s.st.Character(ctx, c.ID)
+			return nil
+		}
+		if out, err = s.tidyGroup(ctx, client, c, in, members); err != nil {
 			return err
 		}
-		out, err = s.tidyGroup(ctx, client, c, in, members)
-		return err
+		out.Character, _ = s.st.Character(ctx, out.Character.ID)
+		return nil
 	})
 	if err == nil && out.Lore > 0 {
 		// New lore wants embedding and a place reading, which the background run does.
@@ -202,6 +210,7 @@ func (s *ChatService) tidyGroup(ctx context.Context, client *llm.Client, c store
 		if err != nil {
 			return out, err
 		}
+		s.seedAppearance(ctx, client, target.ID)
 		if i == 0 {
 			out.Character, out.Lore, out.LoreBook = res.Character, res.Lore, res.LoreBook
 		}
@@ -404,7 +413,7 @@ func cardBook(ctx context.Context, st *store.Store, c store.Character) (store.Lo
 // fieldsOf is a character's editable card.
 func fieldsOf(c store.Character) store.CharacterFields {
 	return store.CharacterFields{
-		Name: c.Name, Description: c.Description, Personality: c.Personality, Core: c.Core,
+		Name: c.Name, Description: c.Description, Personality: c.Personality, Core: c.Core, Appearance: c.Appearance,
 		Scenario: c.Scenario, FirstMes: c.FirstMes, AlternateGreetings: c.AlternateGreetings,
 		MesExample: c.MesExample, SystemPrompt: c.SystemPrompt, PostHistory: c.PostHistory,
 		HonourCardPrompts: c.HonourCardPrompts, Strengths: c.Strengths, Weaknesses: c.Weaknesses,

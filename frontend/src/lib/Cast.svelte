@@ -58,7 +58,7 @@
     try {
       const c = await CharacterService.Create(worldId, {
         name: t('cast.newName'),
-        description: '', personality: '', core: '', scenario: '', firstMes: '',
+        description: '', personality: '', core: '', appearance: '', scenario: '', firstMes: '',
         alternateGreetings: [], mesExample: '', systemPrompt: '', postHistory: '',
         honourCardPrompts: false,
         strengths: [], weaknesses: [], bonds: [],

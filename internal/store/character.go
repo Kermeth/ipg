@@ -22,7 +22,13 @@ type Character struct {
 	Personality string `json:"personality"`
 	// Core is one line of who they are (role, defining traits, voice), repeated late in the
 	// prompt against drift. Empty: derived from the description and personality.
-	Core               string   `json:"core"`
+	Core string `json:"core"`
+	// Appearance is how they look as image tags, for the image prompts the user copies.
+	Appearance string `json:"appearance"`
+	// OutfitTags is what they wear in detail as image tags, written for the tracked outfit
+	// OutfitFrom; once the tracker's outfit differs, it is stale. Image prompts only.
+	OutfitTags         string   `json:"outfitTags"`
+	OutfitFrom         string   `json:"outfitFrom"`
 	Scenario           string   `json:"scenario"`
 	FirstMes           string   `json:"firstMes"`
 	AlternateGreetings []string `json:"alternateGreetings"`
@@ -62,6 +68,7 @@ type CharacterFields struct {
 	Description        string   `json:"description"`
 	Personality        string   `json:"personality"`
 	Core               string   `json:"core"`
+	Appearance         string   `json:"appearance"`
 	Scenario           string   `json:"scenario"`
 	FirstMes           string   `json:"firstMes"`
 	AlternateGreetings []string `json:"alternateGreetings"`
@@ -147,6 +154,7 @@ func (f CharacterFields) normalise() (CharacterFields, error) {
 	}
 	f.AlternateGreetings = greetings
 	f.Core = strings.Join(strings.Fields(f.Core), " ")
+	f.Appearance = strings.Join(strings.Fields(f.Appearance), " ")
 	f.Strengths, f.Weaknesses = tags(f.Strengths), tags(f.Weaknesses)
 	f.Bonds = CleanBonds(f.Bonds)
 	return f, nil
@@ -154,7 +162,7 @@ func (f CharacterFields) normalise() (CharacterFields, error) {
 
 const characterColumns = `id, world_id, name, description, personality, core, scenario, first_mes,
 	alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
-	strengths, weaknesses, bonds, character_book <> '', original <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, stage_image IS NOT NULL, portrait_version, created_at, updated_at, expression_links, colour, ` + expressionsColumn
+	strengths, weaknesses, bonds, character_book <> '', original <> '', is_player, COALESCE(location_id, ''), portrait IS NOT NULL, stage_image IS NOT NULL, portrait_version, created_at, updated_at, expression_links, colour, appearance, outfit_tags, outfit_from, ` + expressionsColumn
 
 func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	var c Character
@@ -162,7 +170,7 @@ func scanCharacter(row interface{ Scan(...any) error }) (Character, error) {
 	err := row.Scan(&c.ID, &c.WorldID, &c.Name, &c.Description, &c.Personality, &c.Core, &c.Scenario,
 		&c.FirstMes, &greetings, &c.MesExample, &c.SystemPrompt, &c.PostHistory,
 		&c.HonourCardPrompts, &strengths, &weaknesses, &bonds, &c.HasCharacterBook, &c.HasOriginal, &c.IsPlayer, &c.LocationID, &c.HasPortrait, &c.HasStageImage,
-		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt, &links, &c.Colour, &expressions)
+		&c.PortraitVersion, &c.CreatedAt, &c.UpdatedAt, &links, &c.Colour, &c.Appearance, &c.OutfitTags, &c.OutfitFrom, &expressions)
 	if err != nil {
 		return Character{}, err
 	}
@@ -200,11 +208,11 @@ func (s *Store) CreateCharacter(ctx context.Context, worldID string, f Character
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO characters (id, world_id, name, description, personality, core, scenario, first_mes,
 		     alternate_greetings, mes_example, system_prompt, post_history, honour_card_prompts,
-		     strengths, weaknesses, bonds, character_book, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		     strengths, weaknesses, bonds, character_book, appearance, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, worldID, f.Name, f.Description, f.Personality, f.Core, f.Scenario, f.FirstMes,
 		string(greetings), f.MesExample, f.SystemPrompt, f.PostHistory, f.HonourCardPrompts,
-		jsonList(f.Strengths), jsonList(f.Weaknesses), jsonBonds(f.Bonds), characterBook, now, now)
+		jsonList(f.Strengths), jsonList(f.Weaknesses), jsonBonds(f.Bonds), characterBook, f.Appearance, now, now)
 	if err != nil {
 		if strings.Contains(err.Error(), "FOREIGN KEY") {
 			return Character{}, ErrNotFound
@@ -224,11 +232,11 @@ func (s *Store) UpdateCharacter(ctx context.Context, id string, f CharacterField
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE characters SET name = ?, description = ?, personality = ?, core = ?, scenario = ?,
 		     first_mes = ?, alternate_greetings = ?, mes_example = ?, system_prompt = ?,
-		     post_history = ?, honour_card_prompts = ?, strengths = ?, weaknesses = ?, bonds = ?, updated_at = ?
+		     post_history = ?, honour_card_prompts = ?, strengths = ?, weaknesses = ?, bonds = ?, appearance = ?, updated_at = ?
 		 WHERE id = ?`,
 		f.Name, f.Description, f.Personality, f.Core, f.Scenario, f.FirstMes, string(greetings),
 		f.MesExample, f.SystemPrompt, f.PostHistory, f.HonourCardPrompts,
-		jsonList(f.Strengths), jsonList(f.Weaknesses), jsonBonds(f.Bonds), time.Now().Unix(), id)
+		jsonList(f.Strengths), jsonList(f.Weaknesses), jsonBonds(f.Bonds), f.Appearance, time.Now().Unix(), id)
 	if err != nil {
 		return Character{}, fmt.Errorf("updating character: %w", err)
 	}
@@ -421,4 +429,34 @@ func (s *Store) Original(ctx context.Context, id string) (string, error) {
 // SetOriginal records (or, with "", forgets) the card text a tidy replaced.
 func (s *Store) SetOriginal(ctx context.Context, id, original string) error {
 	return s.affectOne(ctx, "recording original card", `UPDATE characters SET original = ? WHERE id = ?`, original, id)
+}
+
+// SetCharacterOutfit sets what a character wears in detail as image tags, and the tracked
+// outfit it was written for, leaving the rest of the card.
+func (s *Store) SetCharacterOutfit(ctx context.Context, id, tags, from string) error {
+	tags = strings.Join(strings.Fields(tags), " ")
+	from = strings.Join(strings.Fields(from), " ")
+	res, err := s.db.ExecContext(ctx, `UPDATE characters SET outfit_tags = ?, outfit_from = ?, updated_at = ? WHERE id = ?`,
+		tags, from, time.Now().Unix(), id)
+	if err != nil {
+		return fmt.Errorf("setting outfit tags: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetCharacterAppearance sets how a character looks as image tags, leaving the rest of the card.
+func (s *Store) SetCharacterAppearance(ctx context.Context, id, appearance string) error {
+	appearance = strings.Join(strings.Fields(appearance), " ")
+	res, err := s.db.ExecContext(ctx, `UPDATE characters SET appearance = ?, updated_at = ? WHERE id = ?`,
+		appearance, time.Now().Unix(), id)
+	if err != nil {
+		return fmt.Errorf("setting appearance: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

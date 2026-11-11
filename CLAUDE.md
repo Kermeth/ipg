@@ -39,7 +39,8 @@ M6 meanwhile and lore (**done**), M7 polish (**done**: the lore-grown map, world
 M8 open threads (**done**; plan in `C:\Users\denze\.claude\plans\open-threads.md`),
 M9 spatial positions (phases 1–3 **done**; plan in `C:\Users\denze\.claude\plans\spatial-positions.md`),
 M10a replay bench (**done**; plan in `C:\Users\denze\.claude\plans\replay-bench.md`),
-M10b scene summaries (**done**; plan in `C:\Users\denze\.claude\plans\scene-summaries.md`).
+M10b scene summaries (**done**; plan in `C:\Users\denze\.claude\plans\scene-summaries.md`),
+M11 image prompts (**done**; plan in `C:\Users\denze\.claude\plans\image-prompts.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -476,6 +477,34 @@ recent events ~700, lore ~600, history ~9k.
   and flag buttons never show. `wails3 dev` and `DEV=true` builds have it, stamped with the
   commit through `-X ipg/internal/capture.Commit` (the Windows Taskfile; Go's own VCS stamp is
   off there).
+- **Image prompts are copied, never generated, and copying calls no model** (`internal/imgprompt`,
+  `app/images.go`, `ImagePrompts.svelte`). The user makes images in
+  InvokeAI on the same GPU once KoboldCpp is unloaded, so a prompt must be ready with no model
+  server. The model writes one field per character, once: `characters.appearance`, the lasting
+  look as tags (`prompt.BuildAppearance`/`ParseAppearance`, which drops clothing, expressions,
+  framing, quality tags and the name), drafted by the import tidy when empty (`seedAppearance`,
+  one more call; a failure costs only the appearance) or by "Draft" (`ChatService.DraftAppearance`).
+  **The outfit in detail is a second image-only field** (`characters.outfit_tags`,
+  `prompt.BuildOutfit`/`ParseOutfit`, capture purpose `outfit`), because the tracker's outfit is
+  a short phrase on purpose (it rides in every story prompt). It records the tracked outfit it
+  was written for (`outfit_from`); `CharacterPrompt` uses it only while the tracker still says
+  that, else the tracked phrase, and reports `Stale` so the panel asks for a new draft
+  (`ChatService.DraftOutfit`, or a hand edit through `ImageService.SaveOutfit`). The tidy seeds
+  it with the appearance. Never feed it back into the tracker or the story.
+  Everything else is `imgprompt.Build` in Go: the count tag, the appearance, the outfit, an
+  expression's tags, and framing per kind (portrait, sprite, expressions, a place's
+  backdrop lit for the clock). **Quality, safety, artist and style tags and the negative prompt
+  are the user's, set in InvokeAI** (a style preset wraps the copied `{prompt}`), by the user's
+  decision: the app writes no negative and has no image settings. Anima's conventions for the
+  rest: count tag first, lowercase, spaces for underscores, **no weights** (Invoke's Compel and
+  Anima's `(word:2)` differ). The expression set is one InvokeAI dynamic prompt
+  (`{a|b|…}`, seed locked) or one line per label. Images come back through
+  `PortraitService.AddExpressionImage`: the label from the file name if it is a known one, else
+  from the prompt the tool wrote into the PNG (`cards.ImagePrompt`: `invokeai_metadata` or
+  Forge's `parameters`, walked by hand under the card bounds) matched by `imgprompt.LabelOf`,
+  which needs no expression's tag set inside another's (`TestExpressionSetsAreDistinct`); else
+  the panel asks. The story prompts never see the appearance. The fake model in app tests
+  answers appearance calls from `looks` and outfit calls from `outfits`, apart from `picks`.
 - **Go returns error codes, never prose.** See `internal/apperr`; the frontend translates. Every
   code needs an `err.<CODE>` key in every catalog, and `internal/i18n` enforces it.
 
@@ -522,6 +551,8 @@ internal/world     story clock (At, Duration, calendar dates) and the map graph 
                    by Dijkstra, Neighbours). Pure.
 internal/theme     transcript palettes, hex-only validation. Pure.
 internal/portrait  image normalisation. Pure.
+internal/imgprompt image prompts for the user to copy (Anima's conventions), expression tags,
+                   reading a label back from a finished image's prompt. Pure.
 internal/apperr    stable error codes
 internal/i18n      only the test guarding the frontend catalogs
 ```

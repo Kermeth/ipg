@@ -3,6 +3,7 @@
 
 import * as CharacterService from "./characterservice.js";
 import * as ChatService from "./chatservice.js";
+import * as ImageService from "./imageservice.js";
 import * as LoreService from "./loreservice.js";
 import * as MapService from "./mapservice.js";
 import * as MemoryService from "./memoryservice.js";
@@ -14,6 +15,7 @@ import * as WorldService from "./worldservice.js";
 export {
     CharacterService,
     ChatService,
+    ImageService,
     LoreService,
     MapService,
     MemoryService,
@@ -32,6 +34,7 @@ export type {
     CardExpressions,
     CardTidy,
     CastEntry,
+    CharacterImage,
     ChatState,
     ChatStream,
     ChatView,
@@ -45,6 +48,7 @@ export type {
     EmbedProgress,
     EventInput,
     EventView,
+    FaceImport,
     LocationInput,
     LoreHit,
     LoreImport,

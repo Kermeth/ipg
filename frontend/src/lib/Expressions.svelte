@@ -2,7 +2,7 @@
   import { CharacterService, PortraitService } from '../../bindings/ipg/internal/app';
   import type { Character } from '../../bindings/ipg/internal/store/models';
   import { expressionFor } from './portraits.svelte';
-  import { faceFor } from './expression';
+  import { faceFor, EXPRESSIONS } from './expression';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -18,6 +18,24 @@
   let errorCode = $state('');
   let skipped = $state<string[]>([]);
   let tryMood = $state('');
+  // Images whose expression could not be told, waiting for the user to name it.
+  let unassigned = $state<{ name: string; url: string; label: string }[]>([]);
+
+  async function assign(i: number) {
+    const u = unassigned[i];
+    if (!u?.label.trim()) return;
+    busy = true;
+    errorCode = '';
+    try {
+      await PortraitService.SetExpression(character.id, u.label, u.url);
+      unassigned = unassigned.filter((_, j) => j !== i);
+      await refresh();
+    } catch (err) {
+      errorCode = codeOf(err);
+    } finally {
+      busy = false;
+    }
+  }
 
   const list = $derived(character.expressions ?? []);
   const picked = $derived(faceFor(tryMood, list.map((e) => e.label)));
@@ -109,7 +127,11 @@
           const res = await PortraitService.SetExpressionsFromZip(character.id, await read(f));
           skipped.push(...(res.skipped ?? []));
         } else {
-          await PortraitService.SetExpression(character.id, f.name, await read(f));
+          // Named after its expression, or made from one of our image prompts (InvokeAI keeps
+          // the prompt in the file): Go tells which. Otherwise the user picks below.
+          const url = await read(f);
+          const res = await PortraitService.AddExpressionImage(character.id, f.name, url);
+          if (!res.label) unassigned.push({ name: f.name, url, label: '' });
         }
       } catch (err) {
         skipped.push(f.name);
@@ -174,6 +196,24 @@
       {/if}
     {/if}
   </div>
+  {#if unassigned.length > 0}
+    <div class="unassigned">
+      <p class="hint">{t('cast.expressions.unassigned')}</p>
+      {#each unassigned as u, i (u.url)}
+        <div class="row">
+          <img src={u.url} alt={u.name} />
+          <input class="input" list="expression-labels" bind:value={u.label} placeholder={t('cast.expressions.labelPlaceholder')}
+            aria-label={t('cast.expressions.labelFor', { name: u.name })} />
+          <button class="btn small" disabled={busy || !u.label.trim()} onclick={() => assign(i)}>{t('cast.expressions.assign')}</button>
+          <button class="icon-btn" onclick={() => (unassigned = unassigned.filter((_, j) => j !== i))}
+            aria-label={t('cast.expressions.discard')} title={t('cast.expressions.discard')}>×</button>
+        </div>
+      {/each}
+      <datalist id="expression-labels">
+        {#each EXPRESSIONS as l (l)}<option value={l}></option>{/each}
+      </datalist>
+    </div>
+  {/if}
   {#if note}<p class="hint">{note}</p>{/if}
   {#if skipped.length > 0}
     <p class="error">{t('cast.expressions.skipped', { names: skipped.join(', ') })} {tError(errorCode)}</p>
@@ -274,6 +314,24 @@
   }
 
   .try .input {
+    inline-size: 12rem;
+  }
+
+  .unassigned {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
+  .unassigned img {
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
+  }
+
+  .unassigned .input {
     inline-size: 12rem;
   }
 

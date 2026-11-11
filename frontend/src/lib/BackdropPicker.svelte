@@ -1,7 +1,8 @@
 <script lang="ts">
   // A place's backdrop, in the Map's side panel: the picture drawn behind the stage while a
   // scene is there. From a file or an https link; Go scales and checks it either way.
-  import { PortraitService } from '../../bindings/ipg/internal/app';
+  import { ImageService, PortraitService } from '../../bindings/ipg/internal/app';
+  import { copyText } from './clipboard';
   import type { Location } from '../../bindings/ipg/internal/store/models';
   import { backdropFor } from './portraits.svelte';
   import { t, tError } from './i18n/index.svelte';
@@ -41,6 +42,22 @@
     });
   }
 
+  // A prompt for this place with nobody in it, lit for the story hour, to copy into an image
+  // tool. Assembled in Go with no model call.
+  let copied = $state(false);
+  async function copyPrompt() {
+    errorCode = '';
+    try {
+      const p = await ImageService.BackdropPrompt(place.id);
+      if (await copyText(p.positive)) {
+        copied = true;
+        setTimeout(() => (copied = false), 1800);
+      }
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
+
   async function chosen(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
@@ -64,6 +81,9 @@
         {t('map.backdrop.remove')}
       </button>
     {/if}
+    <button class="btn small ghost" disabled={busy} onclick={copyPrompt} title={t('map.backdrop.prompt.hint')}>
+      {copied ? t('img.copied') : t('map.backdrop.prompt')}
+    </button>
     <input bind:this={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onchange={chosen} />
   </div>
   {#if linking}

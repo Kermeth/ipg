@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"ipg/internal/apperr"
+	"ipg/internal/prompt"
 	"ipg/internal/store"
 )
 
@@ -25,6 +26,35 @@ type fakeModel struct {
 	requests []map[string]any
 	// embedCalls counts embedding requests.
 	embedCalls int
+	// looks answer appearance calls, which are kept apart (in lookRequests) so the tests of
+	// what runs around them (the import tidy) need not queue them.
+	looks        []string
+	lookRequests []map[string]any
+	// outfits answer detailed outfit calls, kept apart the same way.
+	outfits        []string
+	outfitRequests []map[string]any
+}
+
+// isOutfit says a request is a detailed outfit call.
+func isOutfit(body map[string]any) bool {
+	msgs, _ := body["messages"].([]any)
+	if len(msgs) == 0 {
+		return false
+	}
+	m, _ := msgs[0].(map[string]any)
+	sys, _ := m["content"].(string)
+	return strings.HasPrefix(sys, prompt.OutfitTask)
+}
+
+// isAppearance says a request is an appearance call.
+func isAppearance(body map[string]any) bool {
+	msgs, _ := body["messages"].([]any)
+	if len(msgs) == 0 {
+		return false
+	}
+	m, _ := msgs[0].(map[string]any)
+	sys, _ := m["content"].(string)
+	return strings.HasPrefix(sys, prompt.AppearanceTask)
 }
 
 // bagOfWords embeds text as word counts hashed into 64 dimensions.
@@ -71,15 +101,29 @@ func (f *fakeModel) serve(t *testing.T) *httptest.Server {
 			var body map[string]any
 			_ = json.Unmarshal(raw, &body)
 			f.mu.Lock()
-			f.requests = append(f.requests, body)
 			stream, _ := body["stream"].(bool)
 			var text string
-			if stream {
+			switch {
+			case isOutfit(body):
+				f.outfitRequests = append(f.outfitRequests, body)
+				if len(f.outfits) > 0 {
+					text, f.outfits = f.outfits[0], f.outfits[1:]
+				}
+			case isAppearance(body):
+				f.lookRequests = append(f.lookRequests, body)
+				if len(f.looks) > 0 {
+					text, f.looks = f.looks[0], f.looks[1:]
+				}
+			case stream:
+				f.requests = append(f.requests, body)
 				if len(f.replies) > 0 {
 					text, f.replies = f.replies[0], f.replies[1:]
 				}
-			} else if len(f.picks) > 0 {
-				text, f.picks = f.picks[0], f.picks[1:]
+			default:
+				f.requests = append(f.requests, body)
+				if len(f.picks) > 0 {
+					text, f.picks = f.picks[0], f.picks[1:]
+				}
 			}
 			f.mu.Unlock()
 			if !stream {

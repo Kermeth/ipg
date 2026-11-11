@@ -54,7 +54,7 @@ func TestParserInputsRoundTripThroughJSON(t *testing.T) {
 	for _, v := range []any{
 		&TrackerInput{}, &ExtractInput{}, &MeanwhileInput{}, &PlacesInput{}, &SetupInput{},
 		&SceneCardsInput{}, &SplitInput{}, &TidyInput{}, &DraftInput{}, &PickInput{}, &NextInput{},
-		&ReplyInput{}, &SummaryInput{},
+		&ReplyInput{}, &SummaryInput{}, &AppearanceInput{}, &OutfitInput{},
 	} {
 		n := 0
 		fill(t, reflect.ValueOf(v).Elem(), reflect.TypeOf(v).Elem().Name(), &n)

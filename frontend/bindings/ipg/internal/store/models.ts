@@ -28,6 +28,18 @@ export interface Character {
      * prompt against drift. Empty: derived from the description and personality.
      */
     "core": string;
+
+    /**
+     * Appearance is how they look as image tags, for the image prompts the user copies.
+     */
+    "appearance": string;
+
+    /**
+     * OutfitTags is what they wear in detail as image tags, written for the tracked outfit
+     * OutfitFrom; once the tracker's outfit differs, it is stale. Image prompts only.
+     */
+    "outfitTags": string;
+    "outfitFrom": string;
     "scenario": string;
     "firstMes": string;
     "alternateGreetings": string[] | null;
@@ -93,6 +105,7 @@ export interface CharacterFields {
     "description": string;
     "personality": string;
     "core": string;
+    "appearance": string;
     "scenario": string;
     "firstMes": string;
     "alternateGreetings": string[] | null;

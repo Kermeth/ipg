@@ -23,23 +23,26 @@ import (
 
 // Purposes: which call a record is, and so which parser replays it.
 const (
-	Tracker   = "tracker"
-	Extract   = "extract"
-	Meanwhile = "meanwhile"
-	Places    = "places"
-	Setup     = "setup"
-	Scenes    = "scenes"
-	Split     = "split"
-	Tidy      = "tidy"
-	Draft     = "draft"
-	Pick      = "pick"
-	Next      = "next"
-	Reply     = "reply"
-	Summary   = "summary"
+	Tracker    = "tracker"
+	Extract    = "extract"
+	Meanwhile  = "meanwhile"
+	Places     = "places"
+	Setup      = "setup"
+	Scenes     = "scenes"
+	Split      = "split"
+	Tidy       = "tidy"
+	Draft      = "draft"
+	Pick       = "pick"
+	Next       = "next"
+	Reply      = "reply"
+	Summary    = "summary"
+	Appearance = "appearance"
+	// Outfit is the image prompts' detailed outfit.
+	Outfit = "outfit"
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, Split, Tidy, Draft, Pick, Next, Reply, Summary}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit}
 
 // Version is the record format.
 const Version = 1

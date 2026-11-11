@@ -5,6 +5,7 @@
   import PortraitPicker from './PortraitPicker.svelte';
   import TagInput from './TagInput.svelte';
   import Expressions from './Expressions.svelte';
+  import ImagePrompts from './ImagePrompts.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
@@ -44,6 +45,7 @@
       description: c.description,
       personality: c.personality,
       core: c.core ?? '',
+      appearance: c.appearance ?? '',
       scenario: c.scenario,
       firstMes: c.firstMes,
       alternateGreetings: [...(c.alternateGreetings ?? [])],
@@ -107,6 +109,14 @@
   function revert() {
     draft = fieldsOf(character);
     errorCode = '';
+  }
+
+  // A drafted appearance is already stored: it counts as saved, the rest of the draft stays.
+  function drafted(next: Character) {
+    const was = JSON.parse(saved) as CharacterFields;
+    was.appearance = next.appearance;
+    saved = JSON.stringify(was);
+    onsaved(next);
   }
 
   async function makePlayer() {
@@ -249,6 +259,13 @@
   {/if}
 
   <Expressions {character} onchange={onsaved} />
+
+  <ImagePrompts
+    {character}
+    bind:appearance={draft.appearance}
+    dirty={draft.appearance !== (character.appearance ?? '')}
+    ondrafted={drafted}
+  />
 
   <div class="panel">
     <h3>{t('cast.section.bonds')}</h3>

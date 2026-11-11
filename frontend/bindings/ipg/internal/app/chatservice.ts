@@ -82,12 +82,28 @@ export function DeleteThread(worldID: string, threadID: string): $CancellablePro
 }
 
 /**
+ * DraftAppearance asks the model for how a character looks, as image tags, and stores it over
+ * whatever was there. A character with no description is ERR_INVALID_INPUT.
+ */
+export function DraftAppearance(characterID: string): $CancellablePromise<store$0.Character> {
+    return $Call.ByID(3074553939, characterID);
+}
+
+/**
  * DraftCharacter proposes a card for somebody the story introduced without one, from the
  * transcript up to messageID. who is the user's own words for them ("the farmer"). Nothing is
  * stored: the user reviews the draft and saves it through CharacterService.Create.
  */
 export function DraftCharacter(worldID: string, messageID: string, who: string): $CancellablePromise<store$0.CharacterFields> {
     return $Call.ByID(4276845236, worldID, messageID, who);
+}
+
+/**
+ * DraftOutfit asks the model for what a character wears now, in detail, as image tags, and
+ * stores it for the tracked outfit.
+ */
+export function DraftOutfit(characterID: string): $CancellablePromise<store$0.Character> {
+    return $Call.ByID(1222455162, characterID);
 }
 
 /**
@@ -277,7 +293,8 @@ export function Swipe(worldID: string, messageID: string, index: number): $Cance
  * none), the outfit and inventory (when nothing tracks them yet), the stories of their past,
  * which become memory events only they witnessed, their bonds, and what the card says about
  * the world (its scenario, mostly), which becomes a lorebook of its own; the scenario field is
- * then emptied, since nothing reads it. The replaced text is kept for RestoreCard. A card
+ * then emptied, since nothing reads it. One more short call then drafts how they look as image
+ * tags, for the image prompts, when nothing is written there yet. The replaced text is kept for RestoreCard. A card
  * already tidied is returned unchanged.
  */
 export function TidyCard(worldID: string, characterID: string): $CancellablePromise<$models.CardTidy> {
