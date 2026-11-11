@@ -49,9 +49,51 @@ type Conceived struct {
 	PlaceID   string                `json:"placeId"`
 }
 
-// RollTraits rolls the inspiration tables, keeping the locked rows. No model call.
-func (s *CharacterService) RollTraits(locked map[string]int) []inspire.Trait {
-	return inspire.Roll(locked, rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
+// RollTraits rolls the inspiration tables for the world's setting (InspireSetting), keeping
+// the locked rows. No model call.
+func (s *CharacterService) RollTraits(ctx context.Context, worldID string, locked map[string]int) ([]inspire.Trait, error) {
+	setting, err := s.InspireSetting(ctx, worldID)
+	if err != nil {
+		return nil, err
+	}
+	return inspire.Roll(locked, setting.Setting, rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))), nil
+}
+
+// InspireSettingView is the setting a world's ingredients are rolled for, and whether it was
+// guessed from the world's description rather than chosen.
+type InspireSettingView struct {
+	Setting string `json:"setting"`
+	Guessed bool   `json:"guessed"`
+}
+
+func inspireSettingKey(worldID string) string { return "inspire.setting." + worldID }
+
+// InspireSetting is the setting a world's ingredients are rolled for: the user's choice, or,
+// until they choose, a guess from the world's name and description ("" for rows that fit any
+// world).
+func (s *CharacterService) InspireSetting(ctx context.Context, worldID string) (InspireSettingView, error) {
+	const unset = "?"
+	v, err := s.st.Setting(ctx, inspireSettingKey(worldID), unset)
+	if err != nil {
+		return InspireSettingView{}, codedStorageErr(err)
+	}
+	if v != unset && inspire.ValidSetting(v) {
+		return InspireSettingView{Setting: v}, nil
+	}
+	w, err := s.st.World(ctx, worldID)
+	if err != nil {
+		return InspireSettingView{}, codedStorageErr(err)
+	}
+	return InspireSettingView{Setting: inspire.Guess(w.Name + "\n" + w.Description), Guessed: true}, nil
+}
+
+// SetInspireSetting chooses the setting a world's ingredients are rolled for: one of
+// inspire.Settings, or "" for rows that fit any world.
+func (s *CharacterService) SetInspireSetting(ctx context.Context, worldID, setting string) error {
+	if !inspire.ValidSetting(setting) {
+		return apperr.New(apperr.CodeInvalidInput, "unknown setting")
+	}
+	return codedStorageErr(s.st.SetSetting(ctx, inspireSettingKey(worldID), setting))
 }
 
 // Conceive invents a character from the request, to fit the world: the lore the idea
@@ -147,6 +189,7 @@ func (s *ChatService) conceiveInput(ctx context.Context, sc scene, req ConceiveR
 		for _, b := range self.Bonds {
 			e.Bonds = append(e.Bonds, b.With+": "+b.Bond)
 		}
+		e.Player = self.IsPlayer
 		in.Existing, in.Name = e, self.Name
 		seed = strings.Join(nonBlank(seed, self.Name, self.Core, self.Description, self.Personality), "\n")
 	}

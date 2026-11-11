@@ -163,7 +163,9 @@ export function FlagReply(worldID: string, messageID: string, note: string): $Ca
 
 /**
  * FleshOut proposes a full card for an existing character from what their card says, taken
- * further the way hint says (may be empty). Nothing is stored.
+ * further the way hint says (may be empty). The player's own character works too: described,
+ * never decided for, with everything in the description (see prompt.ExistingCard.Player).
+ * Nothing is stored.
  */
 export function FleshOut(worldID: string, characterID: string, hint: string): $CancellablePromise<$models.Conceived> {
     return $Call.ByID(93052968, worldID, characterID, hint);

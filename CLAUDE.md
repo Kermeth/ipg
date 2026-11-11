@@ -526,12 +526,20 @@ recent events ~700, lore ~600, history ~9k.
   new description, personality and core no longer cover (`LostFacts`) into an "Also:" line.
   `ApplyFleshOut` keeps the replaced text as `original` (an import's original, if kept, stays
   the one), merges bonds (`mergeBonds`: theirs stay), seeds state only where empty and adds
-  the past as card events, so `RestoreCard` undoes it all.
+  the past as card events, so `RestoreCard` undoes it all. **The player's own card can be
+  fleshed out too** (`ExistingCard.Player`): the model describes them and never decides for
+  them; their card is the description alone, so the personality is folded into it as a
+  "Personality:" line, and core, examples and bonds with themselves are dropped. The review
+  hides those fields and the interview for the player.
   **Ingredients are rolled in Go** (`internal/inspire`, `CharacterService.RollTraits`): six
   tables by row index; the screen shows `inspire.<table>.<row>` from the catalogs, the prompt
   reads Go's English (`Trait.Prompt`), and `inspire.Resolve` turns the screen's rows back
   into text, so the prompt never reads text the screen sent. Append rows, never reorder;
-  `TestCatalogsCoverInspirationRows` checks every row has its English key.
+  `TestCatalogsCoverInspirationRows` checks every row has its English key. **Rows fit
+  settings** (`Row.In`: fantasy, modern, scifi; empty fits any world): a world rolls for its
+  setting (`InspireSetting`, kept under `inspire.setting.<world>`; until the user picks one,
+  `inspire.Guess` reads it from the world's name and description by cue words, else "" for
+  rows that fit any world). A locked row stays whatever the setting.
   **Sparks** (`SuggestCharacters`, `prompt/sparks.go`) are one call for three people in fixed
   directions (`SparkDirections`: belongs, bond, trouble), each with a place and a `with` as
   grammar enums (empty places listed first); it works before the story begins. It reads the

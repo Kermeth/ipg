@@ -2,19 +2,50 @@
 // want, a flaw, a quirk, a secret and a voice. It needs no model, so it works with the model
 // server off; the rolled rows become part of the idea a character is invented from.
 //
+// Rows fit a world's setting: a row with no settings fits any world, others only the ones
+// named (a temple acolyte is fantasy, a rideshare driver modern). Rolling for a setting draws
+// from the rows that fit it; rolling for no setting draws from the rows that fit any.
+//
 // The English text here is what the model reads. The screen shows each row from the
 // frontend catalogs (inspire.<table>.<row>), so rows go by index; internal/i18n checks every
-// row has a key in every catalog. Keep rows short and setting-neutral, and append rather
-// than reorder (an index is what the screen sends back for a locked row).
+// row has a key in every catalog. Keep rows short, and append rather than reorder or delete
+// (an index is what the screen sends back for a locked row).
 package inspire
 
-import "math/rand/v2"
+import (
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"unicode"
+)
+
+// Settings a row may be limited to.
+const (
+	Fantasy = "fantasy"
+	Modern  = "modern"
+	SciFi   = "scifi"
+)
+
+// Settings lists them, in the order the screen offers them.
+var Settings = []string{Fantasy, Modern, SciFi}
+
+// Row is one ingredient. In names the settings it fits; empty fits any.
+type Row struct {
+	Text string
+	In   []string
+}
+
+// Fits says the row belongs in a world of that setting ("" for none chosen: only rows that fit
+// any world).
+func (r Row) Fits(setting string) bool {
+	return len(r.In) == 0 || (setting != "" && slices.Contains(r.In, setting))
+}
 
 // Table is one list of ingredients. Label is how the prompt introduces a row of it.
 type Table struct {
 	ID    string
 	Label string
-	Rows  []string
+	Rows  []Row
 }
 
 // Trait is one rolled row.
@@ -34,152 +65,218 @@ func (t Trait) Prompt() string {
 	return t.Text
 }
 
+// all and in build rows tersely: a row for any world, or for the settings named.
+func all(text string) Row             { return Row{Text: text} }
+func in(text string, s ...string) Row { return Row{Text: text, In: s} }
+
 // Tables are the built-in ingredients, in the order the screen shows them.
 var Tables = []Table{
-	{ID: "role", Label: "role", Rows: []string{
-		"a disgraced soldier",
-		"a travelling merchant",
-		"a temple acolyte",
-		"a smuggler",
-		"a court scribe",
-		"a healer with no licence",
-		"a hunter of beasts",
-		"a failed noble heir",
-		"a street performer",
-		"a retired spy",
-		"an innkeeper",
-		"a scholar of forbidden things",
-		"a bounty hunter",
-		"a guild artisan",
-		"a ship's navigator",
-		"a gravedigger",
-		"a wandering duellist",
-		"a fortune teller",
-		"a household servant",
-		"a runaway apprentice",
+	{ID: "role", Label: "role", Rows: []Row{
+		all("a disgraced soldier"),
+		in("a travelling merchant", Fantasy, SciFi),
+		in("a temple acolyte", Fantasy),
+		all("a smuggler"),
+		in("a court scribe", Fantasy),
+		all("a healer with no licence"),
+		in("a hunter of beasts", Fantasy, SciFi),
+		in("a failed noble heir", Fantasy, SciFi),
+		all("a street performer"),
+		all("a retired spy"),
+		in("an innkeeper", Fantasy),
+		in("a scholar of forbidden things", Fantasy),
+		in("a bounty hunter", Fantasy, SciFi),
+		in("a guild artisan", Fantasy),
+		in("a ship's navigator", Fantasy, SciFi),
+		all("a gravedigger"),
+		in("a wandering duellist", Fantasy),
+		all("a fortune teller"),
+		in("a household servant", Fantasy),
+		in("a runaway apprentice", Fantasy),
+		// Modern.
+		in("a night-shift nurse", Modern),
+		in("a burned-out detective", Modern),
+		in("a food truck owner", Modern),
+		in("a struggling musician", Modern),
+		in("a corporate lawyer", Modern),
+		in("a tattoo artist", Modern),
+		in("a rideshare driver", Modern),
+		in("a high school teacher", Modern),
+		in("a social media influencer", Modern),
+		in("a car mechanic", Modern),
+		in("a paramedic", Modern),
+		in("a bartender", Modern, SciFi),
+		in("an investigative journalist", Modern, SciFi),
+		in("a programmer", Modern),
+		// Science fiction.
+		in("a starship mechanic", SciFi),
+		in("a colony doctor", SciFi),
+		in("a cargo pilot", SciFi),
+		in("a corporate security officer", SciFi, Modern),
+		in("a terraforming engineer", SciFi),
+		in("a data broker", SciFi),
+		in("a xenobiologist", SciFi),
+		in("an orbital station cook", SciFi),
+		in("a cyborg mercenary", SciFi),
+		in("a black-market hacker", SciFi, Modern),
+		in("a deserter from the fleet", SciFi),
+		in("an android who wants to be human", SciFi),
+		// Any world.
+		all("a thief"),
+		all("a con artist"),
+		all("a bodyguard"),
+		all("a cook"),
+		all("a gambler"),
+		all("a fisher"),
 	}},
-	{ID: "want", Label: "wants", Rows: []string{
-		"to be forgiven for one terrible thing",
-		"to pay off a debt that keeps growing",
-		"to find a sibling who vanished",
-		"to be taken seriously",
-		"to buy back the family home",
-		"revenge on someone who seems untouchable",
-		"to leave this place for good",
-		"to protect someone who doesn't want protecting",
-		"to prove a rumour true",
-		"a quiet life, which keeps escaping them",
-		"to be remembered after they are gone",
-		"to win back a lost love",
-		"to master something nobody will teach them",
-		"to keep a promise made to the dead",
-		"power over the people who once mocked them",
-		"to know who their real parents were",
-		"to earn a place in a closed circle",
-		"to undo a mistake before it is discovered",
-		"to see the world beyond the maps",
-		"to make one person proud",
+	{ID: "want", Label: "wants", Rows: []Row{
+		all("to be forgiven for one terrible thing"),
+		all("to pay off a debt that keeps growing"),
+		all("to find a sibling who vanished"),
+		all("to be taken seriously"),
+		all("to buy back the family home"),
+		all("revenge on someone who seems untouchable"),
+		all("to leave this place for good"),
+		all("to protect someone who doesn't want protecting"),
+		all("to prove a rumour true"),
+		all("a quiet life, which keeps escaping them"),
+		all("to be remembered after they are gone"),
+		all("to win back a lost love"),
+		all("to master something nobody will teach them"),
+		all("to keep a promise made to the dead"),
+		all("power over the people who once mocked them"),
+		all("to know who their real parents were"),
+		all("to earn a place in a closed circle"),
+		all("to undo a mistake before it is discovered"),
+		in("to see the world beyond the maps", Fantasy, SciFi),
+		all("to make one person proud"),
+		// Setting-bound.
+		in("to go viral for something that matters", Modern),
+		in("to get out of a job that is slowly killing them", Modern),
+		in("a ticket off this planet", SciFi),
+		in("to find out what really happened to the colony", SciFi),
 	}},
-	{ID: "flaw", Label: "flaw", Rows: []string{
-		"cannot refuse a dare",
-		"trusts the wrong people",
-		"lies when the truth would do",
-		"holds grudges for years",
-		"is reckless when afraid",
-		"needs to be liked",
-		"gambles everything away",
-		"is too proud to ask for help",
-		"drinks to forget",
-		"is jealous of anyone close to them",
-		"cannot keep a secret",
-		"takes everything literally",
-		"freezes when someone shouts",
-		"believes every omen",
-		"is cruel when cornered",
-		"never finishes what they start",
-		"is greedy for small comforts",
-		"cannot bear silence",
-		"thinks they are always right",
-		"runs from commitment",
+	{ID: "flaw", Label: "flaw", Rows: []Row{
+		all("cannot refuse a dare"),
+		all("trusts the wrong people"),
+		all("lies when the truth would do"),
+		all("holds grudges for years"),
+		all("is reckless when afraid"),
+		all("needs to be liked"),
+		all("gambles everything away"),
+		all("is too proud to ask for help"),
+		all("drinks to forget"),
+		all("is jealous of anyone close to them"),
+		all("cannot keep a secret"),
+		all("takes everything literally"),
+		all("freezes when someone shouts"),
+		all("believes every omen"),
+		all("is cruel when cornered"),
+		all("never finishes what they start"),
+		all("is greedy for small comforts"),
+		all("cannot bear silence"),
+		all("thinks they are always right"),
+		all("runs from commitment"),
 	}},
-	{ID: "quirk", Label: "quirk", Rows: []string{
-		"collects small useless keys",
-		"hums when nervous",
-		"names every animal they meet",
-		"counts things under their breath",
-		"always sits facing the door",
-		"keeps a journal of other people's sins",
-		"eats only one kind of food",
-		"talks to the dead as if they are listening",
-		"never says goodbye",
-		"carries a lucky charm everywhere",
-		"sketches people without asking",
-		"cracks their knuckles before lying",
-		"quotes a book nobody else has read",
-		"refuses to sleep indoors",
-		"tells the same joke wrong every time",
-		"touches wood after every boast",
-		"keeps their hands always busy",
-		"laughs at the wrong moments",
-		"is unfailingly polite to enemies",
-		"gives everyone a nickname",
+	{ID: "quirk", Label: "quirk", Rows: []Row{
+		all("collects small useless keys"),
+		all("hums when nervous"),
+		all("names every animal they meet"),
+		all("counts things under their breath"),
+		all("always sits facing the door"),
+		all("keeps a journal of other people's sins"),
+		all("eats only one kind of food"),
+		all("talks to the dead as if they are listening"),
+		all("never says goodbye"),
+		all("carries a lucky charm everywhere"),
+		all("sketches people without asking"),
+		all("cracks their knuckles before lying"),
+		all("quotes a book nobody else has read"),
+		all("refuses to sleep indoors"),
+		all("tells the same joke wrong every time"),
+		all("touches wood after every boast"),
+		all("keeps their hands always busy"),
+		all("laughs at the wrong moments"),
+		all("is unfailingly polite to enemies"),
+		all("gives everyone a nickname"),
+		// Setting-bound.
+		in("checks their phone every few seconds", Modern),
+		in("only drinks one brand of energy drink", Modern),
+		in("talks to their ship's computer like an old friend", SciFi),
+		in("still keeps paper notes, distrusting the net", SciFi, Modern),
 	}},
-	{ID: "secret", Label: "secret", Rows: []string{
-		"is not who they claim to be",
-		"once killed someone and was never caught",
-		"informs for a powerful patron",
-		"is slowly losing their memory",
-		"stole what everyone thinks they earned",
-		"is in love with someone forbidden",
-		"has a child nobody knows about",
-		"owes their life to a monster",
-		"sold out a friend",
-		"has a price on their head elsewhere",
-		"cannot actually read",
-		"is heir to something they want no part of",
-		"made a bargain that is coming due",
-		"started the fire everyone blames on others",
-		"knows where something valuable is hidden",
-		"is being blackmailed",
-		"was raised by the enemy",
-		"is dying and tells no one",
-		"faked their own death once",
-		"hears a voice nobody else can",
+	{ID: "secret", Label: "secret", Rows: []Row{
+		all("is not who they claim to be"),
+		all("once killed someone and was never caught"),
+		all("informs for a powerful patron"),
+		all("is slowly losing their memory"),
+		all("stole what everyone thinks they earned"),
+		all("is in love with someone forbidden"),
+		all("has a child nobody knows about"),
+		in("owes their life to a monster", Fantasy),
+		all("sold out a friend"),
+		all("has a price on their head elsewhere"),
+		all("cannot actually read"),
+		all("is heir to something they want no part of"),
+		in("made a bargain that is coming due", Fantasy),
+		all("started the fire everyone blames on others"),
+		all("knows where something valuable is hidden"),
+		all("is being blackmailed"),
+		all("was raised by the enemy"),
+		all("is dying and tells no one"),
+		all("faked their own death once"),
+		all("hears a voice nobody else can"),
+		// Setting-bound.
+		in("is in witness protection", Modern),
+		in("leaked the files that sank their old company", Modern, SciFi),
+		in("keeps a second family in another city", Modern),
+		in("is a clone of someone who died", SciFi),
+		in("carries an illegal implant", SciFi),
+		in("smuggled something alive aboard", SciFi),
 	}},
-	{ID: "voice", Label: "talks", Rows: []string{
-		"in short, clipped sentences",
-		"in flowery, old-fashioned speech",
-		"with endless questions",
-		"in proverbs and sayings",
-		"loudly, as if across a field",
-		"softly, so people lean in",
-		"with dry, deadpan humour",
-		"in a rush, tripping over words",
-		"with a thick regional accent",
-		"formally, even with friends",
-		"in teasing, playful jabs",
-		"bluntly, with no tact at all",
-		"in riddles when cornered",
-		"slowly, weighing every word",
-		"with constant swearing",
-		"warmly, using pet names",
-		"in a nervous stammer",
-		"like a storyteller, always performing",
-		"with sharp sarcasm",
-		"barely at all, letting silences answer",
+	{ID: "voice", Label: "talks", Rows: []Row{
+		all("in short, clipped sentences"),
+		in("in flowery, old-fashioned speech", Fantasy),
+		all("with endless questions"),
+		all("in proverbs and sayings"),
+		all("loudly, as if across a field"),
+		all("softly, so people lean in"),
+		all("with dry, deadpan humour"),
+		all("in a rush, tripping over words"),
+		all("with a thick regional accent"),
+		all("formally, even with friends"),
+		all("in teasing, playful jabs"),
+		all("bluntly, with no tact at all"),
+		all("in riddles when cornered"),
+		all("slowly, weighing every word"),
+		all("with constant swearing"),
+		all("warmly, using pet names"),
+		all("in a nervous stammer"),
+		all("like a storyteller, always performing"),
+		all("with sharp sarcasm"),
+		all("barely at all, letting silences answer"),
+		// Setting-bound.
+		in("in slang and abbreviations", Modern),
+		in("in technical jargon, even about feelings", SciFi, Modern),
 	}},
 }
 
-// Roll rolls every table, keeping the rows locked by table id. A locked index out of range
-// is rolled like the rest.
-func Roll(locked map[string]int, r *rand.Rand) []Trait {
+// Roll rolls every table for a setting ("" for rows that fit any world), keeping the rows
+// locked by table id even when they do not fit it (the user chose them). A locked index out
+// of range is rolled like the rest.
+func Roll(locked map[string]int, setting string, r *rand.Rand) []Trait {
 	out := make([]Trait, 0, len(Tables))
 	for _, tb := range Tables {
 		i, ok := locked[tb.ID]
 		if !ok || i < 0 || i >= len(tb.Rows) {
-			i = r.IntN(len(tb.Rows))
+			var fit []int
+			for j, row := range tb.Rows {
+				if row.Fits(setting) {
+					fit = append(fit, j)
+				}
+			}
+			i = fit[r.IntN(len(fit))]
 		}
-		out = append(out, Trait{Table: tb.ID, Row: i, Text: tb.Rows[i]})
+		out = append(out, Trait{Table: tb.ID, Row: i, Text: tb.Rows[i].Text})
 	}
 	return out
 }
@@ -190,8 +287,56 @@ func Resolve(rows map[string]int) []Trait {
 	var out []Trait
 	for _, tb := range Tables {
 		if i, ok := rows[tb.ID]; ok && i >= 0 && i < len(tb.Rows) {
-			out = append(out, Trait{Table: tb.ID, Row: i, Text: tb.Rows[i]})
+			out = append(out, Trait{Table: tb.ID, Row: i, Text: tb.Rows[i].Text})
 		}
 	}
 	return out
+}
+
+// ValidSetting says s is one of Settings, or "" for none.
+func ValidSetting(s string) bool { return s == "" || slices.Contains(Settings, s) }
+
+// cues are words that give a world's setting away.
+var cues = map[string][]string{
+	Fantasy: {"kingdom", "kingdoms", "magic", "magical", "sword", "swords", "dragon", "dragons", "elf", "elves", "elven",
+		"dwarf", "dwarves", "castle", "castles", "knight", "knights", "wizard", "wizards", "witch", "witches", "sorcery",
+		"tavern", "realm", "realms", "orc", "orcs", "spell", "spells", "lord", "lords", "noble", "nobles", "medieval",
+		"guild", "guilds", "temple", "gods", "duke", "baron", "peasants", "village"},
+	Modern: {"city", "phone", "phones", "smartphone", "car", "cars", "office", "apartment", "apartments", "police",
+		"internet", "college", "university", "school", "highway", "subway", "corporation", "company", "startup",
+		"modern", "contemporary", "downtown", "suburb", "suburbs", "hospital", "tokyo", "york", "london", "bar",
+		"club", "nightclub", "mall", "taxi", "detective", "cop", "cops", "social", "media"},
+	SciFi: {"space", "starship", "starships", "spaceship", "planet", "planets", "galaxy", "galactic", "android",
+		"androids", "cyborg", "cyborgs", "laser", "lasers", "colony", "colonies", "orbital", "station", "alien",
+		"aliens", "cyberpunk", "megacorp", "megacorps", "implant", "implants", "ai", "robot", "robots", "hyperspace",
+		"fleet", "sci-fi", "future", "futuristic", "mars", "asteroid", "neon"},
+}
+
+// Guess reads a setting from a world's name and description: the one whose cue words come up
+// most, if any come up at least twice and clearly more than the others; "" otherwise.
+func Guess(text string) string {
+	count := map[string]int{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && r != '-' }) {
+		for s, ws := range cues {
+			if slices.Contains(ws, w) {
+				count[s]++
+			}
+		}
+	}
+	best, second := "", 0
+	for _, s := range Settings {
+		switch n := count[s]; {
+		case best == "" || n > count[best]:
+			if best != "" {
+				second = max(second, count[best])
+			}
+			best = s
+		default:
+			second = max(second, n)
+		}
+	}
+	if count[best] < 2 || count[best] <= second {
+		return ""
+	}
+	return best
 }

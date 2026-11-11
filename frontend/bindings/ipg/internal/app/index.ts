@@ -53,6 +53,7 @@ export type {
     EventView,
     FaceImport,
     Idea,
+    InspireSettingView,
     InterviewLine,
     InterviewRequest,
     InterviewStream,

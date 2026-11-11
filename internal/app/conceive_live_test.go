@@ -231,3 +231,39 @@ func TestLiveFleshOut(t *testing.T) {
 		}
 	}
 }
+
+// TestLiveFleshOutPlayer fleshes out a thin player card and logs it. It fails on errors, on a
+// renamed player, and on example lines or a core written for the player.
+func TestLiveFleshOutPlayer(t *testing.T) {
+	url := os.Getenv("IPG_LLM_URL")
+	if url == "" {
+		t.Skip("IPG_LLM_URL not set")
+	}
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "live.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	settings := NewSettingsService(st)
+	if _, err := settings.SaveConnection(ctx, ConnectionInput{BaseURL: url}); err != nil {
+		t.Fatal(err)
+	}
+	mo := defaultMemoryOptions()
+	mo.Auto = false
+	saveMemoryOptions(ctx, st, mo)
+	chat := NewChatService(st, settings, NewModelQueue())
+	w, _ := st.CreateWorld(ctx, "Neon Bay", "A rain-soaked modern city of corporations, cops and smartphones.")
+	me, _ := st.CreateCharacter(ctx, w.ID, store.CharacterFields{Name: "Jun", Description: "Jun is a courier. Has a scar on his hand."}, "")
+	st.SetPlayer(ctx, w.ID, me.ID)
+	c, err := chat.FleshOut(ctx, w.ID, me.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := c.Fields
+	t.Logf("%s\n%s\nstrengths %v weaknesses %v\noutfit: %s\ninventory: %v\nbonds: %+v\npast: %+v",
+		f.Name, f.Description, f.Strengths, f.Weaknesses, c.Outfit, c.Inventory, f.Bonds, c.Backstory)
+	if f.Name != "Jun" || f.MesExample != "" || f.Core != "" || !strings.Contains(strings.ToLower(f.Description), "scar") {
+		t.Errorf("player card = %+v", f)
+	}
+}

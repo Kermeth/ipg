@@ -572,6 +572,15 @@ export interface Idea {
 }
 
 /**
+ * InspireSettingView is the setting a world's ingredients are rolled for, and whether it was
+ * guessed from the world's description rather than chosen.
+ */
+export interface InspireSettingView {
+    "setting": string;
+    "guessed": boolean;
+}
+
+/**
  * InterviewLine is one line of an interview: the player's question, or the character's answer.
  */
 export interface InterviewLine {

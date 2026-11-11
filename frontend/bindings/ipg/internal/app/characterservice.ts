@@ -72,6 +72,15 @@ export function Import(worldID: string, dataURL: string): $CancellablePromise<st
 }
 
 /**
+ * InspireSetting is the setting a world's ingredients are rolled for: the user's choice, or,
+ * until they choose, a guess from the world's name and description ("" for rows that fit any
+ * world).
+ */
+export function InspireSetting(worldID: string): $CancellablePromise<$models.InspireSettingView> {
+    return $Call.ByID(2738628943, worldID);
+}
+
+/**
  * List returns a world's cast, the player first.
  */
 export function List(worldID: string): $CancellablePromise<store$0.Character[] | null> {
@@ -88,10 +97,11 @@ export function RestoreCard(id: string): $CancellablePromise<store$0.Character> 
 }
 
 /**
- * RollTraits rolls the inspiration tables, keeping the locked rows. No model call.
+ * RollTraits rolls the inspiration tables for the world's setting (InspireSetting), keeping
+ * the locked rows. No model call.
  */
-export function RollTraits(locked: { [_ in string]?: number } | null): $CancellablePromise<inspire$0.Trait[] | null> {
-    return $Call.ByID(709531735, locked);
+export function RollTraits(worldID: string, locked: { [_ in string]?: number } | null): $CancellablePromise<inspire$0.Trait[] | null> {
+    return $Call.ByID(709531735, worldID, locked);
 }
 
 /**
@@ -100,6 +110,14 @@ export function RollTraits(locked: { [_ in string]?: number } | null): $Cancella
  */
 export function SetColour(id: string, colour: string): $CancellablePromise<void> {
     return $Call.ByID(3006877447, id, colour);
+}
+
+/**
+ * SetInspireSetting chooses the setting a world's ingredients are rolled for: one of
+ * inspire.Settings, or "" for rows that fit any world.
+ */
+export function SetInspireSetting(worldID: string, setting: string): $CancellablePromise<void> {
+    return $Call.ByID(634376349, worldID, setting);
 }
 
 /**

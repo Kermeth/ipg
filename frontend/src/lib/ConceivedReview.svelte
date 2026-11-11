@@ -18,6 +18,7 @@
     playerName,
     busy,
     existing = false,
+    player = false,
     onadopt,
     onagain,
     onback,
@@ -32,6 +33,8 @@
     busy: boolean;
     /** Fleshing out a character who exists: no place to choose, and the button applies. */
     existing?: boolean;
+    /** The player's own character: their card is the description alone. */
+    player?: boolean;
     onadopt: (bringIn: boolean) => void;
     onagain: () => void;
     onback: () => void;
@@ -54,11 +57,13 @@
     <input class="input name" bind:value={conceived.fields.name} placeholder={t('newchar.namePlaceholder')} />
     {#if !conceived.fields.name.trim()}<span class="hint">{t('newchar.nameTaken')}</span>{/if}
   </label>
+{#if !player}
   <label class="field">
     <span class="label">{t('cast.core')}</span>
     <input class="input" bind:value={conceived.fields.core} />
   </label>
   <Rework {worldId} {fields} field="core" onresult={(v) => (conceived.fields.core = v)} />
+  {/if}
 
   <label class="field">
     <span class="label">{t('cast.description')}</span>
@@ -66,6 +71,7 @@
   </label>
   <Rework {worldId} {fields} field="description" onresult={(v) => (conceived.fields.description = v)} />
 
+  {#if !player}
   <label class="field">
     <span class="label">{t('cast.personality')}</span>
     <textarea class="input" rows="3" bind:value={conceived.fields.personality}></textarea>
@@ -82,6 +88,7 @@
     <summary>{t('interview.title')}</summary>
     <Interview {worldId} {fields} {playerName} onkeep={keepExample} />
   </details>
+  {/if}
 
   <div class="tags">
     <div class="field">
@@ -117,7 +124,7 @@
       </div>
     {/each}
     <datalist id="conceived-names">
-      <option value={'{{user}}'}>{t('cast.bonds.player')}</option>
+      {#if !player}<option value={'{{user}}'}>{t('cast.bonds.player')}</option>{/if}
       {#each others as n (n)}<option value={n}></option>{/each}
     </datalist>
   </div>

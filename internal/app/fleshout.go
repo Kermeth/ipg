@@ -18,7 +18,9 @@ import (
 // an import's tidy.
 
 // FleshOut proposes a full card for an existing character from what their card says, taken
-// further the way hint says (may be empty). Nothing is stored.
+// further the way hint says (may be empty). The player's own character works too: described,
+// never decided for, with everything in the description (see prompt.ExistingCard.Player).
+// Nothing is stored.
 func (s *ChatService) FleshOut(ctx context.Context, worldID, characterID, hint string) (Conceived, error) {
 	var out Conceived
 	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
@@ -29,9 +31,6 @@ func (s *ChatService) FleshOut(ctx context.Context, worldID, characterID, hint s
 		c, err := s.st.Character(ctx, characterID)
 		if err != nil || c.WorldID != worldID {
 			return apperr.New(apperr.CodeNotFound, "character not in world")
-		}
-		if c.IsPlayer {
-			return apperr.New(apperr.CodeInvalidInput, "the player's card is the user's own")
 		}
 		sc, err := s.load(ctx, worldID)
 		if err != nil {

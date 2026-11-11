@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"ipg/internal/apperr"
+	"ipg/internal/inspire"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
 )
@@ -99,11 +100,33 @@ func TestAdoptCharacterSeedsAndPlaces(t *testing.T) {
 	}
 }
 
-func TestRollTraitsKeepsLocks(t *testing.T) {
-	s := NewCharacterService(nil)
-	got := s.RollTraits(map[string]int{"secret": 2})
-	if len(got) != 6 || got[4].Table != "secret" || got[4].Row != 2 {
-		t.Errorf("traits = %+v", got)
+func TestRollTraitsFollowTheWorldsSetting(t *testing.T) {
+	f := newChatFixture(t)
+	w, _ := f.st.CreateWorld(f.ctx, "Neon", "A rain-soaked city of corporations, cops and smartphones.")
+	v, err := f.chars.InspireSetting(f.ctx, w.ID)
+	if err != nil || v.Setting != inspire.Modern || !v.Guessed {
+		t.Fatalf("guessed = %+v, %v", v, err)
+	}
+	if v, _ := f.chars.InspireSetting(f.ctx, f.world.ID); v.Setting != "" || !v.Guessed {
+		t.Errorf("a drowned port guessed %+v", v)
+	}
+	for range 50 {
+		got, err := f.chars.RollTraits(f.ctx, w.ID, map[string]int{"secret": 2})
+		if err != nil || len(got) != 6 || got[4].Row != 2 {
+			t.Fatalf("traits = %+v, %v", got, err)
+		}
+		if row := inspire.Tables[0].Rows[got[0].Row]; !row.Fits(inspire.Modern) {
+			t.Fatalf("a modern world rolled %q", row.Text)
+		}
+	}
+	if err := f.chars.SetInspireSetting(f.ctx, w.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := f.chars.InspireSetting(f.ctx, w.ID); v.Setting != "" || v.Guessed {
+		t.Errorf("chosen = %+v", v)
+	}
+	if err := f.chars.SetInspireSetting(f.ctx, w.ID, "steampunk"); apperr.CodeOf(err) != apperr.CodeInvalidInput {
+		t.Errorf("an unknown setting: %v", err)
 	}
 }
 
@@ -217,5 +240,38 @@ func TestFleshOutKeepsTheCardAndCanBeRestored(t *testing.T) {
 	}
 	if evs, _ := f.st.Events(f.ctx, f.world.ID); len(evs) != 0 {
 		t.Errorf("past kept after restore: %+v", evs)
+	}
+}
+
+func TestFleshOutThePlayer(t *testing.T) {
+	f := newChatFixture(t)
+	v, err := f.chat.View(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.chars.Update(f.ctx, v.PlayerID, store.CharacterFields{Name: "Aria", Description: "A merchant heiress with a limp."})
+	f.model.picks = []string{`{"name":"Aria","description":"Who: Aria, heiress of a salt fortune.","personality":"Proud and quick.",` +
+		`"core":"the heiress","strengths":["haggling"],"weaknesses":["bad leg"],"examples":["\"Mine.\""],"outfit":"silk","inventory":[],` +
+		`"backstory":[{"text":"She broke her leg falling from a mast.","importance":6}],` +
+		`"bonds":[{"with":"{{user}}","bond":"herself","closeness":5},{"with":"Tomas","bond":"her late father","closeness":4}]}`}
+	c, err := f.chat.FleshOut(f.ctx, f.world.ID, v.PlayerID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sys := f.model.lastRequest()["messages"].([]any)[0].(map[string]any)["content"].(string)
+	if !strings.Contains(sys, "the user's own character, whom the user plays") {
+		t.Errorf("system prompt does not say this is the player:\n%s", sys)
+	}
+	d := c.Fields
+	if d.Name != "Aria" || d.Core != "" || d.MesExample != "" || d.Personality != "" ||
+		!strings.Contains(d.Description, "Personality: Proud and quick.") || !strings.Contains(d.Description, "Also: A merchant heiress with a limp.") {
+		t.Errorf("fields = %+v", d)
+	}
+	if len(d.Bonds) != 1 || d.Bonds[0].With != "Tomas" {
+		t.Errorf("bonds = %+v", d.Bonds)
+	}
+	got, err := f.chat.ApplyFleshOut(f.ctx, f.world.ID, v.PlayerID, c)
+	if err != nil || !got.IsPlayer || !got.HasOriginal || !strings.HasPrefix(got.Description, "Who: Aria") {
+		t.Errorf("applied = %+v, %v", got, err)
 	}
 }

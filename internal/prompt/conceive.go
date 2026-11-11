@@ -44,6 +44,10 @@ type ExistingCard struct {
 	Examples    string
 	// Bonds are their bonds as "with: bond" lines, so the new ones do not repeat them.
 	Bonds []string
+	// Player says this is {{user}}, the user's own character: described, never decided for.
+	// Their card is the description alone, so the personality is folded into it and no core
+	// or example lines are kept.
+	Player bool `json:",omitempty"`
 }
 
 // Conception is the model's new character: a name and the same fields an import tidy fills,
@@ -93,8 +97,14 @@ func BuildConceive(in ConceiveInput) ([]llm.Message, string) {
 		"{{user}} is usually a stranger to them. with: the other's name, or {{user}}; bond: " +
 		"one sentence saying who the other is to them and the history they share; closeness: -5 (bitter " +
 		"enemies) to 5 (inseparable).\n" +
-		"Never name characters from other works. Write their name rather than {{char}}; " +
-		in.PlayerName + " is the user's own character, written {{user}}, and is not to be described."
+		"Never name characters from other works. Write their name rather than {{char}}; "
+	if in.Existing != nil && in.Existing.Player {
+		system += "this person is " + in.PlayerName + ", the user's own character, whom the user plays: describe " +
+			"who they are and what shaped them, never what they decide, say or feel now. Write their name, not {{user}}. " +
+			"Their bonds are with other people, never with themselves."
+	} else {
+		system += in.PlayerName + " is the user's own character, written {{user}}, and is not to be described."
+	}
 	if in.Existing != nil {
 		system += "\nThis person already exists and their card is thin. Flesh it out: keep their name and every " +
 			"fact the card gives (never contradict it, never swap their role or nature), keep the voice of its " +
@@ -221,6 +231,10 @@ func ParseConceive(answer string, in ConceiveInput) (Conception, error) {
 	if taken(name) {
 		name = ""
 	}
+	if in.Existing != nil {
+		// Fleshing out never renames anyone (the player's name is "taken" by themselves).
+		name = strings.TrimSpace(in.Name)
+	}
 	var bonds []TidyBond
 	for _, b := range t.Bonds {
 		if len(bonds) == MaxConceiveBonds || (name != "" && SameName(b.With, name)) {
@@ -231,6 +245,21 @@ func ParseConceive(answer string, in ConceiveInput) (Conception, error) {
 	t.Bonds = bonds
 	for i, p := range t.Backstory {
 		t.Backstory[i].Text = strings.TrimSpace(importanceNote.ReplaceAllString(p.Text, ""))
+	}
+	if e := in.Existing; e != nil && e.Player {
+		// The player's card is the description alone: how they are goes in it, and nothing
+		// is written in their voice. A bond with themselves is dropped.
+		if p := strings.TrimSpace(t.Personality); p != "" {
+			t.Description = strings.TrimSpace(t.Description + "\nPersonality: " + p)
+		}
+		t.Personality, t.Core, t.Examples = "", "", nil
+		var keep []TidyBond
+		for _, b := range t.Bonds {
+			if !BondIsPlayer(b.With) && !SameName(b.With, name) && !SameName(b.With, in.PlayerName) {
+				keep = append(keep, b)
+			}
+		}
+		t.Bonds = keep
 	}
 	if e := in.Existing; e != nil {
 		// A small model moves a thin card's facts into the examples or the past (the parrot

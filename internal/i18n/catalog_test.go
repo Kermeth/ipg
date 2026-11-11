@@ -111,14 +111,19 @@ func TestNoEmptyTranslations(t *testing.T) {
 // the catalogs, so every table and row needs a key, and English must say what Go sends.
 func TestCatalogsCoverInspirationRows(t *testing.T) {
 	base := load(t, "en.json")
+	for _, s := range inspire.Settings {
+		if _, ok := base["inspire.setting."+s]; !ok {
+			t.Errorf("en.json lacks inspire.setting.%s", s)
+		}
+	}
 	for _, tb := range inspire.Tables {
 		if _, ok := base["inspire.table."+tb.ID]; !ok {
 			t.Errorf("en.json lacks inspire.table.%s", tb.ID)
 		}
 		for i, row := range tb.Rows {
 			k := "inspire." + tb.ID + "." + strconv.Itoa(i)
-			if base[k] != row {
-				t.Errorf("en.json %s = %q, Go has %q", k, base[k], row)
+			if base[k] != row.Text {
+				t.Errorf("en.json %s = %q, Go has %q", k, base[k], row.Text)
 			}
 		}
 	}

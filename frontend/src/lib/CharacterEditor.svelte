@@ -286,43 +286,42 @@
     </div>
   </div>
 
-  {#if !character.isPlayer}
-    <div class="panel flesh">
-      {#if fleshing}
-        <h3>{t('flesh.title', { name: character.name })}</h3>
-        <p class="hint">{t('flesh.reviewHint')}</p>
-        <ConceivedReview
-          {worldId}
-          bind:conceived={fleshing}
-          locations={[]}
-          hereId=""
-          {others}
-          {playerName}
-          busy={fleshBusy}
-          existing
-          onadopt={applyFlesh}
-          onagain={() => fleshOut()}
-          onback={() => (fleshing = null)}
-        />
-      {:else if fleshAsk}
-        <form class="row" onsubmit={fleshOut}>
-          <input class="input grow" bind:value={fleshHint} placeholder={t('flesh.hint')} disabled={fleshBusy} />
-          {#if fleshBusy}
-            <span class="hint">{t('newchar.conceiving')}</span>
-            <button class="btn small danger" type="button" onclick={() => ChatService.Abort()}>{t('chat.stop')}</button>
-          {:else}
-            <button class="btn small" type="submit">{t('flesh.go')}</button>
-            <button class="btn small ghost" type="button" onclick={() => (fleshAsk = false)}>{t('chat.cancel')}</button>
-          {/if}
-        </form>
-      {:else}
-        <div class="row">
-          <button class="btn small ghost" onclick={() => (fleshAsk = true)} disabled={dirty} title={dirty ? t('flesh.saveFirst') : ''}>✨ {t('flesh.open')}</button>
-          <span class="hint">{dirty ? t('flesh.saveFirst') : t('flesh.about')}</span>
-        </div>
-      {/if}
-    </div>
-  {/if}
+  <div class="panel flesh">
+    {#if fleshing}
+      <h3>{t('flesh.title', { name: character.name })}</h3>
+      <p class="hint">{t('flesh.reviewHint')}</p>
+      <ConceivedReview
+        {worldId}
+        bind:conceived={fleshing}
+        locations={[]}
+        hereId=""
+        {others}
+        {playerName}
+        busy={fleshBusy}
+        existing
+        player={character.isPlayer}
+        onadopt={applyFlesh}
+        onagain={() => fleshOut()}
+        onback={() => (fleshing = null)}
+      />
+    {:else if fleshAsk}
+      <form class="row" onsubmit={fleshOut}>
+        <input class="input grow" bind:value={fleshHint} placeholder={t('flesh.hint')} disabled={fleshBusy} />
+        {#if fleshBusy}
+          <span class="hint">{t('newchar.conceiving')}</span>
+          <button class="btn small danger" type="button" onclick={() => ChatService.Abort()}>{t('chat.stop')}</button>
+        {:else}
+          <button class="btn small" type="submit">{t('flesh.go')}</button>
+          <button class="btn small ghost" type="button" onclick={() => (fleshAsk = false)}>{t('chat.cancel')}</button>
+        {/if}
+      </form>
+    {:else}
+      <div class="row">
+        <button class="btn small ghost" onclick={() => (fleshAsk = true)} disabled={dirty} title={dirty ? t('flesh.saveFirst') : ''}>✨ {t('flesh.open')}</button>
+        <span class="hint">{dirty ? t('flesh.saveFirst') : t('flesh.about')}</span>
+      </div>
+    {/if}
+  </div>
 
   <div class="panel">
     <h3>{t('cast.section.character')}</h3>

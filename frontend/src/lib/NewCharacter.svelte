@@ -32,6 +32,10 @@
   let bond = $state('');
   let traits = $state<Trait[]>([]);
   let locked = $state<Set<string>>(new Set());
+  // The setting ingredients are rolled for ("" fits any world), and whether it was guessed.
+  let setting = $state('');
+  let settingGuessed = $state(false);
+  const SETTINGS = ['', 'fantasy', 'modern', 'scifi'];
   let sparks = $state<Spark[]>([]);
   let ideas = $state<Idea[]>([]);
   let locations = $state<Location[]>([]);
@@ -48,7 +52,13 @@
 
   onMount(async () => {
     try {
-      const [m, i] = await Promise.all([MapService.View(worldId), CharacterService.Ideas(worldId)]);
+      const [m, i, st] = await Promise.all([
+        MapService.View(worldId),
+        CharacterService.Ideas(worldId),
+        CharacterService.InspireSetting(worldId),
+      ]);
+      setting = st.setting;
+      settingGuessed = st.guessed;
       locations = m.locations ?? [];
       hereId = m.hereId;
       ideas = i ?? [];
@@ -63,7 +73,21 @@
 
   async function roll() {
     const keep = Object.fromEntries(traits.filter((x) => locked.has(x.table)).map((x) => [x.table, x.row]));
-    traits = (await CharacterService.RollTraits(keep)) ?? [];
+    try {
+      traits = (await CharacterService.RollTraits(worldId, keep)) ?? [];
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
+
+  async function chooseSetting(next: string) {
+    setting = next;
+    settingGuessed = false;
+    try {
+      await CharacterService.SetInspireSetting(worldId, next);
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
   }
 
   function toggleLock(table: string) {
@@ -217,6 +241,10 @@
       <div class="traits">
         <div class="row">
           <span class="label">{t('newchar.traits')}</span>
+          <select class="input setting" value={setting} onchange={(e) => chooseSetting((e.currentTarget as HTMLSelectElement).value)}
+            aria-label={t('newchar.setting')} title={settingGuessed ? t('newchar.settingGuessed') : t('newchar.setting')} disabled={!!working}>
+            {#each SETTINGS as s (s)}<option value={s}>{t(`inspire.setting.${s || 'any'}`)}</option>{/each}
+          </select>
           <button class="btn small ghost" onclick={roll} disabled={!!working}>🎲 {traits.length ? t('newchar.reroll') : t('newchar.surprise')}</button>
           {#if traits.length}<button class="link" onclick={() => ((traits = []), (locked = new Set()))}>{t('newchar.clearTraits')}</button>{/if}
         </div>
@@ -349,6 +377,10 @@
 
   .traits .row {
     align-items: center;
+  }
+
+  .setting {
+    inline-size: auto;
   }
 
   .chips {
