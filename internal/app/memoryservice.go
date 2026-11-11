@@ -174,8 +174,30 @@ func (s *MemoryService) UpdateEvent(ctx context.Context, worldID, id string, in 
 	}); err != nil {
 		return MemoryView{}, codedStorageErr(err)
 	}
+	if err := s.touchedEvent(ctx, worldID, id, false); err != nil {
+		return MemoryView{}, err
+	}
 	s.chat.mem.invalidate(worldID)
 	return s.View(ctx, worldID)
+}
+
+// touchedEvent keeps scene summaries true to hand edits: a summary edited by hand becomes the
+// user's and is never replaced, one deleted is not written again in the background, and an
+// edited or deleted event of a scene drops that scene's summary, to be written again.
+func (s *MemoryService) touchedEvent(ctx context.Context, worldID, id string, deleted bool) error {
+	sceneID, origin, err := s.chat.st.EventOrigin(ctx, id)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	switch {
+	case store.IsSummary(origin) && deleted:
+		return codedStorageErr(s.chat.setSkipped(ctx, worldID, sceneID, true))
+	case origin == store.OriginSummary:
+		return codedStorageErr(s.chat.st.SetEventOrigin(ctx, id, store.OriginSummaryEdited))
+	case origin == store.OriginChat && sceneID != "":
+		return codedStorageErr(s.chat.st.DeleteSceneSummary(ctx, worldID, sceneID))
+	}
+	return nil
 }
 
 // AddEvent writes an event by hand, dated now. With no witnesses it is witnessed by the player
@@ -218,6 +240,9 @@ func (s *MemoryService) DeleteEvent(ctx context.Context, worldID, id string) (Me
 	if err := s.eventIn(ctx, worldID, id); err != nil {
 		return MemoryView{}, err
 	}
+	if err := s.touchedEvent(ctx, worldID, id, true); err != nil {
+		return MemoryView{}, err
+	}
 	if err := s.chat.st.DeleteEvent(ctx, id); err != nil {
 		return MemoryView{}, codedStorageErr(err)
 	}
@@ -243,6 +268,30 @@ func (s *MemoryService) ExtractNow(ctx context.Context, worldID string) (MemoryV
 			}
 		}
 		_ = c.embedMissing(ctx, worldID)
+		return nil
+	})
+	if err != nil {
+		return MemoryView{}, err
+	}
+	return s.View(ctx, worldID)
+}
+
+// maxSummariseNow bounds one "Summarise scenes now".
+const maxSummariseNow = 50
+
+// SummariseNow writes the summary of every ended scene that needs one, retrying scenes whose
+// answer was unusable before or whose summary was deleted. The user waits; Stop aborts it.
+// Scenes not fully remembered yet are left for later.
+func (s *MemoryService) SummariseNow(ctx context.Context, worldID string) (MemoryView, error) {
+	c := s.chat
+	err := c.queue.run(ctx, worldID, func(ctx context.Context) error {
+		tried := map[string]bool{}
+		for range maxSummariseNow {
+			did, err := c.summariseNext(ctx, worldID, true, tried)
+			if err != nil || !did {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {

@@ -39,7 +39,7 @@ M6 meanwhile and lore (**done**), M7 polish (**done**: the lore-grown map, world
 M8 open threads (**done**; plan in `C:\Users\denze\.claude\plans\open-threads.md`),
 M9 spatial positions (phases 1–3 **done**; plan in `C:\Users\denze\.claude\plans\spatial-positions.md`),
 M10a replay bench (**done**; plan in `C:\Users\denze\.claude\plans\replay-bench.md`),
-M10b scene summaries (planned; `C:\Users\denze\.claude\plans\scene-summaries.md`).
+M10b scene summaries (**done**; plan in `C:\Users\denze\.claude\plans\scene-summaries.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -178,6 +178,24 @@ recent events ~700, lore ~600, history ~9k.
   (`embedBatchesPerRun` batches per run); "Embed missing now" / "Re-embed everything"
   (`MemoryService.Embed`) do it all at once with `embed.progress` events. Events and lore share
   `embedBatches`.
+- **Each ended scene gets a summary, an event of origin `summary`, witness-scoped like the
+  rest** (`app/summary.go`, `prompt/summary.go`). The background step (`KindSummary`, after
+  extraction, before meanwhile, `summariesPerRun` a run) takes the oldest ended scene that is
+  fully extracted, has no dirty window and at least `prompt.MinSummaryEvents` chat events the
+  player witnessed; those events are its only input (never the transcript), and its
+  witnesses are the player plus whoever witnessed **every** one of them (`planSummary`):
+  someone who missed any part gets no summary and keeps the scene's events, so a summary never
+  tells anyone what they did not see. `ParseSummary` drops a sentence naming one of the cast
+  who is neither a witness nor named in the events. **Summaries ride in the recent block**
+  (no preset marker): `recallBlocks` puts "The story so far, scene by scene" first, the
+  latest that fit `MemoryOptions.ChapterBudget` (part of `RecentBudget`; 0 turns summaries
+  off), and the events of a scene whose summary is shown leave the recent list; summaries are
+  also recall candidates. **Stale summaries are deleted, never patched**: `MarkWindowsDirty`
+  and re-extraction (`SaveWindow` on an existing window) delete their scene's summary, and so
+  does a hand edit or delete of one of its events (`MemoryService.touchedEvent`); the next run
+  writes it again. A summary edited by hand becomes `summaryEdited` and is never replaced; one
+  deleted, or whose answer was unusable, goes on `summary.skipped.<world>` and is retried only
+  by "Summarise scenes now" (`MemoryService.SummariseNow`, each scene once per press).
 - **Meanwhile runs once per scene, as the last model call of the background run.** The
   background order is: tracker pass, extraction (which flushes the ended scene), meanwhile,
   embedding (events and lore). `worlds.meanwhile_scene` is the scene it last ran for; the

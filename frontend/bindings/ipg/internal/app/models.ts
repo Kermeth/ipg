@@ -575,6 +575,12 @@ export interface MemoryOptions {
     "keepRecent": number;
     "recallBudget": number;
     "recentBudget": number;
+
+    /**
+     * ChapterBudget is the part of RecentBudget that the summaries of earlier scenes may take
+     * (0 turns scene summaries off).
+     */
+    "chapterBudget": number;
     "topK": number;
 }
 

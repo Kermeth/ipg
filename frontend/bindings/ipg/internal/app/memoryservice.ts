@@ -87,6 +87,15 @@ export function SuggestionAdded(worldID: string, id: string): $CancellablePromis
 }
 
 /**
+ * SummariseNow writes the summary of every ended scene that needs one, retrying scenes whose
+ * answer was unusable before or whose summary was deleted. The user waits; Stop aborts it.
+ * Scenes not fully remembered yet are left for later.
+ */
+export function SummariseNow(worldID: string): $CancellablePromise<$models.MemoryView> {
+    return $Call.ByID(4199219403, worldID);
+}
+
+/**
  * UpdateEvent edits an event by hand.
  */
 export function UpdateEvent(worldID: string, id: string, $in: $models.EventInput): $CancellablePromise<$models.MemoryView> {

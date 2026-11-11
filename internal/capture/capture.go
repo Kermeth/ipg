@@ -35,10 +35,11 @@ const (
 	Pick      = "pick"
 	Next      = "next"
 	Reply     = "reply"
+	Summary   = "summary"
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, Split, Tidy, Draft, Pick, Next, Reply}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, Split, Tidy, Draft, Pick, Next, Reply, Summary}
 
 // Version is the record format.
 const Version = 1

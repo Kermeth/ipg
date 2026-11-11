@@ -18,7 +18,14 @@ const (
 	OriginMeanwhile = "meanwhile"
 	// OriginCard is backstory a tidied card brought, witnessed by its character alone.
 	OriginCard = "card"
+	// OriginSummary is a scene summary written from the scene's events; OriginSummaryEdited
+	// is one the user has edited, which is never replaced.
+	OriginSummary       = "summary"
+	OriginSummaryEdited = "summaryEdited"
 )
+
+// IsSummary reports whether an origin is a scene summary's.
+func IsSummary(origin string) bool { return origin == OriginSummary || origin == OriginSummaryEdited }
 
 // Event is one remembered happening with who witnessed it.
 type Event struct {
@@ -100,7 +107,15 @@ func (s *Store) Windows(ctx context.Context, worldID string) ([]Window, error) {
 }
 
 // MarkWindowsDirty flags the windows holding a message index for extraction again.
+// The summary of their scene goes too, since its events will change; it is written again once
+// they are extracted.
 func (s *Store) MarkWindowsDirty(ctx context.Context, worldID string, idx int) error {
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM events WHERE world_id = ? AND origin = ? AND scene_id IN
+		   (SELECT scene_id FROM memory_windows WHERE world_id = ? AND from_idx <= ? AND to_idx >= ?)`,
+		worldID, OriginSummary, worldID, idx, idx); err != nil {
+		return fmt.Errorf("dropping stale summary: %w", err)
+	}
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE memory_windows SET dirty = 1 WHERE world_id = ? AND from_idx <= ? AND to_idx >= ?`, worldID, idx, idx)
 	if err != nil {
@@ -144,6 +159,10 @@ func (s *Store) SaveWindow(ctx context.Context, worldID, windowID, sceneID strin
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE memory_windows SET dirty = 0 WHERE id = ?`, windowID); err != nil {
 			return "", fmt.Errorf("cleaning window: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM events WHERE world_id = ? AND scene_id = ? AND origin = ?`,
+			worldID, sceneID, OriginSummary); err != nil {
+			return "", fmt.Errorf("dropping stale summary: %w", err)
 		}
 	}
 	for _, e := range events {
@@ -529,4 +548,59 @@ func (s *Store) EventWorld(ctx context.Context, id string) (string, error) {
 		return "", ErrNotFound
 	}
 	return w, err
+}
+
+// DeleteSceneSummary drops a scene's summary unless the user edited it; the background run
+// writes it again.
+func (s *Store) DeleteSceneSummary(ctx context.Context, worldID, sceneID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE world_id = ? AND scene_id = ? AND origin = ?`,
+		worldID, sceneID, OriginSummary)
+	if err != nil {
+		return fmt.Errorf("dropping summary: %w", err)
+	}
+	return nil
+}
+
+// EventOrigin is an event's scene and origin.
+func (s *Store) EventOrigin(ctx context.Context, id string) (sceneID, origin string, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT scene_id, origin FROM events WHERE id = ?`, id).Scan(&sceneID, &origin)
+	if isNoRows(err) {
+		return "", "", ErrNotFound
+	}
+	return sceneID, origin, err
+}
+
+// SetEventOrigin changes where an event says it came from (a summary edited by hand).
+func (s *Store) SetEventOrigin(ctx context.Context, id, origin string) error {
+	return s.affectOne(ctx, "setting event origin", `UPDATE events SET origin = ? WHERE id = ?`, origin, id)
+}
+
+// SceneSpan is an ended scene and the messages it holds.
+type SceneSpan struct {
+	ID         string
+	LocationID string
+	FromIdx    int
+	ToIdx      int
+}
+
+// EndedScenes lists a world's ended scenes that have messages, oldest first.
+func (s *Store) EndedScenes(ctx context.Context, worldID string) ([]SceneSpan, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT s.id, COALESCE(s.location_id, ''), MIN(m.idx), MAX(m.idx)
+		 FROM scenes s JOIN messages m ON m.scene_id = s.id
+		 WHERE s.world_id = ? AND s.ended_at IS NOT NULL
+		 GROUP BY s.id ORDER BY MIN(m.idx)`, worldID)
+	if err != nil {
+		return nil, fmt.Errorf("listing ended scenes: %w", err)
+	}
+	defer rows.Close()
+	var out []SceneSpan
+	for rows.Next() {
+		var sp SceneSpan
+		if err := rows.Scan(&sp.ID, &sp.LocationID, &sp.FromIdx, &sp.ToIdx); err != nil {
+			return nil, err
+		}
+		out = append(out, sp)
+	}
+	return out, rows.Err()
 }

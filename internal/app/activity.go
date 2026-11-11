@@ -29,6 +29,7 @@ const (
 	KindPlaces    = "places"
 	KindMap       = "map"
 	KindEmbed     = "embed"
+	KindSummary   = "summary"
 )
 
 // ActivityEntry is one background step. Code says what happened (the frontend words it as

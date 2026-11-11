@@ -68,6 +68,8 @@
         return t('memory.meanwhileRunning');
       case 'places':
         return t('map.reading');
+      case 'summarising':
+        return t('memory.summarising');
       default:
         return t('activity.working');
     }

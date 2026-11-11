@@ -52,11 +52,14 @@ type MemoryOptions struct {
 	KeepRecent   int `json:"keepRecent"`
 	RecallBudget int `json:"recallBudget"`
 	RecentBudget int `json:"recentBudget"`
-	TopK         int `json:"topK"`
+	// ChapterBudget is the part of RecentBudget that the summaries of earlier scenes may take
+	// (0 turns scene summaries off).
+	ChapterBudget int `json:"chapterBudget"`
+	TopK          int `json:"topK"`
 }
 
 func defaultMemoryOptions() MemoryOptions {
-	return MemoryOptions{Auto: true, Meanwhile: true, KeepRecent: 30, RecallBudget: 1200, RecentBudget: 700, TopK: 8}
+	return MemoryOptions{Auto: true, Meanwhile: true, KeepRecent: 30, RecallBudget: 1200, RecentBudget: 700, ChapterBudget: 300, TopK: 8}
 }
 
 func loadMemoryOptions(ctx context.Context, st *store.Store) MemoryOptions {
@@ -71,6 +74,7 @@ func (o MemoryOptions) clamped() MemoryOptions {
 	o.KeepRecent = min(max(o.KeepRecent, 4), 200)
 	o.RecallBudget = min(max(o.RecallBudget, 0), 4000)
 	o.RecentBudget = min(max(o.RecentBudget, 0), 4000)
+	o.ChapterBudget = min(max(o.ChapterBudget, 0), 1500)
 	o.TopK = min(max(o.TopK, 1), 30)
 	return o
 }
@@ -172,6 +176,16 @@ func (s *ChatService) scheduleBackground(worldID string) {
 				if !did {
 					break
 				}
+			}
+			if mopts.ChapterBudget > 0 && !s.step(ctx, worldID, KindSummary, func(ctx context.Context) error {
+				for range summariesPerRun {
+					if did, err := s.summariseNext(ctx, worldID, false, nil); err != nil || !did {
+						return err
+					}
+				}
+				return nil
+			}) {
+				return nil
 			}
 			if mopts.Meanwhile && !s.step(ctx, worldID, KindMeanwhile, func(ctx context.Context) error {
 				_, err := s.meanwhile(ctx, worldID)
@@ -517,9 +531,10 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 	cands := map[string]memory.Candidate{}
 	var mine []store.Event // witnessed and not visible, oldest first
 	for _, e := range evs {
-		// An extracted event entirely within the visible history is already there to read.
-		// Hand-written and off-screen events have no messages behind them, so they always count.
-		if e.Origin == store.OriginChat && e.FromIdx >= firstVisible {
+		// An extracted event (or a scene's summary) entirely within the visible history is
+		// already there to read. Hand-written and off-screen events have no messages behind
+		// them, so they always count.
+		if (e.Origin == store.OriginChat || store.IsSummary(e.Origin)) && e.FromIdx >= firstVisible {
 			continue
 		}
 		witnessed := false
@@ -543,8 +558,62 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 		return it
 	}
 
-	// Recent: the latest witnessed events, always.
-	recent := mine
+	used := map[string]bool{}
+
+	// Chapters: the summaries of the latest earlier scenes, within their part of the recent
+	// budget. Their scenes' events then leave the recent list: the summary stands for them.
+	var chapters, events []store.Event
+	for _, e := range mine {
+		if store.IsSummary(e.Origin) {
+			if e.SceneID != sc.sceneID {
+				chapters = append(chapters, e)
+			}
+		} else {
+			events = append(events, e)
+		}
+	}
+	summed := map[string]bool{}
+	chapterBlock := ""
+	if budget := min(o.ChapterBudget, o.RecentBudget); budget > 0 && len(chapters) > 0 {
+		places := map[string]string{}
+		if locs, err := s.st.Locations(ctx, sc.world.ID); err == nil {
+			for _, l := range locs {
+				places[l.ID] = l.Name
+			}
+		}
+		items := make([]memory.Item, len(chapters))
+		for i, e := range chapters {
+			it := memory.Item{ID: e.ID, Text: e.Text}
+			var when []string
+			if e.Clock >= 0 {
+				when = append(when, world.At(e.Clock, sc.world.CalendarStart).Short())
+			}
+			if p := places[e.LocationID]; p != "" {
+				when = append(when, p)
+			}
+			it.When = strings.Join(when, ", ")
+			items[i] = it
+		}
+		heading := "The story so far, scene by scene:"
+		if scope.name != "" {
+			heading = "What " + scope.name + " saw in earlier scenes, oldest first:"
+		}
+		var kept int
+		chapterBlock, kept = memory.RenderChapters(heading, items, budget, llm.Estimate)
+		for _, e := range chapters[len(chapters)-kept:] {
+			used[e.ID] = true
+			summed[e.SceneID] = true
+			res.hits = append(res.hits, RecallHit{Scored: memory.Scored{ID: e.ID}, Section: "chapter"})
+		}
+	}
+
+	// Recent: the latest witnessed events not covered by a chapter shown, always.
+	var recent []store.Event
+	for _, e := range events {
+		if !summed[e.SceneID] || e.SceneID == "" {
+			recent = append(recent, e)
+		}
+	}
 	if len(recent) > recentMax {
 		recent = recent[len(recent)-recentMax:]
 	}
@@ -556,12 +625,18 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 	if scope.name != "" {
 		heading = "What " + scope.name + " saw happen recently, oldest first:"
 	}
+	left := o.RecentBudget
+	if chapterBlock != "" {
+		left -= llm.Estimate(chapterBlock) + 1
+	}
 	var kept int
-	res.recent, kept = memory.RenderRecent(heading, items, o.RecentBudget, llm.Estimate)
-	used := map[string]bool{}
+	res.recent, kept = memory.RenderRecent(heading, items, left, llm.Estimate)
 	for _, e := range recent[len(recent)-kept:] {
 		used[e.ID] = true
 		res.hits = append(res.hits, RecallHit{Scored: memory.Scored{ID: e.ID}, Section: "recent"})
+	}
+	if chapterBlock != "" {
+		res.recent = strings.TrimSpace(chapterBlock + "\n" + res.recent)
 	}
 
 	// Recall: pinned first, then the best of a hybrid search over the rest.

@@ -460,6 +460,7 @@
     if (stage === 'scenes') return t('scene.end.suggesting');
     if (stage === 'tracking') return t('trackers.running');
     if (stage === 'remembering') return t('memory.running');
+    if (stage === 'summarising') return t('memory.summarising');
     if (impersonating) return t('chat.impersonating');
     if (qstate === 'narrating' || live?.text) return t('chat.writing', { name: live?.speakerName || t('portrait.narrator') });
     return t('chat.thinking');
@@ -646,7 +647,7 @@
             <button class="icon-btn" onclick={() => (addressee = '')} aria-label={t('chat.clearAddressee')}>×</button>
           </span>
         {:else if tracking}
-          <span class="hint">{bgStage === 'remembering' ? t('memory.running') : bgStage === 'meanwhile' ? t('memory.meanwhileRunning') : t('trackers.running')}</span>
+          <span class="hint">{bgStage === 'remembering' ? t('memory.running') : bgStage === 'summarising' ? t('memory.summarising') : bgStage === 'meanwhile' ? t('memory.meanwhileRunning') : t('trackers.running')}</span>
         {:else}
           <span class="hint">{t('chat.autoHint')}</span>
         {/if}

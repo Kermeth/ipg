@@ -94,6 +94,37 @@ func RenderRecent(heading string, items []Item, budget int, count func(string) i
 	return heading + "\n" + strings.Join(lines, "\n"), len(kept)
 }
 
+// RenderChapters lists scene summaries oldest first, each with its time and place. When the
+// budget is short the oldest are dropped, not the newest. It returns the block and how many
+// (of the latest) fitted.
+func RenderChapters(heading string, items []Item, budget int, count func(string) int) (string, int) {
+	line := func(it Item) string {
+		if it.When != "" {
+			return "- [" + it.When + "] " + it.Text
+		}
+		return "- " + it.Text
+	}
+	used := count(heading) + 1
+	start := len(items)
+	for i := len(items) - 1; i >= 0; i-- {
+		n := count(line(items[i])) + 1
+		if used+n > budget {
+			break
+		}
+		used += n
+		start = i
+	}
+	kept := items[start:]
+	if len(kept) == 0 {
+		return "", 0
+	}
+	lines := make([]string, len(kept))
+	for i, it := range kept {
+		lines[i] = line(it)
+	}
+	return heading + "\n" + strings.Join(lines, "\n"), len(kept)
+}
+
 func render(heading string, items []Item, budget int, count func(string) int, line func(Item) string) (string, int) {
 	used := count(heading) + 1
 	var lines []string

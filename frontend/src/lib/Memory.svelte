@@ -48,12 +48,15 @@
     progress = null;
   }
 
+  // The kind filter's extra choice: scene summaries, which are told apart by origin.
+  const SUMMARIES = '__summaries';
+
   const events = $derived(view?.events ?? []);
   const cast = $derived(view?.characters ?? []);
   const shown = $derived(
     events.filter((e) => {
       if (byWitness && !(e.witnesses ?? []).includes(byWitness)) return false;
-      if (byKind && e.kind !== byKind) return false;
+      if (byKind === SUMMARIES ? !e.origin.startsWith('summary') : byKind && e.kind !== byKind) return false;
       if (search && !e.text.toLowerCase().includes(search.toLowerCase())) return false;
       return true;
     }),
@@ -143,7 +146,7 @@
     await act(() => MemoryService.SaveOptions(worldId, { ...view!.options, [key]: value }));
   }
 
-  function numberOption(key: 'keepRecent' | 'recallBudget' | 'recentBudget' | 'topK', raw: string) {
+  function numberOption(key: 'keepRecent' | 'recallBudget' | 'recentBudget' | 'chapterBudget' | 'topK', raw: string) {
     const n = parseInt(raw, 10);
     if (!Number.isNaN(n)) void setOption(key, n);
   }
@@ -181,6 +184,10 @@
           {/if}
           <button class="btn small ghost" onclick={() => embed(true)}>{t('memory.reembed')}</button>
         {/if}
+        {#if view && view.options.chapterBudget > 0}
+          <button class="btn small ghost" title={t('memory.summariseNowHint')}
+            onclick={() => act(() => MemoryService.SummariseNow(worldId))}>{t('memory.summariseNow')}</button>
+        {/if}
         <button class="btn small" onclick={() => act(() => MemoryService.ExtractNow(worldId))}>{t('memory.extractNow')}</button>
       {/if}
     </div>
@@ -195,6 +202,7 @@
       <select class="input" bind:value={byKind}>
         <option value="">{t('memory.anyKind')}</option>
         {#each KINDS as k}<option value={k}>{t(`memory.kind.${k}`)}</option>{/each}
+        <option value={SUMMARIES}>{t('memory.summaries')}</option>
       </select>
     </div>
 
@@ -328,6 +336,10 @@
         <label class="num">{t('memory.recentBudget')}
           <input class="input" type="number" min="0" max="4000" step="100" value={view.options.recentBudget}
             onchange={(e) => numberOption('recentBudget', e.currentTarget.value)} /></label>
+        <label class="num">{t('memory.chapterBudget')}
+          <input class="input" type="number" min="0" max="1500" step="50" value={view.options.chapterBudget}
+            onchange={(e) => numberOption('chapterBudget', e.currentTarget.value)} /></label>
+        <p class="hint">{t('memory.chapterBudgetHint')}</p>
         <label class="num">{t('memory.topK')}
           <input class="input" type="number" min="1" max="30" value={view.options.topK}
             onchange={(e) => numberOption('topK', e.currentTarget.value)} /></label>
