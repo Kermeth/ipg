@@ -18,10 +18,10 @@ var SparkDirections = []string{"belongs", "bond", "trouble"}
 
 // Caps on the sparks.
 const (
-	SparksMaxTokens  = 700
-	maxSparkPitch    = 400
-	maxSparkBond     = 160
-	maxSparkPlaces   = 40
+	SparksMaxTokens = 700
+	maxSparkPitch   = 400
+	maxSparkBond    = 160
+	maxSparkPlaces  = 40
 	// The lore's gists are capped tightly: they ride on every press.
 	maxSparkLore      = 16
 	maxSparkGist      = 100
