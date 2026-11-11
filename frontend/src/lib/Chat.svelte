@@ -2,7 +2,7 @@
   import { capturing } from './capture.svelte';
   import { tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
-  import { ChatService } from '../../bindings/ipg/internal/app';
+  import { ArcService, ChatService } from '../../bindings/ipg/internal/app';
   import type { ChatView, CastEntry, DiceRolled, SceneStarted } from '../../bindings/ipg/internal/app/models';
   import type { Result as DiceResult } from '../../bindings/ipg/internal/dice/models';
   import DiceThrow from './DiceThrow.svelte';
@@ -115,6 +115,19 @@
   const voices = $derived(cast.filter((c) => !c.isPlayer).map((c) => ({ name: c.name, colour: colourOf(c) })));
   const player = $derived(cast.find((c) => c.isPlayer));
   const pending = $derived(view?.pending ?? null);
+  // Earned tags the arc pass offers the player: nothing changes until they answer.
+  const offers = $derived(view?.offers ?? []);
+
+  async function answerOffer(id: string, accept: boolean) {
+    errorCode = '';
+    try {
+      if (accept) await ArcService.Accept(worldId, id);
+      else await ArcService.Decline(worldId, id);
+      await refresh();
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
   const states = $derived(new Map((trackers?.characters ?? []).map((c) => [c.id, c.state])));
   const openThreads = $derived((trackers?.threads ?? []).filter((th) => th.status === 'open'));
   const lastChange = $derived.by(() => {
@@ -207,6 +220,10 @@
       titleTimer = setTimeout(() => (titleCard = null), TITLE_MS);
       void refresh(id);
     });
+    const offArc = Events.On('arc.updated', (e: any) => {
+      if (e.data?.worldId !== id) return;
+      if (qstate === 'idle') void refresh(id);
+    });
     const offTrackers = Events.On('trackers.updated', (e: any) => {
       if (e.data?.worldId !== id) return;
       void refreshTrackers(id);
@@ -216,6 +233,7 @@
       offState();
       offStream();
       offTrackers();
+      offArc();
       offScene();
       offDice();
       clearTimeout(titleTimer);
@@ -660,6 +678,25 @@
       </div>
     {/if}
 
+    {#if !busy}
+      {#each offers as o (o.id)}
+        <div class="pending offer">
+          <div class="pending-head">
+            <strong>{o.kind === 'knack' ? '⭐' : o.kind === 'heal' ? '🌱' : '🩸'} {t(`arc.offer.${o.kind}`, { tag: o.text })}</strong>
+            {#if o.note}<span class="hint">{o.note}</span>{/if}
+          </div>
+          {#if (o.causeTexts ?? []).length > 0}
+            <span class="hint">{(o.causeTexts ?? []).join(' · ')}</span>
+          {/if}
+          <div class="row">
+            <button class="btn" onclick={() => answerOffer(o.id, true)}>{t('arc.accept')}</button>
+            <button class="btn ghost" onclick={() => answerOffer(o.id, false)}>{t('arc.decline')}</button>
+            <span class="hint">{t(`arc.offerHint.${o.kind}`)}</span>
+          </div>
+        </div>
+      {/each}
+    {/if}
+
     {#if rolling && !busy}
       <div class="pending">
         <input class="input" bind:value={rollAction} placeholder={t('dice.whatAttempt')} />
@@ -694,7 +731,7 @@
             <button class="icon-btn" onclick={() => (addressee = '')} aria-label={t('chat.clearAddressee')}>×</button>
           </span>
         {:else if tracking}
-          <span class="hint">{bgStage === 'remembering' ? t('memory.running') : bgStage === 'summarising' ? t('memory.summarising') : bgStage === 'meanwhile' ? t('memory.meanwhileRunning') : t('trackers.running')}</span>
+          <span class="hint">{bgStage === 'remembering' ? t('memory.running') : bgStage === 'summarising' ? t('memory.summarising') : bgStage === 'growing' ? t('arc.running') : bgStage === 'meanwhile' ? t('memory.meanwhileRunning') : t('trackers.running')}</span>
         {:else}
           <span class="hint">{t('chat.autoHint')}</span>
         {/if}

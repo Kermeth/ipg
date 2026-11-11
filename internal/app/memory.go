@@ -187,6 +187,16 @@ func (s *ChatService) scheduleBackground(worldID string) {
 			}) {
 				return nil
 			}
+			if gopts := loadGrowthOptions(ctx, s.st); gopts.On && !s.step(ctx, worldID, KindArc, func(ctx context.Context) error {
+				for range arcsPerRun {
+					if did, err := s.arcNext(ctx, worldID, false); err != nil || !did {
+						return err
+					}
+				}
+				return nil
+			}) {
+				return nil
+			}
 			if mopts.Meanwhile && !s.step(ctx, worldID, KindMeanwhile, func(ctx context.Context) error {
 				_, err := s.meanwhile(ctx, worldID)
 				return err

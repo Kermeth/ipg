@@ -24,6 +24,18 @@ type Character struct {
 	Weaknesses []string
 	// Bonds are who they are to others from before the story.
 	Bonds []Bond
+	// Lately are their lasting changes (the arc pass), as far as whoever this prompt is for
+	// may know them, most important first; Want is what they are after now. Opinions are what
+	// they now think of others (shown only for people present).
+	Lately   []string
+	Want     string
+	Opinions []Opinion
+}
+
+// Opinion is what one character now thinks of another.
+type Opinion struct {
+	Of   string
+	Text string
 }
 
 // NarratorName is how the narrator appears in transcripts and prompts.
@@ -378,6 +390,12 @@ func (in Input) marker(id string, ex func(string) string) string {
 		if t := in.bondLines(sp, ex); t != "" {
 			d = strings.TrimSpace(d + "\n\n" + t)
 		}
+		if t := joinLately(sp.Lately, ex, MaxArcLines); t != "" && !in.anchorOn() {
+			d = strings.TrimSpace(d + "\n\nHow the story has changed " + sp.Name + ": " + t + ".")
+		}
+		if t := in.opinionLines(sp, ex); t != "" {
+			d = strings.TrimSpace(d + "\n\n" + t)
+		}
 		if d != "" {
 			return "About " + sp.Name + ":\n" + d
 		}
@@ -556,9 +574,16 @@ func (in Input) presentCast(ex func(string) string) string {
 		}
 		line := "- " + c.Name
 		if s := CoreOf(c, in.exFor(c)); s != "" {
+			if !in.anchorOn() {
+				// With the anchor off, how the story changed them rides here instead.
+				s = withLately(s, c, in.exFor(c), MaxOthersLately)
+			}
 			line += ": " + s
 		}
 		if t := in.bondsHere(c); t != "" {
+			line += " " + t
+		}
+		if t := in.opinionsHere(c); t != "" {
 			line += " " + t
 		}
 		lines = append(lines, line)
@@ -822,7 +847,7 @@ func (in Input) whoAnchor(ex func(string) string) string {
 			continue
 		}
 		if s := CoreOf(c, in.exFor(c)); s != "" {
-			others = append(others, "- "+c.Name+": "+s)
+			others = append(others, "- "+c.Name+": "+withLately(s, c, in.exFor(c), MaxOthersLately))
 		}
 	}
 	var b strings.Builder
@@ -841,8 +866,22 @@ func (in Input) whoAnchor(ex func(string) string) string {
 	}
 	n := in.Speaker.Name
 	b.WriteString("[Who " + n + " is: " + core + "\n")
+	grown := false
+	if t := joinLately(in.Speaker.Lately, ex, MaxArcLines); t != "" {
+		b.WriteString("Lately: " + t + "\n")
+		grown = true
+	}
+	if w := ex(in.Speaker.Want); w != "" {
+		b.WriteString("Wants now: " + w + "\n")
+		grown = true
+	}
 	b.WriteString("Write " + n + " as exactly this person: their role, what they know and believe, what they want, " +
-		"and their own way of talking. If earlier replies drifted from this, " + n + " is still this person now.")
+		"and their own way of talking. If earlier replies drifted from this, " + n + " is still this person now")
+	if grown {
+		b.WriteString(", as the story has changed them.")
+	} else {
+		b.WriteString(".")
+	}
 	if len(others) > 0 {
 		b.WriteString(" The others here, whom " + n + " sees as they are:\n" + strings.Join(others, "\n"))
 	}

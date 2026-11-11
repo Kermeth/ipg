@@ -575,14 +575,21 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	in.History = toLines(history)
 	// Budgeted by estimate, not by the server's tokeniser: exact counting is one round trip
 	// per message, and the estimate over-counts, which is the safe direction.
+	// The arc: what the story has made of everyone, as far as whoever this is for may know.
+	viewer, self := req.sc.player.ID, ""
+	if req.sp.char != nil && req.mode != genImpersonate {
+		viewer, self = req.sp.char.ID, req.sp.char.ID
+	}
+	look := s.loadArcLook(ctx, req.sc, viewer, self)
+	in.Player = look.dress(in.Player, req.sc.player)
 	for _, c := range req.sc.present {
-		in.Present = append(in.Present, toPromptChar(c))
+		in.Present = append(in.Present, look.dress(toPromptChar(c), c))
 	}
 	if req.sp.char == nil {
 		in.Speaker = prompt.Narrator()
 		in.Narrating = true
 	} else {
-		in.Speaker = toPromptChar(*req.sp.char)
+		in.Speaker = look.dress(toPromptChar(*req.sp.char), *req.sp.char)
 	}
 	out := prompt.Build(in)
 

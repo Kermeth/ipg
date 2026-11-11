@@ -1,0 +1,767 @@
+package prompt
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"ipg/internal/dice"
+	"ipg/internal/llm"
+)
+
+// The arc pass is how characters grow without their cards changing. Once per ended scene, one
+// call reads the scene's events (never the transcript) and the people in it with what each
+// witnessed, and may give each a reflection (a conclusion of their own, kept as memory), a
+// lasting change (fed to the character anchor), opinions of others, an earned knack or scar,
+// and a current want. Every item cites the events it comes from, and Go drops anything citing
+// nothing, or anything its person did not witness: small models churn, and citations are the
+// brake. Most scenes change nobody. The player gets earned tags only, as offers the user
+// accepts or declines; the model never decides who the player is.
+
+// ArcInput is one ended scene for the arc pass.
+type ArcInput struct {
+	PlayerName string
+	Place      string
+	// Events are the scene's chat events, oldest first; the prompt calls them E1...
+	Events []ArcEvent
+	// People are the carded characters read this scene, then the player (Player set).
+	People []ArcPerson
+	// KnownPeople is the cast, so a line can be kept to people of the scene.
+	KnownPeople []string
+	// Which parts are asked for; a lasting change and a reflection always are.
+	Opinions bool
+	Tags     bool
+	Wants    bool
+}
+
+// ArcEvent is one event of the scene.
+type ArcEvent struct {
+	Text       string
+	Importance int
+	Characters []string
+}
+
+// ArcPerson is someone the pass reads.
+type ArcPerson struct {
+	Name   string
+	Player bool
+	Core   string
+	// Bonds are their card's bonds, in words ("Odo: her brother").
+	Bonds []string
+	// Saw indexes Events: what they witnessed.
+	Saw []int
+	// Lines are their live changes and earned tags; the prompt calls them A1.. across people.
+	Lines []ArcLine
+	Want  string
+	// Reflections are their latest earlier conclusions, context only.
+	Reflections []string
+	Opinions    []ArcOpinion
+	// Rolls are their rolls this scene, D1.. across people; PastRolls those of earlier
+	// scenes, for the knack tally only.
+	Rolls     []ArcRoll
+	PastRolls []ArcRoll
+	// CardTags are the strengths and weaknesses their card gives; Declined the earned tags
+	// the user has turned down for them.
+	CardTags []string
+	Declined []string
+}
+
+// ArcLine is a live change or earned tag.
+type ArcLine struct {
+	Kind   string // change, knack or scar
+	Text   string
+	Pinned bool
+}
+
+// ArcOpinion is one live opinion.
+type ArcOpinion struct {
+	Of        string
+	Text      string
+	Closeness int
+}
+
+// ArcRoll is one roll: what was tried and its band (dice.Hit, dice.Partial, dice.Miss).
+type ArcRoll struct {
+	Action string
+	Band   string
+}
+
+// Arc line kinds, as the store names them.
+const (
+	ArcKindChange = "change"
+	ArcKindKnack  = "knack"
+	ArcKindScar   = "scar"
+	ArcKindHeal   = "heal"
+)
+
+// Limits on the arc pass.
+const (
+	ArcMaxTokensPer = 170
+	// MaxArcCast is how many characters one pass reads, besides the player.
+	MaxArcCast = 3
+	// MaxArcLines is how many lasting changes a character keeps; MaxEarnedTags earned tags.
+	MaxArcLines   = 5
+	MaxEarnedTags = 2
+	// MinArcEvents is the fewest events of a scene someone must have witnessed to be read.
+	MinArcEvents = 3
+	// MaxArcText caps a change, reflection or opinion; MaxTagText an earned tag; MaxWantText
+	// a want.
+	MaxArcText  = 160
+	MaxTagText  = 40
+	MaxWantText = 80
+	// MaxOpinionsPerPass caps one person's opinions in one pass.
+	MaxOpinionsPerPass = 2
+	// MaxOpinionClose bounds an opinion's closeness, as a bond's.
+	MaxOpinionClose = 5
+	// ScarImportance is the least importance of an event a scar must cite.
+	ScarImportance = 7
+	// KnackAfter is how many successes at something a knack needs, counting earlier scenes.
+	KnackAfter = 3
+)
+
+// ArcResult is the parsed answer: one outcome per person something was kept for.
+type ArcResult struct {
+	People []ArcOutcome `json:"people"`
+}
+
+// ArcOutcome is what one person gets. Event indexes point into ArcInput.Events.
+type ArcOutcome struct {
+	Person int `json:"person"`
+	// Impact is the model's own sentence on what the scene did to them (kept for the bench).
+	Impact     string     `json:"impact,omitempty"`
+	Reflection *ArcCited  `json:"reflection,omitempty"`
+	Change     *ArcChange `json:"change,omitempty"`
+	// Toward is how they now see the player, kept as a change.
+	Toward   *ArcChange   `json:"toward,omitempty"`
+	Opinions []ArcOpinOut `json:"opinions,omitempty"`
+	Tag      *ArcTag      `json:"tag,omitempty"`
+	Want     *ArcCited    `json:"want,omitempty"`
+}
+
+// ArcCited is a text and the events it cites.
+type ArcCited struct {
+	Text   string `json:"text"`
+	Events []int  `json:"events"`
+}
+
+// ArcChange is a lasting change; Replaces indexes the person's Lines, or -1.
+type ArcChange struct {
+	ArcCited
+	Replaces int `json:"replaces"`
+}
+
+// ArcOpinOut is an opinion of another person of the input (Of indexes People).
+type ArcOpinOut struct {
+	ArcCited
+	Of        int `json:"of"`
+	Closeness int `json:"closeness"`
+}
+
+// ArcTag is an earned knack or scar, or a healed scar (Heals indexes the person's Lines).
+// Roll indexes the person's Rolls, or -1.
+type ArcTag struct {
+	ArcCited
+	Kind  string `json:"kind"`
+	Heals int    `json:"heals"`
+	Roll  int    `json:"roll"`
+}
+
+// Empty reports whether the outcome keeps nothing.
+func (o ArcOutcome) Empty() bool {
+	return o.Reflection == nil && o.Change == nil && o.Toward == nil && len(o.Opinions) == 0 && o.Tag == nil && o.Want == nil
+}
+
+// arcIDs numbers lines (A) and rolls (D) across people, in order.
+func (in ArcInput) arcIDs() (lines, rolls map[string][2]int) {
+	lines, rolls = map[string][2]int{}, map[string][2]int{}
+	a, d := 0, 0
+	for p, per := range in.People {
+		for i := range per.Lines {
+			a++
+			lines[fmt.Sprintf("A%d", a)] = [2]int{p, i}
+		}
+		for i := range per.Rolls {
+			d++
+			rolls[fmt.Sprintf("D%d", d)] = [2]int{p, i}
+		}
+	}
+	return lines, rolls
+}
+
+// ArcMaxTokens is the reply length for an input.
+func ArcMaxTokens(in ArcInput) int { return 60 + ArcMaxTokensPer*len(in.People) }
+
+// BuildArc assembles the call and its grammar.
+func BuildArc(in ArcInput) ([]llm.Message, string) {
+	rules := []string{
+		"You keep the long-term memory of a roleplay and follow how its characters grow. Below is one finished " +
+			"scene: its events, and the people in it with what each of them saw. Decide, for each person, whether " +
+			"this scene changed them in a lasting way. Answer as JSON.",
+		"Quiet scenes of talk and errands change nobody. But a rescue, a betrayal, a revelation, a promise, a loss " +
+			"or a hard choice usually changes the people it happens to: write that down. Never invent: everything " +
+			"comes from the events that person saw, and every item cites them by id (E1, E2, ...).",
+		"For each person, in this order:",
+		"- impact: first think, in one plain sentence, what this scene did to them, or \"nothing much\". Whenever " +
+			"it is more than nothing much, the fields after it must keep what lasts of it: toward_player, change or opinions.",
+		"- toward_player: how they now see " + in.PlayerName + ", if this scene changed it: one short sentence, present " +
+			"tense, without their own name (\"Has begun to trust " + in.PlayerName + ", though she hides it.\"). Else null.",
+		"- change: any other lasting shift in who they are or how they see the world, one short sentence, present " +
+			"tense, without their name (\"No longer believes the Watch protects anyone.\"). Not something that happened " +
+			"(that is memory) and not a passing mood. If it updates one of their lasting changes, give its id in " +
+			"replaces (else null). If nothing lasting changed, null.",
+		"- reflection: a conclusion they have privately come to from what they saw, one sentence " +
+			"(\"Odo would lie to protect his sister.\"). Only for a real insight, citing at least two events. Else null.",
+	}
+	if in.Opinions {
+		rules = append(rules, "- opinions: what they now think of another person listed here, never "+in.PlayerName+
+			" (that is toward_player), only when this scene changed it: of, a short phrase, closeness from -5 (hostile) to 5 (devoted). Else [].")
+	}
+	if in.Tags {
+		rules = append(rules, "- tag: an earned knack or scar that will count in their dice rolls: a phrase of two to "+
+			"four words naming what it applies to (\"knife work\", \"shaken by fire\"). A knack needs a success roll "+
+			"(cite its D id) at something they keep doing well; a scar needs a failure roll (cite its D id) at a moment "+
+			"that mattered. kind heal retires one of their scars (its id in heals) when an event shows them "+
+			"overcoming it. Else null.")
+	}
+	if in.Wants {
+		rules = append(rules, "- want: what they are after now, a few words, only if this scene changed it. Else null.")
+	}
+	for _, p := range in.People {
+		if p.Player {
+			if in.Tags {
+				rules = append(rules, in.PlayerName+" is played by the user, and you never decide who they are: for "+
+					in.PlayerName+" give only tag; everything else null or [].")
+			} else {
+				rules = append(rules, in.PlayerName+" is played by the user: give them nothing.")
+			}
+		}
+	}
+
+	lineIDs, rollIDs := in.arcIDs()
+	idOf := func(m map[string][2]int, p, i int) string {
+		for id, at := range m {
+			if at == [2]int{p, i} {
+				return id
+			}
+		}
+		return ""
+	}
+	var u strings.Builder
+	if in.Place != "" {
+		u.WriteString("Place: " + in.Place + "\n")
+	}
+	u.WriteString("\nEvents:\n")
+	for i, e := range in.Events {
+		fmt.Fprintf(&u, "E%d. %s (importance %d)\n", i+1, e.Text, e.Importance)
+	}
+	u.WriteString("\nPeople:\n")
+	for p, per := range in.People {
+		u.WriteString("\n## " + per.Name)
+		if per.Player {
+			u.WriteString(" (played by the user)")
+		} else if per.Core != "" {
+			u.WriteString(": " + per.Core)
+		}
+		u.WriteString("\n")
+		saw := make([]string, 0, len(per.Saw))
+		for _, i := range per.Saw {
+			saw = append(saw, fmt.Sprintf("E%d", i+1))
+		}
+		u.WriteString("Saw: " + strings.Join(saw, ", ") + "\n")
+		if len(per.Bonds) > 0 {
+			u.WriteString("Bonds: " + strings.Join(per.Bonds, "; ") + "\n")
+		}
+		var changes, tags []string
+		for i, l := range per.Lines {
+			id := idOf(lineIDs, p, i)
+			switch l.Kind {
+			case ArcKindChange:
+				changes = append(changes, id+". "+l.Text)
+			default:
+				tags = append(tags, id+" ("+l.Kind+") "+l.Text)
+			}
+		}
+		if len(changes) > 0 {
+			u.WriteString("Lasting changes so far:\n- " + strings.Join(changes, "\n- ") + "\n")
+		}
+		if in.Tags && len(tags) > 0 {
+			u.WriteString("Earned tags: " + strings.Join(tags, "; ") + "\n")
+		}
+		if in.Wants && per.Want != "" {
+			u.WriteString("Wants now: " + per.Want + "\n")
+		}
+		if len(per.Reflections) > 0 {
+			u.WriteString("Earlier conclusions:\n- " + strings.Join(per.Reflections, "\n- ") + "\n")
+		}
+		if in.Opinions && len(per.Opinions) > 0 {
+			var ops []string
+			for _, o := range per.Opinions {
+				ops = append(ops, fmt.Sprintf("%s (%+d): %s", o.Of, o.Closeness, o.Text))
+			}
+			u.WriteString("Opinions: " + strings.Join(ops, "; ") + "\n")
+		}
+		if in.Tags && len(per.Rolls) > 0 {
+			var rs []string
+			for i, r := range per.Rolls {
+				rs = append(rs, idOf(rollIDs, p, i)+". "+r.Action+": "+dice.Label(r.Band))
+			}
+			u.WriteString("Rolls this scene: " + strings.Join(rs, "; ") + "\n")
+		}
+	}
+	u.WriteString("\nAnswer with the JSON object only, one entry per person in the order listed.")
+
+	return []llm.Message{
+		{Role: llm.RoleSystem, Content: strings.Join(rules, "\n")},
+		{Role: llm.RoleUser, Content: u.String()},
+	}, arcGrammar(in)
+}
+
+func arcGrammar(in ArcInput) string {
+	var names, others []string
+	for _, p := range in.People {
+		names = append(names, gbnfLiteral(`"`+p.Name+`"`))
+		if !p.Player {
+			others = append(others, gbnfLiteral(`"`+p.Name+`"`))
+		}
+	}
+	person := `"{" ws "\"name\":" ws name "," ws "\"impact\":" ws str "," ws "\"toward_player\":" ws (cited | "null") "," ws "\"change\":" ws (change | "null") "," ws "\"reflection\":" ws (cited | "null")`
+	if in.Opinions {
+		person += ` "," ws "\"opinions\":" ws opinions`
+	}
+	if in.Tags {
+		person += ` "," ws "\"tag\":" ws (tag | "null")`
+	}
+	if in.Wants {
+		person += ` "," ws "\"want\":" ws (cited | "null")`
+	}
+	person += ` ws "}"`
+	rules := []string{
+		`root ::= "{" ws "\"people\":" ws "[" ws ( person ( "," ws person )* )? ws "]" ws "}"`,
+		`person ::= ` + person,
+		`name ::= ` + strings.Join(names, " | "),
+		`other ::= ` + strings.Join(others, " | "),
+		`cited ::= "{" ws "\"text\":" ws str "," ws "\"cites\":" ws cites ws "}"`,
+		`change ::= "{" ws "\"text\":" ws str "," ws "\"replaces\":" ws ( aid | "null" ) "," ws "\"cites\":" ws cites ws "}"`,
+		`opinions ::= "[" ws ( opinion ( "," ws opinion )* )? ws "]"`,
+		`opinion ::= "{" ws "\"of\":" ws other "," ws "\"text\":" ws str "," ws "\"closeness\":" ws close "," ws "\"cites\":" ws cites ws "}"`,
+		`close ::= "-"? [0-5]`,
+		`tag ::= "{" ws "\"kind\":" ws ( "\"knack\"" | "\"scar\"" | "\"heal\"" ) "," ws "\"text\":" ws str "," ws "\"heals\":" ws ( aid | "null" ) "," ws "\"cites\":" ws cites ws "}"`,
+		`cites ::= "[" ws ( cid ( "," ws cid )* )? ws "]"`,
+		`cid ::= "\"" [ED] [0-9] [0-9]? "\""`,
+		`aid ::= "\"A" [0-9] [0-9]? "\""`,
+		`str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""`,
+		`ws ::= [ \t\n]*`,
+	}
+	return strings.Join(rules, "\n")
+}
+
+type rawArcCited struct {
+	Text     string          `json:"text"`
+	Replaces json.RawMessage `json:"replaces"`
+	Heals    json.RawMessage `json:"heals"`
+	Kind     string          `json:"kind"`
+	Of       string          `json:"of"`
+	Close    json.RawMessage `json:"closeness"`
+	Cites    []any           `json:"cites"`
+}
+
+type rawArcPerson struct {
+	Name       string        `json:"name"`
+	Reflection *rawArcCited  `json:"reflection"`
+	Impact     string        `json:"impact"`
+	Change     *rawArcCited  `json:"change"`
+	Toward     *rawArcCited  `json:"toward_player"`
+	Opinions   []rawArcCited `json:"opinions"`
+	Tag        *rawArcCited  `json:"tag"`
+	Want       *rawArcCited  `json:"want"`
+}
+
+// ParseArc reads the answer as untrusted text and keeps only what the guards allow (see the
+// package comment above and the plan's guard list): every item cites what its person saw,
+// changes do not repeat or replace what they may not, the player gets tags only, tags need
+// the right roll, and a sentence naming one of the cast who is not part of the scene goes.
+func ParseArc(answer string, in ArcInput) ArcResult {
+	var raw struct {
+		People []rawArcPerson `json:"people"`
+	}
+	out := ArcResult{}
+	if !decodeObject(answer, &raw) {
+		return out
+	}
+	lineIDs, rollIDs := in.arcIDs()
+	strangers := in.arcStrangers()
+	done := map[int]bool{}
+	for _, rp := range raw.People {
+		p := -1
+		for i, per := range in.People {
+			if SameName(rp.Name, per.Name) && !done[i] {
+				p = i
+				break
+			}
+		}
+		if p < 0 {
+			continue
+		}
+		done[p] = true
+		per := in.People[p]
+		o := ArcOutcome{Person: p, Impact: strings.TrimSpace(rp.Impact)}
+		cite := func(c *rawArcCited) (evs, rolls []int) {
+			seen := map[string]bool{}
+			for _, v := range c.Cites {
+				id := strings.ToUpper(strings.TrimSpace(fmt.Sprint(v)))
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+				if strings.HasPrefix(id, "E") {
+					if n, err := strconv.Atoi(id[1:]); err == nil && containsInt(per.Saw, n-1) {
+						evs = append(evs, n-1)
+					}
+				} else if at, ok := rollIDs[id]; ok && at[0] == p {
+					rolls = append(rolls, at[1])
+				}
+			}
+			return evs, rolls
+		}
+		clean := func(c *rawArcCited, n int) string {
+			return in.arcText(c.Text, per.Name, n, strangers)
+		}
+
+		if c := rp.Reflection; c != nil && !per.Player {
+			evs, _ := cite(c)
+			need := min(2, len(per.Saw))
+			if t := clean(c, MaxArcText); t != "" && len(evs) >= max(need, 1) && !SimilarThread(t, per.Reflections) {
+				o.Reflection = &ArcCited{Text: t, Events: evs}
+			}
+		}
+		var live []string
+		for _, l := range per.Lines {
+			if l.Kind == ArcKindChange {
+				live = append(live, l.Text)
+			}
+		}
+		if rp.Toward == nil && !per.Player {
+			rp.Toward = in.towardFromImpact(rp.Impact, per)
+		}
+		if c := rp.Toward; c != nil && !per.Player {
+			// How they see the player replaces the latest unpinned change that names the player:
+			// Go decides, the model needs no ids for it.
+			evs, _ := cite(c)
+			rep, re := -1, nameRegexp(in.PlayerName)
+			for i, l := range per.Lines {
+				if l.Kind == ArcKindChange && !l.Pinned && (re.MatchString(l.Text) || strings.Contains(l.Text, "{{user}}")) {
+					rep = i
+				}
+			}
+			if t := clean(c, MaxArcText); t != "" && len(evs) > 0 && !SimilarThread(t, live) {
+				o.Toward = &ArcChange{ArcCited: ArcCited{Text: t, Events: evs}, Replaces: rep}
+				live = append(live, t)
+			}
+		}
+		if c := rp.Change; c != nil && !per.Player {
+			evs, _ := cite(c)
+			rep := lineRef(c.Replaces, lineIDs, p)
+			if rep >= 0 && (per.Lines[rep].Kind != ArcKindChange || per.Lines[rep].Pinned) {
+				rep = -1
+			}
+			if o.Toward != nil && rep == o.Toward.Replaces {
+				rep = -1
+			}
+			if t := clean(c, MaxArcText); t != "" && len(evs) > 0 && !SimilarThread(t, live) {
+				o.Change = &ArcChange{ArcCited: ArcCited{Text: t, Events: evs}, Replaces: rep}
+			}
+		}
+		if in.Opinions && !per.Player {
+			for _, c := range rp.Opinions {
+				if len(o.Opinions) == MaxOpinionsPerPass {
+					break
+				}
+				of := -1
+				for i, other := range in.People {
+					if i != p && !other.Player && SameName(c.Of, other.Name) {
+						of = i
+					}
+				}
+				evs, _ := cite(&c)
+				if of < 0 || len(evs) == 0 || slicesHasOf(o.Opinions, of) {
+					continue
+				}
+				t := clean(&c, MaxArcText)
+				same := false
+				for _, old := range per.Opinions {
+					same = same || (SameName(old.Of, in.People[of].Name) && SimilarThread(t, []string{old.Text}))
+				}
+				if t == "" || same {
+					continue
+				}
+				cl := min(max(rawInt(c.Close), -MaxOpinionClose), MaxOpinionClose)
+				o.Opinions = append(o.Opinions, ArcOpinOut{ArcCited: ArcCited{Text: t, Events: evs}, Of: of, Closeness: cl})
+			}
+		}
+		if c := rp.Tag; c != nil && in.Tags {
+			o.Tag = in.arcTag(c, p, per, lineIDs, cite)
+		}
+		if c := rp.Want; c != nil && in.Wants && !per.Player {
+			evs, _ := cite(c)
+			if t := clean(c, MaxWantText); t != "" && len(evs) > 0 && !SimilarThread(t, []string{per.Want}) {
+				o.Want = &ArcCited{Text: t, Events: evs}
+			}
+		}
+		if !o.Empty() {
+			out.People = append(out.People, o)
+		}
+	}
+	return out
+}
+
+// towardFromImpact salvages how someone now sees the player from their impact sentence when
+// the model left toward_player empty, which a small model often does after a null or two:
+// an impact naming the player ("She feels a grudging respect for Aria's courage") is that
+// view ("Feels a grudging respect for Aria's courage"), citing the events they saw that name
+// the player. An impact of nothing much, or one not about the player, is no view.
+func (in ArcInput) towardFromImpact(impact string, per ArcPerson) *rawArcCited {
+	t := strings.Join(strings.Fields(impact), " ")
+	low := strings.ToLower(t)
+	re := nameRegexp(in.PlayerName)
+	if t == "" || strings.HasPrefix(low, "nothing") || strings.HasPrefix(low, "none") || !re.MatchString(t) {
+		return nil
+	}
+	if f := strings.Fields(t); len(f) > 1 {
+		switch strings.ToLower(f[0]) {
+		case "she", "he":
+			t = strings.Join(f[1:], " ")
+		default:
+			if SameName(f[0], per.Name) {
+				t = strings.Join(f[1:], " ")
+			}
+		}
+	}
+	if r := []rune(t); len(r) > 0 {
+		t = strings.ToUpper(string(r[0])) + string(r[1:])
+	}
+	c := &rawArcCited{Text: t}
+	for _, i := range per.Saw {
+		e := in.Events[i]
+		named := re.MatchString(e.Text)
+		for _, n := range e.Characters {
+			named = named || SameName(n, in.PlayerName)
+		}
+		if named && len(c.Cites) < 2 {
+			c.Cites = append(c.Cites, fmt.Sprintf("E%d", i+1))
+		}
+	}
+	return c
+}
+
+// arcTag keeps an earned tag only with the roll it needs: a scar a failure and an important
+// event, a knack a success and KnackAfter successes at it in all, a heal a scar of theirs and
+// an event. A tag the card already gives, or one already earned or declined, goes.
+func (in ArcInput) arcTag(c *rawArcCited, p int, per ArcPerson, lineIDs map[string][2]int,
+	cite func(*rawArcCited) ([]int, []int)) *ArcTag {
+	evs, rolls := cite(c)
+	kind := strings.ToLower(strings.TrimSpace(c.Kind))
+	if kind == ArcKindHeal {
+		h := lineRef(c.Heals, lineIDs, p)
+		if h < 0 || per.Lines[h].Kind != ArcKindScar || len(evs) == 0 {
+			return nil
+		}
+		return &ArcTag{ArcCited: ArcCited{Text: per.Lines[h].Text, Events: evs}, Kind: kind, Heals: h, Roll: -1}
+	}
+	t := strings.Trim(strings.ToLower(strings.Join(strings.Fields(c.Text), " ")), " .,;:!\"'")
+	if r := []rune(t); len(r) > MaxTagText || len(r) < 3 || len(strings.Fields(t)) > 5 {
+		return nil
+	}
+	if _, dup := dice.Match(t, per.CardTags); dup {
+		return nil
+	}
+	var earned []string
+	for _, l := range per.Lines {
+		if l.Kind == ArcKindKnack || l.Kind == ArcKindScar {
+			earned = append(earned, l.Text)
+		}
+	}
+	if _, dup := dice.Match(t, earned); dup || SimilarThread(t, per.Declined) {
+		return nil
+	}
+	if _, dup := dice.Match(t, per.Declined); dup {
+		return nil
+	}
+	roll := -1
+	switch kind {
+	case ArcKindScar:
+		for _, r := range rolls {
+			if per.Rolls[r].Band == dice.Miss {
+				roll = r
+			}
+		}
+		important := false
+		for _, e := range evs {
+			important = important || in.Events[e].Importance >= ScarImportance
+		}
+		if roll < 0 || !important {
+			return nil
+		}
+	case ArcKindKnack:
+		for _, r := range rolls {
+			if per.Rolls[r].Band == dice.Hit {
+				roll = r
+			}
+		}
+		if roll < 0 {
+			return nil
+		}
+		n := 0
+		for _, r := range append(append([]ArcRoll{}, per.PastRolls...), per.Rolls...) {
+			if r.Band != dice.Miss && sameAction(t, r.Action) {
+				n++
+			}
+		}
+		if n < KnackAfter {
+			return nil
+		}
+	default:
+		return nil
+	}
+	return &ArcTag{ArcCited: ArcCited{Text: t, Events: evs}, Kind: kind, Heals: -1, Roll: roll}
+}
+
+// arcWords are a text's content words, crudely stemmed ("lying" is "lie", "climbs" is
+// "climb").
+func arcWords(s string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if len([]rune(w)) < 3 || factStopwords[w] || arcStop[w] {
+			continue
+		}
+		if strings.HasSuffix(w, "ying") && len(w) == 5 {
+			w = w[:1] + "ie" // lying, dying, tying
+		}
+		for _, suf := range []string{"ing", "ed", "es", "s"} {
+			if s := strings.TrimSuffix(w, suf); s != w && len([]rune(s)) >= 3 {
+				w = s
+				break
+			}
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// arcStop are short words that say nothing of what an action is.
+var arcStop = map[string]bool{"the": true, "and": true, "for": true, "her": true, "his": true, "him": true,
+	"out": true, "off": true, "into": true, "onto": true, "from": true, "with": true, "who": true, "its": true}
+
+// sameAction reports whether two texts share a content word: one stem the start of the other.
+func sameAction(a, b string) bool {
+	for _, x := range arcWords(a) {
+		for _, y := range arcWords(b) {
+			if strings.HasPrefix(x, y) || strings.HasPrefix(y, x) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// arcStrangers match the cast who are neither read this scene nor named in its events.
+func (in ArcInput) arcStrangers() []*regexp.Regexp {
+	var out []*regexp.Regexp
+	for _, n := range in.KnownPeople {
+		n = strings.TrimSpace(n)
+		if n == "" || SameName(n, in.PlayerName) {
+			continue
+		}
+		known := false
+		for _, p := range in.People {
+			known = known || SameName(n, p.Name)
+		}
+		re := nameRegexp(n)
+		for _, e := range in.Events {
+			known = known || re.MatchString(e.Text)
+			for _, c := range e.Characters {
+				known = known || SameName(c, n)
+			}
+		}
+		if !known {
+			out = append(out, re)
+		}
+	}
+	return out
+}
+
+// arcText tidies one line: one line of text, a leading "Name:" dropped, sentences naming a
+// stranger dropped, clipped to n runes at a sentence end where it can be.
+func (in ArcInput) arcText(s, name string, n int, strangers []*regexp.Regexp) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if i := strings.Index(s, ":"); i > 0 && SameName(s[:i], name) {
+		s = strings.TrimSpace(s[i+1:])
+	}
+	var kept []string
+	for _, sent := range splitSentences(s) {
+		bad := false
+		for _, re := range strangers {
+			bad = bad || re.MatchString(sent)
+		}
+		if !bad {
+			kept = append(kept, sent)
+		}
+	}
+	s = strings.Join(kept, " ")
+	if r := []rune(s); len(r) > n {
+		s = string(r[:n])
+		if i := strings.LastIndexAny(s, ".!?"); i > n/2 {
+			s = s[:i+1]
+		} else {
+			s = strings.TrimSpace(s) + "…"
+		}
+	}
+	return strings.TrimSpace(s)
+}
+
+// lineRef maps an "A3"-style reference to the index of one of person p's lines, or -1.
+func lineRef(raw json.RawMessage, ids map[string][2]int, p int) int {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return -1
+	}
+	if at, ok := ids[strings.ToUpper(strings.TrimSpace(s))]; ok && at[0] == p {
+		return at[1]
+	}
+	return -1
+}
+
+// rawInt reads a number written as a number or a string ("+2"), 0 otherwise.
+func rawInt(raw json.RawMessage) int {
+	var f float64
+	if json.Unmarshal(raw, &f) == nil {
+		return int(f)
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		if n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(s), "+")); err == nil {
+			return n
+		}
+	}
+	return 0
+}
+
+func containsInt(xs []int, v int) bool {
+	for _, x := range xs {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func slicesHasOf(ops []ArcOpinOut, of int) bool {
+	for _, o := range ops {
+		if o.Of == of {
+			return true
+		}
+	}
+	return false
+}

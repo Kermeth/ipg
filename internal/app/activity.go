@@ -30,6 +30,7 @@ const (
 	KindMap       = "map"
 	KindEmbed     = "embed"
 	KindSummary   = "summary"
+	KindArc       = "arc"
 )
 
 // ActivityEntry is one background step. Code says what happened (the frontend words it as

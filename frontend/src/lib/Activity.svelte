@@ -44,6 +44,7 @@
   function describe(e: ActivityEntry): string {
     const p = { n: e.n, m: e.m, from: e.from, to: e.to, names: (e.names ?? []).join(', ') };
     let s = e.code ? t(`activity.${e.code}`, p) : '';
+    if (e.code === 'grew' && e.m > 0) s += ' · ' + t('activity.offered', p);
     if (e.code === 'trackersChanged' && e.m > 0) s += ' · ' + t('activity.minutes', p);
     if ((e.code === 'remembered' || e.code === 'rememberedAgain') && e.m > 0) s += ' · ' + t('activity.mentions', p);
     return s;

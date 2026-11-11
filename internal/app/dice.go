@@ -57,6 +57,7 @@ func (s *ChatService) settleRoll(ctx context.Context, worldID, msgID string, sp 
 					Action: m.Action, Difficulty: m.Difficulty, Tags: m.Tags,
 				}))
 			}
+			c = s.withEarned(ctx, c)
 			who, strengths, weaknesses = c.Name, c.Strengths, c.Weaknesses
 			break
 		}
@@ -133,7 +134,7 @@ func (s *ChatService) ResolveRoll(ctx context.Context, worldID string, roll bool
 				"[{{user}} holds back and does not attempt it after all. Continue {{char}}'s reply from exactly where "+
 					"it stopped, showing what happens instead. Do not ask for a roll.]")
 		}
-		pv := pendingView(p, sc.player)
+		pv := pendingView(p, s.withEarned(ctx, sc.player))
 		r := dice.Resolve(pv.Check, sc.world.Seed, msg.Idx, 0)
 		s.announceRoll(worldID, r)
 		return s.continueAfterRoll(ctx, worldID, msg.ID, sp, r.Line(), resultNudge(r))
@@ -174,6 +175,7 @@ func (s *ChatService) RollManual(ctx context.Context, worldID, action, difficult
 	if err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
+	player = s.withEarned(ctx, player)
 	r := dice.Resolve(dice.NewCheck(player.Name, action, difficulty, tags, player.Strengths, player.Weaknesses), w.Seed, idx, 0)
 	if _, err := s.st.AppendMessage(ctx, store.NewMessage{
 		WorldID: worldID, SceneID: sc.ID, Role: store.RoleSystem, Swipes: []string{r.Line()},

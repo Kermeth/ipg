@@ -41,7 +41,8 @@ M9 spatial positions (phases 1–3 **done**; plan in `C:\Users\denze\.claude\pla
 M10a replay bench (**done**; plan in `C:\Users\denze\.claude\plans\replay-bench.md`),
 M10b scene summaries (**done**; plan in `C:\Users\denze\.claude\plans\scene-summaries.md`),
 M11 image prompts (**done**; plan in `C:\Users\denze\.claude\plans\image-prompts.md`),
-M12 character ideas (**done**; plan in `C:\Users\denze\.claude\plans\character-ideas.md`).
+M12 character ideas (**done**; plan in `C:\Users\denze\.claude\plans\character-ideas.md`),
+M13 character arcs (**done**; plan in `C:\Users\denze\.claude\plans\character-arcs.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -198,6 +199,38 @@ recent events ~700, lore ~600, history ~9k.
   writes it again. A summary edited by hand becomes `summaryEdited` and is never replaced; one
   deleted, or whose answer was unusable, goes on `summary.skipped.<world>` and is retried only
   by "Summarise scenes now" (`MemoryService.SummariseNow`, each scene once per press).
+- **Characters grow beside their cards, never in them** (M13; `app/arc.go`, `prompt/arc.go`,
+  `prompt/arcblock.go`, `store/arc.go`, `ArcService`). One background step (`KindArc`, after
+  summaries, before meanwhile, `arcsPerRun` a run, `GrowthOptions` app-wide) reads the oldest
+  ended, fully extracted scene with no `arc_passes` row: its chat events (never the
+  transcript), up to `prompt.MaxArcCast` carded people who witnessed `MinArcEvents` of them,
+  plus the player when they may earn a tag, and the scene's rolls (`dice.ParseRollLine` over
+  its roll lines). Each person's answer opens with an `impact` sentence (without it a small
+  model writes null after null), then `toward_player` (how they now see the player; Go picks
+  the line it replaces, the latest unpinned change naming the player, and when it is null an
+  impact naming the player is taken as it), `change`, `reflection` (an event of origin
+  `reflection` witnessed by them alone), opinions of others (`of` is a grammar enum without
+  the player), an earned knack or scar, a want. **Everything cites events (E ids) its person
+  witnessed, or Go drops it**; a scar needs their `Miss` and an event of importance >=
+  `ScarImportance`, a knack their `Hit` and `KnackAfter` non-miss rolls sharing a word across
+  the live passes' `arc_rolls`. **The player gets tags only, as offers** (`status = offered`,
+  `ChatView.Offers`, the chat's offer panel, `ArcService.Accept`/`Decline`; declined ones stay
+  so they are not offered again): nothing about the player changes without a click. A pass row
+  marks its scene; the triggers that delete a summary (`MarkWindowsDirty`, `SaveWindow` on an
+  existing window, `DeleteSceneSummary` from `touchedEvent`) delete the scene's pass, which
+  cascades its rows and rolls and, through `replaced_by ... ON DELETE SET NULL`, brings back
+  what it replaced. Hand edits (`pass_id` NULL) and a hand-edited reflection
+  (`DisownReflection`) survive. **Into the prompt**: the speaker's anchor gets "Lately:"
+  (pinned first, then newest, `MaxArcLines`) and "Wants now:", and keeps them "as the story
+  has changed them"; others in the anchor get `MaxOthersLately`; opinions of present people sit
+  with the bonds (card block, cast list); with the anchor off, lately rides in the card block
+  and the cast. Another character's line shows only if the viewer (the speaker; the player for
+  the narrator and impersonation) witnessed one of its causes (`arcLook`). Earned tags join the
+  strengths and weaknesses at roll time (`withEarned`) and in the prompt, never in the card. On
+  first use a world reads only from its latest ended scene (`arc.since.<world>`); "Read earlier
+  scenes" (`ArcService.ReadNow`) does the rest. `TestLiveArcAnchor` measured a distrustful
+  card answering with trust 0/4 alone and 4/4 with one arc line; `prompt.TestLiveArcPrompt`
+  reruns kept arc captures (`IPG_ARC_CASES`) for prompt tuning.
 - **Meanwhile runs once per scene, as the last model call of the background run.** The
   background order is: tracker pass, extraction (which flushes the ended scene), meanwhile,
   embedding (events and lore). `worlds.meanwhile_scene` is the scene it last ran for; the

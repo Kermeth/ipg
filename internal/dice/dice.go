@@ -247,3 +247,24 @@ func Unfinished(text string) bool {
 func Strip(text string) string {
 	return strings.TrimSpace(markerRe.ReplaceAllString(text, ""))
 }
+
+// Match finds which of own a named tag refers to, by the rule rolls use (see match).
+func Match(tag string, own []string) (string, bool) { return match(tag, own) }
+
+// rollLine reads a Line back: who, action, then the band's label at the end.
+var rollLine = regexp.MustCompile(`^\[🎲 (.+?) — (.+) \([a-z ]+\): \d+ \+ \d+(?: \([+−]\d+\))? = -?\d+, (.+)\]$`)
+
+// ParseRollLine reads who rolled for what and the band from a roll line (see Line). A
+// backed-off roll, or anything else, is not one.
+func ParseRollLine(s string) (who, action, band string, ok bool) {
+	m := rollLine.FindStringSubmatch(strings.TrimSpace(s))
+	if m == nil {
+		return "", "", "", false
+	}
+	for _, b := range []string{Hit, Partial, Miss} {
+		if m[3] == Label(b) {
+			return m[1], m[2], b, true
+		}
+	}
+	return "", "", "", false
+}

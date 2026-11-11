@@ -80,3 +80,16 @@ func TestSplitMarker(t *testing.T) {
 		t.Errorf("strip = %q", got)
 	}
 }
+
+func TestParseRollLine(t *testing.T) {
+	for _, mod := range []int{-1, 0, 2} {
+		r := Resolve(Check{Who: "Aria Vane", Action: "pick the lock (quietly)", Difficulty: "hard", Modifier: mod}, 7, 3, 0)
+		who, action, band, ok := ParseRollLine(r.Line())
+		if !ok || who != "Aria Vane" || action != "pick the lock (quietly)" || band != r.Band {
+			t.Errorf("%q read as %q %q %q %v", r.Line(), who, action, band, ok)
+		}
+	}
+	if _, _, _, ok := ParseRollLine(BackOffLine("Aria", "jump")); ok {
+		t.Error("a backed-off roll read as a roll")
+	}
+}

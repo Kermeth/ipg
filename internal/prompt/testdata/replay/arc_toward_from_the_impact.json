@@ -1,0 +1,169 @@
+{
+  "v": 1,
+  "purpose": "arc",
+  "app": "dev",
+  "worldId": "wld_case",
+  "msgIdx": 12,
+  "input": {
+    "PlayerName": "Aria",
+    "Place": "Gilded Eel",
+    "Events": [
+      {
+        "Text": "Mira identifies Elias, a former junior clerk living in the rookeries near the canal, as the person who forged the harbour ledger.",
+        "Importance": 7,
+        "Characters": [
+          "Mira",
+          "Aria"
+        ]
+      },
+      {
+        "Text": "Aria pays Mira five silver pieces for the information regarding the forger.",
+        "Importance": 3,
+        "Characters": [
+          "Aria",
+          "Mira"
+        ]
+      },
+      {
+        "Text": "Odo betrays Mira by pointing her out to the guards who enter the tavern.",
+        "Importance": 8,
+        "Characters": [
+          "Odo",
+          "Mira"
+        ]
+      },
+      {
+        "Text": "Aria draws her sword and stands between Mira and the guards to protect her.",
+        "Importance": 6,
+        "Characters": [
+          "Aria",
+          "Mira"
+        ]
+      },
+      {
+        "Text": "Aria successfully intimidates the guards with her sword, forcing them to retreat into the rain.",
+        "Importance": 5,
+        "Characters": [
+          "Aria"
+        ]
+      },
+      {
+        "Text": "Mira reveals that Elias is located in the rookeries near the canal.",
+        "Importance": 8,
+        "Characters": [
+          "Mira",
+          "Aria"
+        ]
+      },
+      {
+        "Text": "Mira insults Odo for his betrayal and warns Aria not to waste her time.",
+        "Importance": 3,
+        "Characters": [
+          "Mira",
+          "Odo",
+          "Aria"
+        ]
+      }
+    ],
+    "People": [
+      {
+        "Name": "Mira",
+        "Player": false,
+        "Core": "A hooded informant with sharp eyes and many secrets; terse, cynical",
+        "Bonds": null,
+        "Saw": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "Lines": null,
+        "Want": "",
+        "Reflections": null,
+        "Opinions": null,
+        "Rolls": null,
+        "PastRolls": null,
+        "CardTags": [],
+        "Declined": null
+      },
+      {
+        "Name": "Odo",
+        "Player": false,
+        "Core": "The barkeep of the Gilded Eel: friendly, nosy, round-faced; chatty, warm, gossip",
+        "Bonds": null,
+        "Saw": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "Lines": null,
+        "Want": "",
+        "Reflections": null,
+        "Opinions": null,
+        "Rolls": null,
+        "PastRolls": null,
+        "CardTags": [],
+        "Declined": null
+      },
+      {
+        "Name": "Aria",
+        "Player": true,
+        "Core": "",
+        "Bonds": null,
+        "Saw": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "Lines": null,
+        "Want": "",
+        "Reflections": null,
+        "Opinions": null,
+        "Rolls": [
+          {
+            "Action": "face down the guards",
+            "Band": "hit"
+          }
+        ],
+        "PastRolls": null,
+        "CardTags": [],
+        "Declined": null
+      }
+    ],
+    "KnownPeople": [
+      "Mira",
+      "Odo",
+      "Torvin"
+    ],
+    "Opinions": true,
+    "Tags": true,
+    "Wants": true
+  },
+  "raw": "{\n  \"people\": [\n    {\n      \"name\": \"Mira\",\n      \"impact\": \"She feels a begrudging respect for Aria's willingness to fight for an informant.\",\n      \"toward_player\": null,\n      \"change\": null,\n      \"reflection\": null,\n      \"opinions\": [],\n      \"tag\": null,\n      \"want\": null\n    },\n    {\n      \"name\": \"Odo\",\n      \"impact\": \"nothing much\",\n      \"toward_player\": null,\n      \"change\": null,\n      \"reflection\": null,\n      \"opinions\": [],\n      \"tag\": null,\n      \"want\": null\n    },\n    {\n      \"name\": \"Aria\",\n      \"impact\": \"nothing much\",\n      \"toward_player\": null,\n      \"change\": null,\n      \"reflection\": null,\n      \"opinions\": [],\n      \"tag\": {\n        \"kind\": \"knack\",\n        \"text\": \"intimidating presence\",\n        \"heals\": null,\n        \"cites\": [\n          \"D1\"\n        ]\n      },\n      \"want\": null\n    }\n  ]\n}",
+  "flag": {
+    "note": "The model said Mira respects Aria now in its impact sentence but left toward_player null; the knack for the player's first success is too early.",
+    "at": 0
+  },
+  "want": {
+    "people": [
+      {
+        "person": 0,
+        "toward": {
+          "text": "Feels a begrudging respect for Aria's willingness to fight for an informant.",
+          "replaces": -1
+        }
+      }
+    ]
+  }
+}

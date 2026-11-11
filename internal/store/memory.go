@@ -107,14 +107,19 @@ func (s *Store) Windows(ctx context.Context, worldID string) ([]Window, error) {
 }
 
 // MarkWindowsDirty flags the windows holding a message index for extraction again.
-// The summary of their scene goes too, since its events will change; it is written again once
-// they are extracted.
+// The summary and the arc pass of their scene go too, since its events will change; they are
+// written again once they are extracted.
 func (s *Store) MarkWindowsDirty(ctx context.Context, worldID string, idx int) error {
 	if _, err := s.db.ExecContext(ctx,
 		`DELETE FROM events WHERE world_id = ? AND origin = ? AND scene_id IN
 		   (SELECT scene_id FROM memory_windows WHERE world_id = ? AND from_idx <= ? AND to_idx >= ?)`,
 		worldID, OriginSummary, worldID, idx, idx); err != nil {
 		return fmt.Errorf("dropping stale summary: %w", err)
+	}
+	if err := deleteArcPasses(ctx, s.db, worldID,
+		`scene_id IN (SELECT scene_id FROM memory_windows WHERE world_id = ? AND from_idx <= ? AND to_idx >= ?)`,
+		worldID, idx, idx); err != nil {
+		return err
 	}
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE memory_windows SET dirty = 1 WHERE world_id = ? AND from_idx <= ? AND to_idx >= ?`, worldID, idx, idx)
@@ -163,6 +168,9 @@ func (s *Store) SaveWindow(ctx context.Context, worldID, windowID, sceneID strin
 		if _, err := tx.ExecContext(ctx, `DELETE FROM events WHERE world_id = ? AND scene_id = ? AND origin = ?`,
 			worldID, sceneID, OriginSummary); err != nil {
 			return "", fmt.Errorf("dropping stale summary: %w", err)
+		}
+		if err := deleteArcPasses(ctx, tx, worldID, `scene_id = ?`, sceneID); err != nil {
+			return "", err
 		}
 	}
 	for _, e := range events {
@@ -593,15 +601,15 @@ func (s *Store) EventWorld(ctx context.Context, id string) (string, error) {
 	return w, err
 }
 
-// DeleteSceneSummary drops a scene's summary unless the user edited it; the background run
-// writes it again.
+// DeleteSceneSummary drops a scene's summary unless the user edited it, and its arc pass;
+// the background run writes them again.
 func (s *Store) DeleteSceneSummary(ctx context.Context, worldID, sceneID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE world_id = ? AND scene_id = ? AND origin = ?`,
 		worldID, sceneID, OriginSummary)
 	if err != nil {
 		return fmt.Errorf("dropping summary: %w", err)
 	}
-	return nil
+	return deleteArcPasses(ctx, s.db, worldID, `scene_id = ?`, sceneID)
 }
 
 // EventOrigin is an event's scene and origin.

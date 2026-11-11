@@ -8,6 +8,7 @@
   import TagInput from './TagInput.svelte';
   import Expressions from './Expressions.svelte';
   import ImagePrompts from './ImagePrompts.svelte';
+  import ArcPanel from './ArcPanel.svelte';
   import Rework from './Rework.svelte';
   import Interview from './Interview.svelte';
   import { t, tError } from './i18n/index.svelte';
@@ -414,6 +415,8 @@
       </div>
     </div>
   </div>
+
+  <ArcPanel {character} {worldId} {playerName} />
 
   {#if character.hasCharacterBook}
     <div class="panel row">

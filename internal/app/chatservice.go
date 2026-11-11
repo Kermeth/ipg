@@ -57,6 +57,8 @@ type ChatView struct {
 	HasOlder bool `json:"hasOlder"`
 	// Pending is the roll the last reply is waiting on, or null.
 	Pending *PendingRollView `json:"pending"`
+	// Offers are earned tags waiting for the player's answer (character arcs).
+	Offers []ArcEntry `json:"offers"`
 	// Location is where the scene takes place, or null before the map says.
 	Location     *store.Location `json:"location"`
 	Clock        world.Clock     `json:"clock"`
@@ -114,8 +116,11 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 		}
 	}
 	if p, err := s.st.PendingRollOf(ctx, worldID); err == nil {
-		pv := pendingView(p, player)
+		pv := pendingView(p, s.withEarned(ctx, player))
 		v.Pending = &pv
+	}
+	if offers, err := NewArcService(s).Offers(ctx, worldID); err == nil {
+		v.Offers = offers
 	}
 	return v, nil
 }

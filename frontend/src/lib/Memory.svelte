@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Events } from '@wailsio/runtime';
-  import { ChatService, MemoryService } from '../../bindings/ipg/internal/app';
-  import type { MemoryView, EventView, DebugQuery, MemoryOptions } from '../../bindings/ipg/internal/app/models';
+  import { ArcService, ChatService, MemoryService } from '../../bindings/ipg/internal/app';
+  import type { MemoryView, EventView, DebugQuery, MemoryOptions, GrowthOptions } from '../../bindings/ipg/internal/app/models';
   import type { Suggestion } from '../../bindings/ipg/internal/store/models';
   import DraftCast from './DraftCast.svelte';
   import { t, tError } from './i18n/index.svelte';
@@ -149,6 +149,35 @@
   function numberOption(key: 'keepRecent' | 'recallBudget' | 'recentBudget' | 'chapterBudget' | 'topK', raw: string) {
     const n = parseInt(raw, 10);
     if (!Number.isNaN(n)) void setOption(key, n);
+  }
+
+  // Character growth (the arc pass): app-wide options, and reading earlier scenes on demand.
+  let growth = $state<GrowthOptions | null>(null);
+  let arcsRead = $state<number | null>(null);
+  $effect(() => {
+    void ArcService.Options().then((o) => (growth = o));
+  });
+
+  async function setGrowth<K extends keyof GrowthOptions>(key: K, value: GrowthOptions[K]) {
+    if (!growth) return;
+    try {
+      growth = await ArcService.SaveOptions({ ...growth, [key]: value });
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
+
+  async function readArcs() {
+    errorCode = '';
+    working = true;
+    arcsRead = null;
+    try {
+      arcsRead = await ArcService.ReadNow(worldId);
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      working = false;
+    }
   }
 
   function score(n: number): string {
@@ -343,6 +372,28 @@
         <label class="num">{t('memory.topK')}
           <input class="input" type="number" min="1" max="30" value={view.options.topK}
             onchange={(e) => numberOption('topK', e.currentTarget.value)} /></label>
+      </section>
+    {/if}
+
+    {#if growth}
+      <section class="options">
+        <h3>{t('arc.growth')}</h3>
+        <label><input type="checkbox" checked={growth.on}
+          onchange={(e) => setGrowth('on', e.currentTarget.checked)} /> {t('arc.on')}</label>
+        <p class="hint">{t('arc.onHint')}</p>
+        <label><input type="checkbox" checked={growth.opinions} disabled={!growth.on}
+          onchange={(e) => setGrowth('opinions', e.currentTarget.checked)} /> {t('arc.opinions')}</label>
+        <label><input type="checkbox" checked={growth.wants} disabled={!growth.on}
+          onchange={(e) => setGrowth('wants', e.currentTarget.checked)} /> {t('arc.wants')}</label>
+        <label><input type="checkbox" checked={growth.tags} disabled={!growth.on}
+          onchange={(e) => setGrowth('tags', e.currentTarget.checked)} /> {t('arc.tags')}</label>
+        <label><input type="checkbox" checked={growth.playerTags} disabled={!growth.on || !growth.tags}
+          onchange={(e) => setGrowth('playerTags', e.currentTarget.checked)} /> {t('arc.playerTags')}</label>
+        <p class="hint">{t('arc.tagsHint')}</p>
+        <div>
+          <button class="btn small ghost" disabled={working || !growth.on} title={t('arc.readNowHint')} onclick={readArcs}>{t('arc.readNow')}</button>
+          {#if arcsRead !== null}<span class="hint">{t('arc.readDone', { n: arcsRead })}</span>{/if}
+        </div>
       </section>
     {/if}
   </aside>

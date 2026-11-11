@@ -194,6 +194,9 @@ func (s *MemoryService) touchedEvent(ctx context.Context, worldID, id string, de
 		return codedStorageErr(s.chat.setSkipped(ctx, worldID, sceneID, true))
 	case origin == store.OriginSummary:
 		return codedStorageErr(s.chat.st.SetEventOrigin(ctx, id, store.OriginSummaryEdited))
+	case origin == store.OriginReflection && !deleted:
+		// A reflection edited by hand is the user's: its pass no longer deletes it.
+		return codedStorageErr(s.chat.st.DisownReflection(ctx, id))
 	case origin == store.OriginChat && sceneID != "":
 		return codedStorageErr(s.chat.st.DeleteSceneSummary(ctx, worldID, sceneID))
 	}

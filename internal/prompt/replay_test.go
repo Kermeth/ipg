@@ -112,6 +112,11 @@ func replayParse(rec capture.Record) (out any, perr error, bad error) {
 		if bad = in(&x); bad == nil {
 			out = ParseSummary(rec.Raw, x)
 		}
+	case capture.Arc:
+		var x ArcInput
+		if bad = in(&x); bad == nil {
+			out = ParseArc(rec.Raw, x)
+		}
 	case capture.Appearance:
 		var x AppearanceInput
 		if bad = in(&x); bad == nil {
@@ -173,6 +178,11 @@ func replayBuild(rec capture.Record) string {
 		var x SummaryInput
 		if in(&x) {
 			_, g = BuildSummary(x)
+		}
+	case capture.Arc:
+		var x ArcInput
+		if in(&x) {
+			_, g = BuildArc(x)
 		}
 	case capture.Appearance:
 		var x AppearanceInput

@@ -47,10 +47,12 @@ const (
 	Sparks = "sparks"
 	// Rework rewrites one field of a card.
 	Rework = "rework"
+	// Arc reads an ended scene for how its characters grew.
+	Arc = "arc"
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc}
 
 // Version is the record format.
 const Version = 1

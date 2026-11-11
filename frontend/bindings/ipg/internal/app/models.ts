@@ -90,6 +90,83 @@ export interface Adopted {
 }
 
 /**
+ * ArcEntry is an arc row with names for its ids.
+ */
+export interface ArcEntry {
+    "id": string;
+    "characterId": string;
+    "kind": string;
+    "text": string;
+
+    /**
+     * AboutID is who an opinion is of.
+     */
+    "aboutId": string;
+    "closeness": number;
+
+    /**
+     * Note is what an earned tag came from, in words (the roll).
+     */
+    "note": string;
+
+    /**
+     * PassID is the pass that wrote it, "" for the user's own.
+     */
+    "passId": string;
+    "replacedBy": string;
+    "status": string;
+    "pinned": boolean;
+
+    /**
+     * Causes are the event ids it was drawn from.
+     */
+    "causes": string[] | null;
+    "createdAt": number;
+
+    /**
+     * About is who an opinion is of; CauseTexts the events it was drawn from.
+     */
+    "about": string;
+    "causeTexts": string[] | null;
+}
+
+/**
+ * ArcReflection is one of a character's reflections.
+ */
+export interface ArcReflection {
+    "id": string;
+    "text": string;
+}
+
+/**
+ * ArcRowInput is a row written or edited by hand.
+ */
+export interface ArcRowInput {
+    "kind": string;
+    "text": string;
+    "aboutId": string;
+    "closeness": number;
+    "pinned": boolean;
+}
+
+/**
+ * ArcView is one character's growth.
+ */
+export interface ArcView {
+    "characterId": string;
+
+    /**
+     * Live is in force; Earlier was replaced; Offers wait for the user (the player's tags);
+     * Declined were turned down.
+     */
+    "live": ArcEntry[] | null;
+    "earlier": ArcEntry[] | null;
+    "offers": ArcEntry[] | null;
+    "declined": ArcEntry[] | null;
+    "reflections": ArcReflection[] | null;
+}
+
+/**
  * CaptureStatus is the replay bench's state for the settings screen.
  */
 export interface CaptureStatus {
@@ -317,6 +394,11 @@ export interface ChatView {
     "pending": PendingRollView | null;
 
     /**
+     * Offers are earned tags waiting for the player's answer (character arcs).
+     */
+    "offers": ArcEntry[] | null;
+
+    /**
      * Location is where the scene takes place, or null before the map says.
      */
     "location": store$0.Location | null;
@@ -542,6 +624,24 @@ export interface FaceImport {
      * Version is the stored expression's new version.
      */
     "version": number;
+}
+
+/**
+ * GrowthOptions say what the arc pass does. They are app-wide, like memory's.
+ */
+export interface GrowthOptions {
+    /**
+     * On runs the arc pass after each ended scene (with memory's background mode).
+     */
+    "on": boolean;
+    "opinions": boolean;
+    "tags": boolean;
+
+    /**
+     * PlayerTags offers the player earned tags too.
+     */
+    "playerTags": boolean;
+    "wants": boolean;
 }
 
 /**
