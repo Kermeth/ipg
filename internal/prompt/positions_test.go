@@ -26,7 +26,7 @@ func TestTrackerPassAsksForPositionsAndPositionsArrivals(t *testing.T) {
 		t.Errorf("left rule not tightened:\n%s", msgs[0].Content)
 	}
 	// Someone arriving may be given a state in the same pass.
-	for _, want := range []string{`"\"position\":" ws strnull`, `pname ::= "\"Aria\"" | "\"Torvin\"" | "\"Sera\""`} {
+	for _, want := range []string{`"\"position\":" ws strnull`, `char ::= char0 | char1 | char2`, `ws "\"Sera\"" "," ws`} {
 		if !strings.Contains(grammar, want) {
 			t.Errorf("grammar missing %q:\n%s", want, grammar)
 		}

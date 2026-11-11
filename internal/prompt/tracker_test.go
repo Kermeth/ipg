@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -32,7 +33,13 @@ func TestBuildTrackerShowsStateAndPinsNames(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, user)
 		}
 	}
-	for _, want := range []string{`pname ::= "\"Aria\"" | "\"Torvin\""`, `arrivedname ::= "\"Sera\""`, `leftname ::= "\"Torvin\""`} {
+	for _, want := range []string{
+		`char ::= char0 | char1 | char2`,
+		`"\"name\":" ws "\"Aria\"" "," ws`,
+		`lost0name ::= "\"iron key\"" | "\"12 silver\""`, // Aria may lose only what she carries
+		`lost1 ::= "[" ws "]"`,                           // Torvin carries nothing
+		`arrivedname ::= "\"Sera\""`, `leftname ::= "\"Torvin\""`,
+	} {
 		if !strings.Contains(grammar, want) {
 			t.Errorf("grammar missing %q:\n%s", want, grammar)
 		}
@@ -90,6 +97,70 @@ func TestApplyItems(t *testing.T) {
 	got := ApplyItems([]string{"iron key", "12 silver", "map"}, []string{"Dagger", "map"}, []string{"the key", "MAP"})
 	if strings.Join(got, ",") != "12 silver,Dagger,map" {
 		t.Errorf("items = %v", got)
+	}
+}
+
+func TestItemIndex(t *testing.T) {
+	inv := []string{"workshop keycard", "peach gummies", "iron key", "bottle of blue glaze", "box of matches"}
+	for name, want := range map[string]int{
+		"Peach Gummies":   1,
+		"the gummy":       1,
+		"her keys":        2,
+		"bottle of glaze": 3,
+		"the matches":     4,
+		"key":             2, // a whole word: "keycard" is another thing
+		"blouse":          -1,
+		"pottery wheel":   -1,
+		"":                -1,
+	} {
+		if got := itemIndex(inv, name); got != want {
+			t.Errorf("itemIndex(%q) = %d, want %d", name, got, want)
+		}
+	}
+}
+
+func TestNotAnItem(t *testing.T) {
+	for s, want := range map[string]bool{
+		"semen": true, "saliva": true, "glaze on hands": true, "blood on her face": true,
+		"blue glaze": false, "digital thermometer": false, "letter in her hand": true,
+		"ring on a chain": false, "key in the lock": false,
+	} {
+		if got := notAnItem(s); got != want {
+			t.Errorf("notAnItem(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
+func TestParseTrackerLostNamesWhatTheyCarry(t *testing.T) {
+	in := trackerInput()
+	answer := `{"minutes": 0, "characters": [
+		{"name": "Aria", "outfit": "shirtless", "gained": ["sweat", "Torvin's ring"], "lost": ["shirt", "the silver"]}]}`
+	d, err := ParseTracker(answer, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Characters) != 1 {
+		t.Fatalf("characters = %+v", d.Characters)
+	}
+	a := d.Characters[0]
+	if strings.Join(a.Lost, ",") != "the silver" || strings.Join(a.Gained, ",") != "Torvin's ring" {
+		t.Errorf("gained %v lost %v", a.Gained, a.Lost)
+	}
+}
+
+func TestTrackerSeesTheWholeInventory(t *testing.T) {
+	in := trackerInput()
+	var inv []string
+	for i := range 20 {
+		inv = append(inv, fmt.Sprintf("item %d", i))
+	}
+	in.Present[0].Inventory = inv
+	msgs, _ := BuildTracker(in)
+	if !strings.Contains(msgs[1].Content, "carrying: item 0, item 1,") {
+		t.Errorf("the oldest items are hidden:\n%s", msgs[1].Content)
+	}
+	if b := TrackerBlock(in.Present, "Aria"); !strings.Contains(b, "and 8 more") {
+		t.Errorf("story block = %s", b)
 	}
 }
 

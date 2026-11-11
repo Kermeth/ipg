@@ -168,8 +168,13 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	}
 	if in.Kinds.Wardrobe {
 		charRules = append(charRules,
-			"  - outfit: what they wear now, in a short phrase, only if it changed (null otherwise).",
-			"  - gained / lost: items they picked up, were given, bought, or used up, gave away, dropped. Short names. Empty lists if none.")
+			"  - outfit: what they wear now, in a short phrase, only if it changed (null otherwise). Clothes put on or taken off change the outfit; they are never gained or lost.",
+			"  - gained: objects they now carry or hold that they did not before (picked up, given, bought, found, taken). Short names. "+
+				"Only objects: never clothing, body fluids, something on their skin, or a feeling. Empty list if none.",
+			"  - lost: items from their own \"carrying\" list that are gone from them in the new lines: eaten, drunk, used up, broken, "+
+				"given or thrown away, dropped, left behind, taken from them. Write each exactly as their carrying list names it. Empty list if none.",
+			"  - When one person hands an item to another, it is lost by the giver and gained by the receiver. "+
+				"When a carried item changes (soaked, broken, opened), lose the old name and gain the new one.")
 	} else {
 		charRules = append(charRules, "  - outfit: null. gained / lost: empty lists.")
 	}
@@ -262,7 +267,25 @@ func trackerGrammar(in TrackerInput) string {
 	if in.Kinds.Presence {
 		people = append(slices.Clone(present), in.Absent...)
 	}
-	char := `char ::= "{" ws "\"name\":" ws pname "," ws "\"spot\":" ws strnull "," ws "\"position\":" ws strnull "," ws "\"outfit\":" ws strnull "," ws "\"gained\":" ws strs "," ws "\"lost\":" ws strs "," ws "\"mood\":" ws strnull "," ws "\"relation\":" ws strnull "," ws "\"closeness\":" ws close ws "}"`
+	// One rule per person, so lost can only name what that person carries: the model reaches
+	// for the clothes someone took off, which no inventory holds.
+	carrying := map[string][]string{}
+	for _, c := range in.Present {
+		carrying[c.Name] = c.Inventory
+	}
+	charRule := func(i int, name string) string {
+		return fmt.Sprintf(`char%d ::= "{" ws "\"name\":" ws %s "," ws "\"spot\":" ws strnull "," ws "\"position\":" ws strnull "," ws "\"outfit\":" ws strnull "," ws "\"gained\":" ws strs "," ws "\"lost\":" ws lost%d "," ws "\"mood\":" ws strnull "," ws "\"relation\":" ws strnull "," ws "\"closeness\":" ws close ws "}"`+"\n%s",
+			i, gbnfLiteral(`"`+jsonEscape(name)+`"`), i, list(fmt.Sprintf("lost%d", i), carrying[name]))
+	}
+	var alts, rules []string
+	for i, n := range people {
+		alts = append(alts, fmt.Sprintf("char%d", i))
+		rules = append(rules, charRule(i, n))
+	}
+	char := `char ::= ` + strings.Join(alts, " | ")
+	if len(rules) > 0 {
+		char += "\n" + strings.Join(rules, "\n")
+	}
 	chars := `chars ::= "[" ws ( char ( "," ws char )* )? ws "]"`
 	if len(people) == 0 {
 		chars = `chars ::= "[" ws "]"`
@@ -277,7 +300,6 @@ func trackerGrammar(in TrackerInput) string {
 		root,
 		chars,
 		char,
-		`pname ::= ` + orNever(alt(people)),
 		list("arrived", in.Absent),
 		list("left", npcs),
 		`strs ::= "[" ws ( str ( "," ws str )* )? ws "]"`,
@@ -399,8 +421,10 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 		}
 		if in.Kinds.Wardrobe {
 			out.Outfit = clip(c.Outfit, MaxOutfit)
-			out.Gained = items(c.Gained)
-			out.Lost = items(c.Lost)
+			out.Gained = slices.DeleteFunc(items(c.Gained), notAnItem)
+			// A loss names something they carry; anything else (the clothes taken off) changes
+			// nothing. Lost goes before gained, so an item that changed is lost by its old name.
+			out.Lost = slices.DeleteFunc(items(c.Lost), func(l string) bool { return itemIndex(who.Inventory, l) < 0 })
 		}
 		if in.Kinds.Relations {
 			out.Mood = clip(c.Mood, MaxMood)
@@ -678,28 +702,12 @@ func containsFold(list []string, s string) bool {
 	return false
 }
 
-// ApplyItems returns an inventory with items gained and lost. A lost item matches
-// case-insensitively, or as the first item containing it ("the key" takes "iron key").
+// ApplyItems returns an inventory with items gained and lost (see itemIndex for how a lost
+// item is matched).
 func ApplyItems(inv, gained, lost []string) []string {
 	out := append([]string(nil), inv...)
 	for _, l := range lost {
-		idx := -1
-		for i, it := range out {
-			if strings.EqualFold(it, l) {
-				idx = i
-				break
-			}
-		}
-		if idx < 0 {
-			ll := strings.ToLower(strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(l), "the "), "a "))
-			for i, it := range out {
-				if strings.Contains(strings.ToLower(it), ll) {
-					idx = i
-					break
-				}
-			}
-		}
-		if idx >= 0 {
+		if idx := itemIndex(out, l); idx >= 0 {
 			out = append(out[:idx], out[idx+1:]...)
 		}
 	}
@@ -712,6 +720,85 @@ func ApplyItems(inv, gained, lost []string) []string {
 		out = out[len(out)-MaxInventory:]
 	}
 	return out
+}
+
+// itemIndex finds the item a loss names: the same name ignoring case, else the first item
+// holding every word of it, articles and possessives aside and plurals as singulars ("the
+// gummy" takes "peach gummies", "her keys" takes "iron key"). -1 when nothing matches.
+func itemIndex(inv []string, name string) int {
+	for i, it := range inv {
+		if strings.EqualFold(it, name) {
+			return i
+		}
+	}
+	want := itemWords(name)
+	if len(want) == 0 {
+		return -1
+	}
+	for i, it := range inv {
+		have := itemWords(it)
+		if !slices.ContainsFunc(want, func(w string) bool { return !slices.Contains(have, w) }) {
+			return i
+		}
+	}
+	return -1
+}
+
+func itemWords(s string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		switch w {
+		case "the", "a", "an", "some", "his", "her", "their", "its", "my", "your", "our", "of":
+			continue
+		}
+		out = append(out, singular(w))
+	}
+	return out
+}
+
+func singular(w string) string {
+	switch {
+	case len(w) > 4 && strings.HasSuffix(w, "ies"):
+		return w[:len(w)-3] + "y"
+	case len(w) > 3 && (strings.HasSuffix(w, "ches") || strings.HasSuffix(w, "shes") || strings.HasSuffix(w, "xes") || strings.HasSuffix(w, "sses")):
+		return w[:len(w)-2]
+	case len(w) > 3 && strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss"):
+		return w[:len(w)-1]
+	}
+	return w
+}
+
+// bodyWords are what small models list as gained when nothing was picked up: fluids, and
+// whatever is on someone's skin.
+var bodyWords = []string{"semen", "cum", "saliva", "spit", "drool", "sweat", "blood", "tears", "slick", "juices", "arousal"}
+
+// notAnItem reports a gained "item" that is no object: a body fluid, or something on the body
+// ("glaze on hands").
+func notAnItem(s string) bool {
+	words := strings.Fields(strings.ToLower(s))
+	for i, w := range words {
+		w = strings.Trim(w, ".,!'\"")
+		if slices.Contains(bodyWords, w) {
+			return true
+		}
+		if (w == "on" || w == "in") && i+1 < len(words) && bodyPart(words[i+1:]) {
+			return true
+		}
+	}
+	return false
+}
+
+func bodyPart(rest []string) bool {
+	for _, w := range rest {
+		switch singular(strings.Trim(w, ".,!'\"")) {
+		case "his", "her", "their", "my", "your":
+			continue
+		case "hand", "finger", "face", "lip", "mouth", "skin", "chest", "breast", "thigh", "leg", "arm", "body", "hair", "chin", "cheek", "belly", "stomach", "palm", "tongue", "neck":
+			return true
+		}
+		return false
+	}
+	return false
 }
 
 // TrackerBlock renders the tracked state of everyone present for the story prompt, one line
@@ -768,7 +855,8 @@ func stateLine(c TrackedChar, player string, full, pos, spots bool) string {
 	if len(c.Inventory) > 0 {
 		inv := c.Inventory
 		more := ""
-		if len(inv) > 12 {
+		// The pass sees everything, or it could never say an older item is gone.
+		if len(inv) > 12 && !full {
 			more = fmt.Sprintf(" and %d more", len(inv)-12)
 			inv = inv[len(inv)-12:]
 		}
