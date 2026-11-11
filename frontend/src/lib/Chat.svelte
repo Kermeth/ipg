@@ -35,6 +35,9 @@
   let qstate = $state('idle');
   let stage = $state('');
   let live = $state<{ speakerId: string; speakerName: string; text: string; reasoning: string } | null>(null);
+  // The player's line from the moment it is sent until Send returns the transcript holding it:
+  // Send answers only once the reply is written, so without this the line would appear after it.
+  let sent = $state<string | null>(null);
   // True while the model writes the player's turn into the composer.
   let impersonating = $state(false);
   let previewing = $state(false);
@@ -294,13 +297,20 @@
   }
 
   /** Runs a call that returns a fresh view, reporting its error. */
-  async function act(call: () => Promise<ChatView>) {
+  async function act(call: () => Promise<ChatView>): Promise<void> {
+    await tryAct(call);
+  }
+
+  /** act, saying whether the call succeeded. */
+  async function tryAct(call: () => Promise<ChatView>): Promise<boolean> {
     errorCode = '';
     try {
       apply(await call());
+      return true;
     } catch (e) {
       errorCode = codeOf(e);
       await refresh();
+      return false;
     }
   }
 
@@ -328,9 +338,20 @@
       await rollThenReply(command, 'normal', []);
       return;
     }
+    const typed = text;
     const { body, to } = resolveMention(text.trim());
     text = '';
-    await act(() => ChatService.Send(worldId, body, to));
+    sent = body || null;
+    if (sent) scrollToEnd();
+    const ok = await tryAct(() => ChatService.Send(worldId, body, to));
+    sent = null;
+    // A send refused before the line was saved (busy, a storage error) gives it back to the
+    // composer, unless the user has typed something new meanwhile. One that failed later (the
+    // model) has the line in the transcript already.
+    if (!ok && body && !text) {
+      const last = [...messages].reverse().find((m) => m.role === 'player');
+      if (last?.content !== body) text = typed;
+    }
   }
 
   /** A manual roll goes into the transcript, then the story answers it. */
@@ -510,7 +531,7 @@
       {:else if messages.length > 0 && older.length > 0}
         <p class="story-start">{t('chat.storyStart')}</p>
       {/if}
-      {#if messages.length === 0 && !live}
+      {#if messages.length === 0 && !live && sent === null}
         <div class="begin">
           <p class="empty">{t('chat.empty')}</p>
           <textarea class="input" rows="2" bind:value={openingHint} placeholder={t('chat.beginHint')}
@@ -559,6 +580,17 @@
         />
         {/if}
       {/each}
+      {#if sent !== null}
+        <Message
+          role="player"
+          speakerId={player?.id ?? ''}
+          speakerName={player?.name ?? ''}
+          portraitVersion={versionOf(player?.id ?? '')}
+          colour={colourOf(player)}
+          content={sent}
+          pending
+        />
+      {/if}
       {#if live}
         <Message
           role={live.speakerId ? 'character' : 'narrator'}

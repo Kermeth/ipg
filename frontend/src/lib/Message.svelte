@@ -20,6 +20,7 @@
     content,
     reasoning = '',
     live = false,
+    pending = false,
     swipeIndex = 0,
     swipeCount = 1,
     isLast = false,
@@ -45,6 +46,8 @@
     // What a thinking model wrote before replying. Shown collapsed; never part of the story.
     reasoning?: string;
     live?: boolean;
+    // The player's line just sent, shown before the transcript has it: no tools, no caret.
+    pending?: boolean;
     swipeIndex?: number;
     swipeCount?: number;
     isLast?: boolean;
@@ -99,7 +102,7 @@
   <div class="body">
     <header>
       <span class="name" style:color={narrator ? undefined : colour || undefined}>{name}</span>
-      {#if !live && !editing}
+      {#if !live && !pending && !editing}
         <span class="tools">
           {#if isReply && (swipeCount > 1 || isLast)}
             <button class="icon-btn" disabled={busy || swipeIndex === 0} onclick={() => onswipe?.(swipeIndex - 1)}
