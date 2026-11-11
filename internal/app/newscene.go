@@ -136,6 +136,18 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 		}
 		in.Places = append(in.Places, prompt.ScenePlace{Name: l.Name, Minutes: minutes})
 	}
+	byID := map[string]store.Location{}
+	for _, l := range locs {
+		byID[l.ID] = l
+	}
+	for _, c := range conns {
+		a, okA := byID[c.A]
+		b, okB := byID[c.B]
+		if okA && okB {
+			in.Ways = append(in.Ways, prompt.SceneWay{From: a.Name, To: b.Name, Minutes: c.Minutes,
+				Dir: world.Compass(a.X, a.Y, b.X, b.Y)})
+		}
+	}
 	for _, c := range sc.cast {
 		if c.IsPlayer {
 			continue

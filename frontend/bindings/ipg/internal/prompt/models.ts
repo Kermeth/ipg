@@ -42,6 +42,11 @@ export interface NewPlace {
     "near": string;
 
     /**
+     * Dir is which way it lies from Near, as a world compass key ("n", "se", …), or "".
+     */
+    "dir": string;
+
+    /**
      * Minutes is the way from Near.
      */
     "minutes": number;

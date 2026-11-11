@@ -187,7 +187,7 @@ func (s *ChatService) addScenePlace(ctx context.Context, sc scene, np prompt.New
 	if near != nil {
 		nearPts = []world.Point{{X: near.X, Y: near.Y}}
 	}
-	pt := world.Place("", nearPts, nil, existing, name)
+	pt := world.Place(prompt.CompassKey(np.Dir), nearPts, nil, existing, name)
 	loc, err := s.st.CreateLocationFrom(ctx, worldID, name, about, pt.X, pt.Y, loreID, "")
 	if err != nil {
 		return "", codedStorageErr(err)

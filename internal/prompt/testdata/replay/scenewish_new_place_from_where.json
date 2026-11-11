@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "purpose": "scenewish",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Aden",
+    "PlayerName": "Kael",
+    "Hint": "next morning Rin and I ride out to the old lighthouse north of Giran",
+    "Now": "Day 1, 20:00 (evening)",
+    "Clock": 1200,
+    "Here": "Giran",
+    "Places": [{"Name": "Giran", "Minutes": 0}, {"Name": "Dion", "Minutes": 120}],
+    "Ways": [{"From": "Giran", "To": "Dion", "Minutes": 120, "Dir": "south"}],
+    "Cast": [{"Name": "Rin", "Core": "a sharp-tongued mage", "Where": "here"}]
+  },
+  "raw": "{\"where\": \"the old lighthouse\", \"about\": \"A cracked tower on the cliffs, its lamp long dark.\", \"near\": \"Giran\", \"dir\": \"north\", \"minutes\": 90, \"with\": [\"Rin\"], \"newcomers\": []}",
+  "flag": {"note": "a wish naming a place the map lacks drew nothing: the model picked here and wrote newPlace null", "at": 0},
+  "want": {"place": "Giran", "newPlace": {"name": "Old Lighthouse", "near": "Giran", "dir": "n", "minutes": 90}, "with": ["Rin"]}
+}

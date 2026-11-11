@@ -121,6 +121,45 @@ func TestSceneCardsMayBringSomewhereAndSomebodyNew(t *testing.T) {
 	}
 }
 
+func TestResolveWhere(t *testing.T) {
+	in := sceneInput()
+	in.Places = append(in.Places, ScenePlace{Name: "The Rusty Anchor", Minutes: 10})
+	for _, c := range []struct{ where, place, name, near string }{
+		{"", "Giran", "", ""},
+		{"here", "Giran", "", ""},
+		{"the same place", "Giran", "", ""},
+		{"Dion", "Dion", "", ""},
+		{"back to dion", "Dion", "", ""},
+		{"the Rusty Anchor", "The Rusty Anchor", "", ""},
+		{"the Anchor", "The Rusty Anchor", "", ""},
+		{"the old lighthouse", "", "Old Lighthouse", ""},
+		{"Mira's house", "", "Mira's house", ""},
+		{"the docks of Giran", "", "docks of Giran", "Giran"},
+		{"Ysolde's Rest", "", "Ysolde's Rest", ""},
+	} {
+		place, name, near := resolveWhere(c.where, in)
+		if place != c.place || name != c.name || near != c.near {
+			t.Errorf("resolveWhere(%q) = %q, %q, %q; want %q, %q, %q", c.where, place, name, near, c.place, c.name, c.near)
+		}
+	}
+}
+
+func TestSceneFactsCarryTheWays(t *testing.T) {
+	in := sceneInput()
+	in.Ways = []SceneWay{{From: "Dion", To: "Gludio", Minutes: 60}, {From: "Giran", To: "Dion", Minutes: 120, Dir: "north"}}
+	msgs, grammar := BuildSceneCards(in)
+	want := "Ways between them: Giran – Dion, 120 minutes (Dion lies north); Dion – Gludio, 60 minutes"
+	if !strings.Contains(msgs[1].Content, want) {
+		t.Errorf("facts lack the ways (here's first):\n%s", msgs[1].Content)
+	}
+	if !strings.Contains(grammar, `"\"dir\":" ws dir`) {
+		t.Errorf("card grammar has no direction:\n%s", grammar)
+	}
+	if CompassKey("North East") != "ne" || CompassKey("SW") != "sw" || CompassKey("up") != "" {
+		t.Error("CompassKey misreads")
+	}
+}
+
 func TestParseSceneWish(t *testing.T) {
 	in := sceneInput()
 	in.Hint = "we head to the Drowned Chapel with Mira and meet two pilgrims"
@@ -136,6 +175,20 @@ func TestParseSceneWish(t *testing.T) {
 	if !ok || card.Pitch != in.Hint || card.NewPlace == nil || card.NewPlace.Name != "Drowned Chapel" || card.NewPlace.Minutes != 45 ||
 		strings.Join(card.With, ",") != "Mira" || len(card.Newcomers) != 2 {
 		t.Errorf("wish = %+v (%v)", card, ok)
+	}
+	// The answer copies where from the wish, and Go decides whether it is on the map.
+	if !strings.Contains(grammar, `root ::= "{" ws "\"where\":" ws str`) || !strings.Contains(grammar, `"\"north-east\""`) {
+		t.Errorf("wish grammar does not start from where:\n%s", grammar)
+	}
+	card, ok = ParseSceneWish(`{"where": "the Drowned Chapel", "about": "Half under the lake.", "near": "Giran", "dir": "north-east",
+	 "minutes": 45, "with": ["Mira"], "newcomers": []}`, in)
+	if !ok || card.NewPlace == nil || card.NewPlace.Name != "Drowned Chapel" || card.NewPlace.Near != "Giran" ||
+		card.NewPlace.Dir != "ne" || card.NewPlace.Minutes != 45 || card.NewPlace.About != "Half under the lake." {
+		t.Errorf("new place from where = %+v (%v)", card.NewPlace, ok)
+	}
+	// An old-shaped answer (a kept capture) is still read.
+	if card, ok := ParseSceneWish(`{"place": "Dion", "newPlace": null, "with": [], "newcomers": []}`, in); !ok || card.Place != "Dion" || card.NewPlace != nil {
+		t.Errorf("old-shaped wish = %+v (%v)", card, ok)
 	}
 	// An unusable answer says so, and keeps the scene where it is.
 	if card, ok := ParseSceneWish("I cannot do that.", in); ok || card.Place != "Giran" {
