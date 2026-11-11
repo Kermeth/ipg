@@ -172,3 +172,50 @@ func TestRecurringPersonIsOfferedOnce(t *testing.T) {
 		t.Errorf("suggestions = %+v", sugg)
 	}
 }
+
+func TestFleshOutKeepsTheCardAndCanBeRestored(t *testing.T) {
+	f := newChatFixture(t)
+	if _, err := f.chat.View(f.ctx, f.world.ID); err != nil {
+		t.Fatal(err)
+	}
+	mara, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Mara", Description: "A sailor. Grumpy.",
+		Bonds: []store.Bond{{With: "Odo", Bond: "her uncle", Closeness: 2}}})
+	f.model.picks = []string{`{"name":"Someone Else","description":"Who: Mara, a grumpy sailor of forty.\nLook: tarred hands.",` +
+		`"personality":"Grumpy, loyal.","core":"a sailor; grumpy, loyal","strengths":["knots"],"weaknesses":["temper"],` +
+		`"examples":["*Spits.* \"Wind's wrong.\""],"outfit":"a tarred coat","inventory":["a knife"],` +
+		`"backstory":[{"text":"She lost a ship.","importance":7}],` +
+		`"bonds":[{"with":"Odo","bond":"uncle again","closeness":1},{"with":"Jory","bond":"her old captain","closeness":3}]}`}
+	c, err := f.chat.FleshOut(f.ctx, f.world.ID, mara.ID, "make her funnier")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := f.model.lastRequest()["messages"].([]any)[1].(map[string]any)["content"].(string)
+	if !strings.Contains(user, "Description: A sailor. Grumpy.") || !strings.Contains(user, "further this way: make her funnier") ||
+		!strings.Contains(user, "Odo: her uncle") || strings.Contains(user, "- Mara") {
+		t.Errorf("request:\n%s", user)
+	}
+	if c.Fields.Name != "Mara" || len(c.Fields.Bonds) != 2 || c.Fields.Bonds[0].Bond != "her uncle" || c.Fields.Bonds[1].With != "Jory" {
+		t.Fatalf("proposed = %+v", c.Fields)
+	}
+	if got, _ := f.chars.Get(f.ctx, mara.ID); got.Description != "A sailor. Grumpy." {
+		t.Error("FleshOut stored the card")
+	}
+	got, err := f.chat.ApplyFleshOut(f.ctx, f.world.ID, mara.ID, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(got.Description, "Who: Mara") || !got.HasOriginal || got.Core != "a sailor; grumpy, loyal" {
+		t.Errorf("applied = %+v", got)
+	}
+	evs, _ := f.st.Events(f.ctx, f.world.ID)
+	if len(evs) != 1 {
+		t.Errorf("events = %+v", evs)
+	}
+	back, err := f.chars.RestoreCard(f.ctx, mara.ID)
+	if err != nil || back.Description != "A sailor. Grumpy." || len(back.Bonds) != 1 {
+		t.Errorf("restored = %+v, %v", back, err)
+	}
+	if evs, _ := f.st.Events(f.ctx, f.world.ID); len(evs) != 0 {
+		t.Errorf("past kept after restore: %+v", evs)
+	}
+}

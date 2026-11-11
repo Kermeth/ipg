@@ -17,6 +17,7 @@
     others,
     playerName,
     busy,
+    existing = false,
     onadopt,
     onagain,
     onback,
@@ -29,6 +30,8 @@
     others: string[];
     playerName: string;
     busy: boolean;
+    /** Fleshing out a character who exists: no place to choose, and the button applies. */
+    existing?: boolean;
     onadopt: (bringIn: boolean) => void;
     onagain: () => void;
     onback: () => void;
@@ -131,6 +134,7 @@
     {/each}
   </div>
 
+  {#if !existing}
   <label class="field">
     <span class="label">{t('newchar.place')}</span>
     <select class="input" bind:value={conceived.placeId}>
@@ -144,11 +148,12 @@
       <span>{t('newchar.bringIn')}</span>
     </label>
   {/if}
+  {/if}
 
   <div class="actions">
-    <button class="btn" disabled={busy || !conceived.fields.name.trim()} onclick={() => onadopt(bringIn)}>{t('newchar.adopt')}</button>
+    <button class="btn" disabled={busy || !conceived.fields.name.trim()} onclick={() => onadopt(bringIn)}>{existing ? t('flesh.apply') : t('newchar.adopt')}</button>
     <button class="btn ghost" disabled={busy} onclick={onagain}>{t('newchar.again')}</button>
-    <button class="btn ghost" disabled={busy} onclick={onback}>{t('newchar.back')}</button>
+    <button class="btn ghost" disabled={busy} onclick={onback}>{existing ? t('flesh.discard') : t('newchar.back')}</button>
   </div>
 </div>
 

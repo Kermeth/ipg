@@ -521,9 +521,9 @@
   "cast.tidying": "Ordenando la ficha de {name} en sus campos…",
   "cast.split": "«{card}» contenía {n} personajes, ahora cada uno con su ficha: {names}.",
   "cast.untidy": "Importada tal cual: {names}. {why}",
-  "cast.tidied": "Ordenada en campos al importar: su pasado está en Memoria, lo que viste y lleva en Seguimiento, y lo que la ficha decía del mundo en Lore.",
-  "cast.restore": "Restaurar el texto importado",
-  "cast.restoreConfirm": "¿Devolver la ficha de {name} a como se importó? Su pasado sale de Memoria y se borra el libro de lore de la ficha; lo que viste y lleva se queda.",
+  "cast.tidied": "Reescrita por el modelo (ordenada al importar, o desarrollada): su pasado está en Memoria, lo que viste y lleva en Seguimiento, y lo que la ficha decía del mundo en Lore.",
+  "cast.restore": "Restaurar el texto original",
+  "cast.restoreConfirm": "¿Devolver la ficha de {name} a como estaba? Su pasado sale de Memoria y se borra el libro de lore que trajo la ficha; lo que viste y lleva se queda.",
   "cast.tokens": "Ficha: unos {n} tokens.",
   "memory.origin.card": "de la ficha",
   "chat.tidying": "Ordenando una ficha…",
@@ -885,5 +885,14 @@
   "inspire.voice.16": "tartamudeando de nervios",
   "inspire.voice.17": "como un cuentacuentos, siempre actuando",
   "inspire.voice.18": "con un sarcasmo afilado",
-  "inspire.voice.19": "apenas, dejando que los silencios respondan"
+  "inspire.voice.19": "apenas, dejando que los silencios respondan",
+  "flesh.open": "Desarrollar",
+  "flesh.about": "Haz que el modelo convierta una ficha escueta en una completa, conservando todo lo que dice.",
+  "flesh.saveFirst": "Guarda o deshaz antes tus cambios.",
+  "flesh.hint": "Opcional: hacia dónde llevarlo (un secreto, un lado más tierno, un pasado más oscuro…)",
+  "flesh.go": "Escribir la ficha completa",
+  "flesh.title": "{name}, desarrollado",
+  "flesh.reviewHint": "No cambia nada hasta que lo apliques. La ficha anterior se guarda: «Restaurar el texto original», en Más, la recupera.",
+  "flesh.apply": "Aplicar a la ficha",
+  "flesh.discard": "Descartar"
 }

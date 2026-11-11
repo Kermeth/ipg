@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { CharacterService, LoreService } from '../../bindings/ipg/internal/app';
+  import { CharacterService, ChatService, LoreService } from '../../bindings/ipg/internal/app';
+  import type { Conceived } from '../../bindings/ipg/internal/app/models';
+  import ConceivedReview from './ConceivedReview.svelte';
   import type { Character, CharacterFields } from '../../bindings/ipg/internal/store/models';
   import PortraitPicker from './PortraitPicker.svelte';
   import TagInput from './TagInput.svelte';
@@ -172,6 +174,46 @@
     }
   }
 
+  // Fleshing out a thin card: the model proposes a full one from what this card says, which is
+  // reviewed here and applied (the old text is kept for "Restore original card").
+  let fleshing = $state<Conceived | null>(null);
+  let fleshAsk = $state(false);
+  let fleshHint = $state('');
+  let fleshBusy = $state(false);
+
+  async function fleshOut(e?: SubmitEvent) {
+    e?.preventDefault();
+    fleshBusy = true;
+    errorCode = '';
+    try {
+      fleshing = await ChatService.FleshOut(worldId, character.id, fleshHint);
+      fleshAsk = false;
+    } catch (err) {
+      const code = codeOf(err);
+      if (code !== 'ERR_LLM_ABORTED') errorCode = code;
+    } finally {
+      fleshBusy = false;
+    }
+  }
+
+  async function applyFlesh() {
+    if (!fleshing) return;
+    fleshBusy = true;
+    errorCode = '';
+    try {
+      const next = await ChatService.ApplyFleshOut(worldId, character.id, fleshing);
+      draft = fieldsOf(next);
+      saved = JSON.stringify(fieldsOf(next));
+      fleshing = null;
+      fleshHint = '';
+      onsaved(next);
+    } catch (err) {
+      errorCode = codeOf(err);
+    } finally {
+      fleshBusy = false;
+    }
+  }
+
   // The card as it stands, for a rework or the interview.
   const fields = () => draft;
 
@@ -243,6 +285,44 @@
       {/if}
     </div>
   </div>
+
+  {#if !character.isPlayer}
+    <div class="panel flesh">
+      {#if fleshing}
+        <h3>{t('flesh.title', { name: character.name })}</h3>
+        <p class="hint">{t('flesh.reviewHint')}</p>
+        <ConceivedReview
+          {worldId}
+          bind:conceived={fleshing}
+          locations={[]}
+          hereId=""
+          {others}
+          {playerName}
+          busy={fleshBusy}
+          existing
+          onadopt={applyFlesh}
+          onagain={() => fleshOut()}
+          onback={() => (fleshing = null)}
+        />
+      {:else if fleshAsk}
+        <form class="row" onsubmit={fleshOut}>
+          <input class="input grow" bind:value={fleshHint} placeholder={t('flesh.hint')} disabled={fleshBusy} />
+          {#if fleshBusy}
+            <span class="hint">{t('newchar.conceiving')}</span>
+            <button class="btn small danger" type="button" onclick={() => ChatService.Abort()}>{t('chat.stop')}</button>
+          {:else}
+            <button class="btn small" type="submit">{t('flesh.go')}</button>
+            <button class="btn small ghost" type="button" onclick={() => (fleshAsk = false)}>{t('chat.cancel')}</button>
+          {/if}
+        </form>
+      {:else}
+        <div class="row">
+          <button class="btn small ghost" onclick={() => (fleshAsk = true)} disabled={dirty} title={dirty ? t('flesh.saveFirst') : ''}>✨ {t('flesh.open')}</button>
+          <span class="hint">{dirty ? t('flesh.saveFirst') : t('flesh.about')}</span>
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   <div class="panel">
     <h3>{t('cast.section.character')}</h3>
@@ -401,6 +481,18 @@
     border: 1px solid var(--border);
     border-radius: 12px;
     background: var(--bg-raised);
+  }
+
+  .flesh .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .flesh .grow {
+    flex: 1;
+    min-inline-size: 14rem;
   }
 
   .interview summary {

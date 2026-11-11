@@ -71,7 +71,7 @@ func (s *ChatService) Conceive(ctx context.Context, worldID string, req Conceive
 		if err != nil {
 			return err
 		}
-		in, placeID, err := s.conceiveInput(ctx, sc, req, traits)
+		in, placeID, err := s.conceiveInput(ctx, sc, req, traits, nil)
 		if err != nil {
 			return err
 		}
@@ -101,7 +101,9 @@ func (s *ChatService) Conceive(ctx context.Context, worldID string, req Conceive
 }
 
 // conceiveInput gathers what a character is invented from, and the place id it names.
-func (s *ChatService) conceiveInput(ctx context.Context, sc scene, req ConceiveRequest, traits []inspire.Trait) (prompt.ConceiveInput, string, error) {
+// self, when set, is the existing character being fleshed out: their card is kept as given
+// facts, and they are not listed as somebody else in the cast.
+func (s *ChatService) conceiveInput(ctx context.Context, sc scene, req ConceiveRequest, traits []inspire.Trait, self *store.Character) (prompt.ConceiveInput, string, error) {
 	in := prompt.ConceiveInput{
 		WorldName: sc.world.Name, WorldDescription: sc.world.Description, PlayerName: sc.player.Name,
 		Idea: strings.TrimSpace(req.Idea), Name: strings.TrimSpace(req.Name), Bond: strings.TrimSpace(req.Bond),
@@ -122,7 +124,7 @@ func (s *ChatService) conceiveInput(ctx context.Context, sc scene, req ConceiveR
 		in.Place, placeID = n, req.PlaceID
 	}
 	for _, c := range sc.cast {
-		if c.IsPlayer {
+		if c.IsPlayer || (self != nil && c.ID == self.ID) {
 			continue
 		}
 		in.Cast = append(in.Cast, prompt.OpeningChar{Name: c.Name, Core: prompt.CoreOf(toPromptChar(c), plainEx(c, sc)), Where: locName[c.LocationID]})
@@ -139,6 +141,15 @@ func (s *ChatService) conceiveInput(ctx context.Context, sc scene, req ConceiveR
 	// The world's lore, as the idea calls it up: its names and customs are what make a new
 	// person belong.
 	seed := strings.Join(nonBlank(in.Idea, in.Name, strings.Join(in.Traits, "\n"), in.Place, in.Bond), "\n")
+	if self != nil {
+		e := &prompt.ExistingCard{Description: self.Description, Personality: self.Personality, Core: self.Core,
+			Examples: strings.TrimSpace(strings.ReplaceAll(self.MesExample, "<START>", ""))}
+		for _, b := range self.Bonds {
+			e.Bonds = append(e.Bonds, b.With+": "+b.Bond)
+		}
+		in.Existing, in.Name = e, self.Name
+		seed = strings.Join(nonBlank(seed, self.Name, self.Core, self.Description, self.Personality), "\n")
+	}
 	lr := s.loreBlocks(ctx, sc.world.ID, []store.Message{{Role: store.RoleNarrator, Content: seed}}, s.lazyEmbed(ctx, seed), "")
 	in.Lore = clipRunes(strings.TrimSpace(strings.Join(nonBlank(lr.before, lr.after), "\n\n")), conceiveLoreRunes)
 	return in, placeID, nil

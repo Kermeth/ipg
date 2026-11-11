@@ -521,9 +521,9 @@
   "cast.tidying": "Sorting {name}'s card into its fields…",
   "cast.split": "“{card}” held {n} characters, now each their own: {names}.",
   "cast.untidy": "Imported as it was: {names}. {why}",
-  "cast.tidied": "Sorted into fields on import: their past is in Memory, what they wear and carry in Trackers, and what the card said about the world in Lore.",
-  "cast.restore": "Restore the imported text",
-  "cast.restoreConfirm": "Put back {name}'s card as it was imported? Their past leaves Memory and the card's lorebook is deleted; what they wear and carry stays.",
+  "cast.tidied": "Rewritten by the model (sorted on import, or fleshed out): their past is in Memory, what they wear and carry in Trackers, and anything the card said about the world in Lore.",
+  "cast.restore": "Restore the original text",
+  "cast.restoreConfirm": "Put back {name}'s card as it was before? Their past leaves Memory and any lorebook the card brought is deleted; what they wear and carry stays.",
   "cast.tokens": "Card: about {n} tokens.",
   "memory.origin.card": "from the card",
   "chat.tidying": "Sorting a card…",
@@ -885,5 +885,14 @@
   "inspire.voice.16": "in a nervous stammer",
   "inspire.voice.17": "like a storyteller, always performing",
   "inspire.voice.18": "with sharp sarcasm",
-  "inspire.voice.19": "barely at all, letting silences answer"
+  "inspire.voice.19": "barely at all, letting silences answer",
+  "flesh.open": "Flesh out",
+  "flesh.about": "Have the model expand a thin card into a full one, keeping everything it says.",
+  "flesh.saveFirst": "Save or revert your edits first.",
+  "flesh.hint": "Optional: how to take them further (a secret, a softer side, a darker past…)",
+  "flesh.go": "Write the full card",
+  "flesh.title": "{name}, fleshed out",
+  "flesh.reviewHint": "Nothing is changed until you apply it. The old card is kept: \"Restore the original text\", under More, puts it back.",
+  "flesh.apply": "Apply to the card",
+  "flesh.discard": "Discard"
 }

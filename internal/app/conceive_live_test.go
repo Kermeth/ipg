@@ -191,3 +191,43 @@ func TestLiveRefine(t *testing.T) {
 		lines = append(lines, InterviewLine{Text: a})
 	}
 }
+
+// TestLiveFleshOut fleshes out a thin card with and without a hint and logs the result. It
+// fails on errors, on a changed name and on a card that drops what the thin one said.
+func TestLiveFleshOut(t *testing.T) {
+	url := os.Getenv("IPG_LLM_URL")
+	if url == "" {
+		t.Skip("IPG_LLM_URL not set")
+	}
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "live.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	settings := NewSettingsService(st)
+	if _, err := settings.SaveConnection(ctx, ConnectionInput{BaseURL: url}); err != nil {
+		t.Fatal(err)
+	}
+	mo := defaultMemoryOptions()
+	mo.Auto = false
+	saveMemoryOptions(ctx, st, mo)
+	chat := NewChatService(st, settings, NewModelQueue())
+	w, _ := st.CreateWorld(ctx, "Saltmarsh", "A drowned port city of canals, smugglers and fading noble houses.")
+	aria, _ := st.CreateCharacter(ctx, w.ID, store.CharacterFields{Name: "Aria", Description: "A merchant heiress."}, "")
+	st.SetPlayer(ctx, w.ID, aria.ID)
+	mara, _ := st.CreateCharacter(ctx, w.ID, store.CharacterFields{Name: "Mara", Description: "Mara is a sailor. She is grumpy and has a parrot."}, "")
+	for _, hint := range []string{"", "she secretly writes poetry"} {
+		c, err := chat.FleshOut(ctx, w.ID, mara.ID, hint)
+		if err != nil {
+			t.Fatalf("%q: %v", hint, err)
+		}
+		f := c.Fields
+		t.Logf("--- hint %q: %s\ncore: %s\n%s\npersonality: %s\nexamples:\n%s\noutfit: %s\nbonds: %+v\npast: %+v",
+			hint, f.Name, f.Core, f.Description, f.Personality, f.MesExample, c.Outfit, f.Bonds, c.Backstory)
+		low := strings.ToLower(f.Description + f.Personality + f.Core)
+		if f.Name != "Mara" || !strings.Contains(low, "sail") || !strings.Contains(low, "parrot") {
+			t.Errorf("%q: the card lost what it said", hint)
+		}
+	}
+}

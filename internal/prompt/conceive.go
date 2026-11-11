@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"ipg/internal/llm"
 )
@@ -29,6 +30,20 @@ type ConceiveInput struct {
 	Cast []OpeningChar
 	// Lore is the world info activated by the idea, already rendered.
 	Lore string
+	// Existing is the card of a character who already exists, to flesh out rather than
+	// invent: everything it says is kept. Name is then their name. Idea, if any, is how the
+	// user wants them taken further.
+	Existing *ExistingCard `json:",omitempty"`
+}
+
+// ExistingCard is what a character's card says now.
+type ExistingCard struct {
+	Description string
+	Personality string
+	Core        string
+	Examples    string
+	// Bonds are their bonds as "with: bond" lines, so the new ones do not repeat them.
+	Bonds []string
 }
 
 // Conception is the model's new character: a name and the same fields an import tidy fills,
@@ -80,6 +95,13 @@ func BuildConceive(in ConceiveInput) ([]llm.Message, string) {
 		"enemies) to 5 (inseparable).\n" +
 		"Never name characters from other works. Write their name rather than {{char}}; " +
 		in.PlayerName + " is the user's own character, written {{user}}, and is not to be described."
+	if in.Existing != nil {
+		system += "\nThis person already exists and their card is thin. Flesh it out: keep their name and every " +
+			"fact the card gives (never contradict it, never swap their role or nature), keep the voice of its " +
+			"example lines, and fill in what it leaves open. Every fact of the old card must be written again in " +
+			"the new description or personality, even small ones (a pet, a scar, a habit): the examples and the " +
+			"past add to the description, they never replace it. Bonds they already have are listed; add only new ones."
+	}
 	var u strings.Builder
 	world := strings.TrimSpace(in.WorldName)
 	if d := strings.TrimSpace(in.WorldDescription); d != "" {
@@ -106,10 +128,28 @@ func BuildConceive(in ConceiveInput) ([]llm.Message, string) {
 		u.WriteString("\n")
 	}
 	idea := strings.TrimSpace(in.Idea)
-	if idea == "" {
-		idea = "someone who would make the story more interesting"
+	if e := in.Existing; e != nil {
+		u.WriteString("Their card as it stands:\n")
+		for _, f := range []struct{ label, text string }{
+			{"Core", e.Core}, {"Description", e.Description}, {"Personality", e.Personality}, {"Example lines", e.Examples},
+		} {
+			if t := strings.TrimSpace(f.text); t != "" {
+				u.WriteString(f.label + ": " + t + "\n")
+			}
+		}
+		if len(e.Bonds) > 0 {
+			u.WriteString("Bonds they have: " + strings.Join(e.Bonds, "; ") + "\n")
+		}
+		u.WriteString("\n")
+		if idea != "" {
+			u.WriteString("Take them further this way: " + idea + "\n")
+		}
+	} else {
+		if idea == "" {
+			idea = "someone who would make the story more interesting"
+		}
+		u.WriteString("The idea: " + idea + "\n")
 	}
-	u.WriteString("The idea: " + idea + "\n")
 	if n := strings.TrimSpace(in.Name); n != "" {
 		u.WriteString("Their name: " + n + "\n")
 	}
@@ -192,6 +232,14 @@ func ParseConceive(answer string, in ConceiveInput) (Conception, error) {
 	for i, p := range t.Backstory {
 		t.Backstory[i].Text = strings.TrimSpace(importanceNote.ReplaceAllString(p.Text, ""))
 	}
+	if e := in.Existing; e != nil {
+		// A small model moves a thin card's facts into the examples or the past (the parrot
+		// becomes a bond) and the description, which every prompt reads, loses them. What the
+		// new card does not say again is carried over word for word.
+		if lost := LostFacts(e.Description+"\n"+e.Personality, t.Description+"\n"+t.Personality+"\n"+t.Core, name); len(lost) > 0 {
+			t.Description = strings.TrimSpace(t.Description + "\n\nAlso: " + strings.Join(lost, " "))
+		}
+	}
 	return Conception{Name: name, Tidy: t}, nil
 }
 
@@ -214,4 +262,65 @@ func decodeObject(answer string, v any) bool {
 		return true
 	}
 	return json.Unmarshal([]byte(llm.CloseJSON(s)), v) == nil
+}
+
+// factStopwords are words too common to mark a fact.
+var factStopwords = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields(`that with have this will your from they them their there then than what when where
+		which while about would could should been were very much some just like only also into over such more most
+		other being does doing made make makes always never often sometimes everyone someone something
+		quite rather really still each every both este esta para pero como cuando donde tiene sobre entre todo`) {
+		factStopwords[w] = true
+	}
+}
+
+// LostFacts returns the sentences of old that the new text no longer covers: a sentence with
+// a word of four letters or more (not the name, not a common word) that appears nowhere in
+// the new text, matched loosely on a stem so "sailor" covers "sailing".
+func LostFacts(old, now, name string) []string {
+	have := strings.ToLower(now)
+	skip := map[string]bool{}
+	for _, w := range strings.Fields(strings.ToLower(name)) {
+		skip[w] = true
+	}
+	var lost []string
+	for _, sent := range sentences(old) {
+		for _, w := range strings.FieldsFunc(strings.ToLower(sent), func(r rune) bool { return !unicode.IsLetter(r) }) {
+			if len([]rune(w)) < 4 || factStopwords[w] || skip[w] {
+				continue
+			}
+			// A loose stem: "sailor" covers "sailing", "parrots" covers "parrot".
+			r := []rune(w)
+			stem := string(r[:min(max(4, len(r)-2), 6)])
+			if !strings.Contains(have, stem) {
+				lost = append(lost, sent)
+				break
+			}
+		}
+	}
+	return lost
+}
+
+// sentences splits prose into trimmed sentences, at ., ! or ? followed by space or the end,
+// and at line breaks.
+func sentences(s string) []string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		start := 0
+		r := []rune(line)
+		for i, c := range r {
+			if (c == '.' || c == '!' || c == '?') && (i+1 == len(r) || unicode.IsSpace(r[i+1])) {
+				if t := strings.TrimSpace(string(r[start : i+1])); t != "" {
+					out = append(out, t)
+				}
+				start = i + 1
+			}
+		}
+		if t := strings.TrimSpace(string(r[start:])); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
 }

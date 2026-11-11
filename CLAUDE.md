@@ -518,6 +518,15 @@ recent events ~700, lore ~600, history ~9k.
   own helpers (`seedCardState`, `addBackstory`), places them (`placeNew`: the scene's place
   joins them only with `bringIn`, since presence and position move together), then
   `seedAppearance`. No `original` is kept, so `RestoreCard` does not apply.
+  **A thin card is fleshed out by the same call** (`app/fleshout.go`, the editor's "Flesh out"):
+  `ConceiveInput.Existing` carries the card as facts to keep (the character is left out of the
+  cast so their own name is free), with the user's optional hint as the way to take them
+  further. Small models move a thin card's facts into the examples or the past, so
+  `ParseConceive` carries any sentence of the old description or personality whose words the
+  new description, personality and core no longer cover (`LostFacts`) into an "Also:" line.
+  `ApplyFleshOut` keeps the replaced text as `original` (an import's original, if kept, stays
+  the one), merges bonds (`mergeBonds`: theirs stay), seeds state only where empty and adds
+  the past as card events, so `RestoreCard` undoes it all.
   **Ingredients are rolled in Go** (`internal/inspire`, `CharacterService.RollTraits`): six
   tables by row index; the screen shows `inspire.<table>.<row>` from the catalogs, the prompt
   reads Go's English (`Trait.Prompt`), and `inspire.Resolve` turns the screen's rows back

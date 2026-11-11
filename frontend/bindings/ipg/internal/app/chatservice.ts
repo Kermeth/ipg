@@ -61,6 +61,16 @@ export function AdvanceClock(worldID: string, minutes: number): $CancellableProm
 }
 
 /**
+ * ApplyFleshOut writes a fleshed-out card onto the character. The text it replaces is kept
+ * (unless an import's original is already kept, which stays the one RestoreCard returns to);
+ * what they wear and carry is seeded only when nothing tracks it, and their past is added as
+ * memory only they hold. Their place on the map is left as it is.
+ */
+export function ApplyFleshOut(worldID: string, characterID: string, c: $models.Conceived): $CancellablePromise<store$0.Character> {
+    return $Call.ByID(2184266848, worldID, characterID, c);
+}
+
+/**
  * Begin writes the story's first message. One short call first chooses where it opens (when
  * the scene has no place yet) and who of the cast is there; the app puts them there, and the
  * narrator then opens that scene from the world, the place, the cast and their lore. Card greetings are not used; this replaces them.
@@ -149,6 +159,14 @@ export function FlagCapture(worldID: string, purpose: string, msgIdx: number, no
  */
 export function FlagReply(worldID: string, messageID: string, note: string): $CancellablePromise<void> {
     return $Call.ByID(3371755400, worldID, messageID, note);
+}
+
+/**
+ * FleshOut proposes a full card for an existing character from what their card says, taken
+ * further the way hint says (may be empty). Nothing is stored.
+ */
+export function FleshOut(worldID: string, characterID: string, hint: string): $CancellablePromise<$models.Conceived> {
+    return $Call.ByID(93052968, worldID, characterID, hint);
 }
 
 /**

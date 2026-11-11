@@ -77,3 +77,23 @@ func TestBuildConceiveCarriesTheChoices(t *testing.T) {
 		t.Error("system prompt or grammar is off")
 	}
 }
+
+func TestFleshOutKeepsWhatTheThinCardSaid(t *testing.T) {
+	old := "Mara is a sailor. She is grumpy and has a parrot.\nScar on her chin"
+	now := "Who: a veteran sailing hand.\nTells: grumpy, whistles."
+	got := LostFacts(old, now, "Mara")
+	if len(got) != 2 || got[0] != "She is grumpy and has a parrot." || got[1] != "Scar on her chin" {
+		t.Errorf("lost = %q", got)
+	}
+	in := conceiveIn()
+	in.Name = "Mara"
+	in.Existing = &ExistingCard{Description: "Mara is a sailor. She has a parrot."}
+	c, err := ParseConceive(`{"name":"Mara","description":"Who: a sailor of forty.","personality":"Grumpy."}`, in)
+	if err != nil || !strings.HasSuffix(c.Description, "\n\nAlso: She has a parrot.") {
+		t.Errorf("description = %q, %v", c.Description, err)
+	}
+	c, _ = ParseConceive(`{"name":"Mara","description":"Who: a sailor with a green parrot."}`, in)
+	if strings.Contains(c.Description, "Also:") {
+		t.Errorf("nothing was lost, yet: %q", c.Description)
+	}
+}
