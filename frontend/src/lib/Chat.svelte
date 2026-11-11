@@ -67,6 +67,10 @@
   let errorCode = $state('');
   // The message somebody is being added to the cast from, or '' when the panel is closed.
   let casting = $state('');
+  // Who the card being drafted is for, when the chat offered them (cast.recurring).
+  let castingWho = $state('');
+  // Somebody with no card who keeps coming up: offered once, until acted on or dismissed.
+  let recurring = $state<{ name: string; messageId: string; mentions: number } | null>(null);
   let scroller: HTMLElement | undefined = $state();
 
   const busy = $derived(qstate !== 'idle' || (view?.busy ?? false));
@@ -183,6 +187,11 @@
       }
       if (qstate === 'idle') void refresh(id);
     });
+    const offRecurring = Events.On('cast.recurring', (e: any) => {
+      const d = e.data;
+      if (d?.worldId !== id) return;
+      recurring = { name: d.name, messageId: d.messageId, mentions: d.mentions };
+    });
     // A scene has begun: its card goes up, and the view reloads at once, so the new place and
     // company are on the stage before the narrator has written a word.
     const offDice = Events.On('dice.rolled', (e: any) => {
@@ -211,6 +220,7 @@
       offDice();
       clearTimeout(titleTimer);
       offMap();
+      offRecurring();
       offActivity();
       clearTimeout(mapNoteTimer);
     };
@@ -479,6 +489,10 @@
     if (stage === 'tidying') return t('chat.tidying');
     if (stage === 'setting') return t('chat.setting');
     if (stage === 'scenes') return t('scene.end.suggesting');
+    if (stage === 'conceiving') return t('newchar.conceiving');
+    if (stage === 'sparking') return t('newchar.sparking');
+    if (stage === 'reworking') return t('rework.working');
+    if (stage === 'interviewing') return t('interview.title');
     if (stage === 'tracking') return t('trackers.running');
     if (stage === 'remembering') return t('memory.running');
     if (stage === 'summarising') return t('memory.summarising');
@@ -575,7 +589,7 @@
           onregenerate={() => act(() => ChatService.Regenerate(worldId))}
           onedit={(body) => actOn(m.id, () => ChatService.Edit(worldId, m.id, body))}
           ondelete={() => actOn(m.id, () => ChatService.Delete(worldId, m.id), true)}
-          oncast={() => (casting = m.id)}
+          oncast={() => ((castingWho = ''), (casting = m.id))}
           onflag={capturing() ? (note) => ChatService.FlagReply(worldId, m.id, note) : undefined}
         />
         {/if}
@@ -612,6 +626,7 @@
       <DraftCast
         {worldId}
         messageId={casting}
+        initialWho={castingWho}
         onclose={() => (casting = '')}
         ondone={(v) => {
           if (v) view = v;
@@ -684,6 +699,13 @@
           <span class="hint">{t('chat.autoHint')}</span>
         {/if}
         {#if mapNote}<span class="map-note">🗺 {mapNote}</span>{/if}
+        {#if recurring && !casting}
+          <span class="map-note recurring">
+            {t('cast.recurring', { name: recurring.name, n: recurring.mentions })}
+            <button class="link" onclick={() => { castingWho = recurring!.name; casting = recurring!.messageId; recurring = null; }}>{t('cast.recurring.make')}</button>
+            <button class="icon-btn" onclick={() => (recurring = null)} aria-label={t('cast.dismiss')}>×</button>
+          </span>
+        {/if}
         {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}
       </div>
       <textarea
@@ -1115,6 +1137,21 @@
   .map-note {
     color: var(--fg-muted);
     font-size: 0.82rem;
+  }
+
+  .recurring {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .recurring .link {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font-size: inherit;
+    cursor: pointer;
   }
 
   .chat.wide {

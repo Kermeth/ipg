@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"testing"
 
 	"ipg/internal/apperr"
+	"ipg/internal/inspire"
 )
 
 const catalogDir = "../../frontend/src/lib/i18n"
@@ -100,6 +102,23 @@ func TestNoEmptyTranslations(t *testing.T) {
 		for k, v := range load(t, name) {
 			if v == "" {
 				t.Errorf("%s: key %q is empty", name, k)
+			}
+		}
+	}
+}
+
+// The inspiration tables go by row index (internal/inspire): the screen shows each row from
+// the catalogs, so every table and row needs a key, and English must say what Go sends.
+func TestCatalogsCoverInspirationRows(t *testing.T) {
+	base := load(t, "en.json")
+	for _, tb := range inspire.Tables {
+		if _, ok := base["inspire.table."+tb.ID]; !ok {
+			t.Errorf("en.json lacks inspire.table.%s", tb.ID)
+		}
+		for i, row := range tb.Rows {
+			k := "inspire." + tb.ID + "." + strconv.Itoa(i)
+			if base[k] != row {
+				t.Errorf("en.json %s = %q, Go has %q", k, base[k], row)
 			}
 		}
 	}

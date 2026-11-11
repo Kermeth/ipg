@@ -6,6 +6,8 @@
   import TagInput from './TagInput.svelte';
   import Expressions from './Expressions.svelte';
   import ImagePrompts from './ImagePrompts.svelte';
+  import Rework from './Rework.svelte';
+  import Interview from './Interview.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
@@ -16,6 +18,7 @@
     character,
     worldId,
     others = [],
+    playerName = '',
     onsaved,
     ondeleted,
   }: {
@@ -23,6 +26,8 @@
     worldId: string;
     /** The other cast's names, offered for a bond. */
     others?: string[];
+    /** The player's name, for the interview. */
+    playerName?: string;
     onsaved: (c: Character) => void;
     ondeleted: () => void;
   } = $props();
@@ -167,6 +172,15 @@
     }
   }
 
+  // The card as it stands, for a rework or the interview.
+  const fields = () => draft;
+
+  function keepExample(q: string, a: string) {
+    const block = ['<START>', q ? `{{user}}: ${q}` : '', `{{char}}: ${a}`].filter(Boolean).join('\n');
+    const now = draft.mesExample.trim();
+    draft.mesExample = now ? `${now}\n${block}` : block;
+  }
+
   // What the card costs each time they speak. Information only: detailed characters are fine.
   const cardTokens = $derived(
     estimateTokens([draft.description, draft.personality, draft.mesExample].join(' ')),
@@ -225,6 +239,7 @@
           <input class="input" bind:value={draft.core} placeholder={t('cast.core.placeholder')} />
           <span class="hint">{t('cast.core.hint')}</span>
         </label>
+        <Rework {worldId} {fields} field="core" onresult={(v) => (draft.core = v)} />
       {/if}
     </div>
   </div>
@@ -240,10 +255,14 @@
       </span>
     </label>
     {#if !character.isPlayer}
+      <Rework {worldId} {fields} field="description" onresult={(v) => (draft.description = v)} />
+    {/if}
+    {#if !character.isPlayer}
       <label class="field">
         <span class="label">{t('cast.personality')}</span>
         <textarea class="input grows short" rows="2" bind:value={draft.personality}></textarea>
       </label>
+      <Rework {worldId} {fields} field="personality" onresult={(v) => (draft.personality = v)} />
     {/if}
   </div>
 
@@ -255,6 +274,11 @@
         <textarea class="input mono grows" rows="6" bind:value={draft.mesExample}></textarea>
         <span class="hint">{t('cast.mesExample.hint')}</span>
       </label>
+      <Rework {worldId} {fields} field="examples" onresult={(v) => (draft.mesExample = v)} />
+      <details class="interview">
+        <summary>{t('interview.title')}</summary>
+        <Interview {worldId} {fields} {playerName} onkeep={keepExample} />
+      </details>
     </div>
   {/if}
 
@@ -377,6 +401,16 @@
     border: 1px solid var(--border);
     border-radius: 12px;
     background: var(--bg-raised);
+  }
+
+  .interview summary {
+    cursor: pointer;
+    font-size: 0.85rem;
+    color: var(--fg-muted);
+  }
+
+  .interview[open] summary {
+    margin-block-end: 0.6rem;
   }
 
   .panel.row {

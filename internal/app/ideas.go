@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"ipg/internal/prompt"
 	"ipg/internal/store"
 )
 
@@ -42,7 +43,7 @@ func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, e
 	}
 	var people []Idea
 	for _, g := range sugg {
-		if g.Kind == "person" {
+		if g.Kind == "person" && !inCast(g.Name, cast) {
 			people = append(people, Idea{Kind: "person", Name: g.Name, Note: g.Note, SuggestionID: g.ID, Mentions: g.Mentions, MessageID: g.MessageID})
 		}
 	}
@@ -79,6 +80,17 @@ func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, e
 		}
 	}
 	return out, nil
+}
+
+// inCast says somebody of that name has a card now (a suggestion made one before it was
+// marked added, say).
+func inCast(name string, cast []store.Character) bool {
+	for _, c := range cast {
+		if prompt.SameName(name, c.Name) {
+			return true
+		}
+	}
+	return false
 }
 
 // namesAnyone says a text names somebody of the cast (the player aside) by their first name,

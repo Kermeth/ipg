@@ -3,6 +3,7 @@
   import type { Character } from '../../bindings/ipg/internal/store/models';
   import Avatar from './Avatar.svelte';
   import CharacterEditor from './CharacterEditor.svelte';
+  import NewCharacter from './NewCharacter.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { colourOf } from './colours.svelte';
@@ -32,6 +33,20 @@
   let fileInput: HTMLInputElement | undefined = $state();
 
   const current = $derived(cast.find((c) => c.id === selected));
+  // The "from an idea" panel holds the detail pane while it is open.
+  let conceiving = $state(false);
+
+  function startIdea() {
+    if (hasUnsaved() && !confirm(t('nav.discard'))) return;
+    markUnsaved(false);
+    conceiving = true;
+  }
+
+  async function adopted(id: string) {
+    conceiving = false;
+    await refresh();
+    if (id) selected = id;
+  }
 
   $effect(() => {
     void refresh(worldId);
@@ -47,7 +62,8 @@
   }
 
   function choose(id: string) {
-    if (id === selected) return;
+    if (conceiving) conceiving = false;
+    else if (id === selected) return;
     if (hasUnsaved() && !confirm(t('nav.discard'))) return;
     markUnsaved(false);
     selected = id;
@@ -65,6 +81,7 @@
       });
       await refresh();
       selected = c.id;
+      conceiving = false;
     } catch (e) {
       errorCode = codeOf(e);
     }
@@ -140,7 +157,8 @@
 <div class="cast">
   <aside class="list">
     <div class="list-actions">
-      <button class="btn small" onclick={create}>{t('cast.new')}</button>
+      <button class="btn small" onclick={startIdea} disabled={busy}>✨ {t('cast.fromIdea')}</button>
+      <button class="btn small ghost" onclick={create}>{t('cast.new')}</button>
       <button class="btn small ghost" onclick={() => fileInput?.click()} disabled={busy}>{t('cast.import')}</button>
       <input bind:this={fileInput} type="file" accept=".png,.json,.charx,image/png,application/json" multiple hidden onchange={importCards} />
     </div>
@@ -179,11 +197,14 @@
   </aside>
 
   <div class="detail">
-    {#if current}
+    {#if conceiving}
+      <NewCharacter {worldId} {cast} onadopted={adopted} onclose={() => (conceiving = false)} />
+    {:else if current}
       <CharacterEditor
         character={current}
         {worldId}
         others={cast.filter((x) => x.id !== current.id && !x.isPlayer).map((x) => x.name)}
+        playerName={cast.find((x) => x.isPlayer)?.name ?? ''}
         onsaved={saved}
         ondeleted={() => refresh()}
       />

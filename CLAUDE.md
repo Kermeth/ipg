@@ -40,7 +40,8 @@ M8 open threads (**done**; plan in `C:\Users\denze\.claude\plans\open-threads.md
 M9 spatial positions (phases 1–3 **done**; plan in `C:\Users\denze\.claude\plans\spatial-positions.md`),
 M10a replay bench (**done**; plan in `C:\Users\denze\.claude\plans\replay-bench.md`),
 M10b scene summaries (**done**; plan in `C:\Users\denze\.claude\plans\scene-summaries.md`),
-M11 image prompts (**done**; plan in `C:\Users\denze\.claude\plans\image-prompts.md`).
+M11 image prompts (**done**; plan in `C:\Users\denze\.claude\plans\image-prompts.md`),
+M12 character ideas (**done**; plan in `C:\Users\denze\.claude\plans\character-ideas.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -505,6 +506,39 @@ recent events ~700, lore ~600, history ~9k.
   which needs no expression's tag set inside another's (`TestExpressionSetsAreDistinct`); else
   the panel asks. The story prompts never see the appearance. The fake model in app tests
   answers appearance calls from `looks` and outfit calls from `outfits`, apart from `picks`.
+- **A character can be invented from an idea; nothing is stored until it is adopted**
+  (`app/conceive.go`, `prompt/conceive.go`, `NewCharacter.svelte`, `ConceivedReview.svelte`).
+  `ChatService.Conceive` makes one call whose answer has the import tidy's shape plus a name
+  and **no lore** (inventing somebody never writes world facts); the idea, an optional name,
+  rolled traits, a map place and a bond go in, with the lore the idea activates
+  (`loreBlocks` over a one-message seed, capped at `conceiveLoreRunes`) and the cast's cores.
+  `ParseConceive` reuses `ParseTidy` (through `decodeObject`), drops a name already the cast's
+  or the player's (the wished name wins when free), caps bonds at `MaxConceiveBonds` and strips
+  an "(Importance: n)" copied into the past. `AdoptCharacter` writes the card with the tidy's
+  own helpers (`seedCardState`, `addBackstory`), places them (`placeNew`: the scene's place
+  joins them only with `bringIn`, since presence and position move together), then
+  `seedAppearance`. No `original` is kept, so `RestoreCard` does not apply.
+  **Ingredients are rolled in Go** (`internal/inspire`, `CharacterService.RollTraits`): six
+  tables by row index; the screen shows `inspire.<table>.<row>` from the catalogs, the prompt
+  reads Go's English (`Trait.Prompt`), and `inspire.Resolve` turns the screen's rows back
+  into text, so the prompt never reads text the screen sent. Append rows, never reorder;
+  `TestCatalogsCoverInspirationRows` checks every row has its English key.
+  **Sparks** (`SuggestCharacters`, `prompt/sparks.go`) are one call for three people in fixed
+  directions (`SparkDirections`: belongs, bond, trouble), each with a place and a `with` as
+  grammar enums (empty places listed first); it works before the story begins.
+  **Rework** (`app/refine.go`, `prompt/rework.go`) rewrites description, personality, core or
+  examples by instruction, for a draft or a saved card (the editor marks it unsaved).
+  **Interview** talks with the card as the screen holds it through the active preset with
+  nothing of the story (no memory, trackers, positions, lore, place or rolls) and a short-answer
+  nudge, streaming as `interview.stream`, never `chat.stream`; nothing is stored, and an
+  answer can be kept as example dialogue. Capture purposes: `conceive`, `sparks`, `rework`.
+  **People the story keeps mentioning** are counted: extraction's `notePeople` bumps
+  `memory_suggestions.mentions` once per window for each uncarded name among its new people
+  (suggested on first sight) and its events' characters (counted only once suggested); at
+  `PromoteAt` it sets `nudged` and emits `cast.recurring`, which the chat shows once as a
+  passing note opening `DraftCast`. `DraftCharacter` also reads what the player witnessed of
+  them from memory (`knownAbout`). `CharacterService.Ideas` (no model call) lists those people,
+  places nobody lives at and open threads naming nobody of the cast.
 - **Go returns error codes, never prose.** See `internal/apperr`; the frontend translates. Every
   code needs an `err.<CODE>` key in every catalog, and `internal/i18n` enforces it.
 
@@ -543,6 +577,7 @@ internal/lore      world-info activation and SillyTavern World Info / character_
                    import. Pure.
 internal/dice      2d6 bands, (seed, idx, ordinal) rolls, modifiers from difficulty and
                    capped strengths/weaknesses, odds, the roll marker and roll lines. Pure.
+internal/inspire   the inspiration tables for a new character, rolled with no model. Pure.
 internal/session   the single work queue
 internal/capture   kept model answers for the replay bench: records, the background writer,
                    pruning, flagging.
