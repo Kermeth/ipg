@@ -98,6 +98,25 @@ export function Edit(worldID: string, messageID: string, text: string): $Cancell
 }
 
 /**
+ * FlagCapture marks the kept answer of a call as wrong, with what was wrong in the user's
+ * words, and copies it to the flagged folder for the replay bench. purpose names the call
+ * (tracker, extract, meanwhile, reply, …) and msgIdx the message it was about (-1: the latest
+ * of that call).
+ */
+export function FlagCapture(worldID: string, purpose: string, msgIdx: number, note: string): $CancellablePromise<void> {
+    return $Call.ByID(4231403822, worldID, purpose, msgIdx, note);
+}
+
+/**
+ * FlagReply marks the kept answer behind a message as wrong: the latest reply whose finished
+ * text is the message's shown text (a continued one: whose text it ends with), else, for a
+ * message edited since, the latest reply written after the message before it.
+ */
+export function FlagReply(worldID: string, messageID: string, note: string): $CancellablePromise<void> {
+    return $Call.ByID(3371755400, worldID, messageID, note);
+}
+
+/**
  * Impersonate writes the player's next turn and returns it for the composer. Nothing is
  * stored: the player edits and sends it like anything they typed.
  */

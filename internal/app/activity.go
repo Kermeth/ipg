@@ -45,6 +45,11 @@ type ActivityEntry struct {
 	Names     []string `json:"names"`
 	ErrorCode string   `json:"errorCode"`
 	Ms        int64    `json:"ms"`
+	// Capture and MsgIdx name the model call of the step (its purpose and the message it was
+	// about, -1 for none), so the user can flag its kept answer (FlagCapture). Capture is ""
+	// when the step made no call.
+	Capture string `json:"capture"`
+	MsgIdx  int    `json:"msgIdx"`
 }
 
 // activityCap is how many entries a world keeps.

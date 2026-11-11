@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"ipg/internal/apperr"
+	"ipg/internal/capture"
 	"ipg/internal/llm"
 	"ipg/internal/memory"
 	"ipg/internal/prompt"
@@ -380,7 +381,10 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 	}
 	// An answer that cannot be read saves an empty window rather than blocking every later
 	// window behind one that will never parse.
-	x, _ := prompt.ParseExtract(res.Text, in)
+	x, perr := prompt.ParseExtract(res.Text, in)
+	s.capture(capture.Record{Purpose: capture.Extract, WorldID: worldID, MsgIdx: to,
+		Messages: msgs, Grammar: grammar}, in, res.Text, x, perr)
+	noted(ctx, func(n *ActivityEntry) { n.Capture, n.MsgIdx = capture.Extract, to })
 
 	events := make([]store.NewEvent, 0, len(x.Events))
 	for _, e := range x.Events {

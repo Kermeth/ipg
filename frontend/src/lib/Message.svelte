@@ -4,6 +4,7 @@
   import { splitRolls, bandOf } from './dice';
   import { t } from './i18n/index.svelte';
   import type { Voice } from './voices';
+  import FlagCapture from './FlagCapture.svelte';
 
   // Flat props rather than a store.Message, because the reply being streamed is not a message
   // yet: it has a speaker and text and nothing else.
@@ -28,6 +29,7 @@
     onedit,
     ondelete,
     oncast,
+    onflag,
   }: {
     role: string;
     speakerId?: string;
@@ -53,6 +55,8 @@
     ondelete?: () => void;
     // Offered on replies: draft a card for somebody this message introduced.
     oncast?: () => void;
+    // Offered on replies while model answers are kept: flag the answer behind it as wrong.
+    onflag?: (note: string) => Promise<void>;
   } = $props();
 
   let editing = $state(false);
@@ -109,6 +113,7 @@
           {/if}
           <button class="icon-btn" disabled={busy} onclick={startEdit}>{t('chat.edit')}</button>
           <button class="icon-btn" disabled={busy} onclick={() => ondelete?.()}>{t('chat.delete')}</button>
+          {#if isReply && onflag}<FlagCapture flag={onflag} label={t('capture.flagReply')} />{/if}
         </span>
       {/if}
     </header>

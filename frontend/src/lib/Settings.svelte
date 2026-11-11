@@ -1,6 +1,8 @@
 <script lang="ts">
   import { SettingsService } from '../../bindings/ipg/internal/app';
-  import type { ConnectionStatus } from '../../bindings/ipg/internal/app/models';
+  import type { CaptureStatus, ConnectionStatus } from '../../bindings/ipg/internal/app/models';
+  import { setCapturing } from './capture.svelte';
+  import { codeOf } from './errors';
   import { LOCALES, t, tError, locale, setLocale, isLocale } from './i18n/index.svelte';
   import Palettes from './Palettes.svelte';
 
@@ -55,6 +57,26 @@
       apiKey = '';
     } finally {
       checking = false;
+    }
+  }
+
+  // The replay bench: keep the model's answers as files, for debugging the code that reads them.
+  let capture = $state<CaptureStatus | null>(null);
+  let captureError = $state('');
+  $effect(() => {
+    void SettingsService.GetCapture().then((c) => (capture = c)).catch(() => {});
+  });
+
+  async function captureCall(fn: () => Promise<CaptureStatus | void>) {
+    captureError = '';
+    try {
+      const c = await fn();
+      if (c) {
+        capture = c;
+        setCapturing(c.on);
+      }
+    } catch (e) {
+      captureError = codeOf(e);
     }
   }
 
@@ -144,6 +166,26 @@
 
     <button type="submit" disabled={checking}>{t('settings.save')}</button>
   </form>
+
+  {#if capture?.available}
+    <div class="capture">
+      <h3>{t('capture.title')}</h3>
+      <label class="check">
+        <input type="checkbox" checked={capture.on}
+          onchange={(e) => captureCall(() => SettingsService.SetCapture(e.currentTarget.checked))} />
+        <span>{t('capture.toggle')}</span>
+      </label>
+      <span class="hint">{t('capture.hint')}</span>
+      <code class="dir">{capture.dir}</code>
+      <span class="hint">{t('capture.count', { records: capture.records, flagged: capture.flagged })}</span>
+      <div class="row">
+        <button type="button" class="ghost" onclick={() => captureCall(() => SettingsService.OpenCaptureFolder())}>{t('capture.open')}</button>
+        <button type="button" class="ghost" disabled={!capture.records}
+          onclick={() => captureCall(() => SettingsService.ClearCaptures())} title={t('capture.clearHint')}>{t('capture.clear')}</button>
+      </div>
+      {#if captureError}<p class="bad-text">{tError(captureError)}</p>{/if}
+    </div>
+  {/if}
 
   <div class="status" class:ok={status?.connected} class:bad={status && !status.connected}>
     {#if checking}
@@ -316,4 +358,31 @@
   dd { margin: 0; font-variant-numeric: tabular-nums; }
 
   p { margin: 0; font-size: 0.9rem; line-height: 1.5; }
+
+  .capture {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .check input {
+    flex: none;
+    padding: 0;
+  }
+
+  .dir {
+    font-size: 0.8rem;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .bad-text {
+    color: var(--bad);
+  }
 </style>

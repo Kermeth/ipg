@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ipg/internal/apperr"
+	"ipg/internal/capture"
 	"ipg/internal/llm"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
@@ -523,6 +524,9 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 		return apperr.New(apperr.CodeLLMAborted, "tracker pass stopped")
 	}
 	d, err := prompt.ParseTracker(res.Text, in)
+	s.capture(capture.Record{Purpose: capture.Tracker, WorldID: worldID, MsgIdx: lastRead.Idx,
+		Messages: msgs, Grammar: grammar}, in, res.Text, d, err)
+	noted(ctx, func(n *ActivityEntry) { n.Capture, n.MsgIdx = capture.Tracker, lastRead.Idx })
 	if err != nil {
 		return apperr.New(apperr.CodeLLMBadResponse, "%v", err)
 	}

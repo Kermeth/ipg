@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"ipg/internal/apperr"
+	"ipg/internal/capture"
 	"ipg/internal/llm"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
@@ -128,12 +129,15 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 		return true, apperr.New(apperr.CodeLLMAborted, "meanwhile stopped")
 	}
 	// An unreadable answer still marks the scene: the world simply stood still this time.
-	m, _ := prompt.ParseMeanwhile(res.Text, in)
+	m, perr := prompt.ParseMeanwhile(res.Text, in)
 
 	at := 0
 	if n := len(sc.msgs); n > 0 {
 		at = sc.msgs[n-1].Idx
 	}
+	s.capture(capture.Record{Purpose: capture.Meanwhile, WorldID: worldID, MsgIdx: lastIdx(sc.msgs),
+		Messages: msgs, Grammar: grammar}, in, res.Text, m, perr)
+	noted(ctx, func(n *ActivityEntry) { n.Capture, n.MsgIdx = capture.Meanwhile, lastIdx(sc.msgs) })
 	for _, e := range m.Events {
 		var wit []string
 		loc := ""

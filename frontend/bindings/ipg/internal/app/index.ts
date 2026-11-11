@@ -28,6 +28,7 @@ export type {
     ActivityEntry,
     ActivityUpdated,
     ActivityView,
+    CaptureStatus,
     CardExpressions,
     CardTidy,
     CastEntry,

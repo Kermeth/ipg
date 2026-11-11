@@ -21,6 +21,12 @@ type PlaceCandidate struct {
 }
 
 // PlaceAnswer is what the model said about one entry, by its index in the batch.
+// PlacesInput is one place reading as the replay bench records it.
+type PlacesInput struct {
+	WorldName  string
+	Candidates []PlaceCandidate
+}
+
 type PlaceAnswer struct {
 	I     int        `json:"i"`
 	Place bool       `json:"place"`

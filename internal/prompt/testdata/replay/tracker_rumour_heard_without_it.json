@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "purpose": "tracker",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "You",
+    "Present": [{"Name": "You", "IsPlayer": true}],
+    "New": [{"Name": "Peddler", "Role": "narrator", "Content": "The road gets strange when the light fails. The reeds have ears, and the water has teeth."}],
+    "Kinds": {"threads": true},
+    "Rumours": [{"ID": "thr_s", "Text": "Rumour: a group of pilgrims has arrived at the Temple carrying relics from the southern wastes"}]
+  },
+  "raw": "{\"minutes\":0,\"characters\":[],\"arrived\":[],\"left\":[],\"threads\":{\"opened\":[],\"advanced\":[],\"closed\":[],\"heard\":[{\"id\":\"S1\",\"note\":\"the peddler warns about the road\"}]}}",
+  "flag": {"note": "a gossipy reply is not the rumour being heard", "at": 0},
+  "absent": ["threads.heard", "threads.opened"]
+}

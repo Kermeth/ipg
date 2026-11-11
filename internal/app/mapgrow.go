@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"ipg/internal/apperr"
+	"ipg/internal/capture"
 	"ipg/internal/llm"
 	"ipg/internal/lore"
 	"ipg/internal/prompt"
@@ -83,6 +84,9 @@ func (s *ChatService) readPlaces(ctx context.Context, worldID string, maxBatches
 			break
 		}
 		answers, err := prompt.ParsePlaces(res.Text, cands)
+		s.capture(capture.Record{Purpose: capture.Places, WorldID: worldID, MsgIdx: -1, Messages: msgs, Grammar: grammar},
+			prompt.PlacesInput{WorldName: w.Name, Candidates: cands}, res.Text, answers, err)
+		noted(ctx, func(n *ActivityEntry) { n.Capture, n.MsgIdx = capture.Places, -1 })
 		if err != nil {
 			return read, apperr.New(apperr.CodeLLMBadResponse, "%v", err)
 		}

@@ -37,7 +37,9 @@ Milestones: M0 strip and scaffold (**done**), M1 `internal/llm` (**done**), M2 w
 native modular preset (**done**), M4 map and scene (**done**), M4b tracker update pass (**done**), M5 memory (**done**), M5b dice (**done**),
 M6 meanwhile and lore (**done**), M7 polish (**done**: the lore-grown map, world export/import, long-chat paging, the activity log, embedding controls, the icon),
 M8 open threads (**done**; plan in `C:\Users\denze\.claude\plans\open-threads.md`),
-M9 spatial positions (phases 1–3 **done**; plan in `C:\Users\denze\.claude\plans\spatial-positions.md`).
+M9 spatial positions (phases 1–3 **done**; plan in `C:\Users\denze\.claude\plans\spatial-positions.md`),
+M10a replay bench (**done**; plan in `C:\Users\denze\.claude\plans\replay-bench.md`),
+M10b scene summaries (planned; `C:\Users\denze\.claude\plans\scene-summaries.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -435,6 +437,27 @@ recent events ~700, lore ~600, history ~9k.
   shown collapsed, and never sent back to the model.
 - **The preview is the real builder.** `ChatService.Preview` and every generation go through
   `buildPlan`, so the preview cannot drift from what is sent.
+- **Every structured model call is replayable** (`internal/capture`, `app/capture.go`,
+  `prompt/replay_test.go`). While the user has Settings → Debugging on (`debug.capture`, off
+  by default), each call saves a JSON file under `%APPDATA%/ipg/captures/<world>/<purpose>/`
+  holding the parser's input, the raw answer and what it was parsed to (`ChatService.capture`,
+  written in the background, never failing a call; `DefaultKeep` per world and purpose). The
+  files hold the story: they never go in the DB or an archive. A new structured call must
+  capture (after its Parse, with its own purpose in `capture.Purposes`) and its input type
+  must round-trip through JSON (`TestParserInputsRoundTripThroughJSON`). A reply is finished by
+  `prompt.FinishReply` (think split, roll marker, `CleanReply`/`Cutoff`, `FormatProse`), which
+  is what a reply capture replays. The user flags a wrong answer from the Activity tab
+  (`FlagCapture`, by `ActivityEntry.Capture`/`MsgIdx`) or a reply's tools (`FlagReply`, found
+  by the message's text); flagged copies go to `captures/flagged/`. `TestReplay` replays
+  `internal/prompt/testdata/replay/` always and the folder in `IPG_REPLAY` when set; a case
+  with `want`/`absent` is curated and fails the test, the rest report changes
+  (`-args -replay.strict` fails on them, `-replay.update` accepts them). **Every guard fix
+  brings a curated case**: the misfire that prompted it, renamed as the user wishes before it
+  is committed. **Release builds never capture**: `-tags production` makes `captureBuild`
+  false (`capture_release.go`), so `SetCaptureDir` keeps no folder and the Settings section
+  and flag buttons never show. `wails3 dev` and `DEV=true` builds have it, stamped with the
+  commit through `-X ipg/internal/capture.Commit` (the Windows Taskfile; Go's own VCS stamp is
+  off there).
 - **Go returns error codes, never prose.** See `internal/apperr`; the frontend translates. Every
   code needs an `err.<CODE>` key in every catalog, and `internal/i18n` enforces it.
 
@@ -474,6 +497,8 @@ internal/lore      world-info activation and SillyTavern World Info / character_
 internal/dice      2d6 bands, (seed, idx, ordinal) rolls, modifiers from difficulty and
                    capped strengths/weaknesses, odds, the roll marker and roll lines. Pure.
 internal/session   the single work queue
+internal/capture   kept model answers for the replay bench: records, the background writer,
+                   pruning, flagging.
 internal/cards     SillyTavern V2/V3 card parsing (the hostile-input surface; see its CLAUDE.md)
 internal/world     story clock (At, Duration, calendar dates) and the map graph (Distances
                    by Dijkstra, Neighbours). Pure.
@@ -492,8 +517,8 @@ narrow interfaces.
 
 ```
 wails3 dev                             # Vite HMR on :9245 + Go rebuild on *.go change
-wails3 task build                      # debug build -> bin/ipg.exe
-wails3 task build DEV=false            # production build
+wails3 task build DEV=true             # debug build -> bin/ipg.exe (has the replay bench)
+wails3 task build                      # release build (-tags production; DEV defaults to false)
 wails3 task common:generate:bindings   # regenerate frontend/bindings from Go services
 go test ./internal/...                 # all Go tests (hermetic)
 go build .                             # the backend alone

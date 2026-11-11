@@ -49,6 +49,14 @@ export interface ActivityEntry {
     "names": string[] | null;
     "errorCode": string;
     "ms": number;
+
+    /**
+     * Capture and MsgIdx name the model call of the step (its purpose and the message it was
+     * about, -1 for none), so the user can flag its kept answer (FlagCapture). Capture is ""
+     * when the step made no call.
+     */
+    "capture": string;
+    "msgIdx": number;
 }
 
 /**
@@ -68,6 +76,20 @@ export interface ActivityView {
     "running": boolean;
     "stage": string;
     "entries": ActivityEntry[] | null;
+}
+
+/**
+ * CaptureStatus is the replay bench's state for the settings screen.
+ */
+export interface CaptureStatus {
+    /**
+     * Available is false when the app has nowhere to keep captures.
+     */
+    "available": boolean;
+    "on": boolean;
+    "dir": string;
+    "records": number;
+    "flagged": number;
 }
 
 /**

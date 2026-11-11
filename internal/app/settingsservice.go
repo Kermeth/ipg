@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"ipg/internal/apperr"
+	"ipg/internal/capture"
 	"ipg/internal/llm"
 	"ipg/internal/store"
 )
@@ -20,6 +22,7 @@ const (
 	keyChatModel  = "llm.chatModel"
 	keyEmbedModel = "llm.embedModel"
 	keyUILang     = "ui.lang"
+	keyCapture    = "debug.capture"
 
 	defaultBaseURL = "http://localhost:5001"
 	defaultUILang  = "en"
@@ -70,6 +73,9 @@ type SettingsService struct {
 	infoErr  error
 	infoAt   time.Time
 	infoFrom *llm.Client
+
+	// rec keeps the model's answers for the replay bench, while the user has it on.
+	rec *capture.Recorder
 }
 
 // healthTTL is how long a probe answer stands before it is asked again. The settings screen's
@@ -78,7 +84,17 @@ const healthTTL = 60 * time.Second
 
 // NewSettingsService builds the service over an open store.
 func NewSettingsService(st *store.Store) *SettingsService {
-	return &SettingsService{st: st}
+	return &SettingsService{st: st, rec: capture.New("", 0)}
+}
+
+// SetCaptureDir says where captured model answers go (main sets it beside the database).
+// A function, not a method, so Wails does not bind it.
+// A release build (captureBuild false) ignores it: it never keeps answers.
+func SetCaptureDir(s *SettingsService, dir string) {
+	if !captureBuild {
+		dir = ""
+	}
+	s.rec = capture.New(dir, capture.DefaultKeep)
 }
 
 // ServiceStartup restores the saved connection and builds the client. A bad saved endpoint
@@ -92,6 +108,9 @@ func (s *SettingsService) ServiceStartup(ctx context.Context, _ application.Serv
 		s.mu.Lock()
 		s.client = c
 		s.mu.Unlock()
+	}
+	if on, err := s.st.Setting(ctx, keyCapture, ""); err == nil {
+		s.rec.SetOn(on == "1")
 	}
 	return nil
 }
@@ -124,6 +143,22 @@ func (s *SettingsService) llmClient() *llm.Client {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.client
+}
+
+// modelName is the chat model in use for the record: the configured one, else the first the
+// server listed when last probed. It never probes.
+func (s *SettingsService) modelName() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.client != nil {
+		if m := s.client.Config().ChatModel; m != "" {
+			return m
+		}
+	}
+	if s.infoFrom == s.client && len(s.info.Models) > 0 {
+		return s.info.Models[0]
+	}
+	return ""
 }
 
 // serverInfo answers what the server serves, from cache when it is fresh.
@@ -246,4 +281,69 @@ func (s *SettingsService) probe(ctx context.Context, c *llm.Client) ConnectionSt
 	}
 	st.Connected = true
 	return st
+}
+
+// CaptureStatus is the replay bench's state for the settings screen.
+type CaptureStatus struct {
+	// Available is false when the app has nowhere to keep captures.
+	Available bool   `json:"available"`
+	On        bool   `json:"on"`
+	Dir       string `json:"dir"`
+	Records   int    `json:"records"`
+	Flagged   int    `json:"flagged"`
+}
+
+func (s *SettingsService) captureStatus() CaptureStatus {
+	st := CaptureStatus{Available: s.rec.Dir() != "", On: s.rec.On(), Dir: s.rec.Dir()}
+	st.Records, st.Flagged = s.rec.Count()
+	return st
+}
+
+// GetCapture reports whether model answers are being kept, where, and how many there are.
+func (s *SettingsService) GetCapture(ctx context.Context) (CaptureStatus, error) {
+	return s.captureStatus(), nil
+}
+
+// SetCapture turns keeping model answers on or off. They are kept for debugging only, on
+// this machine.
+func (s *SettingsService) SetCapture(ctx context.Context, on bool) (CaptureStatus, error) {
+	if s.rec.Dir() == "" {
+		return s.captureStatus(), apperr.New(apperr.CodeInvalidInput, "no capture folder")
+	}
+	v := "0"
+	if on {
+		v = "1"
+	}
+	if err := s.st.SetSetting(ctx, keyCapture, v); err != nil {
+		return CaptureStatus{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	s.rec.SetOn(on)
+	return s.captureStatus(), nil
+}
+
+// ClearCaptures deletes the kept answers, except the ones flagged as wrong.
+func (s *SettingsService) ClearCaptures(ctx context.Context) (CaptureStatus, error) {
+	if err := s.rec.Clear(); err != nil {
+		return s.captureStatus(), apperr.Wrap(apperr.CodeStorage, err)
+	}
+	return s.captureStatus(), nil
+}
+
+// OpenCaptureFolder opens the folder of kept answers in the system's file manager.
+func (s *SettingsService) OpenCaptureFolder(ctx context.Context) error {
+	dir := s.rec.Dir()
+	if dir == "" {
+		return apperr.New(apperr.CodeInvalidInput, "no capture folder")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return apperr.Wrap(apperr.CodeStorage, err)
+	}
+	app := application.Get()
+	if app == nil {
+		return apperr.New(apperr.CodeInvalidInput, "no window")
+	}
+	if err := app.Env.OpenFileManager(dir, false); err != nil {
+		return apperr.Wrap(apperr.CodeStorage, err)
+	}
+	return nil
 }

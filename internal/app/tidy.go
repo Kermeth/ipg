@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ipg/internal/apperr"
+	"ipg/internal/capture"
 	"ipg/internal/llm"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
@@ -86,12 +87,12 @@ func (s *ChatService) TidyCard(ctx context.Context, worldID, characterID string)
 			WorldName: w.Name, WorldDescription: w.Description,
 			Name: prompt.CardName(c.Name), Description: c.Description, Personality: c.Personality, Scenario: c.Scenario,
 		}
-		members, err := castOfCard(ctx, client, c)
+		members, err := s.castOfCard(ctx, client, c)
 		if err != nil {
 			return err
 		}
 		if len(members) < 2 {
-			td, err := tidyCall(ctx, client, in)
+			td, err := s.tidyCall(ctx, client, c.WorldID, in)
 			if err != nil {
 				return err
 			}
@@ -111,10 +112,11 @@ func (s *ChatService) TidyCard(ctx context.Context, worldID, characterID string)
 
 // castOfCard asks whom a card is meant to play. Anything but a clear list of two or more is
 // a card of one: a failed or odd answer costs the split, never the import.
-func castOfCard(ctx context.Context, client *llm.Client, c store.Character) ([]string, error) {
-	msgs, grammar := prompt.BuildSplit(prompt.SplitInput{
+func (s *ChatService) castOfCard(ctx context.Context, client *llm.Client, c store.Character) ([]string, error) {
+	in := prompt.SplitInput{
 		Name: c.Name, Description: c.Description, Personality: c.Personality, Scenario: c.Scenario, FirstMes: c.FirstMes,
-	})
+	}
+	msgs, grammar := prompt.BuildSplit(in)
 	t := 0.2
 	res, err := client.Chat(ctx, llm.ChatRequest{
 		Messages:  msgs,
@@ -128,7 +130,10 @@ func castOfCard(ctx context.Context, client *llm.Client, c store.Character) ([]s
 		}
 		return nil, nil
 	}
-	return prompt.ParseSplit(res.Text, c.Name), nil
+	members := prompt.ParseSplit(res.Text, c.Name)
+	s.capture(capture.Record{Purpose: capture.Split, WorldID: c.WorldID, MsgIdx: -1, Messages: msgs, Grammar: grammar},
+		in, res.Text, members, nil)
+	return members, nil
 }
 
 // tidyGroup splits a card of several characters: the imported one becomes the first member,
@@ -172,7 +177,7 @@ func (s *ChatService) tidyGroup(ctx context.Context, client *llm.Client, c store
 		fin := in
 		fin.Focus, fin.NoLore = m, i > 0
 		fin.Others = slices.DeleteFunc(slices.Clone(members), func(x string) bool { return x == m })
-		td, err := tidyCall(ctx, client, fin)
+		td, err := s.tidyCall(ctx, client, c.WorldID, fin)
 		if err != nil {
 			if ctx.Err() != nil {
 				return out, ctx.Err()
@@ -208,7 +213,7 @@ func (s *ChatService) tidyGroup(ctx context.Context, client *llm.Client, c store
 }
 
 // tidyCall runs one tidy and reads its answer.
-func tidyCall(ctx context.Context, client *llm.Client, in prompt.TidyInput) (prompt.Tidy, error) {
+func (s *ChatService) tidyCall(ctx context.Context, client *llm.Client, worldID string, in prompt.TidyInput) (prompt.Tidy, error) {
 	msgs, grammar := prompt.BuildTidy(in)
 	t := 0.4
 	res, err := client.Chat(ctx, llm.ChatRequest{
@@ -221,6 +226,8 @@ func tidyCall(ctx context.Context, client *llm.Client, in prompt.TidyInput) (pro
 		return prompt.Tidy{}, err
 	}
 	td, err := prompt.ParseTidy(res.Text)
+	s.capture(capture.Record{Purpose: capture.Tidy, WorldID: worldID, MsgIdx: -1, Messages: msgs, Grammar: grammar},
+		in, res.Text, td, err)
 	if err != nil {
 		return prompt.Tidy{}, apperr.New(apperr.CodeLLMBadResponse, "%v", err)
 	}

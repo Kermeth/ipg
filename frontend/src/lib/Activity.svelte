@@ -4,6 +4,8 @@
   import type { ActivityView, ActivityEntry } from '../../bindings/ipg/internal/app/models';
   import { t, tError, locale } from './i18n/index.svelte';
   import { codeOf } from './errors';
+  import FlagCapture from './FlagCapture.svelte';
+  import { capturing } from './capture.svelte';
 
   // What background work has done for this world this session: one line per step that did
   // something, failed, or was stopped when the user took over. A tab of the chat's rail.
@@ -89,6 +91,9 @@
             <p class="msg bad">{t('activity.failed', { error: tError(e.errorCode) })}</p>
           {:else}
             <p class="msg">{describe(e)}{#if e.status === 'stopped'} <span class="hint">({t('activity.stopped')})</span>{/if}</p>
+          {/if}
+          {#if e.capture && e.status !== 'stopped' && capturing()}
+            <FlagCapture flag={(note) => ChatService.FlagCapture(worldId, e.capture, e.msgIdx, note)} />
           {/if}
           <span class="ms">{(e.ms / 1000).toFixed(1)} s</span>
         </li>

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"ipg/internal/apperr"
+	"ipg/internal/capture"
 	"ipg/internal/llm"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
@@ -137,6 +138,8 @@ func (s *ChatService) setUpOpening(ctx context.Context, sc scene, hint string) e
 		}
 		if err == nil {
 			setup = prompt.ParseSetup(res.Text, in)
+			s.capture(capture.Record{Purpose: capture.Setup, WorldID: worldID, MsgIdx: lastIdx(sc.msgs),
+				Messages: msgs, Grammar: grammar}, in, res.Text, setup, nil)
 		}
 	}
 	open := sc.open

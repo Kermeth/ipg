@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { capturing } from './capture.svelte';
   import { tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { ChatService } from '../../bindings/ipg/internal/app';
@@ -553,6 +554,7 @@
           onedit={(body) => actOn(m.id, () => ChatService.Edit(worldId, m.id, body))}
           ondelete={() => actOn(m.id, () => ChatService.Delete(worldId, m.id), true)}
           oncast={() => (casting = m.id)}
+          onflag={capturing() ? (note) => ChatService.FlagReply(worldId, m.id, note) : undefined}
         />
         {/if}
       {/each}

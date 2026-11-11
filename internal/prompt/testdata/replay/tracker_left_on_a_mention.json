@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "purpose": "tracker",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Aria",
+    "Present": [
+      {"Name": "Aria", "IsPlayer": true, "Position": "at the corner table, across from Mira"},
+      {"Name": "Odo Brannick", "Position": "behind the bar"},
+      {"Name": "Mira", "Position": "at the corner table, across from Aria"}
+    ],
+    "New": [{"Name": "Mira", "Role": "character", "Content": "\"Go back to the bar and talk to Odo. He is paid to listen.\" She sips her tea."}],
+    "Kinds": {"presence": true, "positions": true}
+  },
+  "raw": "{\"characters\": [], \"arrived\": [], \"left\": [\"Odo Brannick\"]}",
+  "flag": {"note": "Odo was only talked about; he never left", "at": 0},
+  "absent": ["left"]
+}

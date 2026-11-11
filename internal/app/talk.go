@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"ipg/internal/apperr"
+	"ipg/internal/capture"
 	"ipg/internal/llm"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
@@ -106,6 +107,8 @@ func (s *ChatService) pickNext(ctx context.Context, sc scene) (speaker, bool) {
 		return speaker{}, false
 	}
 	i := prompt.ParsePick(res.Text, req.Names)
+	s.capture(capture.Record{Purpose: capture.Next, WorldID: sc.world.ID, MsgIdx: lastIdx(sc.msgs),
+		Messages: req.Messages, Grammar: req.Grammar}, in, res.Text, i, nil)
 	if i < 0 || i >= len(cands) {
 		return speaker{}, false // the player, or nothing usable
 	}

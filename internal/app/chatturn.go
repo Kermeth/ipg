@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"ipg/internal/apperr"
+	"ipg/internal/capture"
 	"ipg/internal/dice"
 	"ipg/internal/llm"
 	"ipg/internal/preset"
@@ -235,7 +236,8 @@ func (s *ChatService) pick(ctx context.Context, sc scene) speaker {
 	if len(lines) > pickRecent {
 		lines = lines[len(lines)-pickRecent:]
 	}
-	req := prompt.BuildPick(prompt.PickInput{PlayerName: sc.player.Name, Candidates: cands, Recent: lines})
+	pin := prompt.PickInput{PlayerName: sc.player.Name, Candidates: cands, Recent: lines}
+	req := prompt.BuildPick(pin)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	t := 0.0
@@ -249,6 +251,8 @@ func (s *ChatService) pick(ctx context.Context, sc scene) speaker {
 		return speaker{}
 	}
 	i := prompt.ParsePick(res.Text, req.Names)
+	s.capture(capture.Record{Purpose: capture.Pick, WorldID: sc.world.ID, MsgIdx: lastIdx(sc.msgs),
+		Messages: req.Messages, Grammar: req.Grammar}, pin, res.Text, i, nil)
 	if i < 0 || i >= len(sc.present) {
 		return speaker{} // the narrator is last in Names, or nothing matched
 	}
@@ -695,31 +699,13 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 	reply.WriteString(r)
 	think(th)
 
-	// A reply whose opening think tag came from the chat template only shows the closing one.
-	extra, raw := prompt.SplitThink(reply.String())
-	think(extra)
-	var roll *dice.Marker
-	if rolls {
-		if before, m, ok := dice.Split(raw); ok {
-			raw, roll = before, &m
-		}
-	} else {
-		raw = dice.Strip(raw)
-	}
-
-	var text string
-	if req.mode == genContinue {
-		// A continuation must not have its first word mistaken for a speaker label.
-		text = strings.TrimRight(raw, " \t\r\n")
-		if i := prompt.Cutoff(text, plan.out.Others); i >= 0 {
-			text = text[:i]
-		}
-	} else {
-		text = prompt.CleanReply(raw, plan.writer, plan.out.Others)
-		if plan.formats {
-			text = prompt.FormatProse(text)
-		}
-	}
+	fin := prompt.ReplyInput{Writer: plan.writer, Others: plan.out.Others, Continue: req.mode == genContinue,
+		Formats: plan.formats && req.mode != genContinue, Rolls: rolls}
+	done := prompt.FinishReply(reply.String(), fin)
+	think(done.Reasoning)
+	text, roll := done.Text, done.Roll
+	s.capture(capture.Record{Purpose: capture.Reply, WorldID: worldID, MsgIdx: lastIdx(req.history),
+		Messages: plan.chat.Messages}, fin, reply.String(), done, nil)
 	if text == "" && roll == nil && err == nil {
 		err = apperr.New(apperr.CodeLLMBadResponse, "empty reply")
 	}
@@ -805,13 +791,14 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 			}
 		}
 		s.queue.stage(worldID, StageDrafting)
-		msgs, grammar := prompt.BuildDraft(prompt.DraftInput{
+		din := prompt.DraftInput{
 			WorldName:        sc.world.Name,
 			WorldDescription: sc.world.Description,
 			PlayerName:       sc.player.Name,
 			Who:              who,
 			Recent:           toLines(recent),
-		})
+		}
+		msgs, grammar := prompt.BuildDraft(din)
 		t := 0.7
 		res, err := client.Chat(ctx, llm.ChatRequest{
 			Messages:  msgs,
@@ -823,6 +810,8 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 			return err
 		}
 		d, err := prompt.ParseDraft(res.Text)
+		s.capture(capture.Record{Purpose: capture.Draft, WorldID: worldID, MsgIdx: lastIdx(recent),
+			Messages: msgs, Grammar: grammar}, din, res.Text, d, err)
 		if err != nil {
 			return apperr.New(apperr.CodeLLMBadResponse, "%v", err)
 		}

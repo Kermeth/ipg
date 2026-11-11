@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"ipg/internal/apperr"
+	"ipg/internal/capture"
 	"ipg/internal/llm"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
@@ -88,7 +89,10 @@ func (s *ChatService) SuggestScenes(ctx context.Context, worldID, hint string) (
 		if err != nil {
 			return err
 		}
-		if cards = prompt.ParseSceneCards(res.Text, in); len(cards) == 0 {
+		cards = prompt.ParseSceneCards(res.Text, in)
+		s.capture(capture.Record{Purpose: capture.Scenes, WorldID: worldID, MsgIdx: lastIdx(sc.msgs),
+			Messages: msgs, Grammar: grammar}, in, res.Text, cards, nil)
+		if len(cards) == 0 {
 			return apperr.New(apperr.CodeLLMBadResponse, "no usable scene")
 		}
 		return nil

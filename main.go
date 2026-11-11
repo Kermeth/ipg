@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"path/filepath"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -40,6 +41,9 @@ func main() {
 
 	// Settings starts first: it owns the model client the services added later borrow.
 	settings := app.NewSettingsService(st)
+	// Kept model answers for the replay bench, beside the DB: debug builds only, and off until
+	// the user turns it on. A release build has no folder, so it keeps nothing.
+	app.SetCaptureDir(settings, filepath.Join(filepath.Dir(dbPath), "captures"))
 	themes := app.NewThemeService(st)
 	worlds := app.NewWorldService(st)
 	characters := app.NewCharacterService(st)

@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "purpose": "reply",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {"writer": "Mira", "others": ["Odo"], "rolls": true},
+  "raw": "Mira: *She sets down her cup.* \"Fine. Ask him yourself.\"\nOdo: \"Ask me what?\"",
+  "flag": {"note": "Mira's reply wrote Odo's line and kept her own name", "at": 0},
+  "want": {"text": "*She sets down her cup.* \"Fine. Ask him yourself.\""},
+  "absent": ["roll"]
+}

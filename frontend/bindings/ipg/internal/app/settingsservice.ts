@@ -22,10 +22,31 @@ export function CheckConnection(): $CancellablePromise<$models.ConnectionStatus>
 }
 
 /**
+ * ClearCaptures deletes the kept answers, except the ones flagged as wrong.
+ */
+export function ClearCaptures(): $CancellablePromise<$models.CaptureStatus> {
+    return $Call.ByID(1883913921);
+}
+
+/**
+ * GetCapture reports whether model answers are being kept, where, and how many there are.
+ */
+export function GetCapture(): $CancellablePromise<$models.CaptureStatus> {
+    return $Call.ByID(2828591239);
+}
+
+/**
  * GetSettings returns the persisted configuration, without the key.
  */
 export function GetSettings(): $CancellablePromise<$models.Settings> {
     return $Call.ByID(3289326210);
+}
+
+/**
+ * OpenCaptureFolder opens the folder of kept answers in the system's file manager.
+ */
+export function OpenCaptureFolder(): $CancellablePromise<void> {
+    return $Call.ByID(2216658405);
 }
 
 /**
@@ -36,6 +57,14 @@ export function GetSettings(): $CancellablePromise<$models.Settings> {
  */
 export function SaveConnection($in: $models.ConnectionInput): $CancellablePromise<$models.ConnectionStatus> {
     return $Call.ByID(44973256, $in);
+}
+
+/**
+ * SetCapture turns keeping model answers on or off. They are kept for debugging only, on
+ * this machine.
+ */
+export function SetCapture(on: boolean): $CancellablePromise<$models.CaptureStatus> {
+    return $Call.ByID(426436355, on);
 }
 
 /**
