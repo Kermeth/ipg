@@ -68,6 +68,12 @@ streamed is not a stored message yet. `Prose.svelte`/`prose.ts`, `Avatar`, `Port
 and the portrait cache survive from `main`. Shared `.btn`, `.icon-btn` and `.input` styles
 live in `public/style.css`.
 
+**A helper read in a template must never write `$state`.** Svelte 5 throws
+`state_unsafe_mutation` on a write during a template expression or `$derived`, and the
+component stops rendering: a lazy "load on first read" flag in `capture.svelte.ts` once made
+the chat drop its messages after the first reply. Load in the module body, an `$effect`, or a
+promise callback (`portraits.svelte.ts`, `colours.svelte.ts` defer their writes that way).
+
 **Every visible string goes through `t()`**, and the catalogs are `frontend/src/lib/i18n/*.json`.
 `internal/i18n/catalog_test.go` enforces three things across *every* file in that directory:
 identical key sets to `en.json`, an `err.<CODE>` entry for each `apperr` code, and no empty
