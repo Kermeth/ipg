@@ -525,7 +525,11 @@ recent events ~700, lore ~600, history ~9k.
   `TestCatalogsCoverInspirationRows` checks every row has its English key.
   **Sparks** (`SuggestCharacters`, `prompt/sparks.go`) are one call for three people in fixed
   directions (`SparkDirections`: belongs, bond, trouble), each with a place and a `with` as
-  grammar enums (empty places listed first); it works before the story begins.
+  grammar enums (empty places listed first); it works before the story begins. It reads the
+  lore two ways: the user's wish and traits activate entries as a turn does, sent whole (capped
+  at `MaxSparkLoreText`), and every other entry of an enabled book goes by title and the gist
+  of its first sentence (`LoreGist`), capped tightly (`maxSparkLore` entries, `maxSparkGist`
+  each, `maxSparkGistTotal` in all, then titles alone) since it rides on every press.
   **Rework** (`app/refine.go`, `prompt/rework.go`) rewrites description, personality, core or
   examples by instruction, for a draft or a saved card (the editor marks it unsaved).
   **Interview** talks with the card as the screen holds it through the active preset with

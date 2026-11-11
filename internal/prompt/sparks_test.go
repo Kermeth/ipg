@@ -44,3 +44,35 @@ func TestBuildSparksListsEmptyPlacesFirst(t *testing.T) {
 		t.Errorf("grammar:\n%s", g)
 	}
 }
+
+func TestSparksLoreIsCappedTightly(t *testing.T) {
+	in := sparksIn()
+	long := strings.Repeat("word ", 60) + "end. Second sentence."
+	for i := range 20 {
+		in.Lore = append(in.Lore, SparkLore{Title: "Entry " + string(rune('A'+i)), Gist: LoreGist(long)})
+	}
+	in.LoreText = "The Lantern Guild controls every smuggler."
+	msgs, _ := BuildSparks(in)
+	u := msgs[1].Content
+	if strings.Count(u, "\n- Entry ") != maxSparkLore || strings.Contains(u, "Entry Q") {
+		t.Errorf("not %d entries:\n%s", maxSparkLore, u)
+	}
+	if strings.Contains(u, "Second sentence") || !strings.Contains(u, "about the player's wish:\nThe Lantern Guild") {
+		t.Errorf("lore block:\n%s", u)
+	}
+	gists := 0
+	for _, l := range sparkLoreLines(in.Lore) {
+		if _, g, ok := strings.Cut(l, ": "); ok {
+			gists += len([]rune(g))
+			if len([]rune(g)) > maxSparkGist+1 {
+				t.Errorf("gist too long: %q", g)
+			}
+		}
+	}
+	if gists > maxSparkGistTotal {
+		t.Errorf("gists total %d runes", gists)
+	}
+	if LoreGist("The Guild rules the docks. It is old.") != "The Guild rules the docks." {
+		t.Errorf("gist = %q", LoreGist("The Guild rules the docks. It is old."))
+	}
+}

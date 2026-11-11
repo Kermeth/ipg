@@ -118,7 +118,14 @@ func TestLiveSparks(t *testing.T) {
 	st.CreateLocation(ctx, w.ID, "Fishmarket", "Stalls under sailcloth.", 200, 200)
 	st.SetCharacterLocation(ctx, odo.ID, eel.ID)
 	st.AddThread(ctx, store.Thread{WorldID: w.ID, Text: "Someone is lighting the old lighthouse at night", Status: store.ThreadOpen})
-	for _, hint := range []string{"", "someone from a noble house"} {
+	book, _ := st.CreateLorebook(ctx, defaultBook(w.ID, "Saltmarsh"))
+	st.SaveLoreEntry(ctx, store.LoreEntry{LorebookID: book.ID, Title: "The Lantern Guild", Enabled: true,
+		Keys: []string{"lantern guild", "guild", "smuggler"}, Position: "before", Logic: "and_any", WholeWords: true,
+		Content: "The Lantern Guild controls every smuggler in Saltmarsh. Its members carry a green glass lantern charm; a debt to the Guild is paid in favours, and a member who breaks faith has the charm smashed at their feet."})
+	st.SaveLoreEntry(ctx, store.LoreEntry{LorebookID: book.ID, Title: "House Merrow", Enabled: true,
+		Keys: []string{"merrow"}, Position: "before", Logic: "and_any", WholeWords: true,
+		Content: "House Merrow is the oldest noble family of Saltmarsh, now penniless and selling its heirlooms in secret. Its crest is a drowned bell."})
+	for _, hint := range []string{"", "someone from the Lantern Guild"} {
 		sparks, err := chat.SuggestCharacters(ctx, w.ID, hint, nil)
 		if err != nil {
 			t.Fatalf("%q: %v", hint, err)

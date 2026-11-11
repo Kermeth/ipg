@@ -22,7 +22,12 @@ const (
 	maxSparkPitch    = 400
 	maxSparkBond     = 160
 	maxSparkPlaces   = 40
-	maxSparkLore     = 24
+	// The lore's gists are capped tightly: they ride on every press.
+	maxSparkLore      = 16
+	maxSparkGist      = 100
+	maxSparkGistTotal = 1200
+	// MaxSparkLoreText caps the lore the wish activates, sent whole.
+	MaxSparkLoreText = 1600
 	maxSparkCastLine = 30
 )
 
@@ -44,8 +49,22 @@ type SparksInput struct {
 	Places  []SparkPlace
 	Cast    []OpeningChar
 	Threads []string
-	// LoreTitles name the world's lore entries, for flavour.
-	LoreTitles []string
+	// Lore lists the world's lore entries with a one-sentence gist each, for flavour.
+	Lore []SparkLore
+	// LoreText is the lore the user's wish and traits activate, in full (capped by the caller
+	// at MaxSparkLoreText). Entries in it are left out of Lore.
+	LoreText string
+}
+
+// SparkLore is a lore entry as the sparks see it: its title and the gist of its content.
+type SparkLore struct {
+	Title string
+	Gist  string
+}
+
+// LoreGist is the first sentence of a lore entry's content, cut to the sparks' cap.
+func LoreGist(content string) string {
+	return clipText(firstSentence(content), maxSparkGist)
 }
 
 // SparkCard is one proposed person. Place and With are the input's names, or "".
@@ -97,12 +116,11 @@ func BuildSparks(in SparksInput) ([]llm.Message, string) {
 	}
 	u.WriteString("World: " + world + "\n")
 	u.WriteString("{{user}} is " + in.PlayerName + ", the player's own character.\n")
-	if len(in.LoreTitles) > 0 {
-		t := in.LoreTitles
-		if len(t) > maxSparkLore {
-			t = t[:maxSparkLore]
-		}
-		u.WriteString("The world's lore covers: " + strings.Join(t, ", ") + "\n")
+	if lines := sparkLoreLines(in.Lore); len(lines) > 0 {
+		u.WriteString("\nThe world's lore covers:\n" + strings.Join(lines, "\n") + "\n")
+	}
+	if l := strings.TrimSpace(in.LoreText); l != "" {
+		u.WriteString("\nWhat the lore says about the player's wish:\n" + l + "\n")
 	}
 	places := sparkPlaces(in)
 	if len(places) > 0 {
@@ -145,6 +163,29 @@ func BuildSparks(in SparksInput) ([]llm.Message, string) {
 		{Role: llm.RoleSystem, Content: system},
 		{Role: llm.RoleUser, Content: u.String()},
 	}, sparksGrammar(places, in.Cast)
+}
+
+// sparkLoreLines renders the lore list within its caps: at most maxSparkLore entries and
+// maxSparkGistTotal runes of gists, after which entries go by title alone.
+func sparkLoreLines(lore []SparkLore) []string {
+	var out []string
+	budget := maxSparkGistTotal
+	for _, l := range lore {
+		if len(out) == maxSparkLore {
+			break
+		}
+		t := strings.TrimSpace(l.Title)
+		if t == "" {
+			continue
+		}
+		g := clipText(l.Gist, maxSparkGist)
+		if n := len([]rune(g)); g != "" && n <= budget {
+			budget -= n
+			t += ": " + g
+		}
+		out = append(out, "- "+t)
+	}
+	return out
 }
 
 func sparksGrammar(places []SparkPlace, cast []OpeningChar) string {

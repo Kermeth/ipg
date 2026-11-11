@@ -363,10 +363,28 @@ func (s *ChatService) sparksInput(ctx context.Context, sc scene, hint string, tr
 			in.Threads = append(in.Threads, t.Text)
 		}
 	}
+	// A wish (or traits) calls up the lore it touches, sent whole; every other entry of an
+	// enabled book goes by title and the gist of its first sentence, within tight caps.
+	shown := map[string]bool{}
+	if seed := strings.Join(nonBlank(in.Hint, strings.Join(in.Traits, "\n")), "\n"); seed != "" {
+		lr := s.loreBlocks(ctx, sc.world.ID, []store.Message{{Role: store.RoleNarrator, Content: seed}}, s.lazyEmbed(ctx, seed), "")
+		in.LoreText = clipRunes(strings.TrimSpace(strings.Join(nonBlank(lr.before, lr.after), "\n\n")), prompt.MaxSparkLoreText)
+		for _, h := range lr.hits {
+			shown[h.ID] = !h.Dropped
+		}
+	}
+	books, err := s.st.Lorebooks(ctx, sc.world.ID)
+	if err != nil {
+		return in, nil, codedStorageErr(err)
+	}
+	enabled := map[string]bool{}
+	for _, b := range books {
+		enabled[b.ID] = b.Enabled
+	}
 	if entries, err := s.st.WorldLore(ctx, sc.world.ID); err == nil {
 		for _, e := range entries {
-			if e.Enabled && strings.TrimSpace(e.Title) != "" {
-				in.LoreTitles = append(in.LoreTitles, strings.TrimSpace(e.Title))
+			if e.Enabled && enabled[e.LorebookID] && !shown[e.ID] && strings.TrimSpace(e.Title) != "" {
+				in.Lore = append(in.Lore, prompt.SparkLore{Title: strings.TrimSpace(e.Title), Gist: prompt.LoreGist(e.Content)})
 			}
 		}
 	}
