@@ -30,11 +30,42 @@ export interface CharDelta {
 }
 
 /**
+ * NewPlace is a place a new scene opens at that is not on the map yet.
+ */
+export interface NewPlace {
+    "name": string;
+    "about": string;
+
+    /**
+     * Near is the map place it lies beside, or "" for beside here.
+     */
+    "near": string;
+
+    /**
+     * Minutes is the way from Near.
+     */
+    "minutes": number;
+}
+
+/**
  * NewThread is a thread the story opened, or a rumour the off-screen world planted.
  */
 export interface NewThread {
     "text": string;
     "place": string;
+}
+
+/**
+ * Newcomer is somebody a new scene brings who has no card yet; the app invents them when the
+ * scene begins.
+ */
+export interface Newcomer {
+    "name": string;
+
+    /**
+     * Idea is who they are, in a sentence.
+     */
+    "idea": string;
 }
 
 /**
@@ -56,6 +87,12 @@ export interface SceneCard {
     "place": string;
     "hours": number;
     "with": string[] | null;
+
+    /**
+     * NewPlace, when set, is where the scene opens instead of Place.
+     */
+    "newPlace": NewPlace | null;
+    "newcomers": Newcomer[] | null;
 }
 
 /**

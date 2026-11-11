@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,4 +127,113 @@ func (f *chatFixture) scenesStarted() []SceneStarted {
 		}
 	}
 	return out
+}
+
+// "Just begin" with a wish: the wish is read into place and company, a place the map lacks is
+// drawn beside the one it is near, and somebody with no card is invented and joins the scene.
+func TestJustBeginReadsTheWishAndGrowsTheWorld(t *testing.T) {
+	f := newChatFixture(t)
+	harbour, _ := f.st.CreateLocation(f.ctx, f.world.ID, "Harbour", "Black water and gulls.", 100, 100)
+	niko, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Niko", Description: "A sorceress.", Core: "loud sorceress"})
+	rin, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Rin", Description: "A mage.", Core: "sharp mage"})
+	f.model.picks = []string{`{"place": "Harbour", "with": ["Niko", "Rin"]}`}
+	f.model.replies = []string{"Fog rolls over the harbour."}
+	if _, err := f.chat.Begin(f.ctx, f.world.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	f.model.picks = []string{
+		`{"place": "Harbour", "newPlace": {"name": "Drowned Chapel", "about": "Half under the lake.", "near": "Harbour", "minutes": 45},
+		  "with": ["Niko"], "newcomers": [{"name": "Ysolde", "idea": "a pilgrim nun"}, {"name": "Rin", "idea": "already here"}]}`,
+		conceivedAnswer,
+	}
+	f.model.replies = []string{"Candles gutter in the flooded nave."}
+	wish := "we row to the Drowned Chapel, Niko and Rin come, and a pilgrim nun waits there"
+	v, err := f.chat.NewScene(f.ctx, f.world.ID, SceneChoice{Pitch: wish, Hours: 2, With: []string{"Niko", "Rin"}, ReadWish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := f.model.requestPrompt(len(f.model.requests) - 3); !strings.Contains(p, wish) || !strings.Contains(p, "Harbour (here)") {
+		t.Errorf("the wish call lacks the wish or the places:\n%s", p)
+	}
+
+	locs, _ := f.st.Locations(f.ctx, f.world.ID)
+	var chapel store.Location
+	for _, l := range locs {
+		if l.Name == "Drowned Chapel" {
+			chapel = l
+		}
+	}
+	if chapel.ID == "" || chapel.Description != "Half under the lake." {
+		t.Fatalf("places = %+v", locs)
+	}
+	conns, _ := f.st.Connections(f.ctx, f.world.ID)
+	if len(conns) != 1 || conns[0].Minutes != 45 || (conns[0].A != chapel.ID && conns[0].B != chapel.ID) || (conns[0].A != harbour.ID && conns[0].B != harbour.ID) {
+		t.Errorf("ways = %+v", conns)
+	}
+
+	var ysolde store.Character
+	for _, c := range v.Cast {
+		if c.Name == "Ysolde" {
+			ysolde = c.Character
+		}
+	}
+	if ysolde.ID == "" || !strings.Contains(ysolde.Description, "retired knight") {
+		t.Fatalf("no newcomer in %+v", v.Cast)
+	}
+	open, _ := f.st.OpenScene(f.ctx, f.world.ID)
+	ids, _ := f.st.PresentIDs(f.ctx, open.ID)
+	if open.LocationID != chapel.ID || !slices.Contains(ids, niko.ID) || !slices.Contains(ids, rin.ID) || !slices.Contains(ids, ysolde.ID) || len(ids) != 3 {
+		t.Errorf("scene at %q with %v", open.LocationID, ids)
+	}
+	n := len(v.Messages)
+	if !strings.Contains(v.Messages[n-2].Content, "at Drowned Chapel") || !strings.Contains(v.Messages[n-2].Content, "Ysolde") {
+		t.Errorf("scene line = %q", v.Messages[n-2].Content)
+	}
+	if p := f.model.lastPrompt(); !strings.Contains(p, "Ysolde") || !strings.Contains(p, "at Drowned Chapel") {
+		t.Errorf("the opening does not know the newcomer or the place:\n%s", p)
+	}
+	if got := len(f.model.lookRequests); got != 1 {
+		t.Errorf("%d appearance calls, want 1", got)
+	}
+	if !slices.ContainsFunc(f.events, func(e any) bool { m, ok := e.(MapUpdated); return ok && slices.Contains(m.Added, "Drowned Chapel") }) {
+		t.Error("the map was not told")
+	}
+}
+
+// An unusable reading of the wish keeps "Just begin" as it was: here, with everyone present.
+func TestJustBeginKeepsTheSceneWhenTheWishIsUnreadable(t *testing.T) {
+	f := newChatFixture(t)
+	harbour, _ := f.st.CreateLocation(f.ctx, f.world.ID, "Harbour", "Black water.", 100, 100)
+	niko, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Niko", Description: "A sorceress."})
+	f.model.picks = []string{`{"place": "Harbour", "with": ["Niko"]}`}
+	f.model.replies = []string{"Fog."}
+	if _, err := f.chat.Begin(f.ctx, f.world.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.model.picks = []string{"no idea"}
+	f.model.replies = []string{"Morning."}
+	if _, err := f.chat.NewScene(f.ctx, f.world.ID, SceneChoice{Pitch: "we wake", Hours: 8, With: []string{"Niko"}, ReadWish: true}); err != nil {
+		t.Fatal(err)
+	}
+	open, _ := f.st.OpenScene(f.ctx, f.world.ID)
+	ids, _ := f.st.PresentIDs(f.ctx, open.ID)
+	if open.LocationID != harbour.ID || strings.Join(ids, ",") != niko.ID {
+		t.Errorf("scene at %q with %v", open.LocationID, ids)
+	}
+}
+
+// requestPrompt joins every message of the i-th recorded request.
+func (f *fakeModel) requestPrompt(i int) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var b strings.Builder
+	if i < 0 || i >= len(f.requests) {
+		return ""
+	}
+	for _, m := range f.requests[i]["messages"].([]any) {
+		b.WriteString(m.(map[string]any)["content"].(string))
+		b.WriteString("\n")
+	}
+	return b.String()
 }

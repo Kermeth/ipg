@@ -84,3 +84,61 @@ func TestSceneNudge(t *testing.T) {
 		t.Error("an empty scene is not said to be empty")
 	}
 }
+
+func TestSceneCardsMayBringSomewhereAndSomebodyNew(t *testing.T) {
+	in := sceneInput()
+	in.Mentioned = []OpeningChar{{Name: "Old Gerd", Core: "the ferryman who owes Kael"}}
+	msgs, grammar := BuildSceneCards(in)
+	if all := msgs[0].Content + msgs[1].Content; !strings.Contains(all, "Old Gerd: the ferryman who owes Kael") || !strings.Contains(all, "newPlace") {
+		t.Errorf("prompt lacks the people with no card or the new place:\n%s", all)
+	}
+	for _, want := range []string{`newplace ::= "null"`, `newcomers ::= "[" ws newcomer? ws "]"`} {
+		if !strings.Contains(grammar, want) {
+			t.Errorf("grammar lacks %s:\n%s", want, grammar)
+		}
+	}
+	cards := ParseSceneCards(`{"cards": [
+	 {"pitch": "A cave.", "place": "Giran", "newPlace": {"name": "Wolf Cave", "about": "Damp.", "near": "Dion", "minutes": 0}, "hours": 2, "with": [], "newcomers": [{"name": "Rin", "idea": "x"}, {"name": "Tova", "idea": "a hunter"}, {"name": "Bram", "idea": "too many"}]},
+	 {"pitch": "Back home.", "place": "Giran", "newPlace": {"name": "dion", "about": "", "near": "", "minutes": 5}, "hours": 0, "with": [], "newcomers": [{"name": "Kael", "idea": "the player"}]},
+	 {"pitch": "Nothing new.", "place": "Giran", "newPlace": {"name": "  ", "about": "", "near": "Nowhere", "minutes": 900}, "hours": 0, "with": [], "newcomers": []}]}`, in)
+	if len(cards) != 3 {
+		t.Fatalf("cards = %+v", cards)
+	}
+	c := cards[0]
+	if c.NewPlace == nil || c.NewPlace.Name != "Wolf Cave" || c.NewPlace.Near != "Dion" || c.NewPlace.Minutes != DefaultNewPlaceMinutes {
+		t.Errorf("new place = %+v", c.NewPlace)
+	}
+	// A newcomer who is one of the cast joins as that person; past the cap, nobody more.
+	if strings.Join(c.With, ",") != "Rin" || len(c.Newcomers) != 1 || c.Newcomers[0].Name != "Tova" {
+		t.Errorf("with %v, newcomers %+v", c.With, c.Newcomers)
+	}
+	// A "new" place the map has is that place; the player is never a newcomer.
+	if c := cards[1]; c.NewPlace != nil || c.Place != "Dion" || len(c.Newcomers) != 0 {
+		t.Errorf("known place card = %+v", c)
+	}
+	if c := cards[2]; c.NewPlace != nil || c.Place != "Giran" {
+		t.Errorf("nameless place card = %+v", c)
+	}
+}
+
+func TestParseSceneWish(t *testing.T) {
+	in := sceneInput()
+	in.Hint = "we head to the Drowned Chapel with Mira and meet two pilgrims"
+	msgs, grammar := BuildSceneWish(in)
+	if !strings.Contains(msgs[1].Content, "The player's wish for the next scene: we head to the Drowned Chapel") {
+		t.Errorf("prompt lacks the wish:\n%s", msgs[1].Content)
+	}
+	if !strings.Contains(grammar, `( newcomer ( "," ws newcomer ){0,1} )?`) || !strings.Contains(grammar, `{0,3}`) {
+		t.Errorf("grammar caps:\n%s", grammar)
+	}
+	card, ok := ParseSceneWish(`{"place": "Giran", "newPlace": {"name": "Drowned Chapel", "about": "Half under the lake.", "near": "Giran", "minutes": 45},
+	 "with": ["Mira", "Nobody"], "newcomers": [{"name": "Sister Ysolde", "idea": "a pilgrim"}, {"name": "Brother Anselm", "idea": "another"}]}`, in)
+	if !ok || card.Pitch != in.Hint || card.NewPlace == nil || card.NewPlace.Name != "Drowned Chapel" || card.NewPlace.Minutes != 45 ||
+		strings.Join(card.With, ",") != "Mira" || len(card.Newcomers) != 2 {
+		t.Errorf("wish = %+v (%v)", card, ok)
+	}
+	// An unusable answer says so, and keeps the scene where it is.
+	if card, ok := ParseSceneWish("I cannot do that.", in); ok || card.Place != "Giran" {
+		t.Errorf("broken wish = %+v (%v)", card, ok)
+	}
+}

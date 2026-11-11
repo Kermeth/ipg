@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 	"time"
 
@@ -41,6 +42,13 @@ type SceneChoice struct {
 	Hours int `json:"hours"`
 	// With names the cast who are there.
 	With []string `json:"with"`
+	// NewPlace, when set, is drawn on the map and the scene opens there instead of Place.
+	NewPlace *prompt.NewPlace `json:"newPlace"`
+	// Newcomers are invented, stored and join the scene.
+	Newcomers []prompt.Newcomer `json:"newcomers"`
+	// ReadWish asks one call to read Pitch, the player's own wish, into Place, NewPlace, With and
+	// Newcomers before the scene begins (Hours stay as given).
+	ReadWish bool `json:"readWish"`
 }
 
 // scenePitch is what NewScene keeps so that regenerating the new scene's opening writes it
@@ -138,6 +146,20 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 		}
 		in.Cast = append(in.Cast, prompt.OpeningChar{Name: c.Name, Core: prompt.CoreOf(toPromptChar(c), plainEx(c, sc)), Where: where})
 	}
+	// People the story keeps bringing up who have no card yet, most mentioned first: a newcomer
+	// may be one of them.
+	if gs, err := s.st.Suggestions(ctx, sc.world.ID); err == nil {
+		var people []store.Suggestion
+		for _, g := range gs {
+			if g.Kind == "person" && !inCast(g.Name, sc.cast) {
+				people = append(people, g)
+			}
+		}
+		sort.SliceStable(people, func(i, j int) bool { return people[i].Mentions > people[j].Mentions })
+		for _, g := range people {
+			in.Mentioned = append(in.Mentioned, prompt.OpeningChar{Name: g.Name, Core: g.Note})
+		}
+	}
 	if ths, err := s.st.Threads(ctx, sc.world.ID); err == nil {
 		open, _ := promptThreads(ths, here)
 		for _, t := range open {
@@ -185,6 +207,16 @@ func (s *ChatService) NewScene(ctx context.Context, worldID string, choice Scene
 		if err := s.st.ClearPendingRoll(ctx, worldID); err != nil {
 			return codedStorageErr(err)
 		}
+		// Somewhere or somebody new comes first, so the scene begins with them in it.
+		choice, newcomers, err := s.growScene(ctx, sc, choice)
+		if err != nil {
+			return err
+		}
+		if len(newcomers) > 0 {
+			if sc, err = s.load(ctx, worldID); err != nil {
+				return err
+			}
+		}
 		next, passed, err := s.startNextScene(ctx, sc, choice)
 		if err != nil {
 			return err
@@ -212,6 +244,14 @@ func (s *ChatService) NewScene(ctx context.Context, worldID string, choice Scene
 			SpeakerName: prompt.NarratorName, Swipes: []string{res.text}, Reasoning: res.reasoning,
 		}); werr != nil {
 			return codedStorageErr(werr)
+		}
+		// How the newcomers look, for the image prompts, once the opening is written; a failure
+		// costs only that.
+		if client := s.settings.llmClient(); err == nil && client != nil {
+			for _, id := range newcomers {
+				s.queue.stage(worldID, StageConceiving)
+				s.seedAppearance(ctx, client, id)
+			}
 		}
 		return keepPartial(err)
 	})

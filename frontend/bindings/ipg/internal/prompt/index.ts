@@ -4,7 +4,9 @@
 export type {
     BlockCost,
     CharDelta,
+    NewPlace,
     NewThread,
+    Newcomer,
     Past,
     SceneCard,
     ThreadClosed,

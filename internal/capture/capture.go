@@ -23,12 +23,14 @@ import (
 
 // Purposes: which call a record is, and so which parser replays it.
 const (
-	Tracker    = "tracker"
-	Extract    = "extract"
-	Meanwhile  = "meanwhile"
-	Places     = "places"
-	Setup      = "setup"
-	Scenes     = "scenes"
+	Tracker   = "tracker"
+	Extract   = "extract"
+	Meanwhile = "meanwhile"
+	Places    = "places"
+	Setup     = "setup"
+	Scenes    = "scenes"
+	// SceneWish reads the player's own wish for the next scene into place and company.
+	SceneWish  = "scenewish"
 	Split      = "split"
 	Tidy       = "tidy"
 	Draft      = "draft"
@@ -48,7 +50,7 @@ const (
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework}
 
 // Version is the record format.
 const Version = 1

@@ -412,10 +412,22 @@ recent events ~700, lore ~600, history ~9k.
   behind the scene bar's "End scene"). `SuggestScenes` makes one grammar-constrained call for
   three cards in fixed directions (`prompt.SceneDirections`: follow, character, complication;
   fixed because a small model asked for three ideas writes one three times), each an emoji,
-  title and pitch **plus app state**: a map place (here first; never a new one), hours passed
-  (capped at `MaxSceneHours`) and up to `MaxSceneWith` of the cast. It changes nothing.
-  `NewScene` applies a card or the player's own wish ("Just begin": here, a chosen time,
-  everyone present) like Travel: `StartScene`, the clock (hours plus any journey), the player,
+  title and pitch **plus app state**: a map place (here first), hours passed
+  (capped at `MaxSceneHours`) and up to `MaxSceneWith` of the cast, and, only when the wish asks
+  or the story needs it, a `newPlace` (name, about, the listed place it is near, minutes) and up
+  to `MaxCardNewcomers` newcomers (name, idea; people the story mentions with no card,
+  `SceneCardsInput.Mentioned`, keep their names). It changes nothing; the screen can drop a
+  card's new place or newcomer. **"Just begin" with a wish reads it** (`ReadWish`: one
+  `BuildSceneWish`/`ParseSceneWish` call, capture purpose `scenewish`, into place, new place,
+  up to `MaxWishWith` cast and `MaxWishNewcomers` newcomers; the player's chosen time stays);
+  an unusable reading, or no wish, keeps here with everyone present. Before the scene starts,
+  `growScene` (`app/scenegrowth.go`) draws a new place beside the one it is near
+  (`addScenePlace`: an existing place or lore entry by that name is used instead; no
+  `origin_msg`, so nothing ungrows it; `map.updated`), and invents each newcomer with the
+  Conceive call (`conceiveIn`, idea plus pitch plus what the player witnessed of them) and
+  stores them (`storeConceived`) so they join; their appearance is drafted after the opening.
+  The narrator never moves the scene or brings people: that is all app state.
+  `NewScene` applies a card or the player's own wish like Travel: `StartScene`, the clock (hours plus any journey), the player,
   the named cast join, the unnamed present leave (offstage when the scene stays, behind when it
   moves), residents of a new place meet them; a `system` line ("A new scene begins: …") marks
   it, then the narrator writes the opening over the history (`genSceneOpening`,

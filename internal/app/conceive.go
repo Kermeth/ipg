@@ -113,33 +113,38 @@ func (s *ChatService) Conceive(ctx context.Context, worldID string, req Conceive
 		if err != nil {
 			return err
 		}
-		in, placeID, err := s.conceiveInput(ctx, sc, req, traits, nil)
-		if err != nil {
-			return err
-		}
-		s.queue.stage(worldID, StageConceiving)
-		msgs, grammar := prompt.BuildConceive(in)
-		t := 0.9
-		res, err := client.Chat(ctx, llm.ChatRequest{
-			Messages: msgs, MaxTokens: prompt.ConceiveMaxTokens,
-			Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
-		})
-		if ctx.Err() != nil {
-			return apperr.New(apperr.CodeLLMAborted, "stopped")
-		}
-		if err != nil {
-			return err
-		}
-		c, err := prompt.ParseConceive(res.Text, in)
-		s.capture(capture.Record{Purpose: capture.Conceive, WorldID: worldID, MsgIdx: lastIdx(sc.msgs),
-			Messages: msgs, Grammar: grammar}, in, res.Text, c, err)
-		if err != nil {
-			return apperr.New(apperr.CodeLLMBadResponse, "%v", err)
-		}
-		out = conceivedOf(c, placeID)
-		return nil
+		out, err = s.conceiveIn(ctx, client, sc, req, traits)
+		return err
 	})
 	return out, err
+}
+
+// conceiveIn invents a character inside a queue job that already holds the model.
+func (s *ChatService) conceiveIn(ctx context.Context, client *llm.Client, sc scene, req ConceiveRequest, traits []inspire.Trait) (Conceived, error) {
+	in, placeID, err := s.conceiveInput(ctx, sc, req, traits, nil)
+	if err != nil {
+		return Conceived{}, err
+	}
+	s.queue.stage(sc.world.ID, StageConceiving)
+	msgs, grammar := prompt.BuildConceive(in)
+	t := 0.9
+	res, err := client.Chat(ctx, llm.ChatRequest{
+		Messages: msgs, MaxTokens: prompt.ConceiveMaxTokens,
+		Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
+	})
+	if ctx.Err() != nil {
+		return Conceived{}, apperr.New(apperr.CodeLLMAborted, "stopped")
+	}
+	if err != nil {
+		return Conceived{}, err
+	}
+	c, err := prompt.ParseConceive(res.Text, in)
+	s.capture(capture.Record{Purpose: capture.Conceive, WorldID: sc.world.ID, MsgIdx: lastIdx(sc.msgs),
+		Messages: msgs, Grammar: grammar}, in, res.Text, c, err)
+	if err != nil {
+		return Conceived{}, apperr.New(apperr.CodeLLMBadResponse, "%v", err)
+	}
+	return conceivedOf(c, placeID), nil
 }
 
 // conceiveInput gathers what a character is invented from, and the place id it names.
@@ -237,34 +242,11 @@ func (s *ChatService) AdoptCharacter(ctx context.Context, worldID string, c Conc
 	}
 	var out Adopted
 	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
-		f := c.Fields
-		f.Name = strings.TrimSpace(f.Name)
-		f.Scenario, f.FirstMes, f.AlternateGreetings = "", "", []string{}
-		f.Bonds = store.CleanBonds(f.Bonds)
-		ch, err := s.st.CreateCharacter(ctx, worldID, f, "")
+		ch, err := s.storeConceived(ctx, worldID, c)
 		if err != nil {
-			return codedStorageErr(err)
+			return err
 		}
 		out.Character = ch
-		var inv []string
-		for _, x := range c.Inventory {
-			if x = strings.TrimSpace(x); x != "" {
-				inv = append(inv, x)
-			}
-		}
-		if err := s.seedCardState(ctx, ch, strings.TrimSpace(c.Outfit), inv); err != nil {
-			return err
-		}
-		var past []prompt.Past
-		for _, p := range c.Backstory {
-			if p.Text = strings.TrimSpace(p.Text); p.Text != "" {
-				p.Importance = min(max(p.Importance, 1), 10)
-				past = append(past, p)
-			}
-		}
-		if err := s.addBackstory(ctx, ch, ch.Name, past); err != nil {
-			return err
-		}
 		if c.PlaceID != "" {
 			if out.Present, err = s.placeNew(ctx, worldID, ch.ID, c.PlaceID, bringIn); err != nil {
 				return err
@@ -278,6 +260,35 @@ func (s *ChatService) AdoptCharacter(ctx context.Context, worldID string, c Conc
 		return nil
 	})
 	return out, err
+}
+
+// storeConceived writes a conceived character's card, state and past, placed nowhere.
+func (s *ChatService) storeConceived(ctx context.Context, worldID string, c Conceived) (store.Character, error) {
+	f := c.Fields
+	f.Name = strings.TrimSpace(f.Name)
+	f.Scenario, f.FirstMes, f.AlternateGreetings = "", "", []string{}
+	f.Bonds = store.CleanBonds(f.Bonds)
+	ch, err := s.st.CreateCharacter(ctx, worldID, f, "")
+	if err != nil {
+		return store.Character{}, codedStorageErr(err)
+	}
+	var inv []string
+	for _, x := range c.Inventory {
+		if x = strings.TrimSpace(x); x != "" {
+			inv = append(inv, x)
+		}
+	}
+	if err := s.seedCardState(ctx, ch, strings.TrimSpace(c.Outfit), inv); err != nil {
+		return ch, err
+	}
+	var past []prompt.Past
+	for _, p := range c.Backstory {
+		if p.Text = strings.TrimSpace(p.Text); p.Text != "" {
+			p.Importance = min(max(p.Importance, 1), 10)
+			past = append(past, p)
+		}
+	}
+	return ch, s.addBackstory(ctx, ch, ch.Name, past)
 }
 
 // placeNew puts a new character at a map place. Where the scene is, that means joining it,

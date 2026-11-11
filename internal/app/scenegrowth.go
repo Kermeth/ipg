@@ -1,0 +1,210 @@
+package app
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"ipg/internal/apperr"
+	"ipg/internal/capture"
+	"ipg/internal/llm"
+	"ipg/internal/prompt"
+	"ipg/internal/store"
+	"ipg/internal/world"
+)
+
+// A new scene may need what the world does not have yet: somewhere the map lacks, or somebody
+// with no card. A scene card may say so, and the player's own wish is read for it by one call
+// (BuildSceneWish). Before the scene begins, the place is drawn on the map beside the place it
+// lies near (from its lore entry when one describes it), and each newcomer is invented by the
+// same call that invents a character from an idea, stored, and joins the scene. Their looks
+// are drafted once the narrator has written the opening.
+
+// maxSceneNewcomers bounds the people a new scene invents, whatever the screen sends.
+const maxSceneNewcomers = prompt.MaxWishNewcomers
+
+// growScene applies what a choice brings that the world lacks, inside NewScene's queue job:
+// it reads the player's wish when asked to, draws a new place and invents the newcomers.
+// It returns the choice with the place and the newcomers' names filled in, and the new
+// characters' ids. A failed wish reading keeps the choice as it came (here, everyone
+// present); a newcomer who cannot be invented is left out.
+func (s *ChatService) growScene(ctx context.Context, sc scene, choice SceneChoice) (SceneChoice, []string, error) {
+	client := s.settings.llmClient()
+	pitch := strings.TrimSpace(choice.Pitch)
+	if choice.ReadWish && pitch != "" && client != nil {
+		var err error
+		if choice, err = s.readWish(ctx, client, sc, choice); err != nil {
+			return choice, nil, err
+		}
+	}
+	if np := choice.NewPlace; np != nil && strings.TrimSpace(np.Name) != "" {
+		name, err := s.addScenePlace(ctx, sc, *np)
+		if err != nil {
+			return choice, nil, err
+		}
+		choice.Place = name
+	}
+	if len(choice.Newcomers) == 0 || client == nil {
+		return choice, nil, nil
+	}
+	dest := sc.open.LocationID
+	if p := strings.TrimSpace(choice.Place); p != "" {
+		locs, err := s.st.Locations(ctx, sc.world.ID)
+		if err != nil {
+			return choice, nil, codedStorageErr(err)
+		}
+		for _, l := range locs {
+			if strings.EqualFold(l.Name, p) {
+				dest = l.ID
+			}
+		}
+	}
+	mentioned, _ := s.st.Suggestions(ctx, sc.world.ID)
+	var ids []string
+	for i, n := range choice.Newcomers {
+		if i >= maxSceneNewcomers {
+			break
+		}
+		name := clipRunes(strings.TrimSpace(n.Name), 40)
+		if name == "" || prompt.SameName(name, sc.player.Name) {
+			continue
+		}
+		if inCast(name, sc.cast) {
+			choice.With = append(choice.With, name)
+			continue
+		}
+		idea := strings.Join(nonBlank(clipRunes(n.Idea, 300), "They come into the story in this scene: "+clipRunes(pitch, 700)), "\n")
+		if known := s.knownAbout(ctx, sc.world.ID, sc.player.ID, name); len(known) > 0 {
+			idea += "\nWhat the story has already told of them: " + strings.Join(known, " ")
+		}
+		c, err := s.conceiveIn(ctx, client, sc, ConceiveRequest{Idea: idea, Name: name, PlaceID: dest}, nil)
+		if ctx.Err() != nil {
+			return choice, ids, apperr.New(apperr.CodeLLMAborted, "stopped")
+		}
+		if err != nil {
+			continue
+		}
+		ch, err := s.storeConceived(ctx, sc.world.ID, c)
+		if err != nil {
+			return choice, ids, err
+		}
+		ids = append(ids, ch.ID)
+		choice.With = append(choice.With, ch.Name)
+		for _, g := range mentioned {
+			if g.Kind == "person" && (prompt.SameName(g.Name, name) || prompt.SameName(g.Name, ch.Name)) {
+				_ = s.st.SetSuggestionStatus(ctx, g.ID, "added")
+			}
+		}
+		// The next newcomer is invented knowing this one.
+		if next, err := s.load(ctx, sc.world.ID); err == nil {
+			sc = next
+		}
+	}
+	return choice, ids, nil
+}
+
+// readWish reads the player's own wish into the place, company and anything new the scene
+// needs; the time stays the one the player chose.
+func (s *ChatService) readWish(ctx context.Context, client *llm.Client, sc scene, choice SceneChoice) (SceneChoice, error) {
+	in, err := s.sceneCardsInput(ctx, sc, choice.Pitch)
+	if err != nil {
+		return choice, err
+	}
+	s.queue.stage(sc.world.ID, StageSetting)
+	msgs, grammar := prompt.BuildSceneWish(in)
+	cctx, cancel := context.WithTimeout(ctx, setupTimeout)
+	defer cancel()
+	t := 0.5
+	res, err := client.Chat(cctx, llm.ChatRequest{
+		Messages: msgs, MaxTokens: prompt.SceneWishMaxTokens,
+		Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
+	})
+	if ctx.Err() != nil {
+		return choice, apperr.New(apperr.CodeLLMAborted, "stopped")
+	}
+	if err != nil {
+		return choice, nil
+	}
+	card, ok := prompt.ParseSceneWish(res.Text, in)
+	s.capture(capture.Record{Purpose: capture.SceneWish, WorldID: sc.world.ID, MsgIdx: lastIdx(sc.msgs),
+		Messages: msgs, Grammar: grammar}, in, res.Text, card, nil)
+	if ok {
+		choice.Place, choice.NewPlace, choice.With, choice.Newcomers = card.Place, card.NewPlace, card.With, card.Newcomers
+	}
+	return choice, nil
+}
+
+// addScenePlace draws a new scene's place on the map and returns its name. A place already on
+// the map under that name (or one of its lore entry's names) is that place; a lore entry that
+// describes it gives the place its text and link, as when the map grows from lore. It lies
+// beside the place it is near (else here), joined to it by a way of the given minutes. It
+// belongs to no message, so no regeneration takes it off; the user may delete it.
+func (s *ChatService) addScenePlace(ctx context.Context, sc scene, np prompt.NewPlace) (string, error) {
+	worldID := sc.world.ID
+	name := clipRunes(strings.Join(strings.Fields(np.Name), " "), 60)
+	locs, err := s.st.Locations(ctx, worldID)
+	if err != nil {
+		return "", codedStorageErr(err)
+	}
+	byName := map[string]store.Location{}
+	for _, l := range locs {
+		byName[strings.ToLower(l.Name)] = l
+	}
+	if l, ok := byName[strings.ToLower(name)]; ok {
+		return l.Name, nil
+	}
+	var entry *store.PlaceEntry
+	if entries, err := s.st.PlaceEntries(ctx, worldID); err == nil {
+		for i, e := range entries {
+			if strings.EqualFold(strings.TrimSpace(e.PlaceName), name) ||
+				slices.ContainsFunc(e.Keys, func(k string) bool { return strings.EqualFold(strings.TrimSpace(k), name) }) {
+				entry = &entries[i]
+				break
+			}
+		}
+	}
+	about, loreID := clipRunes(strings.TrimSpace(np.About), 400), ""
+	if entry != nil {
+		if l, ok := findByNames(byName, *entry); ok {
+			return l.Name, nil
+		}
+		if n := strings.TrimSpace(entry.PlaceName); n != "" {
+			name = n
+		}
+		about, loreID = entry.Content, entry.ID
+	}
+	var near *store.Location
+	if l, ok := byName[strings.ToLower(strings.TrimSpace(np.Near))]; ok {
+		near = &l
+	} else if sc.location != nil {
+		near = sc.location
+	}
+	existing := make([]world.Point, 0, len(locs))
+	for _, l := range locs {
+		existing = append(existing, world.Point{X: l.X, Y: l.Y})
+	}
+	var nearPts []world.Point
+	if near != nil {
+		nearPts = []world.Point{{X: near.X, Y: near.Y}}
+	}
+	pt := world.Place("", nearPts, nil, existing, name)
+	loc, err := s.st.CreateLocationFrom(ctx, worldID, name, about, pt.X, pt.Y, loreID, "")
+	if err != nil {
+		return "", codedStorageErr(err)
+	}
+	if near != nil {
+		minutes := np.Minutes
+		if minutes <= 0 {
+			minutes = prompt.DefaultNewPlaceMinutes
+		}
+		if err := s.st.Connect(ctx, worldID, loc.ID, near.ID, min(minutes, prompt.MaxNewPlaceMinutes)); err != nil {
+			return "", codedStorageErr(err)
+		}
+	}
+	if entry != nil {
+		_ = s.st.SetMapState(ctx, entry.ID, "added")
+	}
+	s.resolvePlaceSuggestion(ctx, worldID, loc.Name)
+	s.queue.report(EventMap, MapUpdated{WorldID: worldID, Added: []string{loc.Name}})
+	return loc.Name, nil
+}

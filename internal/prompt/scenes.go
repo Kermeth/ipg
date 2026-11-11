@@ -15,7 +15,10 @@ import (
 // each pulled a different way (SceneDirections), and each saying as app state where it is,
 // how much time has passed and who is there. The app applies the chosen card exactly as it
 // applies travel and the story's opening, then the narrator writes the opening from its pitch
-// (SceneNudge).
+// (SceneNudge). A card may also open somewhere the map lacks (NewPlace) or bring somebody with
+// no card yet (Newcomer); the app draws the place and invents the person before the scene
+// begins. The player's own wish ("Just begin") is read by one more call (BuildSceneWish) into
+// the same app state.
 
 // SceneDirections are the three pulls, in the order the cards come back. They are fixed rather
 // than left to the model: a small model asked for three different ideas writes one idea three
@@ -33,7 +36,41 @@ const (
 	maxScenePlaces = 60
 	maxSceneRecent = 8
 	maxSceneLine   = 700
+	// MaxCardNewcomers bounds the people a card may bring who have no card yet; MaxWishNewcomers
+	// those the player's own wish may ask for.
+	MaxCardNewcomers = 1
+	MaxWishNewcomers = 2
+	// MaxWishWith bounds the cast a wish may name.
+	MaxWishWith        = 4
+	SceneWishMaxTokens = 400
+	maxNewPlaceName    = 60
+	maxNewPlaceAbout   = 400
+	maxNewcomerName    = 40
+	maxNewcomerIdea    = 300
+	maxSceneMentioned  = 8
+	// DefaultNewPlaceMinutes is the way to a new place when the model gives no time;
+	// MaxNewPlaceMinutes caps it (ten hours).
+	DefaultNewPlaceMinutes = 20
+	MaxNewPlaceMinutes     = 600
 )
+
+// NewPlace is a place a new scene opens at that is not on the map yet.
+type NewPlace struct {
+	Name  string `json:"name"`
+	About string `json:"about"`
+	// Near is the map place it lies beside, or "" for beside here.
+	Near string `json:"near"`
+	// Minutes is the way from Near.
+	Minutes int `json:"minutes"`
+}
+
+// Newcomer is somebody a new scene brings who has no card yet; the app invents them when the
+// scene begins.
+type Newcomer struct {
+	Name string `json:"name"`
+	// Idea is who they are, in a sentence.
+	Idea string `json:"idea"`
+}
 
 // ScenePlace is a place a new scene may open at, with how far it is from here.
 type ScenePlace struct {
@@ -61,6 +98,9 @@ type SceneCardsInput struct {
 	Threads []string
 	// Recent is the end of the scene that is ending, oldest first, as "Name: text".
 	Recent []string
+	// Mentioned are people the story keeps bringing up who have no card yet (Core is what
+	// it said of them); a newcomer may be one of them.
+	Mentioned []OpeningChar
 }
 
 // SceneCard is one proposed opening. Every name in it is one of the input's.
@@ -72,6 +112,9 @@ type SceneCard struct {
 	Place     string   `json:"place"`
 	Hours     int      `json:"hours"`
 	With      []string `json:"with"`
+	// NewPlace, when set, is where the scene opens instead of Place.
+	NewPlace  *NewPlace  `json:"newPlace"`
+	Newcomers []Newcomer `json:"newcomers"`
 }
 
 // BuildSceneCards assembles the call that proposes the three cards.
@@ -94,7 +137,22 @@ func BuildSceneCards(in SceneCardsInput) ([]llm.Message, string) {
 		strconv.Itoa(MaxSceneWith) + ", names exactly as written, or nobody). Keep the world, the people and what " +
 		"has happened consistent. Make the three truly different: not all at the same place, after the same time, with the " +
 		"same people. Follow the player's wish when there is one, each card in its own direction. " +
-		`Answer with JSON only: {"cards": [{"emoji": "", "title": "", "pitch": "", "place": "", "hours": 0, "with": []}, ...three]}`
+		"A card may open somewhere the places lack (newPlace: its name, a sentence about it, the listed place it lies " +
+		"near and the minutes from there; place is then ignored) or bring one person who is not in the cast " +
+		"(newcomers: a name that fits the world and a sentence of who they are). Do that only when the player's wish " +
+		"asks for it or the story truly needs somewhere or someone new; otherwise newPlace is null and newcomers is []. " +
+		"Somebody the story has mentioned who has no card yet may come as a newcomer under that name. " +
+		`Answer with JSON only: {"cards": [{"emoji": "", "title": "", "pitch": "", "place": "", "newPlace": null, "hours": 0, "with": [], "newcomers": []}, ...three]}`
+	return []llm.Message{
+		{Role: llm.RoleSystem, Content: system},
+		{Role: llm.RoleUser, Content: sceneFacts(in, places)},
+	}, sceneGrammar(places, in.Cast)
+}
+
+// sceneFacts is the user message the scene calls share: the world, the time, the wish, the
+// places, the cast, the people with no card, the threads and how the scene ended.
+func sceneFacts(in SceneCardsInput, places []ScenePlace) string {
+	p := in.PlayerName
 	var u strings.Builder
 	u.WriteString("World: " + in.WorldName + "\n")
 	if in.Now != "" {
@@ -138,6 +196,19 @@ func BuildSceneCards(in SceneCardsInput) ([]llm.Message, string) {
 			u.WriteString(line + "\n")
 		}
 	}
+	if ms := in.Mentioned; len(ms) > 0 {
+		if len(ms) > maxSceneMentioned {
+			ms = ms[:maxSceneMentioned]
+		}
+		u.WriteString("\nMentioned in the story, with no card yet:\n")
+		for _, m := range ms {
+			line := "- " + m.Name
+			if c := clipText(m.Core, 160); c != "" {
+				line += ": " + c
+			}
+			u.WriteString(line + "\n")
+		}
+	}
 	if len(in.Threads) > 0 {
 		u.WriteString("\nOpen threads: " + strings.Join(in.Threads, "; ") + "\n")
 	}
@@ -153,10 +224,7 @@ func BuildSceneCards(in SceneCardsInput) ([]llm.Message, string) {
 			u.WriteString(l + "\n")
 		}
 	}
-	return []llm.Message{
-		{Role: llm.RoleSystem, Content: system},
-		{Role: llm.RoleUser, Content: u.String()},
-	}, sceneGrammar(places, in.Cast)
+	return u.String()
 }
 
 // sceneplaces are the places a card may open at: here first, then the rest, capped.
@@ -176,6 +244,17 @@ func sceneplaces(in SceneCardsInput) []ScenePlace {
 }
 
 func sceneGrammar(places []ScenePlace, cast []OpeningChar) string {
+	return strings.Join(append([]string{
+		`root ::= "{" ws "\"cards\":" ws "[" ws card "," ws card "," ws card ws "]" ws "}"`,
+		`card ::= "{" ws "\"emoji\":" ws str "," ws "\"title\":" ws str "," ws "\"pitch\":" ws str "," ws ` +
+			`"\"place\":" ws place "," ws "\"newPlace\":" ws newplace "," ws "\"hours\":" ws hours "," ws ` +
+			`"\"with\":" ws with "," ws "\"newcomers\":" ws newcomers ws "}"`,
+	}, sceneRules(places, cast, MaxSceneWith, MaxCardNewcomers)...), "\n")
+}
+
+// sceneRules are the grammar rules the scene calls share: place, newplace, with, newcomers and
+// the scalars.
+func sceneRules(places []ScenePlace, cast []OpeningChar, maxWith, maxNew int) []string {
 	lit := func(names []string) string {
 		alts := make([]string, 0, len(names))
 		for _, n := range names {
@@ -198,18 +277,23 @@ func sceneGrammar(places []ScenePlace, cast []OpeningChar) string {
 		for i, c := range cast {
 			names[i] = c.Name
 		}
-		with = `with ::= "[" ws ( name ( "," ws name ){0,2} )? ws "]"` + "\nname ::= " + lit(names)
+		with = `with ::= "[" ws ( name ( "," ws name ){0,` + strconv.Itoa(maxWith-1) + `} )? ws "]"` + "\nname ::= " + lit(names)
 	}
-	return strings.Join([]string{
-		`root ::= "{" ws "\"cards\":" ws "[" ws card "," ws card "," ws card ws "]" ws "}"`,
-		`card ::= "{" ws "\"emoji\":" ws str "," ws "\"title\":" ws str "," ws "\"pitch\":" ws str "," ws ` +
-			`"\"place\":" ws place "," ws "\"hours\":" ws hours "," ws "\"with\":" ws with ws "}"`,
+	newcomers := `newcomers ::= "[" ws ( newcomer ( "," ws newcomer ){0,` + strconv.Itoa(maxNew-1) + `} )? ws "]"`
+	if maxNew <= 1 {
+		newcomers = `newcomers ::= "[" ws newcomer? ws "]"`
+	}
+	return []string{
 		place,
+		`newplace ::= "null" | "{" ws "\"name\":" ws str "," ws "\"about\":" ws str "," ws "\"near\":" ws place "," ws ` +
+			`"\"minutes\":" ws hours ws "}"`,
 		with,
+		newcomers,
+		`newcomer ::= "{" ws "\"name\":" ws str "," ws "\"idea\":" ws str ws "}"`,
 		`hours ::= [0-9] [0-9]? [0-9]?`,
 		`str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""`,
 		`ws ::= [ \t\n]*`,
-	}, "\n")
+	}
 }
 
 // ParseSceneCards reads the answer as untrusted text. Each card keeps only names from the
@@ -224,17 +308,10 @@ func ParseSceneCards(answer string, in SceneCardsInput) []SceneCard {
 			Place string   `json:"place"`
 			Hours float64  `json:"hours"`
 			With  []string `json:"with"`
+			rawGrowth
 		} `json:"cards"`
 	}
-	s := strings.TrimSpace(answer)
-	if i := strings.Index(s, "{"); i >= 0 {
-		s = s[i:]
-	}
-	if json.Unmarshal([]byte(s), &raw) != nil {
-		if j := strings.LastIndex(s, "}"); j < 0 || json.Unmarshal([]byte(s[:j+1]), &raw) != nil {
-			_ = json.Unmarshal([]byte(llm.CloseJSON(s)), &raw)
-		}
-	}
+	decodeLoose(answer, &raw)
 	var out []SceneCard
 	for i, c := range raw.Cards {
 		if i >= len(SceneDirections) {
@@ -264,16 +341,168 @@ func ParseSceneCards(answer string, in SceneCardsInput) []SceneCard {
 			}
 		}
 		card.Hours = fitSceneHours(card.Title, card.Pitch, card.Hours, in.Clock, journey)
-		for _, w := range c.With {
-			for _, m := range in.Cast {
-				if strings.EqualFold(strings.TrimSpace(w), m.Name) && !slices.Contains(card.With, m.Name) && len(card.With) < MaxSceneWith {
-					card.With = append(card.With, m.Name)
-				}
-			}
-		}
+		card.With = sceneWith(c.With, in, MaxSceneWith)
+		c.rawGrowth.apply(&card, in, MaxSceneWith, MaxCardNewcomers)
 		out = append(out, card)
 	}
 	return out
+}
+
+// decodeLoose reads an answer's JSON object as untrusted text: from its first brace, cut at its
+// last, or closed when truncated.
+func decodeLoose(answer string, v any) {
+	s := strings.TrimSpace(answer)
+	if i := strings.Index(s, "{"); i >= 0 {
+		s = s[i:]
+	}
+	if json.Unmarshal([]byte(s), v) != nil {
+		if j := strings.LastIndex(s, "}"); j < 0 || json.Unmarshal([]byte(s[:j+1]), v) != nil {
+			_ = json.Unmarshal([]byte(llm.CloseJSON(s)), v)
+		}
+	}
+}
+
+// sceneWith keeps an answer's cast names, as the input spells them, at most max.
+func sceneWith(names []string, in SceneCardsInput, max int) []string {
+	out := []string{}
+	for _, w := range names {
+		for _, m := range in.Cast {
+			if strings.EqualFold(strings.TrimSpace(w), m.Name) && !slices.Contains(out, m.Name) && len(out) < max {
+				out = append(out, m.Name)
+			}
+		}
+	}
+	return out
+}
+
+// rawGrowth is what a scene answer says about somewhere or someone new.
+type rawGrowth struct {
+	NewPlace *struct {
+		Name    string  `json:"name"`
+		About   string  `json:"about"`
+		Near    string  `json:"near"`
+		Minutes float64 `json:"minutes"`
+	} `json:"newPlace"`
+	Newcomers []struct {
+		Name string `json:"name"`
+		Idea string `json:"idea"`
+	} `json:"newcomers"`
+}
+
+// apply puts on the card what is truly new. A new place already on the map is that place, one
+// with no name is nothing, its "near" must be a listed place (else here) and its way is
+// clamped. A newcomer named like one of the cast is that person, joining With while there is
+// room; the player, a blank name and a repeat are dropped.
+func (g rawGrowth) apply(card *SceneCard, in SceneCardsInput, maxWith, maxNew int) {
+	if np := g.NewPlace; np != nil {
+		name := strings.Trim(clipText(np.Name, maxNewPlaceName), `"*_ .`)
+		known := ""
+		for _, p := range in.Places {
+			if strings.EqualFold(p.Name, name) {
+				known = p.Name
+			}
+		}
+		switch {
+		case name == "":
+		case known != "":
+			card.Place = known
+		default:
+			near := in.Here
+			for _, p := range in.Places {
+				if strings.EqualFold(strings.TrimSpace(np.Near), p.Name) {
+					near = p.Name
+				}
+			}
+			minutes := int(np.Minutes)
+			if minutes <= 0 {
+				minutes = DefaultNewPlaceMinutes
+			}
+			card.NewPlace = &NewPlace{Name: name, About: clipText(np.About, maxNewPlaceAbout), Near: near,
+				Minutes: min(minutes, MaxNewPlaceMinutes)}
+		}
+	}
+	card.Newcomers = []Newcomer{}
+	for _, n := range g.Newcomers {
+		name := strings.Trim(clipText(n.Name, maxNewcomerName), `"*_ .`)
+		if name == "" || SameName(name, in.PlayerName) {
+			continue
+		}
+		cast := ""
+		for _, m := range in.Cast {
+			if SameName(name, m.Name) {
+				cast = m.Name
+			}
+		}
+		if cast != "" {
+			if !slices.Contains(card.With, cast) && len(card.With) < maxWith {
+				card.With = append(card.With, cast)
+			}
+			continue
+		}
+		if len(card.Newcomers) >= maxNew || slices.ContainsFunc(card.Newcomers, func(o Newcomer) bool { return SameName(o.Name, name) }) {
+			continue
+		}
+		card.Newcomers = append(card.Newcomers, Newcomer{Name: name, Idea: clipText(n.Idea, maxNewcomerIdea)})
+	}
+}
+
+// BuildSceneWish assembles the call that reads the player's own wish for the next scene
+// (in.Hint) into app state: where it opens (a listed place, or a new one), who of the cast is
+// there, and anybody it asks for who has no card yet. The time is the player's, chosen on the
+// screen.
+func BuildSceneWish(in SceneCardsInput) ([]llm.Message, string) {
+	p := in.PlayerName
+	places := sceneplaces(in)
+	here := "the place " + p + " is at now"
+	if in.Here == "" {
+		here = `""`
+	}
+	system := "You are the story's director. The current scene of a roleplay has ended, and the player has said how " +
+		"the next one should open. Read the wish and set the scene up exactly as it asks, as data:\n" +
+		"- place: where it opens, one of the places exactly as written; " + here + " when the wish does not say.\n" +
+		"- newPlace: only when the wish names or needs somewhere the places lack: its name (the wish's own, else one " +
+		"that fits the world), a sentence about it, the listed place it lies near, and the minutes from there; place " +
+		"is then ignored. Otherwise null.\n" +
+		"- with: who of the cast is there (at most " + strconv.Itoa(MaxWishWith) + ", names exactly as written): everyone " +
+		"the wish names, and those here now unless the wish takes the scene away from them.\n" +
+		"- newcomers: people the wish asks for who are not in the cast (at most " + strconv.Itoa(MaxWishNewcomers) + "): " +
+		"a name (the wish's own, else one that fits the world) and a sentence of who they are, from the wish. " +
+		"Somebody mentioned in the story with no card yet keeps that name. Otherwise [].\n" +
+		"Never decide anything for " + p + " beyond what the wish says. " +
+		`Answer with JSON only: {"place": "", "newPlace": null, "with": [], "newcomers": []}`
+	grammar := strings.Join(append([]string{
+		`root ::= "{" ws "\"place\":" ws place "," ws "\"newPlace\":" ws newplace "," ws "\"with\":" ws with "," ws ` +
+			`"\"newcomers\":" ws newcomers ws "}"`,
+	}, sceneRules(places, in.Cast, MaxWishWith, MaxWishNewcomers)...), "\n")
+	return []llm.Message{
+		{Role: llm.RoleSystem, Content: system},
+		{Role: llm.RoleUser, Content: sceneFacts(in, places)},
+	}, grammar
+}
+
+// ParseSceneWish reads the wish call's answer as untrusted text into a card whose pitch is the
+// wish. ok is false when the answer is unusable; the app then keeps the scene as it is.
+func ParseSceneWish(answer string, in SceneCardsInput) (SceneCard, bool) {
+	var raw struct {
+		Place *string  `json:"place"`
+		With  []string `json:"with"`
+		rawGrowth
+	}
+	decodeLoose(answer, &raw)
+	card := SceneCard{Direction: "wish", Emoji: "✨", Pitch: strings.TrimSpace(in.Hint), Place: in.Here, With: []string{}, Newcomers: []Newcomer{}}
+	if raw.Place == nil && raw.NewPlace == nil && raw.With == nil && raw.Newcomers == nil {
+		return card, false
+	}
+	if raw.Place != nil {
+		for _, p := range in.Places {
+			if strings.EqualFold(strings.TrimSpace(*raw.Place), p.Name) {
+				card.Place = p.Name
+			}
+		}
+	}
+	card.With = sceneWith(raw.With, in, MaxWishWith)
+	raw.rawGrowth.apply(&card, in, MaxWishWith, MaxWishNewcomers)
+	return card, true
 }
 
 // clipText collapses whitespace and cuts to n runes.

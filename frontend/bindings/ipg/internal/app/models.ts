@@ -945,6 +945,22 @@ export interface SceneChoice {
      * With names the cast who are there.
      */
     "with": string[] | null;
+
+    /**
+     * NewPlace, when set, is drawn on the map and the scene opens there instead of Place.
+     */
+    "newPlace": prompt$0.NewPlace | null;
+
+    /**
+     * Newcomers are invented, stored and join the scene.
+     */
+    "newcomers": prompt$0.Newcomer[] | null;
+
+    /**
+     * ReadWish asks one call to read Pitch, the player's own wish, into Place, NewPlace, With and
+     * Newcomers before the scene begins (Hours stay as given).
+     */
+    "readWish": boolean;
 }
 
 /**

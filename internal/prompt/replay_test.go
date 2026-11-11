@@ -68,6 +68,11 @@ func replayParse(rec capture.Record) (out any, perr error, bad error) {
 		if bad = in(&x); bad == nil {
 			out = ParseSceneCards(rec.Raw, x)
 		}
+	case capture.SceneWish:
+		var x SceneCardsInput
+		if bad = in(&x); bad == nil {
+			out, _ = ParseSceneWish(rec.Raw, x)
+		}
 	case capture.Split:
 		var x SplitInput
 		if bad = in(&x); bad == nil {
