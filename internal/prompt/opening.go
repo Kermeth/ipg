@@ -18,6 +18,8 @@ type OpeningInput struct {
 	Hint string
 	// Present are the characters in the scene, as the setup call placed them.
 	Present []OpeningChar
+	// Now is the story clock (world.Clock.String()), which the opening must agree with, or "".
+	Now string
 }
 
 // OpeningChar is one character the opening may use.
@@ -35,6 +37,9 @@ func OpeningNudge(in OpeningInput) string {
 		"looks, sounds and smells like, the time of day, and something happening that draws " + p +
 		" in: a person, a problem, a rumour or a choice. Use the world, the place and the lore above, and " +
 		"what " + p + "'s card says about them. ")
+	if in.Now != "" {
+		b.WriteString("It is now " + in.Now + ": the time of day must agree. ")
+	}
 	if len(in.Present) > 0 {
 		b.WriteString("Already here: " + opening(in.Present) + ". Bring each of them in as their card " +
 			"has them, and leave their spoken lines to their own turns. ")

@@ -72,7 +72,7 @@ func isOpening(sc scene) bool {
 
 // openingInput is who the opening writes with: the cast present once the setup is applied.
 func openingInput(sc scene, hint string) prompt.OpeningInput {
-	in := prompt.OpeningInput{PlayerName: sc.player.Name, Hint: hint}
+	in := prompt.OpeningInput{PlayerName: sc.player.Name, Hint: hint, Now: sc.clock.String()}
 	for _, c := range sc.present {
 		in.Present = append(in.Present, prompt.OpeningChar{Name: c.Name, Core: prompt.CoreOf(toPromptChar(c), plainEx(c, sc))})
 	}

@@ -447,8 +447,15 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 	}
 	var fresh, before []store.Message
 	var lastRead *store.Message
+	// sceneBegan: the open scene began with a system line (Travel, a new scene) that is among
+	// the messages not yet read. That line moved the clock itself, and the opening after it
+	// narrates the same time ("the next morning"): counting it again would skip it twice.
+	sceneBegan := false
 	for i := range sc.msgs {
 		m := sc.msgs[i]
+		if m.SceneID == sc.sceneID && (i == 0 || sc.msgs[i-1].SceneID != sc.sceneID) {
+			sceneBegan = m.Idx > read && m.Role == store.RoleSystem
+		}
 		if m.Idx <= read {
 			if m.Role != store.RoleSystem && !m.Hidden {
 				before = append(before, m)
@@ -472,6 +479,9 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 	}
 	if len(before) > trackerBefore {
 		before = before[len(before)-trackerBefore:]
+	}
+	if sceneBegan {
+		kinds.Time = false
 	}
 
 	byName := map[string]store.Character{}
@@ -540,6 +550,9 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 			n.Code = "trackersChanged"
 			n.N = len(d.Characters) + len(d.Arrived) + len(d.Left) + d.Threads.Count()
 			n.M = d.Minutes
+			if n.N == 0 && len(d.NewSpots) == 0 {
+				n.Code = "trackersTime"
+			}
 		}
 	})
 	return nil

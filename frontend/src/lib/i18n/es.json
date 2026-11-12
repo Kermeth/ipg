@@ -25,6 +25,7 @@
   "activity.title": "Actividad",
   "activity.trackersChanged": "{n} cambios",
   "activity.trackersNone": "Leídos los mensajes nuevos; nada cambió",
+  "activity.trackersTime": "Pasaron {m} minutos",
   "activity.working": "Trabajando…",
   "app.name": "ipg",
   "app.tagline": "Rol que recuerda",

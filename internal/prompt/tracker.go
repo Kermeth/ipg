@@ -101,13 +101,15 @@ func (d TrackerDelta) Empty() bool {
 const (
 	TrackerMaxTokens  = 600
 	MaxTrackerMinutes = 12 * 60
-	MaxOutfit         = 200
-	MaxItem           = 60
-	MaxMood           = 40
-	MaxRelation       = 60
-	MaxInventory      = 30
-	MaxCloseness      = 10
-	MaxPosition       = 80
+	// MinTrackerMinutesPerLine is the least time a new line takes, whatever the pass answers.
+	MinTrackerMinutesPerLine = 1
+	MaxOutfit                = 200
+	MaxItem                  = 60
+	MaxMood                  = 40
+	MaxRelation              = 60
+	MaxInventory             = 30
+	MaxCloseness             = 10
+	MaxPosition              = 80
 	// MaxSpots caps a place's named parts, MaxSpot one name, and a pass adds at most
 	// MaxNewSpots of them.
 	MaxSpots    = 10
@@ -361,7 +363,9 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 
 	var d TrackerDelta
 	if in.Kinds.Time {
-		d.Minutes = min(max(raw.Minutes, 0), MaxTrackerMinutes)
+		// Small models answer 0 for nearly every exchange, so a long scene took no time at all:
+		// every new line takes at least a minute.
+		d.Minutes = min(max(raw.Minutes, len(in.New)*MinTrackerMinutesPerLine, 0), MaxTrackerMinutes)
 	}
 	if in.Kinds.Presence {
 		cast := slices.Clone(in.Absent)

@@ -25,6 +25,7 @@
   "activity.title": "Activity",
   "activity.trackersChanged": "{n} changes",
   "activity.trackersNone": "Read the new messages; nothing changed",
+  "activity.trackersTime": "{m} minutes passed",
   "activity.working": "Working…",
   "app.name": "ipg",
   "app.tagline": "Roleplay that remembers",

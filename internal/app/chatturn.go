@@ -550,6 +550,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		}
 		in.Nudge = prompt.SceneNudge(prompt.SceneOpeningInput{
 			PlayerName: req.sc.player.Name, Pitch: req.hint, Elapsed: req.elapsed, Place: place, Present: oi.Present,
+			Now: oi.Now,
 		})
 		// Lore and memory look up the new scene as well as how the last one ended.
 		lookup = append(append([]store.Message{}, req.history...), openingSeed(req.sc, oi)...)

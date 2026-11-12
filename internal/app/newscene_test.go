@@ -246,3 +246,52 @@ func (f *fakeModel) requestPrompt(i int) string {
 	}
 	return b.String()
 }
+
+// A new scene moves the clock itself, so the tracker pass that reads its opening ("four hours
+// later, the morning sun...") must not count the skip again; the next pass counts time as
+// usual, and every line takes at least a minute even when the pass answers 0.
+func TestTrackerDoesNotCountASceneSkipTwice(t *testing.T) {
+	f := newChatFixture(t)
+	f.st.CreateLocation(f.ctx, f.world.ID, "Harbour", "Black water.", 100, 100)
+	f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Niko", Description: "A sorceress."})
+	f.model.picks = []string{`{"place": "Harbour", "with": ["Niko"]}`}
+	f.model.replies = []string{"Fog."}
+	if _, err := f.chat.Begin(f.ctx, f.world.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.model.picks = []string{`{"minutes": 20, "characters": [], "arrived": [], "left": []}`}
+	if _, err := f.chat.UpdateTrackers(f.ctx, f.world.ID); err != nil {
+		t.Fatal(err)
+	}
+	clock := func() int { v, _ := f.chat.View(f.ctx, f.world.ID); return v.Clock.Minutes }
+	if got := clock(); got != 480+20 {
+		t.Fatalf("after the story's opening: clock %d", got)
+	}
+
+	f.model.replies = []string{"Four hours later, the evening tide comes in."}
+	if _, err := f.chat.NewScene(f.ctx, f.world.ID, SceneChoice{Hours: 4, With: []string{"Niko"}}); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.model.lastPrompt(); !strings.Contains(p, "It is now Day 1, 12:20 (midday)") {
+		t.Errorf("the scene opening is not told the time:\n%s", p)
+	}
+	f.model.picks = []string{`{"minutes": 240, "characters": [], "arrived": [], "left": []}`}
+	if _, err := f.chat.UpdateTrackers(f.ctx, f.world.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := clock(); got != 500+240 {
+		t.Errorf("the skip was counted again: clock %d, want %d", got, 500+240)
+	}
+
+	f.model.replies = []string{"Niko shrugs."}
+	if _, err := f.chat.Send(f.ctx, f.world.ID, "We talk a while.", NarratorID); err != nil {
+		t.Fatal(err)
+	}
+	f.model.picks = []string{`{"minutes": 0, "characters": [], "arrived": [], "left": []}`}
+	if _, err := f.chat.UpdateTrackers(f.ctx, f.world.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := clock(); got != 740+2 {
+		t.Errorf("two new lines took no time: clock %d, want %d", got, 742)
+	}
+}

@@ -614,6 +614,8 @@ type SceneOpeningInput struct {
 	Elapsed string
 	Place   string
 	Present []OpeningChar
+	// Now is the story clock once the new scene's time has passed (world.Clock.String()), or "".
+	Now string
 }
 
 // SceneNudge is the instruction that asks the narrator to open the new scene.
@@ -629,6 +631,9 @@ func SceneNudge(in SceneOpeningInput) string {
 	}
 	b.WriteString(". Write its opening for " + p + ": set it apart from the scene before, then show where " + p +
 		" is, the time of day, and what is happening. ")
+	if in.Now != "" {
+		b.WriteString("It is now " + in.Now + ": the time of day must agree. ")
+	}
 	if pitch := strings.TrimSpace(in.Pitch); pitch != "" {
 		b.WriteString("The scene opens on this: " + pitch + " ")
 	}
