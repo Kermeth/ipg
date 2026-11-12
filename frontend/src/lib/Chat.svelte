@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { ArcService, ChatService } from '../../bindings/ipg/internal/app';
-  import type { ChatView, CastEntry, DiceRolled, SceneStarted } from '../../bindings/ipg/internal/app/models';
+  import type { ChatView, CastEntry, DiceRolled, SceneEntry, SceneStarted } from '../../bindings/ipg/internal/app/models';
   import type { Result as DiceResult } from '../../bindings/ipg/internal/dice/models';
   import DiceThrow from './DiceThrow.svelte';
   import ShortcutsHelp from './ShortcutsHelp.svelte';
@@ -15,6 +15,9 @@
   import DraftCast from './DraftCast.svelte';
   import PromptPreview from './PromptPreview.svelte';
   import SceneBar from './SceneBar.svelte';
+  import SceneTrail from './SceneTrail.svelte';
+  import Prose from './Prose.svelte';
+  import { sceneName, sceneWhen } from './scenes';
   import Trackers from './Trackers.svelte';
   import Activity from './Activity.svelte';
   import StatePeek from './StatePeek.svelte';
@@ -22,7 +25,7 @@
   import { describeDelta } from './trackers';
   import { shortDuration } from './clock';
   import { ROLL_PREFIX, bandOf, hidePartialMarker, rollCommand } from './dice';
-  import { t, tError } from './i18n/index.svelte';
+  import { t, tError, locale } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { colourOf } from './colours.svelte';
 
@@ -84,6 +87,63 @@
     return first === undefined ? [...older] : [...older.filter((m) => m.idx < first), ...latest];
   });
   const hasOlder = $derived(older.length ? olderMore : (view?.hasOlder ?? false));
+
+  // The chat shows the open scene only. A past scene opens from the trail in the reader, which
+  // takes the transcript's place, read-only, until Back (or Esc, or a new scene).
+  let reading = $state<SceneEntry | null>(null);
+  let readMsgs = $state<StoredMessage[]>([]);
+  let readLoading = $state(false);
+  // True when the scene is longer than the reader loads; its first lines are left out.
+  let readCut = $state(false);
+  // Bumped when the trail should reload: a scene began, memory wrote a summary.
+  let trailVersion = $state(0);
+  // Whether the "Previously" card at the top of a scene is opened out.
+  let previousOpen = $state(false);
+  const READ_PAGES = 5;
+  const READ_PAGE = 200;
+  const shown = $derived(reading ? readMsgs : messages);
+  const previous = $derived(view?.previous ?? null);
+
+  async function openReading(s: SceneEntry) {
+    reading = s;
+    readMsgs = [];
+    readCut = false;
+    readLoading = true;
+    try {
+      const out: StoredMessage[] = [];
+      let before = Number.MAX_SAFE_INTEGER;
+      let more = true;
+      for (let i = 0; i < READ_PAGES && more; i++) {
+        const page = await ChatService.Older(worldId, s.id, before, READ_PAGE);
+        const got = page.messages ?? [];
+        out.unshift(...got);
+        more = page.hasOlder && got.length > 0;
+        if (got.length) before = got[0].idx;
+      }
+      if (reading?.id !== s.id) return;
+      readMsgs = out;
+      readCut = more;
+      await tick();
+      scroller?.scrollTo({ top: 0 });
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      readLoading = false;
+    }
+  }
+
+  /** The reader's subtitle: the place (when the title is not it), when, how long. */
+  function readingHint(s: SceneEntry): string {
+    const place = s.title.trim() && s.place ? s.place : '';
+    return [place, sceneWhen(s, locale(), t), t('trail.lines', { n: s.story })].filter(Boolean).join(' · ');
+  }
+
+  function closeReading() {
+    if (!reading) return;
+    reading = null;
+    readMsgs = [];
+    scrollToEnd();
+  }
   const cast = $derived(view?.cast ?? []);
   const npcs = $derived(cast.filter((c) => !c.isPlayer));
   const present = $derived(npcs.filter((c) => c.present));
@@ -152,6 +212,9 @@
     const id = worldId;
     dismissTitle();
     thrown = null;
+    reading = null;
+    readMsgs = [];
+    previousOpen = false;
     void refresh(id);
     void refreshTrackers(id);
     const offState = Events.On('chat.state', (e: any) => {
@@ -218,7 +281,17 @@
       clearTimeout(titleTimer);
       titleCard = d;
       titleTimer = setTimeout(() => (titleCard = null), TITLE_MS);
+      reading = null;
+      readMsgs = [];
+      previousOpen = false;
+      trailVersion++;
       void refresh(id);
+    });
+    // Memory wrote a summary (or a meanwhile pass ran): the trail and the Previously card read it.
+    const offMemory = Events.On('memory.updated', (e: any) => {
+      if (e.data?.worldId !== id) return;
+      trailVersion++;
+      if (qstate === 'idle') void refresh(id);
     });
     const offArc = Events.On('arc.updated', (e: any) => {
       if (e.data?.worldId !== id) return;
@@ -235,6 +308,7 @@
       offTrackers();
       offArc();
       offScene();
+      offMemory();
       offDice();
       clearTimeout(titleTimer);
       offMap();
@@ -283,10 +357,10 @@
   }
 
   async function loadOlder() {
-    if (loadingOlder || !hasOlder || !scroller || messages.length === 0) return;
+    if (reading || loadingOlder || !hasOlder || !scroller || messages.length === 0) return;
     loadingOlder = true;
     try {
-      const page = await ChatService.Older(worldId, messages[0].idx, 100);
+      const page = await ChatService.Older(worldId, '', messages[0].idx, 100);
       const height = scroller.scrollHeight;
       older = [...(page.messages ?? []), ...older];
       olderMore = page.hasOlder;
@@ -443,6 +517,14 @@
       return;
     }
     if (helping) return;
+    // The reader is read-only: Esc goes back, and nothing acts on the scene unseen.
+    if (reading) {
+      if (action === 'escape') {
+        e.preventDefault();
+        closeReading();
+      }
+      return;
+    }
     if (action === 'escape') {
       if (busy) {
         e.preventDefault();
@@ -546,9 +628,13 @@
   <div class="main">
     {#if view}
       <SceneBar {worldId} {view} {busy} {act} onarrive={() => act(() => ChatService.Send(worldId, '', NARRATOR))} />
-      <Stage bind:this={stageRef} people={present} moods={states} speakerId={stageSpeaker} place={view?.location ?? null}
-      minute={view ? view.clock.hour * 60 + view.clock.minute : null} card={titleCard} ondismiss={dismissTitle}
-      onaddress={address} />
+      <SceneTrail {worldId} sceneId={view.sceneId} version={trailVersion} reading={reading?.id ?? ''}
+        onopen={openReading} onback={closeReading} />
+      {#if !reading}
+        <Stage bind:this={stageRef} people={present} moods={states} speakerId={stageSpeaker} place={view?.location ?? null}
+        minute={view ? view.clock.hour * 60 + view.clock.minute : null} card={titleCard} ondismiss={dismissTitle}
+        onaddress={address} />
+      {/if}
     {/if}
     {#if thrown}
       {#key thrown.n}
@@ -556,14 +642,57 @@
       {/key}
     {/if}
     <div class="transcript" bind:this={scroller} onscroll={onScroll}>
-      {#if hasOlder}
+      {#if reading}
+        <header class="reader-head">
+          <div class="reader-title">
+            <strong>{sceneName(reading, t)}</strong>
+            <span class="hint">{readingHint(reading)}</span>
+          </div>
+          <button class="btn small ghost" onclick={closeReading}>{t('trail.back')}</button>
+        </header>
+        <section class="recap">
+          {#if reading.summary}
+            <span class="recap-label">{t('trail.summary')}</span>
+            <p>{reading.summary}</p>
+          {:else}
+            <p class="hint">{t(`trail.noSummary.${reading.summaryState}`)}</p>
+          {/if}
+        </section>
+        {#if readLoading}
+          <p class="story-start">{t('chat.loadingOlder')}</p>
+        {:else if readCut}
+          <p class="story-start">{t('trail.cut')}</p>
+        {/if}
+      {:else if hasOlder}
         <button class="older" disabled={loadingOlder} onclick={loadOlder}>
           {loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder')}
         </button>
+      {:else if previous}
+        <section class="recap previous">
+          <button class="recap-toggle" onclick={() => (previousOpen = !previousOpen)} aria-expanded={previousOpen}>
+            <span class="recap-label">{t('trail.previously')}</span>
+            <span class="recap-name">{sceneName(previous, t)}</span>
+            <span class="chev" aria-hidden="true">{previousOpen ? '▾' : '▸'}</span>
+          </button>
+          {#if previousOpen}
+            {#if previous.summary}
+              <p>{previous.summary}</p>
+            {:else}
+              {#each previous.tail ?? [] as m (m.id)}
+                <div class="tail">
+                  <span class="tail-name" style:color={colourOf(byId.get(m.speakerId)) || undefined}>{m.speakerName}</span>
+                  <Prose text={m.content} />
+                </div>
+              {/each}
+              <p class="hint">{t('trail.tailHint')}</p>
+            {/if}
+            <button class="link" onclick={() => openReading(previous)}>{t('trail.read')}</button>
+          {/if}
+        </section>
       {:else if messages.length > 0 && older.length > 0}
         <p class="story-start">{t('chat.storyStart')}</p>
       {/if}
-      {#if messages.length === 0 && !live && sent === null}
+      {#if !reading && !view?.started && messages.length === 0 && !live && sent === null}
         <div class="begin">
           <p class="empty">{t('chat.empty')}</p>
           <textarea class="input" rows="2" bind:value={openingHint} placeholder={t('chat.beginHint')}
@@ -573,18 +702,22 @@
           </button>
         </div>
       {/if}
-      {#each messages as m, i (m.id)}
+      {#each shown as m, i (m.id)}
         {#if m.role === 'system' && m.content.startsWith(ROLL_PREFIX)}
           <div class="roll-line">
             <span class="roll {bandOf(m.content.slice(ROLL_PREFIX.length, -1))}">🎲 {m.content.slice(ROLL_PREFIX.length, -1)}</span>
-            <button class="icon-btn" disabled={busy} onclick={() => act(() => ChatService.Delete(worldId, m.id))}
-              aria-label={t('chat.delete')}>×</button>
+            {#if !reading}
+              <button class="icon-btn" disabled={busy} onclick={() => act(() => ChatService.Delete(worldId, m.id))}
+                aria-label={t('chat.delete')}>×</button>
+            {/if}
           </div>
         {:else if m.role === 'system'}
           <div class="divider">
             <span>{m.content}</span>
-            <button class="icon-btn" disabled={busy} onclick={() => act(() => ChatService.Delete(worldId, m.id))}
-              aria-label={t('chat.delete')}>×</button>
+            {#if !reading}
+              <button class="icon-btn" disabled={busy} onclick={() => act(() => ChatService.Delete(worldId, m.id))}
+                aria-label={t('chat.delete')}>×</button>
+            {/if}
           </div>
         {:else}
         <Message
@@ -601,7 +734,8 @@
           reasoning={m.reasoning}
           swipeIndex={m.activeSwipe}
           swipeCount={m.swipes?.length ?? 1}
-          isLast={i === messages.length - 1}
+          isLast={!reading && i === messages.length - 1}
+          readonly={!!reading}
           {busy}
           onswipe={(n) => actOn(m.id, () => ChatService.Swipe(worldId, m.id, n))}
           onregenerate={() => act(() => ChatService.Regenerate(worldId))}
@@ -612,7 +746,7 @@
         />
         {/if}
       {/each}
-      {#if sent !== null}
+      {#if sent !== null && !reading}
         <Message
           role="player"
           speakerId={player?.id ?? ''}
@@ -623,7 +757,7 @@
           pending
         />
       {/if}
-      {#if live}
+      {#if live && !reading}
         <Message
           role={live.speakerId ? 'character' : 'narrator'}
           speakerId={live.speakerId}
@@ -653,6 +787,14 @@
       />
     {/if}
 
+    {#if reading}
+      <div class="reader-bar">
+        <span class="hint">{t('trail.readOnly')}</span>
+        {#if busy}<span class="status"><span class="pulse"></span>{stageLabel()}</span>{/if}
+        <span class="grow"></span>
+        <button class="btn" onclick={closeReading} title={withKey(t('trail.back'), 'escape')}>{t('trail.back')}</button>
+      </div>
+    {:else}
     {#if pending && !busy}
       <div class="pending">
         <div class="pending-head">
@@ -775,6 +917,7 @@
         {/if}
       </div>
     </div>
+    {/if}
   </div>
 
 
@@ -1162,6 +1305,99 @@
     font: inherit;
     font-size: 0.82rem;
     cursor: pointer;
+  }
+
+  .reader-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding-block-end: 0.4rem;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .reader-title {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .recap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-block: 0.5rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-raised);
+    font-size: 0.9rem;
+  }
+
+  .recap p {
+    margin: 0;
+    line-height: 1.5;
+  }
+
+  .recap.previous {
+    padding-block: 0.35rem;
+  }
+
+  .recap-toggle {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .recap-label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--fg-faint);
+  }
+
+  .recap-name {
+    flex: 1;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tail {
+    font-size: 0.86rem;
+    color: var(--fg-muted);
+  }
+
+  .tail-name {
+    font-weight: 600;
+    font-size: 0.8rem;
+  }
+
+  .recap .link {
+    align-self: flex-start;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+
+  .reader-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
   }
 
   .story-start {

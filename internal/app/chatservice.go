@@ -53,8 +53,14 @@ type ChatView struct {
 	Cast     []CastEntry     `json:"cast"`
 	PlayerID string          `json:"playerId"`
 	Busy     bool            `json:"busy"`
-	// Messages holds only the latest viewWindow; HasOlder says there are more (see Older).
+	// Messages holds only the latest viewWindow of the open scene; HasOlder says the scene
+	// has more (see Older). Past scenes are read through Scenes and Older.
 	HasOlder bool `json:"hasOlder"`
+	// Started says the world's transcript has anything in it, in any scene: an open scene
+	// with no messages yet is not a story waiting to begin.
+	Started bool `json:"started"`
+	// Previous is the scene before the open one, for the screen's "Previously" card, or null.
+	Previous *PreviousScene `json:"previous"`
 	// Pending is the roll the last reply is waiting on, or null.
 	Pending *PendingRollView `json:"pending"`
 	// Offers are earned tags waiting for the player's answer (character arcs).
@@ -79,13 +85,19 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 	if err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
-	msgs, err := s.st.LatestMessages(ctx, worldID, viewWindow)
+	msgs, err := s.st.LatestSceneMessages(ctx, sc.ID, viewWindow)
 	if err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
-	total, err := s.st.CountMessages(ctx, worldID)
+	total, err := s.st.CountSceneMessages(ctx, sc.ID)
 	if err != nil {
 		return ChatView{}, codedStorageErr(err)
+	}
+	started := len(msgs) > 0
+	if !started {
+		if started, err = s.st.HasMessages(ctx, worldID); err != nil {
+			return ChatView{}, codedStorageErr(err)
+		}
 	}
 	cast, err := castOf(ctx, s.st, worldID, sc.ID)
 	if err != nil {
@@ -107,12 +119,18 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 		PlayerID:     player.ID,
 		Busy:         s.queue.foregroundBusy(),
 		HasOlder:     total > len(msgs),
+		Started:      started,
 		Clock:        world.At(w.Clock, w.CalendarStart),
 		Destinations: destinations(sc.LocationID, locs, conns),
 	}
 	for i := range locs {
 		if locs[i].ID == sc.LocationID {
 			v.Location = &locs[i]
+		}
+	}
+	if started {
+		if prev, err := s.previousScene(ctx, w, sc.ID, locs); err == nil {
+			v.Previous = prev
 		}
 	}
 	if p, err := s.st.PendingRollOf(ctx, worldID); err == nil {
@@ -290,11 +308,16 @@ type OlderMessages struct {
 	HasOlder bool            `json:"hasOlder"`
 }
 
-// Older returns up to limit messages before the message index before, oldest first, for the
-// chat screen to show as the user scrolls up.
-func (s *ChatService) Older(ctx context.Context, worldID string, before, limit int) (OlderMessages, error) {
+// Older returns up to limit messages of a scene ("" for the open one) before the message
+// index before, oldest first: the chat screen pages back through the scene it shows, and the
+// scene reader through a past one.
+func (s *ChatService) Older(ctx context.Context, worldID, sceneID string, before, limit int) (OlderMessages, error) {
 	limit = min(max(limit, 1), olderPage)
-	msgs, err := s.st.MessagesBefore(ctx, worldID, before, limit+1)
+	id, err := s.sceneIn(ctx, worldID, sceneID)
+	if err != nil {
+		return OlderMessages{}, err
+	}
+	msgs, err := s.st.SceneMessagesBefore(ctx, id, before, limit+1)
 	if err != nil {
 		return OlderMessages{}, codedStorageErr(err)
 	}

@@ -1,6 +1,9 @@
 package app
 
 import (
+	"context"
+	"strings"
+
 	"ipg/internal/world"
 )
 
@@ -32,8 +35,12 @@ type SceneStarted struct {
 	Clock   world.Clock `json:"clock"`
 }
 
-// announceScene tells the screen a scene has begun, from the scene as it now stands.
-func (s *ChatService) announceScene(sc scene, kind, title string, elapsed int) {
+// announceScene tells the screen a scene has begun, from the scene as it now stands, and keeps
+// its title for the scene trail.
+func (s *ChatService) announceScene(ctx context.Context, sc scene, kind, title string, elapsed int) {
+	if title = strings.TrimSpace(title); title != "" {
+		_ = s.st.SetSceneTitle(ctx, sc.sceneID, title)
+	}
 	place := ""
 	if sc.location != nil {
 		place = sc.location.Name

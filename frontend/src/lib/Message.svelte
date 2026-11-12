@@ -21,6 +21,7 @@
     reasoning = '',
     live = false,
     pending = false,
+    readonly = false,
     swipeIndex = 0,
     swipeCount = 1,
     isLast = false,
@@ -48,6 +49,8 @@
     live?: boolean;
     // The player's line just sent, shown before the transcript has it: no tools, no caret.
     pending?: boolean;
+    // A past scene's message in the scene reader: no tools.
+    readonly?: boolean;
     swipeIndex?: number;
     swipeCount?: number;
     isLast?: boolean;
@@ -102,7 +105,7 @@
   <div class="body">
     <header>
       <span class="name" style:color={narrator ? undefined : colour || undefined}>{name}</span>
-      {#if !live && !pending && !editing}
+      {#if !live && !pending && !readonly && !editing}
         <span class="tools">
           {#if isReply && (swipeCount > 1 || isLast)}
             <button class="icon-btn" disabled={busy || swipeIndex === 0} onclick={() => onswipe?.(swipeIndex - 1)}

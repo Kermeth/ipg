@@ -245,7 +245,7 @@ func (s *ChatService) NewScene(ctx context.Context, worldID string, choice Scene
 		if sc, err = s.load(ctx, worldID); err != nil {
 			return err
 		}
-		s.announceScene(sc, SceneKindScene, strings.TrimSpace(choice.Title), passed)
+		s.announceScene(ctx, sc, SceneKindScene, strings.TrimSpace(choice.Title), passed)
 		res, err := s.generate(ctx, genRequest{sc: sc, history: sc.msgs, mode: genSceneOpening, noRoll: true,
 			hint: pitch, elapsed: elapsed})
 		if res.text == "" {

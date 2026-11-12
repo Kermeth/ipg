@@ -79,8 +79,17 @@ func TestEndingASceneProposesAndBeginsTheNext(t *testing.T) {
 			t.Errorf("Rin went to %q", ch.LocationID)
 		}
 	}
+	// The screen shows the new scene alone, with the one before it as "Previously"; the
+	// opening's prompt below still reads the harbour scene.
 	n := len(v.Messages)
-	if n < 3 || v.Messages[n-2].Role != store.RoleSystem || !strings.Contains(v.Messages[n-2].Content, "A new scene begins: The Tower. 9 hours 30 minutes later, at Tower.") ||
+	if v.Messages[0].SceneID != open.ID || v.Previous == nil || v.Previous.ID == open.ID || !v.Started {
+		t.Errorf("view: first message in %q, previous %+v", v.Messages[0].SceneID, v.Previous)
+	}
+	if trail, err := f.chat.Scenes(f.ctx, f.world.ID); err != nil || len(trail) != 2 ||
+		trail[1].ID != open.ID || trail[1].Title != "The Tower" || !trail[1].Open || trail[0].Open {
+		t.Errorf("trail = %+v, %v", trail, err)
+	}
+	if n != 2 || v.Messages[n-2].Role != store.RoleSystem || !strings.Contains(v.Messages[n-2].Content, "A new scene begins: The Tower. 9 hours 30 minutes later, at Tower.") ||
 		!strings.Contains(v.Messages[n-1].Content, "The lamp room is cold.") {
 		t.Fatalf("messages = %+v", v.Messages[max(0, n-3):])
 	}

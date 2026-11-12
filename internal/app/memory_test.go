@@ -227,7 +227,7 @@ func TestLongChats(t *testing.T) {
 	// Paging back reaches the very first message, and says when there is nothing older.
 	before, pages := v.Messages[0].Idx, 0
 	for {
-		page, err := f.chat.Older(f.ctx, f.world.ID, before, 100)
+		page, err := f.chat.Older(f.ctx, f.world.ID, "", before, 100)
 		if err != nil {
 			t.Fatal(err)
 		}

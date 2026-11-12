@@ -42,7 +42,8 @@ M10a replay bench (**done**; plan in `C:\Users\denze\.claude\plans\replay-bench.
 M10b scene summaries (**done**; plan in `C:\Users\denze\.claude\plans\scene-summaries.md`),
 M11 image prompts (**done**; plan in `C:\Users\denze\.claude\plans\image-prompts.md`),
 M12 character ideas (**done**; plan in `C:\Users\denze\.claude\plans\character-ideas.md`),
-M13 character arcs (**done**; plan in `C:\Users\denze\.claude\plans\character-arcs.md`).
+M13 character arcs (**done**; plan in `C:\Users\denze\.claude\plans\character-arcs.md`),
+M14 scene trail (**done**; plan in `C:\Users\denze\.claude\plans\scene-trail.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -472,6 +473,18 @@ recent events ~700, lore ~600, history ~9k.
   `prompt.SceneNudge`). The pitch is kept under `scene.pitch.<world>` with the scene id, so
   regenerating that opening (`sceneOpeningOf`) reuses it. The background run after it
   remembers the ended scene and runs meanwhile, as after travel.
+- **The chat screen shows the open scene only; the prompt does not** (M14; `app/scenetrail.go`,
+  `store/scenetrail.go`, `SceneTrail.svelte`). `ChatView.Messages`/`HasOlder` are the open
+  scene's (`LatestSceneMessages`), `Started` says the world has any message (the Begin panel
+  depends on it, not on an empty scene) and `Previous` is the scene before, with its summary
+  or its last `previousTail` story lines, for the "Previously" card. `ChatService.Scenes`
+  lists scenes with messages (`N`, title, place, start clock, summary and `SummaryState`:
+  open, ready, pending, short, skipped), and `Older(world, scene, …)` pages one scene ("" is
+  the open one) for the live transcript and the read-only reader alike. **This is
+  presentation only**: a turn's history still spans scenes (`loadWindow`), by the user's
+  decision for now; a fresh-context scene start may come later. `scenes.title` keeps the
+  title card's title (`announceScene`). The reader shows no tools, hides the composer and
+  stage, and blocks every shortcut but Esc, so nothing acts on the live scene unseen.
 - **A new scene gets a title card, which the prompts never see** (`app/titlecard.go`,
   `TitleCard.svelte`). The opening (`Begin`), `Travel` and `NewScene` emit `scene.started`
   (`SceneStarted`: kind, the card's title, place, minutes passed, clock) as soon as the scene

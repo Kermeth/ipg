@@ -384,9 +384,21 @@ export interface ChatView {
     "busy": boolean;
 
     /**
-     * Messages holds only the latest viewWindow; HasOlder says there are more (see Older).
+     * Messages holds only the latest viewWindow of the open scene; HasOlder says the scene
+     * has more (see Older). Past scenes are read through Scenes and Older.
      */
     "hasOlder": boolean;
+
+    /**
+     * Started says the world's transcript has anything in it, in any scene: an open scene
+     * with no messages yet is not a story waiting to begin.
+     */
+    "started": boolean;
+
+    /**
+     * Previous is the scene before the open one, for the screen's "Previously" card, or null.
+     */
+    "previous": PreviousScene | null;
 
     /**
      * Pending is the roll the last reply is waiting on, or null.
@@ -978,6 +990,38 @@ export interface PresetView {
 }
 
 /**
+ * PreviousScene is the scene before the open one, with its last lines while it has no summary.
+ */
+export interface PreviousScene {
+    "id": string;
+
+    /**
+     * N is its place in the story, counting from 1.
+     */
+    "n": number;
+    "title": string;
+
+    /**
+     * Place names where it was ("" for nowhere in particular).
+     */
+    "place": string;
+
+    /**
+     * Clock is the story time it began at, or null from before the clock.
+     */
+    "clock": world$0.Clock | null;
+
+    /**
+     * Story counts its story messages.
+     */
+    "story": number;
+    "open": boolean;
+    "summary": string;
+    "summaryState": string;
+    "tail": store$0.Message[] | null;
+}
+
+/**
  * PromptPreview is exactly what the next reply would send.
  */
 export interface PromptPreview {
@@ -1061,6 +1105,37 @@ export interface SceneChoice {
      * Newcomers before the scene begins (Hours stay as given).
      */
     "readWish": boolean;
+}
+
+/**
+ * SceneEntry is one scene of the trail.
+ */
+export interface SceneEntry {
+    "id": string;
+
+    /**
+     * N is its place in the story, counting from 1.
+     */
+    "n": number;
+    "title": string;
+
+    /**
+     * Place names where it was ("" for nowhere in particular).
+     */
+    "place": string;
+
+    /**
+     * Clock is the story time it began at, or null from before the clock.
+     */
+    "clock": world$0.Clock | null;
+
+    /**
+     * Story counts its story messages.
+     */
+    "story": number;
+    "open": boolean;
+    "summary": string;
+    "summaryState": string;
 }
 
 /**

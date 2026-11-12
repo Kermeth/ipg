@@ -238,7 +238,7 @@ func (s *ChatService) Travel(ctx context.Context, worldID, locationID string, co
 		return ChatView{}, codedStorageErr(err)
 	}
 	if sc, err := s.load(ctx, worldID); err == nil {
-		s.announceScene(sc, SceneKindTravel, "", minutes)
+		s.announceScene(ctx, sc, SceneKindTravel, "", minutes)
 	}
 	// The scene that ended is remembered whatever is left of it.
 	s.scheduleBackground(worldID)

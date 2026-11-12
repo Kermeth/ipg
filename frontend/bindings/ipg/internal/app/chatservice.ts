@@ -218,11 +218,12 @@ export function NewScene(worldID: string, choice: $models.SceneChoice): $Cancell
 }
 
 /**
- * Older returns up to limit messages before the message index before, oldest first, for the
- * chat screen to show as the user scrolls up.
+ * Older returns up to limit messages of a scene ("" for the open one) before the message
+ * index before, oldest first: the chat screen pages back through the scene it shows, and the
+ * scene reader through a past one.
  */
-export function Older(worldID: string, before: number, limit: number): $CancellablePromise<$models.OlderMessages> {
-    return $Call.ByID(237155060, worldID, before, limit);
+export function Older(worldID: string, sceneID: string, before: number, limit: number): $CancellablePromise<$models.OlderMessages> {
+    return $Call.ByID(237155060, worldID, sceneID, before, limit);
 }
 
 /**
@@ -278,6 +279,14 @@ export function SaveState(worldID: string, characterID: string, $in: $models.Sta
  */
 export function SaveThread(worldID: string, threadID: string, $in: $models.ThreadInput): $CancellablePromise<$models.TrackerView> {
     return $Call.ByID(2820802047, worldID, threadID, $in);
+}
+
+/**
+ * Scenes lists a world's scenes with messages, oldest first, with each one's summary and
+ * whether it has one yet. The open scene, when it has messages, is last.
+ */
+export function Scenes(worldID: string): $CancellablePromise<$models.SceneEntry[] | null> {
+    return $Call.ByID(1847953203, worldID);
 }
 
 /**
