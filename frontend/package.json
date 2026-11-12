@@ -21,6 +21,10 @@
     "svelte-check": "^4.4.8",
     "tslib": "^2.6.2",
     "typescript": "^5.2.2",
-    "vite": "^8.0.5"
+    "vite": "^8.3.6"
+  },
+  "overrides": {
+    "rolldown": "1.2.16",
+    "@rolldown/pluginutils": "1.0.1"
   }
 }
