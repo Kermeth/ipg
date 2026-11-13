@@ -289,7 +289,7 @@ func (s *ChatService) matchLore(ctx context.Context, worldID string, names []str
 func (s *ChatService) loreMatchCall(ctx context.Context, client *llm.Client, worldID string, in prompt.LoreMatchInput) ([]prompt.LoreMatchResult, error) {
 	msgs, grammar := prompt.BuildLoreMatch(in)
 	t := 0.1
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.LoreMatch,
 		Messages: msgs, MaxTokens: prompt.LoreMatchMaxTokens,
 		Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 	})

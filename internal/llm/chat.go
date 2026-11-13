@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"ipg/internal/apperr"
+	"ipg/internal/trace"
 )
 
 // Message roles.
@@ -74,6 +76,9 @@ type Samplers struct {
 // which matters for small instruct models: raw completion bypasses the template and was
 // measured returning an empty string for a plain instruction on KoboldCpp 1.119.
 type ChatRequest struct {
+	// Purpose names the call in the trace log (a capture purpose such as "tracker"). It is
+	// never sent.
+	Purpose   string
 	Messages  []Message
 	MaxTokens int
 	Samplers  Samplers
@@ -144,6 +149,13 @@ type Result struct {
 
 // Chat runs a blocking chat completion.
 func (c *Client) Chat(ctx context.Context, req ChatRequest) (Result, error) {
+	end := traceCall(trace.OpChat, req)
+	res, err := c.chat(ctx, req)
+	end(err, trace.N("outChars", len(res.Text)), trace.Finish(res.FinishReason))
+	return res, err
+}
+
+func (c *Client) chat(ctx context.Context, req ChatRequest) (Result, error) {
 	body, err := c.body(req, false)
 	if err != nil {
 		return Result{}, apperr.Wrap(apperr.CodeInternal, err)
@@ -181,6 +193,43 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (Result, error) {
 // deltas (reasoning_content, from thinking models) are not content: they go to
 // req.OnReasoning when set, and are dropped otherwise.
 func (c *Client) ChatStream(ctx context.Context, req ChatRequest, onChunk func(string) error) (Result, error) {
+	end := traceCall(trace.OpStream, req)
+	start := time.Now()
+	var first time.Duration
+	chunks := 0
+	var cut error
+	res, err := c.chatStream(ctx, req, func(chunk string) error {
+		if chunks == 0 {
+			first = time.Since(start)
+		}
+		chunks++
+		cut = onChunk(chunk)
+		return cut
+	})
+	// An error from onChunk is the caller cutting the stream at a marker, not a failure.
+	traced := err
+	if cut != nil && err == cut {
+		traced = nil
+	}
+	end(traced, trace.Ms("firstMs", first), trace.N("chunks", chunks), trace.N("outChars", len(res.Text)),
+		trace.Finish(res.FinishReason), trace.B("cut", traced == nil && err != nil))
+	return res, err
+}
+
+// traceCall starts a model call's span: what it is for and how big it is, never what it says.
+func traceCall(op trace.Op, req ChatRequest) func(error, ...trace.Field) {
+	tokens, images := 0, 0
+	for _, m := range req.Messages {
+		tokens += Estimate(m.Content)
+		images += len(m.Images)
+	}
+	return trace.Span(op, trace.Word("purpose", req.Purpose), trace.N("messages", len(req.Messages)),
+		trace.N("estTokens", tokens), trace.N("maxTokens", req.MaxTokens), trace.N("images", images),
+		trace.B("grammar", req.Grammar != ""), trace.B("schema", req.JSONSchema != nil),
+		trace.N("stops", len(req.Stop)))
+}
+
+func (c *Client) chatStream(ctx context.Context, req ChatRequest, onChunk func(string) error) (Result, error) {
 	body, err := c.body(req, true)
 	if err != nil {
 		return Result{}, apperr.Wrap(apperr.CodeInternal, err)

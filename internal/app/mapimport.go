@@ -239,7 +239,7 @@ func (s *MapImportService) readTile(ctx context.Context, client *llm.Client, wor
 	in := prompt.MapTileInput{Tile: tl.Index, X0: tl.X0, Y0: tl.Y0, X1: tl.X1, Y1: tl.Y1}
 	msgs, grammar := prompt.BuildMapTile(in, "data:image/jpeg;base64,"+base64.StdEncoding.EncodeToString(buf.Bytes()))
 	t := 0.1
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.MapRead,
 		Messages: msgs, MaxTokens: prompt.MapTileMaxTokens,
 		Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 	})
@@ -650,7 +650,7 @@ func (s *MapImportService) SuggestFerries(ctx context.Context, worldID string, p
 			in := prompt.MapSeaInput{Tile: grid[ti].Index, Lines: len(ws)}
 			msgs, grammar := prompt.BuildMapSea(in, "data:image/jpeg;base64,"+base64.StdEncoding.EncodeToString(buf.Bytes()))
 			t := 0.1
-			res, err := client.Chat(ctx, llm.ChatRequest{Messages: msgs, MaxTokens: prompt.MapSeaMaxTokens,
+			res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.MapSea, Messages: msgs, MaxTokens: prompt.MapSeaMaxTokens,
 				Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar})
 			if ctx.Err() != nil {
 				return apperr.New(apperr.CodeLLMAborted, "stopped")

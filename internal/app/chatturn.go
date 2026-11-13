@@ -14,6 +14,7 @@ import (
 	"ipg/internal/preset"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
+	"ipg/internal/trace"
 	"ipg/internal/world"
 )
 
@@ -242,7 +243,7 @@ func (s *ChatService) pick(ctx context.Context, sc scene) speaker {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	t := 0.0
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Pick,
 		Messages:  req.Messages,
 		MaxTokens: prompt.PickMaxTokens,
 		Samplers:  llm.Samplers{Temperature: &t},
@@ -652,7 +653,11 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 	}
 	worldID := req.sc.world.ID
 	s.queue.stage(worldID, StageWriting)
+	built := time.Now()
 	plan := s.buildPlan(ctx, req)
+	traceTurn(req, plan, time.Since(built))
+	end := trace.Span(trace.OpTurn, trace.ID("world", worldID), trace.OneOf("mode", modeNames[req.mode], modeNames[:]...),
+		trace.N("msgIdx", lastIdx(req.history)))
 
 	event := ChatStream{WorldID: worldID, SpeakerID: req.sp.id(), SpeakerName: req.sp.name(),
 		Impersonate: req.mode == genImpersonate}
@@ -677,6 +682,7 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 		send(e)
 	}
 	plan.chat.OnReasoning = think
+	plan.chat.Purpose = capture.Reply
 	rolls := !req.noRoll && req.mode != genImpersonate
 	_, err := client.ChatStream(ctx, plan.chat, func(chunk string) error {
 		if first {
@@ -718,7 +724,58 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 	if text == "" && roll == nil && err == nil {
 		err = apperr.New(apperr.CodeLLMBadResponse, "empty reply")
 	}
+	end(err, trace.N("chars", len(text)), trace.B("roll", roll != nil), trace.N("rawChars", reply.Len()),
+		trace.N("reasoningChars", reasoning.Len()))
 	return genResult{text: text, reasoning: strings.TrimSpace(reasoning.String()), roll: roll, formats: plan.formats}, err
+}
+
+// modeNames are the generation modes, as the trace names them.
+var modeNames = [...]string{genReply: "reply", genContinue: "continue", genImpersonate: "impersonate",
+	genOpening: "opening", genSceneOpening: "sceneOpening"}
+
+// tracedBlocks are the app's own markers, traced by name; every other preset block counts
+// as "preset" (a preset's identifiers are the user's to write).
+var tracedBlocks = []string{
+	preset.MarkerWorldInfoBefore, preset.MarkerPersonaDescription, preset.MarkerCharDescription,
+	preset.MarkerCharPersonality, preset.MarkerScenario, preset.MarkerWorldInfoAfter,
+	preset.MarkerDialogueExamples, preset.MarkerChatHistory, preset.MarkerWorldDescription,
+	preset.MarkerLocationDescription, preset.MarkerPresentCast, preset.MarkerTrackers,
+	preset.MarkerMemoryRecall, preset.MarkerMemoryRecent, preset.MarkerCharAnchor,
+}
+
+// blockNames are the keys of a plan's block sizes.
+var blockNames = append([]string{"preset"}, tracedBlocks...)
+
+// traceTurn writes what a generation's prompt is made of: who speaks (as a kind and an id),
+// how the context was spent, block by block, and what memory did. Sizes only.
+func traceTurn(req genRequest, plan genPlan, build time.Duration) {
+	who := "narrator"
+	switch {
+	case req.mode == genImpersonate:
+		who = "player"
+	case req.sp.char != nil:
+		who = "character"
+	}
+	fields := []trace.Field{
+		trace.ID("world", req.sc.world.ID), trace.OneOf("speaker", who, "narrator", "character", "player"),
+		trace.ID("speakerId", req.sp.id()), trace.N("present", len(req.sc.present)),
+		trace.Ms("buildMs", build), trace.N("contextSize", plan.contextSize), trace.N("maxTokens", plan.maxTokens),
+		trace.N("tokens", plan.out.Tokens), trace.N("historyUsed", plan.out.HistoryUsed),
+		trace.N("historyDropped", plan.out.HistoryDropped), trace.N("ghosted", plan.ghosted),
+		trace.N("recallHits", len(plan.memory.hits)), trace.B("dense", plan.memory.dense),
+		trace.N("recallChars", len(plan.memory.recall)), trace.N("recentChars", len(plan.memory.recent)),
+		trace.N("stops", len(plan.chat.Stop)), trace.B("noRoll", req.noRoll),
+	}
+	sums := map[string]int{}
+	for _, b := range plan.out.Blocks {
+		k := "preset"
+		if slices.Contains(tracedBlocks, b.Identifier) {
+			k = b.Identifier
+		}
+		sums[k] += b.Tokens
+	}
+	fields = append(fields, trace.Sizes("blocks", sums, blockNames...))
+	trace.Event(trace.OpPlan, fields...)
 }
 
 // samplersOf maps a preset's samplers onto a request.
@@ -810,7 +867,7 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 		}
 		msgs, grammar := prompt.BuildDraft(din)
 		t := 0.7
-		res, err := client.Chat(ctx, llm.ChatRequest{
+		res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Draft,
 			Messages:  msgs,
 			MaxTokens: prompt.DraftMaxTokens,
 			Samplers:  llm.Samplers{Temperature: &t},

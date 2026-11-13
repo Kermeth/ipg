@@ -74,7 +74,7 @@ func (s *ChatService) readPlaces(ctx context.Context, worldID string, maxBatches
 		s.queue.stage(worldID, StageReadingPlaces)
 		msgs, grammar := prompt.BuildPlaces(w.Name, cands)
 		t := 0.1
-		res, err := client.Chat(ctx, llm.ChatRequest{
+		res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Places,
 			Messages: msgs, MaxTokens: prompt.PlacesMaxTokens, Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 		})
 		if err != nil {

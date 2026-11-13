@@ -49,7 +49,7 @@ func (s *ChatService) SuggestExpression(ctx context.Context, characterID, dataUR
 		}
 		msgs, grammar := prompt.BuildExpressionPick(in, imageDataURL(mime, face))
 		t := 0.1
-		res, err := client.Chat(ctx, llm.ChatRequest{Messages: msgs, MaxTokens: prompt.ExpressionPickMaxTokens,
+		res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Expression, Messages: msgs, MaxTokens: prompt.ExpressionPickMaxTokens,
 			Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar})
 		if ctx.Err() != nil {
 			return apperr.New(apperr.CodeLLMAborted, "stopped")
@@ -95,7 +95,7 @@ func (s *ChatService) ReadBackdrop(ctx context.Context, locationID string) (prom
 		}
 		msgs, grammar := prompt.BuildBackdropRead(in, imageDataURL(mime, data))
 		t := 0.3
-		res, err := client.Chat(ctx, llm.ChatRequest{Messages: msgs, MaxTokens: prompt.BackdropReadMaxTokens,
+		res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Backdrop, Messages: msgs, MaxTokens: prompt.BackdropReadMaxTokens,
 			Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar})
 		if ctx.Err() != nil {
 			return apperr.New(apperr.CodeLLMAborted, "stopped")
@@ -146,7 +146,7 @@ func (s *ChatService) ReadPortraitOutfit(ctx context.Context, characterID string
 		}
 		msgs, grammar := prompt.BuildPortraitOutfit(in, image)
 		t := 0.2
-		res, err := client.Chat(ctx, llm.ChatRequest{Messages: msgs, MaxTokens: prompt.PortraitOutfitMaxTokens,
+		res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.PortraitOutfit, Messages: msgs, MaxTokens: prompt.PortraitOutfitMaxTokens,
 			Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar})
 		if ctx.Err() != nil {
 			return apperr.New(apperr.CodeLLMAborted, "stopped")
@@ -231,7 +231,7 @@ func (s *ChatService) CheckExpressions(ctx context.Context, characterID string) 
 			in := prompt.ImageCheckInput{Name: c.Name, Appearance: c.Appearance, Expression: label}
 			msgs, grammar := prompt.BuildImageCheck(in, imageDataURL(mime, data))
 			t := 0.1
-			res, err := client.Chat(ctx, llm.ChatRequest{Messages: msgs, MaxTokens: prompt.ImageCheckMaxTokens,
+			res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.ImageCheck, Messages: msgs, MaxTokens: prompt.ImageCheckMaxTokens,
 				Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar})
 			if ctx.Err() != nil {
 				return apperr.New(apperr.CodeLLMAborted, "stopped")

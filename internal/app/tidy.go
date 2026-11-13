@@ -126,7 +126,7 @@ func (s *ChatService) castOfCard(ctx context.Context, client *llm.Client, c stor
 	}
 	msgs, grammar := prompt.BuildSplit(in)
 	t := 0.2
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Split,
 		Messages:  msgs,
 		MaxTokens: prompt.SplitMaxToken,
 		Samplers:  llm.Samplers{Temperature: &t},
@@ -225,7 +225,7 @@ func (s *ChatService) tidyGroup(ctx context.Context, client *llm.Client, c store
 func (s *ChatService) tidyCall(ctx context.Context, client *llm.Client, worldID string, in prompt.TidyInput) (prompt.Tidy, error) {
 	msgs, grammar := prompt.BuildTidy(in)
 	t := 0.4
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Tidy,
 		Messages:  msgs,
 		MaxTokens: prompt.TidyMaxTokens,
 		Samplers:  llm.Samplers{Temperature: &t},

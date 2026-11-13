@@ -520,7 +520,7 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 	s.queue.stage(worldID, StageTracking)
 	msgs, grammar := prompt.BuildTracker(in)
 	t := 0.2
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Tracker,
 		Messages:  msgs,
 		MaxTokens: prompt.TrackerMaxTokens,
 		Samplers:  llm.Samplers{Temperature: &t},

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"ipg/internal/trace"
 	"os"
 	"path/filepath"
 	"sort"
@@ -116,23 +117,34 @@ func (s *Store) migrate() error {
 		if applied[m.version] {
 			continue
 		}
-		tx, err := s.db.Begin()
+		end := trace.Span(trace.OpMigrate, trace.N("version", m.version))
+		err := s.apply(m)
+		end(err)
 		if err != nil {
-			return fmt.Errorf("begin migration %d: %w", m.version, err)
+			return err
 		}
-		if _, err := tx.Exec(m.sql); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("applying migration %d (%s): %w", m.version, m.name, err)
-		}
-		if _, err := tx.Exec(
-			`INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`,
-			m.version, time.Now().Unix()); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("recording migration %d: %w", m.version, err)
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit migration %d: %w", m.version, err)
-		}
+	}
+	return nil
+}
+
+// apply runs one migration in its own transaction and records it.
+func (s *Store) apply(m migration) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin migration %d: %w", m.version, err)
+	}
+	if _, err := tx.Exec(m.sql); err != nil {
+		tx.Rollback()
+		return fmt.Errorf("applying migration %d (%s): %w", m.version, m.name, err)
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`,
+		m.version, time.Now().Unix()); err != nil {
+		tx.Rollback()
+		return fmt.Errorf("recording migration %d: %w", m.version, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit migration %d: %w", m.version, err)
 	}
 	return nil
 }

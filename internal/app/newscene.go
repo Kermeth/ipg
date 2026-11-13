@@ -87,7 +87,7 @@ func (s *ChatService) SuggestScenes(ctx context.Context, worldID, hint string) (
 		cctx, cancel := context.WithTimeout(ctx, sceneCardsTimeout)
 		defer cancel()
 		t := 0.9
-		res, err := client.Chat(cctx, llm.ChatRequest{
+		res, err := client.Chat(cctx, llm.ChatRequest{Purpose: capture.Scenes,
 			Messages: msgs, MaxTokens: prompt.SceneCardsMaxTokens,
 			Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 		})

@@ -115,7 +115,7 @@ func (s *ChatService) readWish(ctx context.Context, client *llm.Client, sc scene
 	cctx, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()
 	t := 0.5
-	res, err := client.Chat(cctx, llm.ChatRequest{
+	res, err := client.Chat(cctx, llm.ChatRequest{Purpose: capture.SceneWish,
 		Messages: msgs, MaxTokens: prompt.SceneWishMaxTokens,
 		Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 	})

@@ -65,7 +65,7 @@ func (s *ChatService) Rework(ctx context.Context, worldID string, req ReworkRequ
 		s.queue.stage(worldID, StageReworking)
 		msgs, grammar := prompt.BuildRework(in)
 		t := 0.8
-		res, err := client.Chat(ctx, llm.ChatRequest{
+		res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Rework,
 			Messages: msgs, MaxTokens: prompt.ReworkMaxTokens,
 			Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 		})
@@ -128,6 +128,7 @@ func (s *ChatService) Interview(ctx context.Context, worldID string, req Intervi
 		}
 		s.queue.stage(worldID, StageInterviewing)
 		chat, fin := s.interviewPlan(ctx, sc, req)
+		chat.Purpose = "interview"
 		send := func(e InterviewStream) { s.queue.report(EventInterview, e) }
 		send(InterviewStream{WorldID: worldID, Reset: true})
 		var reply strings.Builder

@@ -50,7 +50,7 @@ func (s *ChatService) FleshOut(ctx context.Context, worldID, characterID, hint s
 		msgs, grammar := prompt.BuildConceive(in)
 		withPicture(msgs, picture)
 		t := 0.8
-		res, err := client.Chat(ctx, llm.ChatRequest{
+		res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Conceive,
 			Messages: msgs, MaxTokens: prompt.ConceiveMaxTokens,
 			Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 		})

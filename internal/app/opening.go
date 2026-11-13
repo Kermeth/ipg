@@ -128,7 +128,7 @@ func (s *ChatService) setUpOpening(ctx context.Context, sc scene, hint string) e
 		msgs, grammar := prompt.BuildSetup(in)
 		cctx, cancel := context.WithTimeout(ctx, setupTimeout)
 		t := 0.7
-		res, err := client.Chat(cctx, llm.ChatRequest{
+		res, err := client.Chat(cctx, llm.ChatRequest{Purpose: capture.Setup,
 			Messages: msgs, MaxTokens: prompt.SetupMaxTokens,
 			Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 		})

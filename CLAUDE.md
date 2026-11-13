@@ -45,7 +45,8 @@ M12 character ideas (**done**; plan in `C:\Users\denze\.claude\plans\character-i
 M13 character arcs (**done**; plan in `C:\Users\denze\.claude\plans\character-arcs.md`),
 M14 scene trail (**done**; plan in `C:\Users\denze\.claude\plans\scene-trail.md`),
 M15 map from an image (**done**), M16 vision extras (**done**; both planned in
-`C:\Users\denze\.claude\plans\vision.md`).
+`C:\Users\denze\.claude\plans\vision.md`), M17 trace log (**done**; plan in
+`C:\Users\denze\.claude\plans\trace-log.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -683,6 +684,27 @@ recent events ~700, lore ~600, history ~9k.
   passing note opening `DraftCast`. `DraftCharacter` also reads what the player witnessed of
   them from memory (`knownAbout`). `CharacterService.Ideas` (no model call) lists those people,
   places nobody lives at and open threads naming nobody of the cast.
+- **The trace log records what the app did, never the story** (`internal/trace`,
+  `app/trace.go`). JSON lines in `%APPDATA%/ipg/logs/ipg-YYYY-MM-DD.log` (a new part past
+  `MaxFileBytes`, pruned past `KeepDays` and `MaxTotalBytes`), written by one goroutine that
+  drops and counts rather than block; on in release builds too, with Settings → Logs ("Open
+  logs folder", "Detailed log" = `debug.trace`, which turns on Debug events). **Fields are made
+  only by trace's constructors, and none takes free text**: numbers, booleans, `Code(err)`
+  (the apperr code, never `err.Error()`: `llm.send` puts the server's error body, which
+  echoes the prompt, into the text), `ID` (store id shape, else `?`), `OneOf`/`Sizes` (a closed
+  set), `Word` (an app-made code), `Host` (host:port only), `Caller` (the bound method, from
+  the stack) and `Env` (the environment: startup and the probe only). `TestTraceGuard` enforces
+  it (literal keys, named allowed lists, no `trace.Op(...)`, no `log/slog` outside trace, `Env`
+  in its files only) and `TestTraceHoldsNoStory` plays a turn, a tracker pass and a server
+  that echoes the prompt, then searches the file for the story. Hooked at the chokepoints:
+  migrations, the probe, `modelQueue.run`/`runBackground`/`yield`/`clear`, `ChatService.step`
+  (never the note's `Names`), every `llm` call (`ChatRequest.Purpose`, the capture purpose,
+  is set at each call site and never sent; a caller's cut is not a failure), `generate`
+  (`turn.plan` with block sizes by marker, other preset blocks as "preset"), every error a
+  bound method returns (`TracedService`'s `MarshalError`), Wails' errors (their Go type only)
+  and panics (stack and the value's type only; `repanic` in queue jobs). **Wails' own logger
+  never goes to the file**: at Debug it writes every bound call's arguments and result. New
+  traced work adds an `Op` constant and uses the constructors.
 - **Go returns error codes, never prose.** See `internal/apperr`; the frontend translates. Every
   code needs an `err.<CODE>` key in every catalog, and `internal/i18n` enforces it.
 
@@ -732,6 +754,7 @@ internal/theme     transcript palettes, hex-only validation. Pure.
 internal/portrait  image normalisation. Pure.
 internal/imgprompt image prompts for the user to copy (Anima's conventions), expression tags,
                    reading a label back from a finished image's prompt. Pure.
+internal/trace     the story-free trace log: field constructors, the rotating file sink
 internal/apperr    stable error codes
 internal/i18n      only the test guarding the frontend catalogs
 ```

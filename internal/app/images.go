@@ -148,7 +148,7 @@ func (s *ChatService) appearanceCall(ctx context.Context, client *llm.Client, c 
 	in := prompt.AppearanceInput{Name: c.Name, Description: c.Description}
 	msgs, grammar := prompt.BuildAppearance(in)
 	t := 0.2
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Appearance,
 		Messages:  msgs,
 		MaxTokens: prompt.AppearanceMaxTokens,
 		Samplers:  llm.Samplers{Temperature: &t},
@@ -225,7 +225,7 @@ func (s *ChatService) outfitCall(ctx context.Context, client *llm.Client, c stor
 	in := prompt.OutfitInput{Name: c.Name, Outfit: wearing, Description: c.Description}
 	msgs, grammar := prompt.BuildOutfit(in)
 	t := 0.2
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Outfit,
 		Messages:  msgs,
 		MaxTokens: prompt.OutfitMaxTokens,
 		Samplers:  llm.Samplers{Temperature: &t},

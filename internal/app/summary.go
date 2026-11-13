@@ -205,7 +205,7 @@ func (s *ChatService) writeSummary(ctx context.Context, sc scene, p summaryPlan)
 	s.queue.stage(worldID, StageSummarising)
 	msgs, grammar := prompt.BuildSummary(in)
 	t := 0.3
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Summary,
 		Messages: msgs, MaxTokens: prompt.SummaryMaxTokens, Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 	})
 	if err != nil {

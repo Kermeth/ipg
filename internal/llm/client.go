@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"ipg/internal/apperr"
+	"ipg/internal/trace"
 )
 
 // Config is what a client is built from. Models may be empty, in which case the request omits
@@ -112,6 +113,21 @@ type Embedding struct {
 // 200 with "model":"inactive" and empty vectors when no embeddings model is loaded, so the
 // status code says nothing about capability.
 func (c *Client) Embed(ctx context.Context, inputs []string) (Embedding, error) {
+	chars := 0
+	for _, in := range inputs {
+		chars += len(in)
+	}
+	end := trace.Span(trace.OpEmbed, trace.N("inputs", len(inputs)), trace.N("chars", chars))
+	emb, err := c.embed(ctx, inputs)
+	dims := 0
+	if len(emb.Vectors) > 0 {
+		dims = len(emb.Vectors[0])
+	}
+	end(err, trace.N("dims", dims))
+	return emb, err
+}
+
+func (c *Client) embed(ctx context.Context, inputs []string) (Embedding, error) {
 	if len(inputs) == 0 {
 		return Embedding{}, nil
 	}

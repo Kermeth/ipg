@@ -3,12 +3,18 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"ipg/internal/app"
+	"ipg/internal/capture"
 	"ipg/internal/store"
+	"ipg/internal/trace"
 )
 
 //go:embed all:frontend/dist
@@ -29,14 +35,40 @@ func init() {
 	application.RegisterEvent[app.RecurringPerson](app.EventRecurring)
 }
 
+// fatal traces why the app cannot start (the code only: the text names the user's folders),
+// then exits as log.Fatal does.
+func fatal(stage string, err error) {
+	trace.Warn(trace.OpFatal, trace.OneOf("stage", stage, "path", "store", "run"), trace.Code(err))
+	trace.FlushGlobal()
+	log.Fatalf("%s: %v", stage, err)
+}
+
 func main() {
+	started := time.Now()
 	dbPath, err := store.DefaultPath()
 	if err != nil {
 		log.Fatalf("resolving database path: %v", err)
 	}
+	// The trace log opens first, so the migrations and anything that fails at startup are in it.
+	// It holds nothing of the story, so release builds keep it too.
+	if sink, err := trace.Open(filepath.Join(filepath.Dir(dbPath), "logs")); err == nil {
+		trace.SetGlobal(sink)
+		defer sink.Close()
+	}
+	defer func() {
+		if v := recover(); v != nil {
+			app.Panicked(v, debug.Stack())
+			panic(v)
+		}
+	}()
+	trace.Event(trace.OpStart, trace.Env("version", capture.AppVersion()),
+		trace.Env("go", runtime.Version()), trace.Env("os", runtime.GOOS), trace.Env("arch", runtime.GOARCH),
+		trace.N("pid", os.Getpid()))
+	defer func() { trace.Event(trace.OpStop, trace.Ms("uptime", time.Since(started))) }()
+
 	st, err := store.Open(dbPath)
 	if err != nil {
-		log.Fatalf("opening database: %v", err)
+		fatal("store", err)
 	}
 	// main owns the store for the process lifetime; services borrow it.
 	defer st.Close()
@@ -64,21 +96,26 @@ func main() {
 	wails := application.New(application.Options{
 		Name:        "ipg",
 		Description: "Memory-first roleplay on a local model",
+		// Every error a bound method returns is traced by service and code, never its text.
 		Services: []application.Service{
-			application.NewService(settings),
-			application.NewService(themes),
-			application.NewService(worlds),
-			application.NewService(characters),
-			application.NewService(portraits),
-			application.NewService(images),
-			application.NewService(presets),
-			application.NewService(chat),
-			application.NewService(maps),
-			application.NewService(memories),
-			application.NewService(lorebooks),
-			application.NewService(arcs),
-			application.NewService(mapImports),
+			app.TracedService("settings", settings),
+			app.TracedService("theme", themes),
+			app.TracedService("world", worlds),
+			app.TracedService("character", characters),
+			app.TracedService("portrait", portraits),
+			app.TracedService("image", images),
+			app.TracedService("preset", presets),
+			app.TracedService("chat", chat),
+			app.TracedService("map", maps),
+			app.TracedService("memory", memories),
+			app.TracedService("lore", lorebooks),
+			app.TracedService("arc", arcs),
+			app.TracedService("mapimport", mapImports),
 		},
+		// Wails' own logger stays on stderr, never in the trace file: at Debug it writes every
+		// bound call's arguments and result, which is the whole story.
+		ErrorHandler: app.TraceWailsError,
+		PanicHandler: app.TracePanic,
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -101,6 +138,6 @@ func main() {
 	})
 
 	if err := wails.Run(); err != nil {
-		log.Fatal(err)
+		fatal("run", err)
 	}
 }

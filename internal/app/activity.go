@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"ipg/internal/apperr"
+	"ipg/internal/capture"
+	"ipg/internal/trace"
 )
 
 // The activity log says what background work did for a world: each step (trackers, memory,
@@ -111,6 +113,7 @@ func (s *ChatService) step(ctx context.Context, worldID, kind string, fn func(co
 	start := time.Now()
 	err := fn(context.WithValue(ctx, noteKey{}, note))
 	note.Kind, note.At, note.Ms = kind, time.Now().UnixMilli(), time.Since(start).Milliseconds()
+	traceStep(worldID, kind, note, err)
 	switch {
 	case ctx.Err() != nil || apperr.CodeOf(err) == apperr.CodeLLMAborted:
 		if note.Code == "" && err == nil {
@@ -127,6 +130,27 @@ func (s *ChatService) step(ctx context.Context, worldID, kind string, fn func(co
 	s.activity.add(worldID, *note)
 	s.queue.report(EventActivity, ActivityUpdated{WorldID: worldID})
 	return ctx.Err() == nil
+}
+
+// stepKinds are the background steps, as the trace names them.
+var stepKinds = []string{KindTrackers, KindMemory, KindMeanwhile, KindPlaces, KindMap, KindEmbed, KindSummary, KindArc}
+
+// traceStep writes a background step to the trace: its kind, its note's code and numbers, the
+// call it made, how long it took and how it ended. Never the note's names. A step that did
+// nothing is detail.
+func traceStep(worldID, kind string, note *ActivityEntry, err error) {
+	ev := trace.Event
+	switch {
+	case trace.CodeOf(err) != "" && trace.CodeOf(err) != apperr.CodeLLMAborted:
+		ev = trace.Warn
+	case note.Code == "" && err == nil:
+		ev = trace.Debug
+	}
+	ev(trace.OpStep, trace.ID("world", worldID), trace.OneOf("kind", kind, stepKinds...),
+		trace.Word("note", note.Code), trace.N("n", note.N), trace.N("m", note.M),
+		trace.N("from", note.From), trace.N("to", note.To), trace.N("names", len(note.Names)),
+		trace.OneOf("purpose", note.Capture, capture.Purposes...), trace.N("msgIdx", note.MsgIdx),
+		trace.N64("ms", note.Ms), trace.Code(err))
 }
 
 // ActivityView is the activity drawer's state.

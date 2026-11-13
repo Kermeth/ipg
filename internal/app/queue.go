@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -9,6 +11,7 @@ import (
 
 	"ipg/internal/apperr"
 	"ipg/internal/session"
+	"ipg/internal/trace"
 )
 
 // Event names, registered in main.go so the frontend gets typed payloads.
@@ -121,6 +124,7 @@ func (m *modelQueue) run(ctx context.Context, worldID string, fn func(context.Co
 		m.fgWaiting--
 		m.mu.Unlock()
 	}()
+	waited := time.Now()
 	m.yield()
 	m.mu.Lock()
 	if !m.q.Busy() {
@@ -128,7 +132,23 @@ func (m *modelQueue) run(ctx context.Context, worldID string, fn func(context.Co
 		m.background = false
 	}
 	m.mu.Unlock()
-	return m.q.Run(ctx, fn)
+	end := trace.Span(trace.OpQueue, trace.Caller("op", "ipg/internal/app"), trace.ID("world", worldID),
+		trace.Ms("waitMs", time.Since(waited)))
+	err := m.q.Run(ctx, func(ctx context.Context) error {
+		defer repanic()
+		return fn(ctx)
+	})
+	end(err)
+	return err
+}
+
+// repanic traces a panic in a queue job and lets it go on: the crash is the same, and the
+// trace has its stack.
+func repanic() {
+	if v := recover(); v != nil {
+		Panicked(v, debug.Stack())
+		panic(v)
+	}
 }
 
 // runBackground starts fn as a background job if the queue is free, and does nothing
@@ -136,13 +156,22 @@ func (m *modelQueue) run(ctx context.Context, worldID string, fn func(context.Co
 func (m *modelQueue) runBackground(worldID string, timeout time.Duration, fn func(context.Context) error) {
 	m.mu.Lock()
 	if m.fgWaiting > 0 || m.q.Busy() || m.bgDone != nil {
+		why := "busy"
+		switch {
+		case m.fgWaiting > 0:
+			why = "foreground"
+		case m.bgDone != nil:
+			why = "background"
+		}
 		m.mu.Unlock()
+		trace.Debug(trace.OpQueueBgSkip, trace.ID("world", worldID), trace.OneOf("why", why, "busy", "foreground", "background"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	done := make(chan struct{})
 	m.background, m.bgCancel, m.bgDone, m.worldID = true, cancel, done, worldID
 	m.mu.Unlock()
+	op := trace.Caller("op", "ipg/internal/app")
 	go func() {
 		defer func() {
 			m.mu.Lock()
@@ -151,7 +180,15 @@ func (m *modelQueue) runBackground(worldID string, timeout time.Duration, fn fun
 			cancel()
 			close(done)
 		}()
-		_ = m.q.Run(ctx, fn)
+		end := trace.Span(trace.OpQueueBg, op, trace.ID("world", worldID))
+		err := m.q.Run(ctx, func(ctx context.Context) error {
+			defer repanic()
+			return fn(ctx)
+		})
+		if err == nil && ctx.Err() != nil {
+			err = apperr.New(apperr.CodeLLMAborted, "background job stopped")
+		}
+		end(err, trace.B("timedOut", errors.Is(ctx.Err(), context.DeadlineExceeded)))
 	}()
 }
 
@@ -163,10 +200,14 @@ func (m *modelQueue) yield() {
 	if done == nil {
 		return
 	}
+	start := time.Now()
 	cancel()
 	select {
 	case <-done:
+		trace.Debug(trace.OpYield, trace.Ms("ms", time.Since(start)))
 	case <-time.After(yieldTimeout):
+		// A background job that ignored its cancel for this long holds the queue still.
+		trace.Warn(trace.OpYield, trace.Ms("ms", time.Since(start)), trace.B("timedOut", true))
 	}
 }
 
@@ -182,10 +223,12 @@ func (m *modelQueue) foregroundBusy() bool {
 // on a generation, and stops background work.
 func (m *modelQueue) clear() error {
 	if m.foregroundBusy() {
+		trace.Event(trace.OpBusy, trace.B("foreground", true))
 		return apperr.New(apperr.CodeBusy, "a generation is running")
 	}
 	m.yield()
 	if m.q.Busy() {
+		trace.Event(trace.OpBusy, trace.B("foreground", false))
 		return apperr.New(apperr.CodeBusy, "a generation is running")
 	}
 	return nil
@@ -209,6 +252,7 @@ func (m *modelQueue) stage(worldID, stage string) {
 		m.bgStage = stage
 	}
 	m.mu.Unlock()
+	trace.Debug(trace.OpStage, trace.ID("world", worldID), trace.Word("stage", stage), trace.B("background", bg))
 	m.report(EventChatState, ChatState{WorldID: worldID, State: string(m.q.State()), Stage: stage, Background: bg})
 }
 

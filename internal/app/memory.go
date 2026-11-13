@@ -391,7 +391,7 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 	s.queue.stage(worldID, StageRemembering)
 	msgs, grammar := prompt.BuildExtract(in)
 	t := 0.3
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Extract,
 		Messages:  msgs,
 		MaxTokens: prompt.ExtractMaxTokens,
 		Samplers:  llm.Samplers{Temperature: &t},

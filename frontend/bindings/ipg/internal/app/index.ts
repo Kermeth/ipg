@@ -106,6 +106,7 @@ export type {
     ThreadInput,
     ThreadPlace,
     TidyResult,
+    TraceStatus,
     TrackedCharacter,
     TrackerChange,
     TrackerOptions,

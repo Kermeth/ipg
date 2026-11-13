@@ -128,7 +128,7 @@ func (s *ChatService) conceiveIn(ctx context.Context, client *llm.Client, sc sce
 	s.queue.stage(sc.world.ID, StageConceiving)
 	msgs, grammar := prompt.BuildConceive(in)
 	t := 0.9
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Conceive,
 		Messages: msgs, MaxTokens: prompt.ConceiveMaxTokens,
 		Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 	})
@@ -366,7 +366,7 @@ func (s *ChatService) SuggestCharacters(ctx context.Context, worldID, hint strin
 		cctx, cancel := context.WithTimeout(ctx, sparksTimeout)
 		defer cancel()
 		t := 1.0
-		res, err := client.Chat(cctx, llm.ChatRequest{
+		res, err := client.Chat(cctx, llm.ChatRequest{Purpose: capture.Sparks,
 			Messages: msgs, MaxTokens: prompt.SparksMaxTokens,
 			Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 		})

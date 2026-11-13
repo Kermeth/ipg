@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"ipg/internal/trace"
 	"os"
 	"strings"
 	"sync"
@@ -112,6 +113,9 @@ func (s *SettingsService) ServiceStartup(ctx context.Context, _ application.Serv
 	if on, err := s.st.Setting(ctx, keyCapture, ""); err == nil {
 		s.rec.SetOn(on == "1")
 	}
+	if on, err := s.st.Setting(ctx, keyTraceDetailed, ""); err == nil {
+		trace.SetDetailed(on == "1")
+	}
 	return nil
 }
 
@@ -174,7 +178,7 @@ func (s *SettingsService) serverInfo(ctx context.Context) (llm.Info, error) {
 	if fresh {
 		return info, infoErr
 	}
-	info, infoErr = c.Probe(ctx)
+	info, infoErr = probeTraced(ctx, c)
 	s.remember(c, info, infoErr)
 	return info, infoErr
 }
@@ -189,6 +193,25 @@ func (s *SettingsService) vision(ctx context.Context) bool {
 
 // CanSee tells the screen whether to offer reading a character's look from their portrait.
 func (s *SettingsService) CanSee(ctx context.Context) bool { return s.vision(ctx) }
+
+// probeTraced asks what the server serves and traces the answer: the kind of server, the
+// model it names, its context and abilities, never the URL beyond host and port.
+func probeTraced(ctx context.Context, c *llm.Client) (llm.Info, error) {
+	cfg := c.Config()
+	end := trace.Span(trace.OpProbe, trace.Host("host", cfg.BaseURL))
+	info, err := c.Probe(ctx)
+	model := cfg.ChatModel
+	if model == "" && len(info.Models) > 0 {
+		model = info.Models[0]
+	}
+	end(err, trace.B("kobold", info.Kobold), trace.Env("version", info.Version),
+		trace.Env("model", model), trace.N("models", len(info.Models)),
+		trace.N("maxContext", info.MaxContext), trace.B("vision", info.Vision),
+		trace.B("embeddings", info.Embeddings), trace.N("embedDims", info.EmbedDims),
+		trace.Env("embedModel", info.EmbedModel), trace.ErrCode("embedCode", info.EmbedErrorCode),
+		trace.B("apiKey", cfg.APIKey != ""))
+	return info, err
+}
 
 // remember stores an answer, failures included: a wrong endpoint is where an uncached probe
 // hurts most, since every call spends the full deadline to learn what the last one knew.
@@ -283,7 +306,7 @@ func (s *SettingsService) CheckConnection(ctx context.Context) (ConnectionStatus
 
 // probe asks the server directly and refreshes the cache.
 func (s *SettingsService) probe(ctx context.Context, c *llm.Client) ConnectionStatus {
-	info, err := c.Probe(ctx)
+	info, err := probeTraced(ctx, c)
 	s.remember(c, info, err)
 	st := ConnectionStatus{BaseURL: c.Config().BaseURL, Server: info}
 	if err != nil {

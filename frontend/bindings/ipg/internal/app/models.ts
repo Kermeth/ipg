@@ -1385,6 +1385,14 @@ export interface TidyResult {
 }
 
 /**
+ * TraceStatus is the Logs row of the settings screen.
+ */
+export interface TraceStatus {
+    "dir": string;
+    "detailed": boolean;
+}
+
+/**
  * TrackedCharacter is one person in the trackers panel.
  */
 export interface TrackedCharacter {

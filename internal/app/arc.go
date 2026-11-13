@@ -374,7 +374,7 @@ func (s *ChatService) readArc(ctx context.Context, worldID string, span store.Sc
 	s.queue.stage(worldID, StageGrowing)
 	msgs, grammar := prompt.BuildArc(p.in)
 	t := 0.4
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Arc,
 		Messages: msgs, MaxTokens: prompt.ArcMaxTokens(p.in), Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 	})
 	if err != nil {

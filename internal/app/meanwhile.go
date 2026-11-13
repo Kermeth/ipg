@@ -119,7 +119,7 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 	s.queue.stage(worldID, StageMeanwhile)
 	msgs, grammar := prompt.BuildMeanwhile(in)
 	t := 0.8
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Meanwhile,
 		Messages: msgs, MaxTokens: prompt.MeanwhileMaxTokens, Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
 	})
 	if err != nil {

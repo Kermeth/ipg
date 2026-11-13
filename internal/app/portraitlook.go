@@ -95,7 +95,7 @@ func (s *ChatService) portraitLookCall(ctx context.Context, client *llm.Client, 
 		Appearance: c.Appearance}
 	msgs, grammar := prompt.BuildPortraitLook(in, image)
 	t := 0.2
-	res, err := client.Chat(ctx, llm.ChatRequest{
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.PortraitLook,
 		Messages:  msgs,
 		MaxTokens: prompt.PortraitLookMaxTokens,
 		Samplers:  llm.Samplers{Temperature: &t},

@@ -50,10 +50,24 @@ export function GetSettings(): $CancellablePromise<$models.Settings> {
 }
 
 /**
+ * GetTrace says where the trace log is and whether it is detailed.
+ */
+export function GetTrace(): $CancellablePromise<$models.TraceStatus> {
+    return $Call.ByID(3668729324);
+}
+
+/**
  * OpenCaptureFolder opens the folder of kept answers in the system's file manager.
  */
 export function OpenCaptureFolder(): $CancellablePromise<void> {
     return $Call.ByID(2216658405);
+}
+
+/**
+ * OpenLogFolder opens the trace log's folder in the system's file manager.
+ */
+export function OpenLogFolder(): $CancellablePromise<void> {
+    return $Call.ByID(169907589);
 }
 
 /**
@@ -75,8 +89,24 @@ export function SetCapture(on: boolean): $CancellablePromise<$models.CaptureStat
 }
 
 /**
+ * SetTraceDetailed turns the trace's detail (queue stages, every skipped background run) on
+ * or off. Still nothing of the story.
+ */
+export function SetTraceDetailed(on: boolean): $CancellablePromise<$models.TraceStatus> {
+    return $Call.ByID(1817076040, on);
+}
+
+/**
  * SetUILanguage persists the interface language. It is global and may change at any time.
  */
 export function SetUILanguage(lang: string): $CancellablePromise<void> {
     return $Call.ByID(1971189327, lang);
+}
+
+/**
+ * TraceClientError records an error the screen hit that reached no handler: where, and the
+ * app's code if it carried one. Never the message or the stack, which can quote the page.
+ */
+export function TraceClientError(where: string, code: string): $CancellablePromise<void> {
+    return $Call.ByID(2250610305, where, code);
 }

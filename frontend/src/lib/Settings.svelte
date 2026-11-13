@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SettingsService } from '../../bindings/ipg/internal/app';
-  import type { CaptureStatus, ConnectionStatus } from '../../bindings/ipg/internal/app/models';
+  import type { CaptureStatus, ConnectionStatus, TraceStatus } from '../../bindings/ipg/internal/app/models';
   import { setCapturing } from './capture.svelte';
   import { codeOf } from './errors';
   import { LOCALES, t, tError, locale, setLocale, isLocale } from './i18n/index.svelte';
@@ -77,6 +77,23 @@
       }
     } catch (e) {
       captureError = codeOf(e);
+    }
+  }
+
+  // The trace log: what the app did, never the story. Kept in every build.
+  let traceStatus = $state<TraceStatus | null>(null);
+  let traceError = $state('');
+  $effect(() => {
+    void SettingsService.GetTrace().then((s) => (traceStatus = s)).catch(() => {});
+  });
+
+  async function traceCall(fn: () => Promise<TraceStatus | void>) {
+    traceError = '';
+    try {
+      const s = await fn();
+      if (s) traceStatus = s;
+    } catch (e) {
+      traceError = codeOf(e);
     }
   }
 
@@ -184,6 +201,23 @@
           onclick={() => captureCall(() => SettingsService.ClearCaptures())} title={t('capture.clearHint')}>{t('capture.clear')}</button>
       </div>
       {#if captureError}<p class="bad-text">{tError(captureError)}</p>{/if}
+    </div>
+  {/if}
+
+  {#if traceStatus?.dir}
+    <div class="capture">
+      <h3>{t('trace.title')}</h3>
+      <span class="hint">{t('trace.hint')}</span>
+      <code class="dir">{traceStatus.dir}</code>
+      <label class="check">
+        <input type="checkbox" checked={traceStatus.detailed}
+          onchange={(e) => traceCall(() => SettingsService.SetTraceDetailed(e.currentTarget.checked))} />
+        <span>{t('trace.detailed')}</span>
+      </label>
+      <div class="row">
+        <button type="button" class="ghost" onclick={() => traceCall(() => SettingsService.OpenLogFolder())}>{t('trace.open')}</button>
+      </div>
+      {#if traceError}<p class="bad-text">{tError(traceError)}</p>{/if}
     </div>
   {/if}
 

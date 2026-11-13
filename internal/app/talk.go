@@ -100,7 +100,7 @@ func (s *ChatService) pickNext(ctx context.Context, sc scene) (speaker, bool) {
 	pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	t := 0.0
-	res, err := client.Chat(pctx, llm.ChatRequest{
+	res, err := client.Chat(pctx, llm.ChatRequest{Purpose: capture.Next,
 		Messages: req.Messages, MaxTokens: prompt.PickMaxTokens, Samplers: llm.Samplers{Temperature: &t}, Grammar: req.Grammar,
 	})
 	if err != nil {
