@@ -147,6 +147,26 @@ func replayParse(rec capture.Record) (out any, perr error, bad error) {
 		if bad = in(&x); bad == nil {
 			out, perr = ParseMapSea(rec.Raw, x)
 		}
+	case capture.Expression:
+		var x ExpressionPickInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParseExpressionPick(rec.Raw, x)
+		}
+	case capture.Backdrop:
+		var x BackdropReadInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParseBackdropRead(rec.Raw, x)
+		}
+	case capture.PortraitOutfit:
+		var x PortraitOutfitInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParsePortraitOutfit(rec.Raw, x)
+		}
+	case capture.ImageCheck:
+		var x ImageCheckInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParseImageCheck(rec.Raw, x)
+		}
 	case capture.Reply:
 		var x ReplyInput
 		if bad = in(&x); bad == nil {
@@ -233,6 +253,26 @@ func replayBuild(rec capture.Record) string {
 		var x MapSeaInput
 		if in(&x) {
 			_, g = BuildMapSea(x, "")
+		}
+	case capture.Expression:
+		var x ExpressionPickInput
+		if in(&x) {
+			_, g = BuildExpressionPick(x, "")
+		}
+	case capture.Backdrop:
+		var x BackdropReadInput
+		if in(&x) {
+			_, g = BuildBackdropRead(x, "")
+		}
+	case capture.PortraitOutfit:
+		var x PortraitOutfitInput
+		if in(&x) {
+			_, g = BuildPortraitOutfit(x, "")
+		}
+	case capture.ImageCheck:
+		var x ImageCheckInput
+		if in(&x) {
+			_, g = BuildImageCheck(x, "")
 		}
 	case capture.Conceive:
 		var x ConceiveInput

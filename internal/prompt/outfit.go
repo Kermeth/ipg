@@ -88,12 +88,17 @@ func ParseOutfit(answer string, in OutfitInput) (string, error) {
 	if json.Unmarshal([]byte(s[i:]), &raw) != nil && json.Unmarshal([]byte(llm.CloseJSON(s[i:])), &raw) != nil {
 		return "", ErrNoOutfit
 	}
+	return outfitTags(raw.Tags, in.Name)
+}
+
+// outfitTags keeps the tags a detailed outfit may hold (see ParseOutfit) and fails with none.
+func outfitTags(tags []string, cardName string) (string, error) {
 	name := map[string]bool{}
-	for _, w := range strings.Fields(strings.ToLower(CardName(in.Name))) {
+	for _, w := range strings.Fields(strings.ToLower(CardName(cardName))) {
 		name[w] = true
 	}
 	var out []string
-	for _, t := range raw.Tags {
+	for _, t := range tags {
 		t = strings.Trim(imgprompt.Tag(t), `."'`)
 		words := strings.Fields(t)
 		if t == "" || len(words) > maxOutfitWords || slices.Contains(out, t) || strings.ContainsAny(t, "{}|()") {

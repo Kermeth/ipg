@@ -23,6 +23,12 @@ import (
 // Nothing is stored.
 func (s *ChatService) FleshOut(ctx context.Context, worldID, characterID, hint string) (Conceived, error) {
 	var out Conceived
+	// With a model that can see, their picture goes along, so the look and the feel follow the
+	// art (M16). Asked before the queue: the check is a request of its own.
+	picture := ""
+	if s.settings.llmClient() != nil && s.settings.vision(ctx) {
+		picture, _ = s.pictureOf(ctx, characterID)
+	}
 	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
 		client := s.settings.llmClient()
 		if client == nil {
@@ -42,6 +48,7 @@ func (s *ChatService) FleshOut(ctx context.Context, worldID, characterID, hint s
 		}
 		s.queue.stage(worldID, StageConceiving)
 		msgs, grammar := prompt.BuildConceive(in)
+		withPicture(msgs, picture)
 		t := 0.8
 		res, err := client.Chat(ctx, llm.ChatRequest{
 			Messages: msgs, MaxTokens: prompt.ConceiveMaxTokens,
@@ -55,7 +62,7 @@ func (s *ChatService) FleshOut(ctx context.Context, worldID, characterID, hint s
 		}
 		con, err := prompt.ParseConceive(res.Text, in)
 		s.capture(capture.Record{Purpose: capture.Conceive, WorldID: worldID, MsgIdx: lastIdx(sc.msgs),
-			Messages: msgs, Grammar: grammar}, in, res.Text, con, err)
+			Messages: llm.WithoutImages(msgs), Grammar: grammar}, in, res.Text, con, err)
 		if err != nil {
 			return apperr.New(apperr.CodeLLMBadResponse, "%v", err)
 		}
@@ -118,6 +125,21 @@ func (s *ChatService) ApplyFleshOut(ctx context.Context, worldID, characterID st
 		return nil
 	})
 	return out, err
+}
+
+// withPicture attaches a character's picture to the last user message, telling the model it
+// is theirs. No picture leaves the messages as they are.
+func withPicture(msgs []llm.Message, picture string) {
+	if picture == "" {
+		return
+	}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == llm.RoleUser {
+			msgs[i].Content += "\n\nTheir portrait is attached: their look follows it, and let it colour how they come across."
+			msgs[i].Images = []string{picture}
+			return
+		}
+	}
 }
 
 // keepOriginal keeps a character's card text as the original RestoreCard returns to, unless

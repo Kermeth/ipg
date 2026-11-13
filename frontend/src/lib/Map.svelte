@@ -82,6 +82,35 @@
     .catch(() => (canSee = false));
   let importing = $state(false);
   let matchingLore = $state(false);
+  // What the selected place's backdrop suggests (ChatService.ReadBackdrop), kept until another
+  // place is selected; each part goes into the panel's fields, saved as any edit is.
+  let suggestion = $state<{ id: string; description: string; indoors: boolean; spots: string[] } | null>(null);
+  let readingBackdrop = $state(false);
+
+  async function readBackdrop() {
+    if (!current || readingBackdrop) return;
+    readingBackdrop = true;
+    errorCode = '';
+    const id = current.id;
+    try {
+      const r = await ChatService.ReadBackdrop(id);
+      suggestion = { id, description: r.description, indoors: r.indoors, spots: r.spots ?? [] };
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      readingBackdrop = false;
+    }
+  }
+
+  function useSuggestedDescription() {
+    if (suggestion) description = suggestion.description;
+  }
+
+  function addSuggestedSpots() {
+    if (!suggestion) return;
+    const have = spotList(spots);
+    spots = [...have, ...suggestion.spots.filter((x) => !have.some((h) => h.toLowerCase() === x.toLowerCase()))].join(', ');
+  }
   // Places with no lore entry, offered "Match with lore" while the world has lore at all.
   const unlinked = $derived(locations.filter((l) => !l.loreEntryId).length);
 
@@ -615,6 +644,34 @@
         {t('map.indoors')}
       </label>
       <BackdropPicker place={current} onchange={() => refresh()} />
+      {#if canSee && current.hasBackdrop}
+        <div class="row">
+          <button class="btn small ghost" disabled={readingBackdrop} onclick={readBackdrop} title={t('map.backdrop.readHint')}>
+            {readingBackdrop ? t('map.backdrop.reading') : t('map.backdrop.read')}
+          </button>
+        </div>
+      {/if}
+      {#if suggestion && suggestion.id === current.id}
+        <div class="suggestion">
+          <span class="label">{t('map.backdrop.suggests')}</span>
+          {#if suggestion.description && suggestion.description !== description}
+            <p class="hint">{suggestion.description}</p>
+            <button class="btn small ghost" onclick={useSuggestedDescription}>
+              {description.trim() ? t('map.backdrop.replaceDescription') : t('map.backdrop.useDescription')}
+            </button>
+          {/if}
+          {#if suggestion.spots.some((x) => !spotList(spots).some((h) => h.toLowerCase() === x.toLowerCase()))}
+            <p class="hint">{suggestion.spots.join(', ')}</p>
+            <button class="btn small ghost" onclick={addSuggestedSpots}>{t('map.backdrop.addSpots')}</button>
+          {/if}
+          {#if suggestion.indoors !== current.indoors}
+            <button class="btn small ghost"
+              onclick={() => act(() => MapService.SetIndoors(worldId, current.id, suggestion!.indoors))}>
+              {suggestion.indoors ? t('map.backdrop.markIndoors') : t('map.backdrop.markOutdoors')}
+            </button>
+          {/if}
+        </div>
+      {/if}
       <div class="row">
         <button class="btn small" disabled={!dirty} onclick={save}>{t('map.save')}</button>
         {#if current.id !== map?.hereId}
@@ -969,5 +1026,20 @@
   .pictured .mins {
     stroke: rgba(0, 0, 0, 0.75);
     fill: #fff;
+  }
+
+  .suggestion {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+    padding: 0.5rem 0.6rem;
+    border-inline-start: 3px solid var(--accent);
+    border-radius: 4px;
+    background: var(--bg-raised);
+  }
+
+  .suggestion p {
+    margin: 0;
   }
 </style>

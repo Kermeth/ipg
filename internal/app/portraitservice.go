@@ -319,6 +319,18 @@ func storeExpressions(ctx context.Context, st *store.Store, characterID string, 
 	return added, skipped, nil
 }
 
+// expressionLabels is every label a character's expression may have: SillyTavern's, then
+// their own.
+func expressionLabels(c store.Character) []string {
+	labels := slices.Clone(imgprompt.ExpressionLabels)
+	for _, e := range c.Expressions {
+		if !slices.Contains(labels, e.Label) {
+			labels = append(labels, e.Label)
+		}
+	}
+	return labels
+}
+
 // FaceImport is where an image added to a character's expressions went.
 type FaceImport struct {
 	// Label is the expression it was stored under, or "" when it could not be told: then
@@ -341,12 +353,7 @@ func (s *PortraitService) AddExpressionImage(ctx context.Context, characterID, f
 	if err != nil {
 		return FaceImport{}, codedStorageErr(err)
 	}
-	labels := slices.Clone(imgprompt.ExpressionLabels)
-	for _, e := range c.Expressions {
-		if !slices.Contains(labels, e.Label) {
-			labels = append(labels, e.Label)
-		}
-	}
+	labels := expressionLabels(c)
 	label := expressionLabel(fileName)
 	if !slices.Contains(labels, label) {
 		raw, err := decodeDataURL(dataURL)

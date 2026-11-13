@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { CharacterService, PortraitService } from '../../bindings/ipg/internal/app';
+  import { Events } from '@wailsio/runtime';
+  import { CharacterService, ChatService, PortraitService, SettingsService } from '../../bindings/ipg/internal/app';
   import type { Character } from '../../bindings/ipg/internal/store/models';
   import { expressionFor } from './portraits.svelte';
   import { faceFor, EXPRESSIONS } from './expression';
@@ -19,7 +20,67 @@
   let skipped = $state<string[]>([]);
   let tryMood = $state('');
   // Images whose expression could not be told, waiting for the user to name it.
-  let unassigned = $state<{ name: string; url: string; label: string }[]>([]);
+  // Images nobody could label yet: the user picks; a model that can see suggests first.
+  let unassigned = $state<{ name: string; url: string; label: string; suggested: boolean; asking: boolean }[]>([]);
+  let canSee = $state(false);
+  SettingsService.CanSee()
+    .then((v) => (canSee = v))
+    .catch(() => (canSee = false));
+
+  // Checking the images against their look and label: warnings only, by label.
+  let checking = $state(false);
+  let checkProgress = $state({ done: 0, total: 0 });
+  let checks = $state<Record<string, { ok: boolean; notes: string[] }>>({});
+  let checkedFor = $state('');
+
+  $effect(() => {
+    const id = character.id;
+    if (checkedFor && checkedFor !== id) {
+      checks = {};
+      checkedFor = '';
+    }
+    const off = Events.On('imagecheck.progress', (e: any) => {
+      if (e.data?.characterId === id) checkProgress = { done: e.data.done, total: e.data.total };
+    });
+    return () => off();
+  });
+
+  async function checkPictures() {
+    checking = true;
+    errorCode = '';
+    checkProgress = { done: 0, total: list.length };
+    try {
+      const res = (await ChatService.CheckExpressions(character.id)) ?? [];
+      const next: Record<string, { ok: boolean; notes: string[] }> = {};
+      for (const r of res) next[r.label] = { ok: r.lookOk && r.expressionOk, notes: r.notes ?? [] };
+      checks = next;
+      checkedFor = character.id;
+    } catch (err) {
+      errorCode = codeOf(err);
+    } finally {
+      checking = false;
+    }
+  }
+  const flaggedCount = $derived(Object.values(checks).filter((c) => !c.ok).length);
+
+  // Asks for a label for each unlabelled image in turn; a failure leaves the field to the user.
+  async function suggest() {
+    for (const u of unassigned) {
+      if (!canSee || u.label || u.suggested || u.asking) continue;
+      u.asking = true;
+      try {
+        const label = await ChatService.SuggestExpression(character.id, u.url);
+        if (!u.label && label) {
+          u.label = label;
+          u.suggested = true;
+        }
+      } catch {
+        // the user labels it
+      } finally {
+        u.asking = false;
+      }
+    }
+  }
 
   async function assign(i: number) {
     const u = unassigned[i];
@@ -131,7 +192,7 @@
           // the prompt in the file): Go tells which. Otherwise the user picks below.
           const url = await read(f);
           const res = await PortraitService.AddExpressionImage(character.id, f.name, url);
-          if (!res.label) unassigned.push({ name: f.name, url, label: '' });
+          if (!res.label) unassigned.push({ name: f.name, url, label: '', suggested: false, asking: false });
         }
       } catch (err) {
         skipped.push(f.name);
@@ -140,6 +201,7 @@
     }
     await refresh();
     busy = false;
+    void suggest();
   }
 
   async function remove(label: string) {
@@ -165,7 +227,10 @@
           <button class="icon-btn remove" disabled={busy} onclick={() => remove(e.label)}
             aria-label={t('cast.expressions.remove', { label: e.label })} title={t('cast.expressions.remove', { label: e.label })}>×</button>
           <img src={expressionFor(character.id, e.label, e.version)} alt={e.label} />
-          <figcaption>{e.label}</figcaption>
+          <figcaption>
+            {#if checks[e.label] && !checks[e.label].ok}<span class="warn" title={checks[e.label].notes.join('; ')}>⚠</span>{/if}
+            {e.label}
+          </figcaption>
         </figure>
       {/each}
     </div>
@@ -186,6 +251,16 @@
     <button class="btn small ghost" disabled={busy} onclick={() => cardInput?.click()}>{t('cast.expressions.fromCard')}</button>
     <input bind:this={cardInput} type="file" accept=".png,.json,.charx,image/png,application/json" hidden onchange={readCard} />
     <input bind:this={input} type="file" accept="image/*,.zip,application/zip" multiple hidden onchange={add} />
+    {#if canSee && list.length > 0}
+      {#if checking}
+        <span class="hint">{t('cast.expressions.checking', checkProgress)}</span>
+        <button class="btn small danger" onclick={() => ChatService.Abort()}>{t('chat.stop')}</button>
+      {:else}
+        <button class="btn small ghost" disabled={busy} onclick={checkPictures} title={t('cast.expressions.checkHint')}>
+          {t('cast.expressions.check')}
+        </button>
+      {/if}
+    {/if}
     {#if list.length > 0}
       <label class="try">
         <span class="hint">{t('cast.expressions.try')}</span>
@@ -196,14 +271,27 @@
       {/if}
     {/if}
   </div>
+  {#if checkedFor === character.id && !checking}
+    {#if flaggedCount === 0}
+      <p class="hint">{t('cast.expressions.checkedFine')}</p>
+    {:else}
+      <div class="checks">
+        <p class="hint">{t('cast.expressions.checkedFlagged', { n: flaggedCount })}</p>
+        {#each Object.entries(checks).filter(([, c]) => !c.ok) as [label, c] (label)}
+          <p class="hint"><strong>{label}</strong>: {c.notes.length ? c.notes.join('; ') : t('cast.expressions.checkNoNotes')}</p>
+        {/each}
+      </div>
+    {/if}
+  {/if}
   {#if unassigned.length > 0}
     <div class="unassigned">
       <p class="hint">{t('cast.expressions.unassigned')}</p>
       {#each unassigned as u, i (u.url)}
         <div class="row">
           <img src={u.url} alt={u.name} />
-          <input class="input" list="expression-labels" bind:value={u.label} placeholder={t('cast.expressions.labelPlaceholder')}
-            aria-label={t('cast.expressions.labelFor', { name: u.name })} />
+          <input class="input" list="expression-labels" bind:value={u.label} placeholder={u.asking ? t('cast.expressions.looking') : t('cast.expressions.labelPlaceholder')}
+            oninput={() => (u.suggested = false)} aria-label={t('cast.expressions.labelFor', { name: u.name })} />
+          {#if u.suggested}<span class="hint" title={t('cast.expressions.suggestedHint')}>{t('cast.expressions.suggested')}</span>{/if}
           <button class="btn small" disabled={busy || !u.label.trim()} onclick={() => assign(i)}>{t('cast.expressions.assign')}</button>
           <button class="icon-btn" onclick={() => (unassigned = unassigned.filter((_, j) => j !== i))}
             aria-label={t('cast.expressions.discard')} title={t('cast.expressions.discard')}>×</button>
@@ -339,5 +427,14 @@
     margin: 0;
     color: var(--bad);
     font-size: 0.85rem;
+  }
+
+  .warn {
+    color: var(--bad);
+    margin-inline-end: 0.2rem;
+  }
+
+  .checks p {
+    margin: 0.15rem 0;
   }
 </style>

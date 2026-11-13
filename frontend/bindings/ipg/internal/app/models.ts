@@ -626,6 +626,16 @@ export interface EventView {
 }
 
 /**
+ * ExpressionCheck is the verdict on one of a character's expression images.
+ */
+export interface ExpressionCheck {
+    "label": string;
+    "lookOk": boolean;
+    "expressionOk": boolean;
+    "notes": string[] | null;
+}
+
+/**
  * FaceImport is where an image added to a character's expressions went.
  */
 export interface FaceImport {

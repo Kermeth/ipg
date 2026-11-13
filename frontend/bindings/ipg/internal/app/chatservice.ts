@@ -82,6 +82,15 @@ export function Begin(worldID: string, hint: string): $CancellablePromise<$model
 }
 
 /**
+ * CheckExpressions looks at each of a character's expression images and says whether it keeps
+ * their look (the appearance tags) and shows the expression it is filed under. It only warns:
+ * nothing is changed. Stop keeps the verdicts so far.
+ */
+export function CheckExpressions(characterID: string): $CancellablePromise<$models.ExpressionCheck[] | null> {
+    return $Call.ByID(3729501241, characterID);
+}
+
+/**
  * Conceive invents a character from the request, to fit the world: the lore the idea
  * activates and the cast are in the call. Nothing is stored.
  */
@@ -235,6 +244,14 @@ export function Preview(worldID: string, addressee: string): $CancellablePromise
 }
 
 /**
+ * ReadBackdrop looks at a place's backdrop and suggests a description, whether it is indoors,
+ * and named parts it lacks. Nothing is stored: the Map panel offers each to keep.
+ */
+export function ReadBackdrop(locationID: string): $CancellablePromise<prompt$0.BackdropReading> {
+    return $Call.ByID(4143741616, locationID);
+}
+
+/**
  * ReadPortrait looks at a character's picture and writes their look from it. The whole
  * picture (the stage image) is read when there is one, else the portrait. A server without
  * vision is ERR_NO_VISION and a character with no picture ERR_INVALID_INPUT; nothing is sent
@@ -242,6 +259,17 @@ export function Preview(worldID: string, addressee: string): $CancellablePromise
  */
 export function ReadPortrait(characterID: string): $CancellablePromise<store$0.Character> {
     return $Call.ByID(1583087137, characterID);
+}
+
+/**
+ * ReadPortraitOutfit looks at a character's picture for what they wear: the detailed outfit
+ * tags (image prompts only) are stored for the outfit the tracker has, and the short phrase
+ * becomes the tracker's outfit only when nothing tracks it yet (as the card tidy seeds it).
+ * Like "Read the portrait", it stores what it reads; the tags are overwritten, the tracker
+ * never is.
+ */
+export function ReadPortraitOutfit(characterID: string): $CancellablePromise<store$0.Character> {
+    return $Call.ByID(1702088474, characterID);
 }
 
 /**
@@ -350,6 +378,14 @@ export function SetTrackerOptions(worldID: string, o: $models.TrackerOptions): $
  */
 export function SuggestCharacters(worldID: string, hint: string, traits: { [_ in string]?: number } | null): $CancellablePromise<$models.Spark[] | null> {
     return $Call.ByID(1133732604, worldID, hint, traits);
+}
+
+/**
+ * SuggestExpression looks at a face image (a data URL) the Expressions panel could not label
+ * and suggests one of the character's labels. Nothing is stored: the panel offers it.
+ */
+export function SuggestExpression(characterID: string, dataURL: string): $CancellablePromise<string> {
+    return $Call.ByID(2683204330, characterID, dataURL);
 }
 
 /**

@@ -59,6 +59,7 @@ export type {
     EmbedProgress,
     EventInput,
     EventView,
+    ExpressionCheck,
     FaceImport,
     GrowthOptions,
     Idea,

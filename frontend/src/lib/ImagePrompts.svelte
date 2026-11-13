@@ -93,6 +93,21 @@
     }
   }
 
+  // What they wear in their picture: detailed tags here, and the tracker's outfit when nothing
+  // tracks it yet. Stored at once, like "Read the portrait".
+  let readingOutfit = $state(false);
+  async function readOutfit() {
+    readingOutfit = true;
+    errorCode = '';
+    try {
+      ondrafted(await ChatService.ReadPortraitOutfit(character.id));
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      readingOutfit = false;
+    }
+  }
+
   async function draftOutfit() {
     draftingOutfit = true;
     errorCode = '';
@@ -166,6 +181,11 @@
     >
       {draftingOutfit ? t('img.drafting') : t('img.outfit.draft')}
     </button>
+    {#if readable}
+      <button class="btn small ghost" disabled={readingOutfit || reading} onclick={readOutfit} title={t('img.outfit.readHint')}>
+        {readingOutfit ? t('img.reading') : t('img.outfit.read')}
+      </button>
+    {/if}
     {#if outfit.trim() !== storedOutfit}
       <button class="btn small" onclick={saveOutfit}>{t('img.outfit.save')}</button>
     {/if}

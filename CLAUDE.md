@@ -44,7 +44,7 @@ M11 image prompts (**done**; plan in `C:\Users\denze\.claude\plans\image-prompts
 M12 character ideas (**done**; plan in `C:\Users\denze\.claude\plans\character-ideas.md`),
 M13 character arcs (**done**; plan in `C:\Users\denze\.claude\plans\character-arcs.md`),
 M14 scene trail (**done**; plan in `C:\Users\denze\.claude\plans\scene-trail.md`),
-M15 map from an image (phases 1–4 **done**, phase 5 optional; M16 vision extras planned; plan in
+M15 map from an image (**done**), M16 vision extras (**done**; both planned in
 `C:\Users\denze\.claude\plans\vision.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
@@ -620,6 +620,15 @@ recent events ~700, lore ~600, history ~9k.
   otherwise `prompt.LoreCandidates` offers up to three entries by distinctive shared words and
   the model judges them in batches; it may only choose a spelling the entry uses, one entry
   links one place, and a place's own description is kept.
+- **The vision extras suggest; the user keeps** (M16; `app/visionextras.go`, one prompt file
+  each). All gated by `SettingsService.vision`, all capture without the image:
+  `SuggestExpression` pre-fills an unlabelled expression's field (a grammar enum of the
+  character's labels) and the user assigns it; `ReadBackdrop` suggests a description, indoors
+  and spots for the Map panel's fields, saved as any edit (sentences about the picture or a
+  viewer are dropped); `ReadPortraitOutfit` stores the detailed outfit tags and seeds the
+  tracker's outfit only when nothing tracks it (`seedCardState`), like "Read the portrait";
+  `FleshOut` sends the picture with the card (`withPicture`); `CheckExpressions` warns where an
+  expression image differs from the appearance tags or its label and changes nothing.
 - **A character can be invented from an idea; nothing is stored until it is adopted**
   (`app/conceive.go`, `prompt/conceive.go`, `NewCharacter.svelte`, `ConceivedReview.svelte`).
   `ChatService.Conceive` makes one call whose answer has the import tidy's shape plus a name

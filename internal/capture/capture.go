@@ -58,10 +58,18 @@ const (
 	LoreMatch = "lorematch"
 	// MapSea asks which ways drawn on a map section cross water (vision models only).
 	MapSea = "mapsea"
+	// Expression suggests which expression a face image shows (vision models only).
+	Expression = "expression"
+	// Backdrop reads a place's description, indoors and spots from its backdrop.
+	Backdrop = "backdrop"
+	// PortraitOutfit reads what a character wears from their portrait.
+	PortraitOutfit = "portraitoutfit"
+	// ImageCheck checks a generated picture against the look and expression it should show.
+	ImageCheck = "imagecheck"
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook, MapRead, LoreMatch, MapSea}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook, MapRead, LoreMatch, MapSea, Expression, Backdrop, PortraitOutfit, ImageCheck}
 
 // Version is the record format.
 const Version = 1
