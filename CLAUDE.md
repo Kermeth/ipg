@@ -43,7 +43,9 @@ M10b scene summaries (**done**; plan in `C:\Users\denze\.claude\plans\scene-summ
 M11 image prompts (**done**; plan in `C:\Users\denze\.claude\plans\image-prompts.md`),
 M12 character ideas (**done**; plan in `C:\Users\denze\.claude\plans\character-ideas.md`),
 M13 character arcs (**done**; plan in `C:\Users\denze\.claude\plans\character-arcs.md`),
-M14 scene trail (**done**; plan in `C:\Users\denze\.claude\plans\scene-trail.md`).
+M14 scene trail (**done**; plan in `C:\Users\denze\.claude\plans\scene-trail.md`),
+M15 map from an image (phases 1–4 **done**, phase 5 optional; M16 vision extras planned; plan in
+`C:\Users\denze\.claude\plans\vision.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -585,6 +587,28 @@ recent events ~700, lore ~600, history ~9k.
   drops sentences about the picture itself or what they wear. The old description is kept
   as `original` (`keepOriginal`), so `RestoreCard` undoes it. Captures (`portraitlook`) keep
   the messages without the image (`llm.WithoutImages`).
+- **A map picture is read in sections, never whole, and only names and positions are trusted**
+  (M15; `internal/mapread`, `prompt/mapread.go`, `app/mapimport.go`, `MapImport.svelte`).
+  Measured on the user's map: the whole picture in one call comes back **invented** (made-up
+  names in alphabetical order, repeated points); a section of `mapread.DefaultSide` (650) px
+  reads right; links between places are guessed. So `MapImportService.ReadMap` cuts
+  overlapping sections (`Tiles`), asks each for names and 0-1000 positions only
+  (`BuildMapTile`; asking for links ran the answer out of tokens), rejects an answer that looks
+  invented (`Suspicious`: three names on a point, or eight in alphabetical order) and reads it
+  again in quarters, then `Merge` joins one label's readings (positions wander up to ~145 px
+  between sections; a leading "The" is ignored; numbered series never merge; cut-short and
+  cut-and-misread names merge **only when read near a cut side**, `cutNear`, or "Aden Castle"
+  passes for a cut "Devastated Castle"; a spelling tie goes to words other places share) and
+  flags doubts (`Edge`, `Single`, `Spelling`) for the review. Ways come from geometry
+  (`Ways`: a relative neighbourhood graph, sparse like roads). **There is no sea check**: on
+  the user's map no colour told sea from land, so the review marks ferries (twice the time).
+  A read is kept in memory per world and picture hash, so Stop or a failed section resumes
+  without re-reading; nothing is stored before `ApplyMapImport`, which links places already
+  on the map and lore places (place name, title or key) by name, scales 1 map unit per picture
+  pixel, and records itself for `UndoMapImport` (`MapView.ImportUndo`). Gated by
+  `SettingsService.vision` like every vision feature. `prompt.TestLiveMapRead` reads a whole
+  map (`IPG_MAP`, optional `IPG_MAP_TRUTH`) to tune the cut; no map picture or list of its
+  names is committed.
 - **A character can be invented from an idea; nothing is stored until it is adopted**
   (`app/conceive.go`, `prompt/conceive.go`, `NewCharacter.svelte`, `ConceivedReview.svelte`).
   `ChatService.Conceive` makes one call whose answer has the import tidy's shape plus a name

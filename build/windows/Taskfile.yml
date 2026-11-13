@@ -52,7 +52,9 @@ tasks:
         vars:
           ARCH: '{{.ARCH}}'
       - '{{if eq .OBFUSCATED "true"}}garble {{.GARBLE_ARGS}} build{{else}}go build{{end}} {{.BUILD_FLAGS}} -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe"'
-      - cmd: powershell Remove-item *.syso
+      # An explicit exit: on this machine's PowerShell 5.1 a command that succeeds still exits
+      # 1 unless the script ends with "exit 0", which failed every build after linking.
+      - cmd: powershell -NoProfile -Command "Remove-Item -ErrorAction SilentlyContinue *.syso; exit 0"
         platforms: [windows]
       - cmd: rm -f *.syso
         platforms: [linux, darwin]

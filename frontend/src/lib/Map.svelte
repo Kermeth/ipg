@@ -1,10 +1,11 @@
 <script lang="ts">
   import { Events } from '@wailsio/runtime';
-  import { ChatService, LoreService, MapService } from '../../bindings/ipg/internal/app';
+  import { ChatService, LoreService, MapImportService, MapService, SettingsService } from '../../bindings/ipg/internal/app';
   import type { MapView, CastEntry } from '../../bindings/ipg/internal/app/models';
   import type { Location, Connection, LocationPoint } from '../../bindings/ipg/internal/store/models';
   import Avatar from './Avatar.svelte';
   import BackdropPicker from './BackdropPicker.svelte';
+  import MapImport from './MapImport.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
@@ -72,6 +73,27 @@
 
   // True while the lorebooks are being read for places.
   let reading = $state(false);
+
+  // Building the map from a picture, offered only while the model server reads images.
+  let canSee = $state(false);
+  SettingsService.CanSee()
+    .then((v) => (canSee = v))
+    .catch(() => (canSee = false));
+  let importing = $state(false);
+
+  async function imported(applied: boolean) {
+    importing = false;
+    if (applied) {
+      await refresh();
+      fit();
+    }
+  }
+
+  async function undoImport() {
+    if (!confirm(t('mapimport.undoConfirm'))) return;
+    await act(() => MapImportService.UndoMapImport(worldId));
+    fit();
+  }
 
   $effect(() => {
     const id = worldId;
@@ -364,6 +386,12 @@
       {#if undo}
         <button class="btn small ghost" onclick={undoTidy}>{t('map.undoTidy')}</button>
       {/if}
+      {#if canSee}
+        <button class="btn small ghost" onclick={() => (importing = true)} title={t('mapimport.hint')}>{t('mapimport.open')}</button>
+      {/if}
+      {#if map?.importUndo}
+        <button class="btn small ghost" onclick={undoImport}>{t('mapimport.undo')}</button>
+      {/if}
       <span class="hint">{t('map.hint')}</span>
       <span class="grow"></span>
       {#if map && map.places.total > 0}
@@ -435,6 +463,10 @@
       <p class="empty overlay">{t('map.empty')}</p>
     {/if}
   </div>
+
+  {#if importing}
+    <MapImport {worldId} onclose={imported} />
+  {/if}
 
   <aside class="panel">
     {#if current}
