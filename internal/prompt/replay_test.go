@@ -127,6 +127,11 @@ func replayParse(rec capture.Record) (out any, perr error, bad error) {
 		if bad = in(&x); bad == nil {
 			out, perr = ParseOutfit(rec.Raw, x)
 		}
+	case capture.PortraitLook:
+		var x PortraitLookInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParsePortraitLook(rec.Raw, x)
+		}
 	case capture.Reply:
 		var x ReplyInput
 		if bad = in(&x); bad == nil {
@@ -193,6 +198,11 @@ func replayBuild(rec capture.Record) string {
 		var x OutfitInput
 		if in(&x) {
 			_, g = BuildOutfit(x)
+		}
+	case capture.PortraitLook:
+		var x PortraitLookInput
+		if in(&x) {
+			_, g = BuildPortraitLook(x, "")
 		}
 	case capture.Conceive:
 		var x ConceiveInput

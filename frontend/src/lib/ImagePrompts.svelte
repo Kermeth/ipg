@@ -16,6 +16,11 @@
     appearance = $bindable(),
     dirty,
     ondrafted,
+    readable = false,
+    reading = false,
+    readDone = false,
+    readBlocked = false,
+    onread,
   }: {
     character: Character;
     appearance: string;
@@ -23,6 +28,14 @@
     dirty: boolean;
     /** A field of the image prompts was stored on its own (appearance or outfit). */
     ondrafted: (c: Character) => void;
+    /** The model reads images and they have a portrait: offer reading their look from it. */
+    readable?: boolean;
+    reading?: boolean;
+    /** The last reading stored a new look. */
+    readDone?: boolean;
+    /** The description has unsaved edits, which a reading would lose. */
+    readBlocked?: boolean;
+    onread?: () => void;
   } = $props();
 
   type Kind = 'portrait' | 'sprite' | 'expressions';
@@ -123,6 +136,17 @@
     <button class="btn small ghost" disabled={drafting || !character.description.trim()} onclick={draft}>
       {drafting ? t('img.drafting') : t('img.draft')}
     </button>
+    {#if readable}
+      <button
+        class="btn small ghost"
+        disabled={reading || readBlocked}
+        title={readBlocked ? t('img.read.blocked') : t('img.read.hint')}
+        onclick={() => onread?.()}
+      >
+        {reading ? t('img.reading') : t('img.read')}
+      </button>
+      {#if readDone && !reading}<span class="hint">{t('img.read.done')}</span>{/if}
+    {/if}
   </div>
 
   <label class="field">

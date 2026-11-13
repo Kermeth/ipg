@@ -15,6 +15,13 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * CanSee tells the screen whether to offer reading a character's look from their portrait.
+ */
+export function CanSee(): $CancellablePromise<boolean> {
+    return $Call.ByID(3984466072);
+}
+
+/**
  * CheckConnection probes the configured server, bypassing the cache.
  */
 export function CheckConnection(): $CancellablePromise<$models.ConnectionStatus> {

@@ -49,10 +49,13 @@ const (
 	Rework = "rework"
 	// Arc reads an ended scene for how its characters grew.
 	Arc = "arc"
+	// PortraitLook reads a character's look from their portrait (vision models only). Its
+	// records keep the messages without the picture.
+	PortraitLook = "portraitlook"
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook}
 
 // Version is the record format.
 const Version = 1

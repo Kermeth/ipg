@@ -235,6 +235,16 @@ export function Preview(worldID: string, addressee: string): $CancellablePromise
 }
 
 /**
+ * ReadPortrait looks at a character's picture and writes their look from it. The whole
+ * picture (the stage image) is read when there is one, else the portrait. A server without
+ * vision is ERR_NO_VISION and a character with no picture ERR_INVALID_INPUT; nothing is sent
+ * either way.
+ */
+export function ReadPortrait(characterID: string): $CancellablePromise<store$0.Character> {
+    return $Call.ByID(1583087137, characterID);
+}
+
+/**
  * Regenerate writes a new swipe for the last reply, by the same speaker. When the last message
  * is the player's, it writes the reply they never got.
  */

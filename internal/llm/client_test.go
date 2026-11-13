@@ -20,6 +20,7 @@ type fake struct {
 	chat      func(w http.ResponseWriter, r *http.Request, body map[string]any)
 	embed     func(w http.ResponseWriter, r *http.Request, body map[string]any)
 	version   string // non-empty makes it look like KoboldCpp
+	vision    bool
 	maxCtx    int
 	tokens    int
 	lastAuth  string
@@ -64,7 +65,7 @@ func (f *fake) start(t *testing.T) *httptest.Server {
 				http.NotFound(w, r)
 				return
 			}
-			fmt.Fprintf(w, `{"result":"KoboldCpp","version":%q}`, f.version)
+			fmt.Fprintf(w, `{"result":"KoboldCpp","version":%q,"vision":%t}`, f.version, f.vision)
 		case "/api/extra/true_max_context_length":
 			fmt.Fprintf(w, `{"value":%d}`, f.maxCtx)
 		case "/api/extra/tokencount":
@@ -404,7 +405,7 @@ func TestProbeOnKoboldCpp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !info.Kobold || info.Version != "1.119" || info.MaxContext != 16384 {
+	if !info.Kobold || info.Version != "1.119" || info.MaxContext != 16384 || info.Vision {
 		t.Errorf("kobold extras: %+v", info)
 	}
 	if !info.Embeddings || info.EmbedDims != 3 || info.EmbedModel != "bge-m3" || info.EmbedErrorCode != "" {
@@ -454,5 +455,58 @@ func TestTokenCountFallsBackToEstimate(t *testing.T) {
 	}
 	if Estimate(text) != 20 {
 		t.Errorf("Estimate(70 runes) = %d, want 20", Estimate(text))
+	}
+}
+
+func TestProbeReadsVision(t *testing.T) {
+	f := &fake{version: "1.124", vision: true}
+	info, err := client(t, f.start(t), Config{}).Probe(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Vision {
+		t.Errorf("vision not read: %+v", info)
+	}
+	c := client(t, f.start(t), Config{})
+	if !c.Vision(context.Background()) {
+		t.Error("Vision: false with a projector loaded")
+	}
+	f.vision = false
+	if c.Vision(context.Background()) {
+		t.Error("Vision: true after the projector went")
+	}
+	if client(t, (&fake{}).start(t), Config{}).Vision(context.Background()) {
+		t.Error("Vision: true from a server that does not say")
+	}
+}
+
+// Images go as content parts after the text; a message without them stays a plain string.
+func TestImagesAreSentAsContentParts(t *testing.T) {
+	f := &fake{chat: func(w http.ResponseWriter, r *http.Request, body map[string]any) {
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`)
+	}}
+	c := client(t, f.start(t), Config{})
+	_, err := c.Chat(context.Background(), ChatRequest{Messages: []Message{
+		{Role: RoleSystem, Content: "look"},
+		{Role: RoleUser, Content: "who is this", Images: []string{"data:image/jpeg;base64,AAAA"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := f.lastBody["messages"].([]any)
+	if s, ok := msgs[0].(map[string]any)["content"].(string); !ok || s != "look" {
+		t.Errorf("plain message: %v", msgs[0])
+	}
+	parts, ok := msgs[1].(map[string]any)["content"].([]any)
+	if !ok || len(parts) != 2 {
+		t.Fatalf("parts: %v", msgs[1])
+	}
+	text, img := parts[0].(map[string]any), parts[1].(map[string]any)
+	if text["type"] != "text" || text["text"] != "who is this" || img["type"] != "image_url" ||
+		img["image_url"].(map[string]any)["url"] != "data:image/jpeg;base64,AAAA" {
+		t.Errorf("parts: %v", parts)
+	}
+	if got := WithoutImages([]Message{{Content: "x", Images: []string{"y"}}}); got[0].Images != nil {
+		t.Error("WithoutImages kept the image")
 	}
 }

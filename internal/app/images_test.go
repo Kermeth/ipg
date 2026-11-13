@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"ipg/internal/apperr"
 	"ipg/internal/imgprompt"
 	"ipg/internal/store"
 )
@@ -188,5 +189,69 @@ func TestAddExpressionImageReadsTheLabelFromInvokesPrompt(t *testing.T) {
 	}
 	if c, _ := f.chars.Get(f.ctx, mira.ID); len(c.Expressions) != 2 {
 		t.Errorf("expressions = %+v", c.Expressions)
+	}
+}
+
+func TestReadPortraitRewritesTheLookOnlyWithVision(t *testing.T) {
+	f := newChatFixture(t)
+	c, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Mira",
+		Description: "Who: a sailor.\n\nLook: short, brown hair.\n\nTells: hums."})
+	ps := NewPortraitService(f.st)
+
+	// No picture, no vision: refused before any call.
+	if _, err := f.chat.ReadPortrait(f.ctx, c.ID); apperr.CodeOf(err) != apperr.CodeNoVision {
+		t.Errorf("without vision: %v", err)
+	}
+	f.model.setVision(true)
+	if _, err := f.chat.ReadPortrait(f.ctx, c.ID); apperr.CodeOf(err) != apperr.CodeInvalidInput {
+		t.Errorf("without a picture: %v", err)
+	}
+	if n := len(f.model.requests); n != 0 {
+		t.Fatalf("%d calls before there was anything to read", n)
+	}
+
+	if _, err := ps.Set(f.ctx, c.ID, pngDataURL(t, 40, 80)); err != nil {
+		t.Fatal(err)
+	}
+	f.model.picks = []string{`{"look": "She has long red hair in a braid and grey eyes. She wears a coat.", "count": "1girl", "tags": ["long hair", "red hair", "braid", "grey eyes", "coat"]}`}
+	got, err := f.chat.ReadPortrait(f.ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Who: a sailor.\n\nLook: She has long red hair in a braid and grey eyes.\n\nTells: hums."; got.Description != want {
+		t.Errorf("description:\n%q\nwant\n%q", got.Description, want)
+	}
+	if got.Appearance != "1girl, long hair, red hair, braid, grey eyes" {
+		t.Errorf("appearance = %q", got.Appearance)
+	}
+	// The picture went with the call, and the old card can be put back.
+	msgs := f.model.lastRequest()["messages"].([]any)
+	parts, _ := msgs[1].(map[string]any)["content"].([]any)
+	if len(parts) != 2 || parts[1].(map[string]any)["type"] != "image_url" {
+		t.Errorf("no picture sent: %v", msgs[1])
+	}
+	back, err := f.chars.RestoreCard(f.ctx, c.ID)
+	if err != nil || back.Description != c.Description {
+		t.Errorf("restored %q, %v", back.Description, err)
+	}
+
+	// KoboldCpp restarted without its projector while the probe cache still says it sees:
+	// the server is asked again, and nothing is sent.
+	if _, err := f.chat.settings.CheckConnection(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.model.setVision(false)
+	if !f.chat.settings.info.Vision {
+		t.Fatal("the cache should still say vision for this check to mean anything")
+	}
+	calls := len(f.model.requests)
+	if _, err := f.chat.ReadPortrait(f.ctx, c.ID); apperr.CodeOf(err) != apperr.CodeNoVision {
+		t.Errorf("after the projector went: %v", err)
+	}
+	if f.chat.settings.CanSee(f.ctx) {
+		t.Error("CanSee answered from the cache")
+	}
+	if n := len(f.model.requests); n != calls {
+		t.Errorf("%d calls sent to a server that cannot see", n-calls)
 	}
 }

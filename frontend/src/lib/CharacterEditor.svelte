@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { CharacterService, ChatService, LoreService } from '../../bindings/ipg/internal/app';
+  import { CharacterService, ChatService, LoreService, SettingsService } from '../../bindings/ipg/internal/app';
   import type { Conceived } from '../../bindings/ipg/internal/app/models';
   import ConceivedReview from './ConceivedReview.svelte';
   import type { Character, CharacterFields } from '../../bindings/ipg/internal/store/models';
@@ -127,6 +127,46 @@
     onsaved(next);
   }
 
+  // Reading their look from the portrait, offered only while the model server reads images.
+  // It stores a new Look paragraph and appearance at once, so it waits for unsaved edits to
+  // the description (it would splice into the stored text and lose them).
+  let canSee = $state(false);
+  SettingsService.CanSee()
+    .then((v) => (canSee = v))
+    .catch(() => (canSee = false));
+  let reading = $state(false);
+  let readDone = $state(false);
+  const descriptionDirty = $derived(draft.description !== (JSON.parse(saved) as CharacterFields).description);
+
+  async function readPortrait() {
+    if (reading || !canSee || descriptionDirty) return;
+    reading = true;
+    readDone = false;
+    errorCode = '';
+    try {
+      const next = await ChatService.ReadPortrait(character.id);
+      const was = JSON.parse(saved) as CharacterFields;
+      was.description = next.description;
+      was.appearance = next.appearance;
+      saved = JSON.stringify(was);
+      draft.description = next.description;
+      draft.appearance = next.appearance;
+      readDone = true;
+      onsaved(next);
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      reading = false;
+    }
+  }
+
+  // A new portrait is read at once when it can be; a busy model or a failure leaves the card
+  // as it was, and the button is there to try again.
+  function portraitChanged(v: number) {
+    onsaved({ ...character, portraitVersion: v, hasPortrait: v > 0 });
+    if (v > 0 && canSee && !descriptionDirty) void readPortrait();
+  }
+
   async function makePlayer() {
     try {
       await CharacterService.SetPlayer(worldId, character.id);
@@ -249,7 +289,7 @@
       name={character.name}
       version={character.portraitVersion}
       hasPortrait={character.hasPortrait}
-      onchange={(v) => onsaved({ ...character, portraitVersion: v, hasPortrait: v > 0 })}
+      onchange={portraitChanged}
     />
     <div class="ident">
       <div class="name-row">
@@ -369,6 +409,11 @@
     bind:appearance={draft.appearance}
     dirty={draft.appearance !== (character.appearance ?? '')}
     ondrafted={drafted}
+    readable={canSee && character.hasPortrait}
+    {reading}
+    {readDone}
+    readBlocked={descriptionDirty}
+    onread={readPortrait}
   />
 
   <div class="panel">

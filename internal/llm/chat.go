@@ -24,6 +24,37 @@ type Message struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
 	Name    string `json:"name,omitempty"`
+	// Images are data URLs sent with the text as OpenAI image_url parts. Only a server with a
+	// vision model reads them (Info.Vision); send them nowhere else.
+	Images []string `json:"-"`
+}
+
+// MarshalJSON sends a message with images as content parts (text first), and any other as
+// plain string content, which every server takes.
+func (m Message) MarshalJSON() ([]byte, error) {
+	type plain struct {
+		Role    string `json:"role"`
+		Content any    `json:"content"`
+		Name    string `json:"name,omitempty"`
+	}
+	if len(m.Images) == 0 {
+		return json.Marshal(plain{m.Role, m.Content, m.Name})
+	}
+	parts := []map[string]any{{"type": "text", "text": m.Content}}
+	for _, img := range m.Images {
+		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": img}})
+	}
+	return json.Marshal(plain{m.Role, parts, m.Name})
+}
+
+// WithoutImages copies msgs with every image dropped, for a record that must stay small.
+func WithoutImages(msgs []Message) []Message {
+	out := make([]Message, len(msgs))
+	for i, m := range msgs {
+		m.Images = nil
+		out[i] = m
+	}
+	return out
 }
 
 // Samplers are pointers so that zero is sendable: temperature 0 is a real setting, and

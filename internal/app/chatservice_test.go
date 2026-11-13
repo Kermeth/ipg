@@ -33,6 +33,15 @@ type fakeModel struct {
 	// outfits answer detailed outfit calls, kept apart the same way.
 	outfits        []string
 	outfitRequests []map[string]any
+	// vision makes the server look like KoboldCpp with a vision projector loaded (setVision).
+	vision bool
+}
+
+// setVision loads or unloads the fake server's vision projector.
+func (f *fakeModel) setVision(on bool) {
+	f.mu.Lock()
+	f.vision = on
+	f.mu.Unlock()
 }
 
 // isOutfit says a request is a detailed outfit call.
@@ -80,6 +89,15 @@ func (f *fakeModel) serve(t *testing.T) *httptest.Server {
 		switch r.URL.Path {
 		case "/v1/models":
 			fmt.Fprint(w, `{"data":[{"id":"m"}]}`)
+		case "/api/extra/version":
+			f.mu.Lock()
+			vision := f.vision
+			f.mu.Unlock()
+			if !vision {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprint(w, `{"result":"KoboldCpp","version":"1.124","vision":true}`)
 		case "/v1/embeddings":
 			// A deterministic bag of words: texts sharing words point the same way.
 			raw, _ := io.ReadAll(r.Body)

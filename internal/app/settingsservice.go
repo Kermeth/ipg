@@ -179,6 +179,17 @@ func (s *SettingsService) serverInfo(ctx context.Context) (llm.Info, error) {
 	return info, infoErr
 }
 
+// vision says the server reads images (KoboldCpp with a vision projector loaded), asked now
+// rather than from the probe cache: KoboldCpp may have been restarted without its projector
+// a moment ago. Any doubt, a failed request included, is no: images are never sent on a guess.
+func (s *SettingsService) vision(ctx context.Context) bool {
+	c := s.llmClient()
+	return c != nil && c.Vision(ctx)
+}
+
+// CanSee tells the screen whether to offer reading a character's look from their portrait.
+func (s *SettingsService) CanSee(ctx context.Context) bool { return s.vision(ctx) }
+
 // remember stores an answer, failures included: a wrong endpoint is where an uncached probe
 // hurts most, since every call spends the full deadline to learn what the last one knew.
 func (s *SettingsService) remember(c *llm.Client, info llm.Info, err error) {

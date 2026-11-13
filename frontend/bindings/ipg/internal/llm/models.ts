@@ -15,6 +15,12 @@ export interface Info {
     "maxContext": number;
 
     /**
+     * Vision is true only when KoboldCpp says a vision projector is loaded. Other servers
+     * do not say, so it stays false there: images are never sent on a guess.
+     */
+    "vision": boolean;
+
+    /**
      * Embeddings is known only from an actual embed call: see Embed.
      */
     "embeddings": boolean;
@@ -27,8 +33,4 @@ export interface Info {
  * Message is one entry in a chat request. Name is optional; servers that support it use it
  * to tell group-chat speakers apart.
  */
-export interface Message {
-    "role": string;
-    "content": string;
-    "name"?: string;
-}
+export type Message = any;

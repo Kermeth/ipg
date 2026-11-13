@@ -53,6 +53,9 @@ const (
 	// down or refused, or the link is not one the app will follow (not https, or to this
 	// machine or its local network).
 	CodeDownloadFailed = "ERR_DOWNLOAD_FAILED"
+	// CodeNoVision means the call needs a model that reads images and the server has none
+	// (KoboldCpp without a vision projector, or a server that does not say).
+	CodeNoVision = "ERR_NO_VISION"
 )
 
 // AllCodes lists every code. Kept in sync by TestCatalogsCoverEveryErrorCode, which fails
@@ -80,6 +83,7 @@ func AllCodes() []string {
 		CodeNotAPreset,
 		CodeNotALorebook,
 		CodeNotAWorld,
+		CodeNoVision,
 	}
 }
 

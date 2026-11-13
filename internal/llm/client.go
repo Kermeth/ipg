@@ -163,6 +163,9 @@ type Info struct {
 	Kobold     bool   `json:"kobold"`
 	Version    string `json:"version"`
 	MaxContext int    `json:"maxContext"`
+	// Vision is true only when KoboldCpp says a vision projector is loaded. Other servers
+	// do not say, so it stays false there: images are never sent on a guess.
+	Vision bool `json:"vision"`
 	// Embeddings is known only from an actual embed call: see Embed.
 	Embeddings     bool   `json:"embeddings"`
 	EmbedDims      int    `json:"embedDims"`
@@ -185,10 +188,12 @@ func (c *Client) Probe(ctx context.Context) (Info, error) {
 
 	var ver struct {
 		Version string `json:"version"`
+		Vision  bool   `json:"vision"`
 	}
 	if err := c.getJSON(ctx, c.root+"/api/extra/version", &ver); err == nil && ver.Version != "" {
 		info.Kobold = true
 		info.Version = ver.Version
+		info.Vision = ver.Vision
 		var maxCtx struct {
 			Value int `json:"value"`
 		}
@@ -206,6 +211,18 @@ func (c *Client) Probe(ctx context.Context) (Info, error) {
 		info.EmbedModel = emb.Model
 	}
 	return info, nil
+}
+
+// Vision asks the server now, uncached, whether it reads images: KoboldCpp says so in
+// /api/extra/version. Any failure, or a server that does not say, is false.
+func (c *Client) Vision(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var ver struct {
+		Version string `json:"version"`
+		Vision  bool   `json:"vision"`
+	}
+	return c.getJSON(ctx, c.root+"/api/extra/version", &ver) == nil && ver.Version != "" && ver.Vision
 }
 
 // TokenCount measures text with the loaded model's tokenizer when the server is KoboldCpp,

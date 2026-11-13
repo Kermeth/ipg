@@ -69,7 +69,8 @@ func init() {
 		clothing garb attire sleeves sleeveless naked nude topless
 		smile smiling frown frowning blush blushing crying tears angry happy sad expression
 		looking viewer upper body full portrait background simple standing sitting pose
-		masterpiece quality best score solo`) {
+		masterpiece quality best score solo
+		visible exposed see-through`) {
 		notAppearance[w] = true
 	}
 }
@@ -90,16 +91,22 @@ func ParseAppearance(answer string, in AppearanceInput) (string, error) {
 	if json.Unmarshal([]byte(s[i:]), &raw) != nil && json.Unmarshal([]byte(llm.CloseJSON(s[i:])), &raw) != nil {
 		return "", ErrNoAppearance
 	}
+	return appearanceTags(raw.Count, raw.Tags, in.Name)
+}
+
+// appearanceTags keeps the count tag, then the tags an appearance may hold (see
+// ParseAppearance), and fails with nothing past the count.
+func appearanceTags(count string, tags []string, cardName string) (string, error) {
 	name := map[string]bool{}
-	for _, w := range strings.Fields(strings.ToLower(CardName(in.Name))) {
+	for _, w := range strings.Fields(strings.ToLower(CardName(cardName))) {
 		name[w] = true
 	}
 	var out []string
-	if c := imgprompt.Tag(raw.Count); slices.Contains([]string{"1girl", "1boy", "1other"}, c) {
+	if c := imgprompt.Tag(count); slices.Contains([]string{"1girl", "1boy", "1other"}, c) {
 		out = append(out, c)
 	}
 	n := 0
-	for _, t := range raw.Tags {
+	for _, t := range tags {
 		t = strings.Trim(imgprompt.Tag(t), `."'`)
 		words := strings.Fields(t)
 		if t == "" || len(words) > maxAppearanceWords || slices.Contains(out, t) || strings.ContainsAny(t, "{}|()") {

@@ -82,18 +82,8 @@ func (s *ChatService) ApplyFleshOut(ctx context.Context, worldID, characterID st
 		if err != nil || ch.WorldID != worldID {
 			return apperr.New(apperr.CodeNotFound, "character not in world")
 		}
-		if !ch.HasOriginal {
-			o := originalCard{
-				Description: ch.Description, Personality: ch.Personality, Core: ch.Core, MesExample: ch.MesExample,
-				Strengths: ch.Strengths, Weaknesses: ch.Weaknesses, Scenario: ch.Scenario, Name: ch.Name, Bonds: ch.Bonds,
-			}
-			if o.Bonds == nil {
-				o.Bonds = []store.Bond{}
-			}
-			raw, _ := json.Marshal(o)
-			if err := s.st.SetOriginal(ctx, ch.ID, string(raw)); err != nil {
-				return codedStorageErr(err)
-			}
+		if err := s.keepOriginal(ctx, ch); err != nil {
+			return err
 		}
 		f := fieldsOf(ch)
 		n := c.Fields
@@ -128,6 +118,23 @@ func (s *ChatService) ApplyFleshOut(ctx context.Context, worldID, characterID st
 		return nil
 	})
 	return out, err
+}
+
+// keepOriginal keeps a character's card text as the original RestoreCard returns to, unless
+// one is kept already (an import's, which stays the one).
+func (s *ChatService) keepOriginal(ctx context.Context, ch store.Character) error {
+	if ch.HasOriginal {
+		return nil
+	}
+	o := originalCard{
+		Description: ch.Description, Personality: ch.Personality, Core: ch.Core, MesExample: ch.MesExample,
+		Strengths: ch.Strengths, Weaknesses: ch.Weaknesses, Scenario: ch.Scenario, Name: ch.Name, Bonds: ch.Bonds,
+	}
+	if o.Bonds == nil {
+		o.Bonds = []store.Bond{}
+	}
+	raw, _ := json.Marshal(o)
+	return codedStorageErr(s.st.SetOriginal(ctx, ch.ID, string(raw)))
 }
 
 // mergeBonds keeps every bond they had and adds the new ones with somebody else.

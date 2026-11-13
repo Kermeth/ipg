@@ -569,6 +569,22 @@ recent events ~700, lore ~600, history ~9k.
   which needs no expression's tag set inside another's (`TestExpressionSetsAreDistinct`); else
   the panel asks. The story prompts never see the appearance. The fake model in app tests
   answers appearance calls from `looks` and outfit calls from `outfits`, apart from `picks`.
+- **A portrait is read only by a model that says it can see** (`app/portraitlook.go`,
+  `prompt/portraitlook.go`). `llm.Info.Vision` comes from KoboldCpp's `/api/extra/version`
+  (`"vision"`, true only with an mmproj loaded); other servers do not say, so it stays false
+  and images are never sent on a guess. `SettingsService.vision` asks the server afresh each
+  time (`llm.Client.Vision`, never the probe cache: KoboldCpp may have restarted without its
+  projector). `SettingsService.CanSee` gates the editor's "Read the
+  portrait" button and the automatic reading after a portrait upload (skipped while the
+  description has unsaved edits). `ChatService.ReadPortrait` sends the stage image (whole
+  picture), else the portrait, as an `image_url` part (`llm.Message.Images`, marshalled as
+  content parts only when present), and one call answers both looks: the description's
+  "Look:" paragraph (`SpliceLook`: in place, else after "Who:", else at the end) and the
+  appearance tags (`appearanceTags`, the same filter as `ParseAppearance`), merged with the
+  current tags (kept unless the picture contradicts them). `ParsePortraitLook`
+  drops sentences about the picture itself or what they wear. The old description is kept
+  as `original` (`keepOriginal`), so `RestoreCard` undoes it. Captures (`portraitlook`) keep
+  the messages without the image (`llm.WithoutImages`).
 - **A character can be invented from an idea; nothing is stored until it is adopted**
   (`app/conceive.go`, `prompt/conceive.go`, `NewCharacter.svelte`, `ConceivedReview.svelte`).
   `ChatService.Conceive` makes one call whose answer has the import tidy's shape plus a name
