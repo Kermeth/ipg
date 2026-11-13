@@ -6,6 +6,7 @@ import * as CharacterService from "./characterservice.js";
 import * as ChatService from "./chatservice.js";
 import * as ImageService from "./imageservice.js";
 import * as LoreService from "./loreservice.js";
+import * as MapImportService from "./mapimportservice.js";
 import * as MapService from "./mapservice.js";
 import * as MemoryService from "./memoryservice.js";
 import * as PortraitService from "./portraitservice.js";
@@ -19,6 +20,7 @@ export {
     ChatService,
     ImageService,
     LoreService,
+    MapImportService,
     MapService,
     MemoryService,
     PortraitService,
@@ -60,6 +62,8 @@ export type {
     FaceImport,
     GrowthOptions,
     Idea,
+    ImportPlace,
+    ImportWay,
     InspireSettingView,
     InterviewLine,
     InterviewRequest,
@@ -70,6 +74,8 @@ export type {
     LoreTest,
     LoreView,
     LorebookView,
+    MapImport,
+    MapReading,
     MapUpdated,
     MapView,
     MemoryOptions,

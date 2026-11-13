@@ -35,6 +35,8 @@ type MapView struct {
 	// the lorebooks have been read for places.
 	Grow   bool        `json:"grow"`
 	Places PlaceStatus `json:"places"`
+	// ImportUndo says the last map import (MapImportService) can still be undone.
+	ImportUndo bool `json:"importUndo"`
 }
 
 // LocationInput is a new location.
@@ -71,6 +73,9 @@ func (s *MapService) View(ctx context.Context, worldID string) (MapView, error) 
 	v.Grow = loadMapGrow(ctx, s.st)
 	if v.Places, err = placeStatus(ctx, s.st, worldID); err != nil {
 		return MapView{}, err
+	}
+	if undo, err := s.st.Setting(ctx, mapImportKey(worldID), ""); err == nil && undo != "" {
+		v.ImportUndo = true
 	}
 	return v, nil
 }

@@ -15,6 +15,9 @@ import * as llm$0 from "../llm/models.js";
 import * as lore$0 from "../lore/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as mapread$0 from "../mapread/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as preset$0 from "../preset/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -684,6 +687,24 @@ export interface Idea {
 }
 
 /**
+ * ImportPlace is one place to put on the map.
+ */
+export interface ImportPlace {
+    "name": string;
+    "x": number;
+    "y": number;
+}
+
+/**
+ * ImportWay is one way to add: A and B index Places.
+ */
+export interface ImportWay {
+    "a": number;
+    "b": number;
+    "minutes": number;
+}
+
+/**
  * InspireSettingView is the setting a world's ingredients are rolled for, and whether it was
  * guessed from the world's description rather than chosen.
  */
@@ -794,6 +815,50 @@ export interface LorebookView {
 }
 
 /**
+ * MapImport is the reviewed result to apply: places in the picture's pixels, ways between
+ * them by index, with their minutes.
+ */
+export interface MapImport {
+    "places": ImportPlace[] | null;
+    "ways": ImportWay[] | null;
+
+    /**
+     * Scale is map units per picture pixel; 0 is 1 (a label on the map is about the size it
+     * is on a typical map picture).
+     */
+    "scale": number;
+
+    /**
+     * MoveExisting moves a place already on the map to where the picture has it; otherwise it
+     * stays where it is and only its ways are added.
+     */
+    "moveExisting": boolean;
+}
+
+/**
+ * MapReading is a read in progress or done: the places found so far with their flags, the
+ * ways proposed between them, and how far the read got.
+ */
+export interface MapReading {
+    "width": number;
+    "height": number;
+    "places": mapread$0.Candidate[] | null;
+    "ways": mapread$0.Way[] | null;
+
+    /**
+     * Done and Total count the picture's sections; Done < Total is a stopped read, which
+     * ReadMap with the same picture resumes.
+     */
+    "done": number;
+    "total": number;
+
+    /**
+     * Rejected counts sections whose answer looked invented and were read again in quarters.
+     */
+    "rejected": number;
+}
+
+/**
  * MapUpdated is the payload of EventMap.
  */
 export interface MapUpdated {
@@ -820,6 +885,11 @@ export interface MapView {
      */
     "grow": boolean;
     "places": PlaceStatus;
+
+    /**
+     * ImportUndo says the last map import (MapImportService) can still be undone.
+     */
+    "importUndo": boolean;
 }
 
 /**

@@ -124,6 +124,11 @@ func decode(data []byte) (img image.Image, err error) {
 	return img, nil
 }
 
+// DecodeMap reads a map picture for reading its place names, under the same guards as every
+// other picture from outside (MaxSide, MaxPixels, no decoder panic), and keeps it whole: the
+// sections are cut from the full resolution.
+func DecodeMap(data []byte) (image.Image, error) { return decode(data) }
+
 // MIMEPNG is the type of an expression kept with its transparency.
 const MIMEPNG = "image/png"
 

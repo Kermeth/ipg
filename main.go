@@ -59,6 +59,7 @@ func main() {
 	memories := app.NewMemoryService(chat)
 	lorebooks := app.NewLoreService(chat)
 	arcs := app.NewArcService(chat)
+	mapImports := app.NewMapImportService(chat)
 
 	wails := application.New(application.Options{
 		Name:        "ipg",
@@ -76,6 +77,7 @@ func main() {
 			application.NewService(memories),
 			application.NewService(lorebooks),
 			application.NewService(arcs),
+			application.NewService(mapImports),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

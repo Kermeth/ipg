@@ -35,6 +35,21 @@ type fakeModel struct {
 	outfitRequests []map[string]any
 	// vision makes the server look like KoboldCpp with a vision projector loaded (setVision).
 	vision bool
+	// tiles answer map section calls in order (kept apart like looks); "!fail" answers that
+	// call with a server error. tileCalls counts the calls.
+	tiles     []string
+	tileCalls int
+}
+
+// isMapTile says a request is a map section call.
+func isMapTile(body map[string]any) bool {
+	msgs, _ := body["messages"].([]any)
+	if len(msgs) == 0 {
+		return false
+	}
+	m, _ := msgs[0].(map[string]any)
+	sys, _ := m["content"].(string)
+	return strings.HasPrefix(sys, prompt.MapTileTask)
 }
 
 // setVision loads or unloads the fake server's vision projector.
@@ -121,6 +136,20 @@ func (f *fakeModel) serve(t *testing.T) *httptest.Server {
 			f.mu.Lock()
 			stream, _ := body["stream"].(bool)
 			var text string
+			if isMapTile(body) {
+				f.tileCalls++
+				if len(f.tiles) > 0 {
+					text, f.tiles = f.tiles[0], f.tiles[1:]
+				}
+				f.mu.Unlock()
+				if text == "!fail" {
+					http.Error(w, "boom", http.StatusInternalServerError)
+					return
+				}
+				out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": text}}}})
+				w.Write(out)
+				return
+			}
 			switch {
 			case isOutfit(body):
 				f.outfitRequests = append(f.outfitRequests, body)
