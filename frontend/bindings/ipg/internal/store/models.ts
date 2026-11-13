@@ -254,6 +254,19 @@ export interface Lorebook {
 }
 
 /**
+ * MapImageInfo is where a world's map picture lies, in map units, without the picture.
+ * Version changes whenever the picture does, so caches know to drop theirs.
+ */
+export interface MapImageInfo {
+    "has": boolean;
+    "x": number;
+    "y": number;
+    "w": number;
+    "h": number;
+    "version": number;
+}
+
+/**
  * Message is one entry in the transcript with every swipe it has had.
  */
 export interface Message {

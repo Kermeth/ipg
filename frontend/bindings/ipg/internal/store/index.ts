@@ -12,6 +12,7 @@ export type {
     LocationPoint,
     LoreEntry,
     Lorebook,
+    MapImageInfo,
     Message,
     Suggestion,
     Thread,

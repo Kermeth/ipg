@@ -141,3 +141,45 @@ func TestApplyMapImportLinksAndUndoes(t *testing.T) {
 		t.Errorf("lore entry after undo: %+v", entries)
 	}
 }
+
+func TestApplyMapImportKeepsThePictureUnderTheMap(t *testing.T) {
+	f := newChatFixture(t)
+	f.model.setVision(true)
+	mi := NewMapImportService(f.chat)
+	maps := NewMapService(f.st, f.chat.queue)
+	f.model.tiles = []string{tileAnswer("Grey Marsh", 615, 500), tileAnswer(), tileAnswer()}
+	if _, err := mi.ReadMap(f.ctx, f.world.ID, pngDataURL(t, 1200, 600)); err != nil {
+		t.Fatal(err)
+	}
+	view, err := mi.ApplyMapImport(f.ctx, f.world.ID, MapImport{
+		Places: []ImportPlace{{Name: "Grey Marsh", X: 400, Y: 300}}, Scale: 0.5, Background: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bg := view.Background
+	if !bg.Has || bg.X != 0 || bg.Y != 0 || bg.W != 600 || bg.H != 300 {
+		t.Errorf("background %+v, want 600x300 at the origin (the picture at the import's scale)", bg)
+	}
+	if len(view.Locations) != 1 || view.Locations[0].X != 200 || view.Locations[0].Y != 150 {
+		t.Errorf("the place should sit on its mark: %+v", view.Locations)
+	}
+	if uri, err := maps.MapBackground(f.ctx, f.world.ID); err != nil || len(uri) < 30 {
+		t.Errorf("picture %q %v", uri[:min(len(uri), 30)], err)
+	}
+	after, err := mi.UndoMapImport(f.ctx, f.world.ID)
+	if err != nil || after.Background.Has {
+		t.Errorf("undo should take the picture off: %+v %v", after.Background, err)
+	}
+	// A map imported without its picture gets it back at the import's own scale.
+	set, err := maps.SetMapBackground(f.ctx, f.world.ID, pngDataURL(t, 1200, 600))
+	if err != nil || !set.Background.Has || set.Background.W != 1200 || set.Background.H != 600 {
+		t.Errorf("set by hand: %+v %v", set.Background, err)
+	}
+	if _, err := maps.SetMapBackground(f.ctx, f.world.ID, "data:image/png;base64,bm9wZQ=="); apperr.CodeOf(err) != apperr.CodeImageUnreadable {
+		t.Errorf("not a picture: %v", err)
+	}
+	if cleared, err := maps.ClearMapBackground(f.ctx, f.world.ID); err != nil || cleared.Background.Has {
+		t.Errorf("cleared: %+v %v", cleared.Background, err)
+	}
+}

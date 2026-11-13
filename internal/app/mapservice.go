@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"ipg/internal/apperr"
+	"ipg/internal/portrait"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
 	"ipg/internal/world"
@@ -37,6 +38,8 @@ type MapView struct {
 	Places PlaceStatus `json:"places"`
 	// ImportUndo says the last map import (MapImportService) can still be undone.
 	ImportUndo bool `json:"importUndo"`
+	// Background is the picture drawn under the map, if any (MapBackground fetches it).
+	Background store.MapImageInfo `json:"background"`
 }
 
 // LocationInput is a new location.
@@ -77,7 +80,57 @@ func (s *MapService) View(ctx context.Context, worldID string) (MapView, error) 
 	if undo, err := s.st.Setting(ctx, mapImportKey(worldID), ""); err == nil && undo != "" {
 		v.ImportUndo = true
 	}
+	if v.Background, err = s.st.MapImageInfo(ctx, worldID); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
 	return v, nil
+}
+
+// MapBackground returns the picture under a world's map as a data URI, or "" when it has
+// none (MapView.Background says where it lies).
+func (s *MapService) MapBackground(ctx context.Context, worldID string) (string, error) {
+	mime, data, err := s.st.MapImage(ctx, worldID)
+	if err != nil {
+		return "", codedStorageErr(err)
+	}
+	return imageDataURL(mime, data), nil
+}
+
+// SetMapBackground puts a picture (a data URL) under a world's map at one map unit per
+// picture pixel from the origin, which is where a map import puts places read off it: a map
+// imported without its picture gets it back with every place on its mark.
+func (s *MapService) SetMapBackground(ctx context.Context, worldID, dataURL string) (MapView, error) {
+	if _, err := s.st.World(ctx, worldID); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	if len(dataURL) > maxDataURL {
+		return MapView{}, apperr.New(apperr.CodeImageUnreadable, "data url is %d bytes", len(dataURL))
+	}
+	raw, err := decodeDataURL(dataURL)
+	if err != nil {
+		return MapView{}, apperr.New(apperr.CodeImageUnreadable, "%v", err)
+	}
+	img, err := portrait.DecodeMap(raw)
+	if err != nil {
+		return MapView{}, apperr.New(apperr.CodeImageUnreadable, "%v", err)
+	}
+	data, _, _, err := portrait.NormalizeMapImage(img)
+	if err != nil {
+		return MapView{}, apperr.New(apperr.CodeImageUnreadable, "%v", err)
+	}
+	b := img.Bounds()
+	if _, err := s.st.SetMapImage(ctx, worldID, portrait.MIME, data, 0, 0, float64(b.Dx()), float64(b.Dy())); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, worldID)
+}
+
+// ClearMapBackground takes the picture off a world's map; the places stay where they are.
+func (s *MapService) ClearMapBackground(ctx context.Context, worldID string) (MapView, error) {
+	if err := s.st.ClearMapImage(ctx, worldID); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, worldID)
 }
 
 // CreateLocation adds a place to the map.

@@ -833,6 +833,12 @@ export interface MapImport {
      * stays where it is and only its ways are added.
      */
     "moveExisting": boolean;
+
+    /**
+     * Background keeps the picture under the map, covering it at the same scale, so every
+     * place sits on its mark.
+     */
+    "background": boolean;
 }
 
 /**
@@ -890,6 +896,11 @@ export interface MapView {
      * ImportUndo says the last map import (MapImportService) can still be undone.
      */
     "importUndo": boolean;
+
+    /**
+     * Background is the picture drawn under the map, if any (MapBackground fetches it).
+     */
+    "background": store$0.MapImageInfo;
 }
 
 /**

@@ -81,6 +81,71 @@
     .catch(() => (canSee = false));
   let importing = $state(false);
 
+  // The picture under the map (from an import), fetched once per version. Whether it shows and
+  // how strongly are this viewer's to choose, kept in localStorage.
+  let backdrop = $state('');
+  let backdropVersion = -1;
+  let showPicture = $state(readPref('ipg.map.picture', '1') !== '0');
+  let pictureOpacity = $state(Number(readPref('ipg.map.pictureOpacity', '0.85')) || 0.85);
+  const picture = $derived(map?.background?.has ? map.background : null);
+
+  function readPref(key: string, def: string): string {
+    try {
+      return localStorage.getItem(key) ?? def;
+    } catch {
+      return def;
+    }
+  }
+
+  function writePref(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // a viewer without storage keeps the choice for this session only
+    }
+  }
+
+  $effect(() => {
+    const bg = map?.background;
+    const id = worldId;
+    if (!bg?.has) {
+      backdrop = '';
+      backdropVersion = -1;
+      return;
+    }
+    if (bg.version === backdropVersion) return;
+    backdropVersion = bg.version;
+    void MapService.MapBackground(id).then((uri) => {
+      if (id === worldId) backdrop = uri;
+    });
+  });
+
+  function togglePicture() {
+    showPicture = !showPicture;
+    writePref('ipg.map.picture', showPicture ? '1' : '0');
+  }
+
+  function setOpacity(v: number) {
+    pictureOpacity = v;
+    writePref('ipg.map.pictureOpacity', String(v));
+  }
+
+  let pictureInput: HTMLInputElement | undefined = $state();
+
+  function setPicture(file: File | undefined) {
+    if (!file) return;
+    const fr = new FileReader();
+    fr.onload = () => {
+      void act(() => MapService.SetMapBackground(worldId, String(fr.result ?? ''))).then(() => fit());
+    };
+    fr.readAsDataURL(file);
+  }
+
+  async function removePicture() {
+    if (!confirm(t('map.picture.removeConfirm'))) return;
+    await act(() => MapService.ClearMapBackground(worldId));
+  }
+
   async function imported(applied: boolean) {
     importing = false;
     if (applied) {
@@ -158,6 +223,13 @@
     let y0 = 0;
     let x1 = W;
     let y1 = H;
+    const bg = map?.background;
+    if (bg?.has && showPicture) {
+      x0 = Math.min(x0, bg.x);
+      y0 = Math.min(y0, bg.y);
+      x1 = Math.max(x1, bg.x + bg.w);
+      y1 = Math.max(y1, bg.y + bg.h);
+    }
     for (const l of map?.locations ?? []) {
       const half = Math.max(R, labelWidth(l.name) / 2) + 12;
       x0 = Math.min(x0, l.x - half);
@@ -177,6 +249,7 @@
   }
 
   async function tidy() {
+    if (map?.background?.has && !confirm(t('map.picture.tidyConfirm'))) return;
     errorCode = '';
     try {
       const r = await MapService.Tidy(worldId);
@@ -392,6 +465,21 @@
       {#if map?.importUndo}
         <button class="btn small ghost" onclick={undoImport}>{t('mapimport.undo')}</button>
       {/if}
+      {#if picture}
+        <button class="btn small ghost" class:on={showPicture} onclick={togglePicture} title={t('map.picture.toggleHint')}>
+          {showPicture ? t('map.picture.hide') : t('map.picture.show')}
+        </button>
+        {#if showPicture}
+          <input class="opacity" type="range" min="0.2" max="1" step="0.05" value={pictureOpacity}
+            oninput={(e) => setOpacity(Number(e.currentTarget.value))} aria-label={t('map.picture.opacity')}
+            title={t('map.picture.opacity')} />
+        {/if}
+        <button class="btn small ghost" onclick={removePicture} title={t('map.picture.removeHint')}>{t('map.picture.remove')}</button>
+      {:else if map && locations.length > 0}
+        <input bind:this={pictureInput} type="file" accept="image/png,image/jpeg,image/webp" hidden
+          onchange={(e) => setPicture(e.currentTarget.files?.[0])} />
+        <button class="btn small ghost" onclick={() => pictureInput?.click()} title={t('map.picture.setHint')}>{t('map.picture.set')}</button>
+      {/if}
       <span class="hint">{t('map.hint')}</span>
       <span class="grow"></span>
       {#if map && map.places.total > 0}
@@ -417,6 +505,10 @@
     </div>
     <svg bind:this={svg} viewBox="{view.x} {view.y} {view.w} {view.h}" role="presentation"
       class:panning={pan?.moved} onpointermove={move} onpointerdown={backgroundDown} onpointerup={backgroundUp}>
+      {#if picture && backdrop && showPicture}
+        <image href={backdrop} x={picture.x} y={picture.y} width={picture.w} height={picture.h}
+          opacity={pictureOpacity} preserveAspectRatio="none" class="picture" />
+      {/if}
       {#each ways as c (c.a + c.b)}
         {@const a = byId.get(c.a)}
         {@const b = byId.get(c.b)}
@@ -772,5 +864,13 @@
   .delete {
     align-self: flex-start;
     margin-block-start: 1rem;
+  }
+
+  .picture {
+    pointer-events: none;
+  }
+
+  .opacity {
+    inline-size: 6rem;
   }
 </style>

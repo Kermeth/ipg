@@ -129,6 +129,35 @@ func decode(data []byte) (img image.Image, err error) {
 // sections are cut from the full resolution.
 func DecodeMap(data []byte) (image.Image, error) { return decode(data) }
 
+// MapImageBox bounds a map picture kept as the map's background. Larger than a backdrop: a
+// map is zoomed into, and its labels must stay readable there.
+const MapImageBox = 4096
+
+// NormalizeMapImage turns a decoded map picture (see DecodeMap) into the JPEG kept as the
+// map's background, fitted within MapImageBox, and reports the size it was kept at.
+func NormalizeMapImage(src image.Image) ([]byte, int, int, error) {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return nil, 0, 0, fmt.Errorf("empty image")
+	}
+	if w > MapImageBox || h > MapImageBox {
+		if w >= h {
+			w, h = MapImageBox, max(1, h*MapImageBox/w)
+		} else {
+			w, h = max(1, w*MapImageBox/h), MapImageBox
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(dst, dst.Bounds(), image.Black, image.Point{}, draw.Src)
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: quality}); err != nil {
+		return nil, 0, 0, fmt.Errorf("encoding map image: %w", err)
+	}
+	return out.Bytes(), w, h, nil
+}
+
 // MIMEPNG is the type of an expression kept with its transparency.
 const MIMEPNG = "image/png"
 

@@ -20,6 +20,13 @@ import * as store$0 from "../store/models.js";
 import * as $models from "./models.js";
 
 /**
+ * ClearMapBackground takes the picture off a world's map; the places stay where they are.
+ */
+export function ClearMapBackground(worldID: string): $CancellablePromise<$models.MapView> {
+    return $Call.ByID(661332309, worldID);
+}
+
+/**
  * Connect joins two places, or changes how many minutes the way takes.
  */
 export function Connect(worldID: string, a: string, b: string, minutes: number): $CancellablePromise<$models.MapView> {
@@ -45,6 +52,14 @@ export function DeleteLocation(worldID: string, id: string): $CancellablePromise
  */
 export function Disconnect(worldID: string, a: string, b: string): $CancellablePromise<$models.MapView> {
     return $Call.ByID(1116279414, worldID, a, b);
+}
+
+/**
+ * MapBackground returns the picture under a world's map as a data URI, or "" when it has
+ * none (MapView.Background says where it lies).
+ */
+export function MapBackground(worldID: string): $CancellablePromise<string> {
+    return $Call.ByID(321071058, worldID);
 }
 
 /**
@@ -84,6 +99,15 @@ export function SetGrow(worldID: string, on: boolean): $CancellablePromise<$mode
  */
 export function SetIndoors(worldID: string, id: string, indoors: boolean): $CancellablePromise<$models.MapView> {
     return $Call.ByID(599872584, worldID, id, indoors);
+}
+
+/**
+ * SetMapBackground puts a picture (a data URL) under a world's map at one map unit per
+ * picture pixel from the origin, which is where a map import puts places read off it: a map
+ * imported without its picture gets it back with every place on its mark.
+ */
+export function SetMapBackground(worldID: string, dataURL: string): $CancellablePromise<$models.MapView> {
+    return $Call.ByID(2373522810, worldID, dataURL);
 }
 
 /**

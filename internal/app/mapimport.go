@@ -302,6 +302,9 @@ type MapImport struct {
 	// MoveExisting moves a place already on the map to where the picture has it; otherwise it
 	// stays where it is and only its ways are added.
 	MoveExisting bool `json:"moveExisting"`
+	// Background keeps the picture under the map, covering it at the same scale, so every
+	// place sits on its mark.
+	Background bool `json:"background"`
 }
 
 // ImportPlace is one place to put on the map.
@@ -323,6 +326,9 @@ type mapImportUndo struct {
 	Created     []string              `json:"created"`
 	Connections [][2]string           `json:"connections"`
 	Moved       []store.LocationPoint `json:"moved"`
+	// Background is the map picture version the import set, 0 when it set none; undo takes
+	// the picture off only while it is still that one.
+	Background int `json:"background,omitempty"`
 }
 
 func mapImportKey(worldID string) string { return "mapimport.last." + worldID }
@@ -440,6 +446,22 @@ func (s *MapImportService) ApplyMapImport(ctx context.Context, worldID string, i
 		had[[2]string{a, b}] = true
 		undo.Connections = append(undo.Connections, [2]string{a, b})
 	}
+	if in.Background {
+		s.mu.Lock()
+		sess := s.reads[worldID]
+		s.mu.Unlock()
+		if sess != nil {
+			data, _, _, err := portrait.NormalizeMapImage(sess.img)
+			if err == nil {
+				v, err := c.st.SetMapImage(ctx, worldID, portrait.MIME, data, 0, 0, float64(sess.w)*scale, float64(sess.h)*scale)
+				if err != nil {
+					s.saveUndo(ctx, worldID, undo)
+					return MapView{}, codedStorageErr(err)
+				}
+				undo.Background = v
+			}
+		}
+	}
 	s.saveUndo(ctx, worldID, undo)
 	s.DiscardMapRead(ctx, worldID)
 	c.queue.report(EventMap, MapUpdated{WorldID: worldID})
@@ -511,6 +533,13 @@ func (s *MapImportService) UndoMapImport(ctx context.Context, worldID string) (M
 			return MapView{}, codedStorageErr(err)
 		}
 	}
+	if undo.Background > 0 {
+		if info, err := c.st.MapImageInfo(ctx, worldID); err == nil && info.Has && info.Version == undo.Background {
+			if err := c.st.ClearMapImage(ctx, worldID); err != nil {
+				return MapView{}, codedStorageErr(err)
+			}
+		}
+	}
 	if err := c.st.SetSetting(ctx, mapImportKey(worldID), ""); err != nil {
 		return MapView{}, codedStorageErr(err)
 	}
@@ -522,7 +551,7 @@ func (s *MapImportService) UndoMapImport(ctx context.Context, worldID string) (M
 // changed nothing clears the record: undo always means the latest import.
 func (s *MapImportService) saveUndo(ctx context.Context, worldID string, undo mapImportUndo) {
 	value := ""
-	if len(undo.Created) > 0 || len(undo.Connections) > 0 || len(undo.Moved) > 0 {
+	if len(undo.Created) > 0 || len(undo.Connections) > 0 || len(undo.Moved) > 0 || undo.Background > 0 {
 		raw, _ := json.Marshal(undo)
 		value = string(raw)
 	}

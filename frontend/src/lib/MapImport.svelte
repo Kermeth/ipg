@@ -42,6 +42,7 @@
   let filter = $state('');
   let hoursAcross = $state(24);
   let moveExisting = $state(false);
+  let keepPicture = $state(true);
   let showNames = $state(false);
   let edited = $state(false);
   let linkTo = $state(-1);
@@ -181,7 +182,7 @@
     busy = true;
     errorCode = '';
     try {
-      await MapImportService.ApplyMapImport(worldId, { places: out, ways: outWays, scale: 0, moveExisting });
+      await MapImportService.ApplyMapImport(worldId, { places: out, ways: outWays, scale: 0, moveExisting, background: keepPicture });
       pictures.delete(worldId);
       onclose(true);
     } catch (e) {
@@ -466,6 +467,9 @@
         </label>
         <label class="check" title={t('mapimport.moveHint')}>
           <input type="checkbox" bind:checked={moveExisting} />{t('mapimport.move')}
+        </label>
+        <label class="check" title={t('mapimport.pictureHint')}>
+          <input type="checkbox" bind:checked={keepPicture} />{t('mapimport.picture')}
         </label>
         <span class="grow"></span>
         <button class="btn small ghost" disabled={busy} onclick={discard}>{t('mapimport.discard')}</button>
