@@ -52,10 +52,12 @@ const (
 	// PortraitLook reads a character's look from their portrait (vision models only). Its
 	// records keep the messages without the picture.
 	PortraitLook = "portraitlook"
+	// MapRead reads the place names off one section of a map picture (vision models only).
+	MapRead = "mapread"
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook, MapRead}
 
 // Version is the record format.
 const Version = 1

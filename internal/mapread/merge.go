@@ -34,18 +34,27 @@ type Candidate struct {
 // Distances, as fractions of a section's side.
 const (
 	// sameRadius joins readings of one name; similarRadius, of names alike but not equal.
-	sameRadius    = 0.15
-	similarRadius = 0.08
-	// edgeMargin is how near a cut side a reading may be cut short.
-	edgeMargin = 0.06
+	// Measured on the user's map: two sections put one label up to ~145 px apart (a fifth of
+	// a 650 px section). Different places with alike names lie closer only in a series
+	// (Stronghold I and II), which their numbers already tell apart.
+	sameRadius    = 0.25
+	similarRadius = 0.12
+	// edgeMargin is how near a cut side a reading may be cut short. Positions are a label's
+	// marker and the label runs past it on both sides: measured, a marker 46 px inside a
+	// 650 px section had its label cut ("Fortress of Resis"), so the margin is half a label.
+	edgeMargin = 0.1
+	// cutNear is how near a cut side a reading must be to count as cut short when merging:
+	// twice the margin, since positions wander (see sameRadius).
+	cutNear = 2 * edgeMargin
 )
 
 // Merge turns every section's readings into places. Readings off the axes or with no name
 // are dropped. Two readings are one place when their names are alike (the same, one cut
 // short of the other, or a near spelling) and they lie close, nearer for names that are only
-// alike. A place takes the name read furthest from a cut side, or a longer name another
-// section read whole where that one was cut, and the average position of its readings.
-// Places come in reading order (top to bottom, then left to right).
+// alike. A place's name is a whole one (never one cut short of another reading): the spelling
+// most readings gave, then the one whose words other places on the map share, then the one
+// read furthest from a cut side. It lies at the average position of its readings. Places
+// come in reading order (top to bottom, then left to right).
 func Merge(tiles []Tile, readings []TileReading) []Candidate {
 	side := 0
 	for _, t := range tiles {
@@ -76,8 +85,7 @@ func Merge(tiles []Tile, readings []TileReading) []Candidate {
 	for i := range parent {
 		parent[i] = i
 	}
-	var find func(int) int
-	find = func(i int) int {
+	find := func(i int) int {
 		for parent[i] != i {
 			parent[i] = parent[parent[i]]
 			i = parent[i]
@@ -88,7 +96,15 @@ func Merge(tiles []Tile, readings []TileReading) []Candidate {
 	for i := range rs {
 		for j := i + 1; j < len(rs); j++ {
 			d := dist(rs[i].p, rs[j].p)
-			if (rs[i].key == rs[j].key && d <= sameRadius*s) || (d <= similarRadius*s && alike(rs[i].key, rs[j].key)) {
+			a, b := rs[i], rs[j]
+			if len(a.key) > len(b.key) {
+				a, b = b, a
+			}
+			// A cut name comes only from a reading near a cut side; such a reading may lie as
+			// far from its whole one as two readings of one name do.
+			cut := a.edge < cutNear*s && truncationOf(a.key, b.key)
+			if (a.key == b.key && d <= sameRadius*s) || (cut && d <= sameRadius*s) ||
+				(d <= similarRadius*s && spelledAlike(a.key, b.key)) {
 				parent[find(i)] = find(j)
 			}
 		}
@@ -103,45 +119,98 @@ func Merge(tiles []Tile, readings []TileReading) []Candidate {
 		groups[r] = append(groups[r], i)
 	}
 
+	// How many places use each word, for choosing between spellings: a word other places
+	// share ("orc" in "orc barracks") is likelier read right than one nobody else has.
+	words := map[string]int{}
+	for _, root := range roots {
+		mine := map[string]bool{}
+		for _, i := range groups[root] {
+			for _, w := range strings.Fields(rs[i].key) {
+				mine[w] = true
+			}
+		}
+		for w := range mine {
+			words[w]++
+		}
+	}
+	shared := func(key string) int {
+		n := 0
+		for _, w := range strings.Fields(key) {
+			if len(w) >= 3 {
+				n += words[w] - 1
+			}
+		}
+		return n
+	}
+
 	var out []Candidate
 	for _, root := range roots {
 		g := groups[root]
-		best := g[0]
 		var sum Point
 		var tileSet []int
+		deepest := 0.0
+		reads := map[string]int{}
+		edgeOf := map[string]float64{}
+		nameOf := map[string]string{}
+		var keys []string
 		for _, i := range g {
-			if rs[i].edge > rs[best].edge {
-				best = i
+			r := rs[i]
+			sum.X += r.p.X
+			sum.Y += r.p.Y
+			if !slices.Contains(tileSet, r.tile) {
+				tileSet = append(tileSet, r.tile)
 			}
-			sum.X += rs[i].p.X
-			sum.Y += rs[i].p.Y
-			if !slices.Contains(tileSet, rs[i].tile) {
-				tileSet = append(tileSet, rs[i].tile)
+			deepest = max(deepest, r.edge)
+			if _, ok := reads[r.key]; !ok {
+				keys = append(keys, r.key)
+				edgeOf[r.key], nameOf[r.key] = r.edge, r.name
+			}
+			reads[r.key]++
+			if r.edge > edgeOf[r.key] {
+				edgeOf[r.key], nameOf[r.key] = r.edge, r.name
 			}
 		}
-		// A longer name another section read whole wins over one cut short.
-		name, key := rs[best].name, rs[best].key
-		for _, i := range g {
-			if len(rs[i].key) > len(key) && cutShort(key, rs[i].key) {
-				name, key = rs[i].name, rs[i].key
+		// Whole names only: one cut short of another reading never names the place.
+		var whole []string
+		for _, k := range keys {
+			cut := false
+			for _, o := range keys {
+				cut = cut || truncationOf(k, o)
+			}
+			if !cut {
+				whole = append(whole, k)
+			}
+		}
+		if len(whole) == 0 {
+			whole = keys
+		}
+		key := whole[0]
+		for _, k := range whole[1:] {
+			switch {
+			case reads[k] != reads[key]:
+				if reads[k] > reads[key] {
+					key = k
+				}
+			case shared(k) != shared(key):
+				if shared(k) > shared(key) {
+					key = k
+				}
+			case edgeOf[k] > edgeOf[key]:
+				key = k
 			}
 		}
 		var alts []string
-		var seen []string
-		for _, i := range g {
-			k := rs[i].key
-			if k == key || cutShort(k, key) || slices.Contains(seen, k) {
-				continue
+		for _, k := range whole {
+			if k != key {
+				alts = append(alts, nameOf[k])
 			}
-			seen = append(seen, k)
-			alts = append(alts, rs[i].name)
 		}
 		slices.Sort(tileSet)
 		c := Candidate{
-			Name:  name,
+			Name:  nameOf[key],
 			Point: Point{X: sum.X / float64(len(g)), Y: sum.Y / float64(len(g))},
 			Reads: len(g), Tiles: tileSet, Alternatives: alts, Spelling: len(alts) > 0,
-			Edge: rs[best].edge < edgeMargin*s,
+			Edge: deepest < edgeMargin*s,
 		}
 		if len(tileSet) == 1 {
 			inside := 0
@@ -199,27 +268,97 @@ func nameKey(s string) string {
 			space = true
 		}
 	}
-	return b.String()
+	return strings.TrimPrefix(b.String(), "the ")
 }
 
 // alike says two name keys may be one label: one cut short of the other, or a near
-// spelling (at most two letters apart, for names of eight letters or more).
+// spelling (at most two letters apart, for names of eight letters or more). Names that differ
+// only in a number ("stronghold i" and "stronghold ii") are different places. It does not
+// know where the readings lay: Merge allows a cut only near a cut side.
 func alike(a, b string) bool {
 	if a == b {
 		return true
 	}
+	if numbered(a, b) {
+		return false
+	}
 	if len(a) > len(b) {
 		a, b = b, a
 	}
-	if cutShort(a, b) {
+	if truncationOf(a, b) {
 		return true
 	}
-	return len([]rune(a)) >= 8 && editDistance(a, b) <= 2
+	return spelledAlike(a, b)
+}
+
+// spelledAlike says two name keys are one name misread: at most two letters apart, for names
+// of eight letters or more, and not two numbers of a series.
+func spelledAlike(a, b string) bool {
+	if a == b {
+		return true
+	}
+	return !numbered(a, b) && min(len([]rune(a)), len([]rune(b))) >= 8 && editDistance(a, b) <= 2
+}
+
+// truncationOf says short is long cut by a section's edge: cleanly (cutShort), cut and
+// misread at once ("windawood" for "windadwood manor": within two letters of long's start or
+// end), or cut inside its words ("necrop sacrif" for "necropolis of sacrifice").
+func truncationOf(short, long string) bool {
+	if short == long || len(short) >= len(long) || numbered(short, long) {
+		return false
+	}
+	if cutShort(short, long) {
+		return true
+	}
+	rs, rl := []rune(short), []rune(long)
+	if len(rs) >= 6 && len(rl) > len(rs) &&
+		(editDistance(short, string(rl[:len(rs)])) <= 2 || editDistance(short, string(rl[len(rl)-len(rs):])) <= 2) {
+		return true
+	}
+	sw, lw := strings.Fields(short), strings.Fields(long)
+	if len(sw) < 2 {
+		return false
+	}
+	j := 0
+	for _, w := range sw {
+		if len(w) < 3 {
+			return false
+		}
+		for j < len(lw) && !strings.HasPrefix(lw[j], w) {
+			j++
+		}
+		if j == len(lw) {
+			return false
+		}
+		j++
+	}
+	return true
+}
+
+// numbered says two names are one name with different numbers at the end ("stronghold i",
+// "stronghold ii", "stronghold"): a series of places, never one place read twice.
+func numbered(a, b string) bool {
+	ba, na := splitNumber(a)
+	bb, nb := splitNumber(b)
+	return ba == bb && na != nb
+}
+
+// splitNumber splits a trailing number word (arabic or roman) off a name key.
+func splitNumber(k string) (string, string) {
+	i := strings.LastIndexByte(k, ' ')
+	if i < 0 {
+		return k, ""
+	}
+	last := k[i+1:]
+	if strings.Trim(last, "0123456789") == "" || strings.Trim(last, "ivxlc") == "" {
+		return k[:i], last
+	}
+	return k, ""
 }
 
 // cutShort says short is long with its start or its end cut off by a section's edge: a whole
-// word or more ("nest" in "spider nest"), or most of the name kept ("ilmere lake" from
-// "fellmere lake": at least three quarters of short, and five letters, on one end).
+// word or more ("nest" in "spider nest"), or all of short but the two letters at the cut
+// matching one end of long ("ilmere lake" from "fellmere lake"), five letters at least.
 func cutShort(short, long string) bool {
 	if short == long || len(short) >= len(long) {
 		return false
@@ -227,7 +366,7 @@ func cutShort(short, long string) bool {
 	if strings.HasSuffix(long, " "+short) || strings.HasPrefix(long, short+" ") {
 		return true
 	}
-	need := max(5, int(math.Ceil(0.75*float64(len([]rune(short))))))
+	need := max(5, len([]rune(short))-2)
 	return commonPrefix(short, long) >= need || commonSuffix(short, long) >= need
 }
 
@@ -269,4 +408,14 @@ func editDistance(a, b string) int {
 		prev, cur = cur, prev
 	}
 	return prev[len(rb)]
+}
+
+// Key is a name as Merge compares it: lower case, letters, digits and single spaces.
+func Key(name string) string { return nameKey(tidyName(name)) }
+
+// SameLabel says two names may be one label as Merge judges it: the same, one cut short of
+// the other, or a near spelling.
+func SameLabel(a, b string) bool {
+	ka, kb := Key(a), Key(b)
+	return ka != "" && kb != "" && alike(ka, kb)
 }

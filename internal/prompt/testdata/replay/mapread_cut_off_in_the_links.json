@@ -1,0 +1,46 @@
+{
+  "v": 1,
+  "purpose": "mapread",
+  "app": "dev",
+  "worldId": "wld_case",
+  "msgIdx": -1,
+  "input": {
+    "tile": 13,
+    "x0": 442,
+    "y0": 1488,
+    "x1": 1092,
+    "y1": 2138
+  },
+  "raw": "```json\n{\"places\": [{\"name\": \"Stonebridge\", \"x\": 216, \"y\": 18}, {\"name\": \"Altar of Ash\", \"x\": 176, \"y\": 187}, {\"name\": \"Harrow Castle\", \"x\": 358, \"y\": 443}, {\"name\": \"Grey Marsh\", \"x\": 575, \"y\": 574}, {\"name\": \"Hill Fort\", \"x\": 113, \"y\": 944}], \"ways\": [[\"Stonebridge\", \"Altar of Ash\"], [\"Altar of Ash\", \"Harrow Castle\"], [\"Harrow Castle\", \"Grey Ma",
+  "flag": {
+    "note": "Asked for links as well as places, the answer ran out of tokens in the links: the places it finished must survive (the call now asks for places only).",
+    "at": 0
+  },
+  "want": [
+    {
+      "name": "Stonebridge",
+      "x": 216,
+      "y": 18
+    },
+    {
+      "name": "Altar of Ash",
+      "x": 176,
+      "y": 187
+    },
+    {
+      "name": "Harrow Castle",
+      "x": 358,
+      "y": 443
+    },
+    {
+      "name": "Grey Marsh",
+      "x": 575,
+      "y": 574
+    },
+    {
+      "name": "Hill Fort",
+      "x": 113,
+      "y": 944
+    }
+  ]
+}

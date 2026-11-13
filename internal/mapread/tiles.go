@@ -3,8 +3,9 @@
 // overlapping sections (Tiles), puts each section's readings back on the whole picture
 // (Global), throws away a section answer that looks invented (Suspicious), merges the
 // readings of one label made by several sections (Merge), and proposes ways between the
-// places from geometry (Ways, flagged by WaterCheck where they cross the sea), since a model
-// cannot be trusted to follow roads.
+// places from geometry (Ways), since a model cannot be trusted to follow roads. Whether a way
+// crosses the sea is left to the user: measured on their map, no colour tells sea from land
+// (an island's land is paler than the sea beside it, a strait darker than a forest).
 //
 // Measured on the user's map with Gemma 4 26B-A4B: the whole picture read at once comes back
 // invented, a section of ~650 source pixels comes back right, labels cut by a section edge
@@ -119,4 +120,26 @@ func Global(t Tile, r Reading) Point {
 		X: float64(t.X0) + r.X/Scale*float64(t.W()),
 		Y: float64(t.Y0) + r.Y/Scale*float64(t.H()),
 	}
+}
+
+// Defaults for cutting a map, measured on the user's map with Gemma 4 26B-A4B: a section of
+// about 650 source pixels reads right, the whole picture reads invented. Tune with
+// prompt.TestLiveMapRead.
+const (
+	DefaultSide    = 650
+	DefaultOverlap = 0.2
+)
+
+// Quarter cuts a section of a w x h picture into four overlapping quarters, for a second
+// read of a section whose answer looked invented. Indexes are -1: they are not in the grid.
+func Quarter(t Tile, w, h int) []Tile {
+	half := max(t.W(), t.H()) / 2
+	var out []Tile
+	for _, q := range Tiles(t.W(), t.H(), half+half/5, DefaultOverlap) {
+		x0, y0 := t.X0+q.X0, t.Y0+q.Y0
+		x1, y1 := t.X0+q.X1, t.Y0+q.Y1
+		out = append(out, Tile{Index: -1, X0: x0, Y0: y0, X1: x1, Y1: y1,
+			CutL: x0 > 0, CutT: y0 > 0, CutR: x1 < w, CutB: y1 < h})
+	}
+	return out
 }

@@ -1,8 +1,6 @@
 package mapread
 
 import (
-	"image"
-	"image/color"
 	"slices"
 	"testing"
 )
@@ -192,41 +190,6 @@ func TestWaysJoinNeighboursAndSkipTheFar(t *testing.T) {
 	}
 }
 
-func TestWaterCheckMarksAWayAcrossTheSea(t *testing.T) {
-	// Pale sea everywhere, two dark islands on the left and right, one dark land strip below.
-	img := image.NewRGBA(image.Rect(0, 0, 400, 200))
-	sea, land := color.RGBA{220, 210, 180, 255}, color.RGBA{70, 80, 50, 255}
-	for y := range 200 {
-		for x := range 400 {
-			c := sea
-			if x < 80 || x > 320 || (y > 140 && y < 180) {
-				c = land
-			}
-			img.SetRGBA(x, y, c)
-		}
-	}
-	// The corners are land in this picture, so the sea's colour is given rather than guessed.
-	pts := []Point{{40, 60}, {360, 60}, {40, 160}, {360, 160}}
-	ways := WaterCheck(img, pts, []Way{{A: 0, B: 1, Length: 320}, {A: 2, B: 3, Length: 320}}, sea)
-	if !ways[0].Water || ways[1].Water {
-		t.Errorf("%+v", ways)
-	}
-	// The sea's colour from the corners of a picture framed by sea.
-	framed := image.NewRGBA(image.Rect(0, 0, 100, 100))
-	for y := range 100 {
-		for x := range 100 {
-			c := sea
-			if x > 30 && x < 70 && y > 30 && y < 70 {
-				c = land
-			}
-			framed.SetRGBA(x, y, c)
-		}
-	}
-	if got := SeaColour(framed); got != sea {
-		t.Errorf("sea colour %v", got)
-	}
-}
-
 func TestMinutes(t *testing.T) {
 	for _, c := range []struct {
 		length float64
@@ -238,5 +201,72 @@ func TestMinutes(t *testing.T) {
 	}
 	if Minutes(100, 0, 10) != 5 {
 		t.Error("no scale should be the floor")
+	}
+}
+
+func TestQuarterReadsASectionAgainSmaller(t *testing.T) {
+	tl := Tile{X0: 1300, Y0: 0, X1: 1950, Y1: 650, CutL: true, CutB: true, CutR: true}
+	qs := Quarter(tl, 1950, 2600)
+	if len(qs) != 4 {
+		t.Fatalf("%d quarters: %+v", len(qs), qs)
+	}
+	for _, q := range qs {
+		if q.X0 < tl.X0 || q.Y0 < tl.Y0 || q.X1 > tl.X1 || q.Y1 > tl.Y1 || q.W() >= tl.W() || q.Index != -1 {
+			t.Errorf("quarter %+v outside or as large as %+v", q, tl)
+		}
+	}
+	// The quarter on the picture's right border is not cut there; the one inside is.
+	if last := qs[3]; last.CutR || !last.CutL || !last.CutB {
+		t.Errorf("last quarter %+v", last)
+	}
+	if !SameLabel("Spider Nest", "nest") || SameLabel("Town of Harrow", "Mossy Barracks") || Key(" Town  of  Dion. ") != "town of dion" || Key("The Patriot’s Rest") != "patriots rest" {
+		t.Error("names")
+	}
+}
+
+func TestMergeRulesMeasuredOnARealMap(t *testing.T) {
+	ts := pair()
+	got := Merge(ts, []TileReading{
+		// One label read twice ~140 px apart by two sections, "The" on one reading only.
+		read(ts[0], "The Ice Keep", 540, 60),
+		read(ts[1], "Ice Keep", 545, 195),
+		// Cut and misread at once, beside the whole reading.
+		read(ts[0], "Windawood", 590, 250),
+		read(ts[1], "Windadwood Manor", 586, 280),
+		// Cut inside its words.
+		read(ts[0], "Necrop Sacrif", 595, 360),
+		read(ts[1], "Necropolis of Sacrifice", 600, 420),
+		// A series stays a series, however close.
+		read(ts[0], "Stronghold I", 100, 100),
+		read(ts[0], "Stronghold II", 180, 120),
+		read(ts[0], "Stronghold III", 140, 60),
+		// A tie of spellings goes to the one whose word other places share.
+		read(ts[0], "Oro Village", 560, 300),
+		read(ts[1], "Orc Village", 566, 304),
+		read(ts[0], "Orc Barracks", 250, 450),
+	})
+	var names []string
+	for _, c := range got {
+		names = append(names, c.Name)
+	}
+	slices.Sort(names)
+	want := []string{"Ice Keep", "Necropolis of Sacrifice", "Orc Barracks", "Orc Village", "Stronghold I",
+		"Stronghold II", "Stronghold III", "Windadwood Manor"}
+	if !slices.Equal(names, want) {
+		// "The Ice Keep" is the same place and may name it.
+		alt := slices.Clone(want)
+		alt[0] = "The Ice Keep"
+		slices.Sort(alt)
+		if !slices.Equal(names, alt) {
+			t.Errorf("places %q\nwant   %q", names, want)
+		}
+	}
+	for _, c := range got {
+		if c.Name == "Orc Village" && !slices.Equal(c.Alternatives, []string{"Oro Village"}) {
+			t.Errorf("orc village: %+v", c)
+		}
+		if c.Name == "Windadwood Manor" && c.Spelling {
+			t.Errorf("a cut reading offered as a spelling: %+v", c)
+		}
 	}
 }

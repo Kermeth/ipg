@@ -132,6 +132,11 @@ func replayParse(rec capture.Record) (out any, perr error, bad error) {
 		if bad = in(&x); bad == nil {
 			out, perr = ParsePortraitLook(rec.Raw, x)
 		}
+	case capture.MapRead:
+		var x MapTileInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParseMapTile(rec.Raw, x)
+		}
 	case capture.Reply:
 		var x ReplyInput
 		if bad = in(&x); bad == nil {
@@ -203,6 +208,11 @@ func replayBuild(rec capture.Record) string {
 		var x PortraitLookInput
 		if in(&x) {
 			_, g = BuildPortraitLook(x, "")
+		}
+	case capture.MapRead:
+		var x MapTileInput
+		if in(&x) {
+			_, g = BuildMapTile(x, "")
 		}
 	case capture.Conceive:
 		var x ConceiveInput
