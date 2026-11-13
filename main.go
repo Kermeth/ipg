@@ -122,6 +122,9 @@ func main() {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
+		Windows: application.WindowsOptions{
+			AdditionalBrowserArgs: devtoolsArgs(),
+		},
 	})
 
 	wails.Window.NewWithOptions(application.WebviewWindowOptions{

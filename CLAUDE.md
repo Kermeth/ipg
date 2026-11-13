@@ -778,6 +778,14 @@ go build .                             # the backend alone
 Frontend (from `frontend/`): `npm run check` (svelte-check), `npm run test` (node --test over
 `src/**/*.test.ts`), and `npm run build`.
 
+**Driving the real app with Playwright**: a debug build started with `IPG_DEVTOOLS_PORT=9222`
+opens WebView2's DevTools port (`devtools_dev.go`; release builds never do), and Playwright
+attaches with `connectOverCDP`. Wails' loader ignores `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`.
+Point `APPDATA` at a scratch folder to keep real worlds out of it, but keep the exe outside that
+folder's root: WebView2's data goes to `%APPDATA%\<exe name>`, and if that is the exe itself
+it fails with `8000ffff`. A plain `go build` lacks the manifest `.syso` and crashes on start.
+The window resizes through the runtime (`POST /wails/runtime`, object 6, method 33 `SetSize`).
+
 **Do not run `go build ./...`, `go test ./...` or `gofmt -w .`.** `build/ios` is stock Wails
 scaffolding behind `//go:build ios`, so the first two fail and gofmt reformats it. Format with
 explicit paths: `gofmt -w main.go internal/`.
