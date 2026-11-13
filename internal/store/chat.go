@@ -80,11 +80,19 @@ func (s *Store) OpenScene(ctx context.Context, worldID string) (Scene, error) {
 	if err != nil {
 		return Scene{}, err
 	}
-	sc = Scene{ID: id, WorldID: worldID, StartedAt: time.Now().Unix()}
+	// The screen asks for the view and the trackers of a new world at once, and both find no
+	// scene: the one-open-scene index keeps the first insert, and the other reads it back.
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO scenes (id, world_id, started_at) VALUES (?, ?, ?)`, sc.ID, sc.WorldID, sc.StartedAt); err != nil {
+		`INSERT OR IGNORE INTO scenes (id, world_id, started_at) VALUES (?, ?, ?)`,
+		id, worldID, time.Now().Unix()); err != nil {
 		return Scene{}, fmt.Errorf("starting scene: %w", err)
 	}
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT id, world_id, location_id, started_at FROM scenes WHERE world_id = ? AND ended_at IS NULL`,
+		worldID).Scan(&sc.ID, &sc.WorldID, &loc, &sc.StartedAt); err != nil {
+		return Scene{}, fmt.Errorf("reading open scene: %w", err)
+	}
+	sc.LocationID = loc.String
 	return sc, nil
 }
 

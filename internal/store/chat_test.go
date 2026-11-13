@@ -107,6 +107,36 @@ func TestMessagesTakeTheNextIndexAndNeverRewind(t *testing.T) {
 	}
 }
 
+// The chat screen asks for the view and the trackers of a new world at once; both used to
+// find no scene and the second insert failed on the one-open-scene index.
+func TestOpenSceneAtOnceStartsOneScene(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	for round := range 20 {
+		w := newWorld(t, st)
+		const callers = 8
+		ids := make(chan string, callers)
+		errs := make(chan error, callers)
+		for range callers {
+			go func() {
+				sc, err := st.OpenScene(ctx, w.ID)
+				ids <- sc.ID
+				errs <- err
+			}()
+		}
+		seen := map[string]bool{}
+		for range callers {
+			if err := <-errs; err != nil {
+				t.Fatalf("round %d: %v", round, err)
+			}
+			seen[<-ids] = true
+		}
+		if len(seen) != 1 {
+			t.Fatalf("round %d: callers got %d different scenes", round, len(seen))
+		}
+	}
+}
+
 func TestPresenceIsHistory(t *testing.T) {
 	st := openTest(t)
 	ctx := context.Background()

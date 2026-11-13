@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"ipg/internal/apperr"
 	"ipg/internal/cards"
@@ -172,9 +173,16 @@ func (s *CharacterService) Import(ctx context.Context, worldID, dataURL string) 
 	return c, nil
 }
 
+// playerMu makes ensurePlayer's look-then-create one step. The chat screen opens a new world
+// with several calls at once, and each used to create a player: SetPlayer kept the last, and
+// the rest stayed behind as ordinary characters named "You".
+var playerMu sync.Mutex
+
 // ensurePlayer returns the world's player, creating a plain one if none is set: nothing can be
 // said in a world without somebody to say it.
 func ensurePlayer(ctx context.Context, st *store.Store, worldID string) (store.Character, error) {
+	playerMu.Lock()
+	defer playerMu.Unlock()
 	p, err := st.Player(ctx, worldID)
 	if err == nil {
 		return p, nil
