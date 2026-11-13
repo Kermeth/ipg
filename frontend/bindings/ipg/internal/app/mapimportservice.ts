@@ -12,7 +12,20 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as mapread$0 from "../mapread/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * ApplyLoreMatches links places on the map to the lore entries the user kept. A place with
+ * no description takes the entry's text; one with a description keeps it. An entry already
+ * linked to another place is skipped.
+ */
+export function ApplyLoreMatches(worldID: string, links: $models.LoreLink[] | null): $CancellablePromise<$models.MapView> {
+    return $Call.ByID(2370990364, worldID, links);
+}
 
 /**
  * ApplyMapImport puts the reviewed places and ways on the world's map. A name already on the
@@ -42,6 +55,22 @@ export function DiscardMapRead(worldID: string): $CancellablePromise<void> {
 }
 
 /**
+ * MatchLore proposes, for each place name, the lore entry that describes it, if any. Entries
+ * already linked to a place on the map are not offered. The user waits; Stop keeps what was
+ * matched.
+ */
+export function MatchLore(worldID: string, names: string[] | null): $CancellablePromise<$models.LoreMatch[] | null> {
+    return $Call.ByID(3254539350, worldID, names);
+}
+
+/**
+ * MatchMapLore proposes lore entries for the places on the world's map that have none.
+ */
+export function MatchMapLore(worldID: string): $CancellablePromise<$models.MapLoreMatch[] | null> {
+    return $Call.ByID(2799191144, worldID);
+}
+
+/**
  * ReadMap reads the place names off a map picture (a data URL), section by section, and
  * returns the merged places and proposed ways. It needs a model that can see
  * (ERR_NO_VISION, nothing sent). The user waits; Stop keeps the sections read, and calling
@@ -50,6 +79,18 @@ export function DiscardMapRead(worldID: string): $CancellablePromise<void> {
  */
 export function ReadMap(worldID: string, dataURL: string): $CancellablePromise<$models.MapReading> {
     return $Call.ByID(3827418709, worldID, dataURL);
+}
+
+/**
+ * SuggestFerries asks the model which of the review's ways cross water: each section of the
+ * picture is drawn with its ways as numbered lines (mapread.DrawWays) and the model names the
+ * lines that need a boat. points are the places in picture pixels as the review has them now
+ * (moved or not); ways index points. It returns the indexes of the ways that may cross water:
+ * a suggestion for the review (measured, about half of what it flags is land), never applied.
+ * It needs the world's read (its picture) and a model that can see. Stop keeps what was found.
+ */
+export function SuggestFerries(worldID: string, points: mapread$0.Point[] | null, ways: number[][] | null): $CancellablePromise<number[] | null> {
+    return $Call.ByID(1852909551, worldID, points, ways);
 }
 
 /**

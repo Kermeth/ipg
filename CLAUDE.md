@@ -608,7 +608,18 @@ recent events ~700, lore ~600, history ~9k.
   pixel, and records itself for `UndoMapImport` (`MapView.ImportUndo`). Gated by
   `SettingsService.vision` like every vision feature. `prompt.TestLiveMapRead` reads a whole
   map (`IPG_MAP`, optional `IPG_MAP_TRUTH`) to tune the cut; no map picture or list of its
-  names is committed.
+  names is committed. **The picture can stay under the map** (migration 029, `worlds.map_image`
+  with the rectangle it covers; `MapService.SetMapBackground` puts one at one unit per pixel
+  from the origin, where an import puts places); while it shows, the Map tab draws the
+  review's look (small dots, outlined ways, names only where they matter). **Sea crossings
+  are suggestions only** (`SuggestFerries`: each section drawn with its ways as numbered
+  magenta lines, `mapread.DrawWays`, and the model names the ones that cross water):
+  measured, it finds most island crossings but about half of what it flags is land, so the
+  review confirms each one. **Places match lore entries** (`MatchLore` in the review,
+  `MatchMapLore`/`ApplyLoreMatches` for a map): an exact title or key needs no model;
+  otherwise `prompt.LoreCandidates` offers up to three entries by distinctive shared words and
+  the model judges them in batches; it may only choose a spelling the entry uses, one entry
+  links one place, and a place's own description is kept.
 - **A character can be invented from an idea; nothing is stored until it is adopted**
   (`app/conceive.go`, `prompt/conceive.go`, `NewCharacter.svelte`, `ConceivedReview.svelte`).
   `ChatService.Conceive` makes one call whose answer has the import tidy's shape plus a name

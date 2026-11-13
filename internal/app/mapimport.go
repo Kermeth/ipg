@@ -312,6 +312,9 @@ type ImportPlace struct {
 	Name string  `json:"name"`
 	X    float64 `json:"x"`
 	Y    float64 `json:"y"`
+	// LoreEntryID is the lore entry the review matched it with (MatchLore), or "" to match by
+	// name alone.
+	LoreEntryID string `json:"loreEntryId"`
 }
 
 // ImportWay is one way to add: A and B index Places.
@@ -373,6 +376,14 @@ func (s *MapImportService) ApplyMapImport(ctx context.Context, worldID string, i
 			}
 		}
 	}
+	world, err := c.st.WorldLore(ctx, worldID)
+	if err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	entryByID := map[string]store.LoreEntry{}
+	for _, e := range world {
+		entryByID[e.ID] = e
+	}
 	linked := map[string]bool{} // lore entries already on the map
 	for _, l := range locs {
 		if l.LoreEntryID != "" {
@@ -399,7 +410,13 @@ func (s *MapImportService) ApplyMapImport(ctx context.Context, worldID string, i
 			continue
 		}
 		var loc store.Location
-		if e, ok := lore[key]; ok && !linked[e.ID] && e.MapState != "removed" {
+		if e, ok := entryByID[p.LoreEntryID]; ok && !linked[e.ID] {
+			loc, err = c.st.CreateLocationFrom(ctx, worldID, name, e.Content, x, y, e.ID, "")
+			if err == nil {
+				linked[e.ID] = true
+				_ = c.st.SetMapState(ctx, e.ID, "added")
+			}
+		} else if e, ok := lore[key]; ok && !linked[e.ID] && e.MapState != "removed" {
 			loc, err = c.st.CreateLocationFrom(ctx, worldID, name, e.Content, x, y, e.ID, "")
 			if err == nil {
 				linked[e.ID] = true
@@ -561,4 +578,99 @@ func (s *MapImportService) saveUndo(ctx context.Context, worldID string, undo ma
 // mapView is the map screen's view after an import or its undo.
 func (s *MapImportService) mapView(ctx context.Context, worldID string) (MapView, error) {
 	return NewMapService(s.chat.st, s.chat.queue).View(ctx, worldID)
+}
+
+// ---------------------------------------------------------------- sea crossings
+
+// EventMapSeaProgress reports progress while ways are checked for crossing water.
+const EventMapSeaProgress = "mapsea.progress"
+
+// MapSeaProgress is the payload of EventMapSeaProgress.
+type MapSeaProgress struct {
+	WorldID string `json:"worldId"`
+	Done    int    `json:"done"`
+	Total   int    `json:"total"`
+}
+
+// StageCheckingSea is the stage shown while ways are checked for crossing water.
+const StageCheckingSea = "mapsea"
+
+// SuggestFerries asks the model which of the review's ways cross water: each section of the
+// picture is drawn with its ways as numbered lines (mapread.DrawWays) and the model names the
+// lines that need a boat. points are the places in picture pixels as the review has them now
+// (moved or not); ways index points. It returns the indexes of the ways that may cross water:
+// a suggestion for the review (measured, about half of what it flags is land), never applied.
+// It needs the world's read (its picture) and a model that can see. Stop keeps what was found.
+func (s *MapImportService) SuggestFerries(ctx context.Context, worldID string, points []mapread.Point, ways [][2]int) ([]int, error) {
+	c := s.chat
+	s.mu.Lock()
+	sess := s.reads[worldID]
+	s.mu.Unlock()
+	if sess == nil {
+		return nil, apperr.New(apperr.CodeNotFound, "no map picture read for this world")
+	}
+	if c.settings.llmClient() == nil {
+		return nil, apperr.New(apperr.CodeNoModel, "no endpoint configured")
+	}
+	if !c.settings.vision(ctx) {
+		return nil, apperr.New(apperr.CodeNoVision, "the server reads no images")
+	}
+	s.mu.Lock()
+	grid := append([]mapread.Tile(nil), sess.tiles[:sess.grid]...)
+	s.mu.Unlock()
+	owned := mapread.AssignWays(grid, points, ways)
+	total := 0
+	for _, ws := range owned {
+		if len(ws) > 0 {
+			total++
+		}
+	}
+	found := []int{}
+	err := c.queue.run(ctx, worldID, func(ctx context.Context) error {
+		client := c.settings.llmClient()
+		if client == nil {
+			return apperr.New(apperr.CodeNoModel, "no endpoint configured")
+		}
+		c.queue.stage(worldID, StageCheckingSea)
+		done := 0
+		c.queue.report(EventMapSeaProgress, MapSeaProgress{WorldID: worldID, Done: 0, Total: total})
+		for ti, ws := range owned {
+			if len(ws) == 0 {
+				continue
+			}
+			drawn := make([][2]int, len(ws))
+			for i, wi := range ws {
+				drawn[i] = ways[wi]
+			}
+			img := mapread.DrawWays(sess.img, mapread.OverlayRect(grid[ti], sess.w, sess.h), points, drawn)
+			var buf bytes.Buffer
+			if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
+				return apperr.Wrap(apperr.CodeInternal, err)
+			}
+			in := prompt.MapSeaInput{Tile: grid[ti].Index, Lines: len(ws)}
+			msgs, grammar := prompt.BuildMapSea(in, "data:image/jpeg;base64,"+base64.StdEncoding.EncodeToString(buf.Bytes()))
+			t := 0.1
+			res, err := client.Chat(ctx, llm.ChatRequest{Messages: msgs, MaxTokens: prompt.MapSeaMaxTokens,
+				Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar})
+			if ctx.Err() != nil {
+				return apperr.New(apperr.CodeLLMAborted, "stopped")
+			}
+			if err != nil {
+				return err
+			}
+			lines, perr := prompt.ParseMapSea(res.Text, in)
+			c.capture(capture.Record{Purpose: capture.MapSea, WorldID: worldID, MsgIdx: -1,
+				Messages: llm.WithoutImages(msgs), Grammar: grammar}, in, res.Text, lines, perr)
+			for _, n := range lines {
+				found = append(found, ws[n-1])
+			}
+			done++
+			c.queue.report(EventMapSeaProgress, MapSeaProgress{WorldID: worldID, Done: done, Total: total})
+		}
+		return nil
+	})
+	if err != nil && apperr.CodeOf(err) != apperr.CodeLLMAborted {
+		return nil, err
+	}
+	return found, nil
 }

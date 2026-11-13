@@ -693,6 +693,12 @@ export interface ImportPlace {
     "name": string;
     "x": number;
     "y": number;
+
+    /**
+     * LoreEntryID is the lore entry the review matched it with (MatchLore), or "" to match by
+     * name alone.
+     */
+    "loreEntryId": string;
 }
 
 /**
@@ -780,6 +786,39 @@ export interface LoreImport {
 }
 
 /**
+ * LoreLink is a match the user kept: link the place to the entry, and rename it when Name
+ * differs from its name.
+ */
+export interface LoreLink {
+    "locationId": string;
+    "entryId": string;
+    "name": string;
+}
+
+/**
+ * LoreMatch is a proposed link between a place and the lore entry that describes it.
+ */
+export interface LoreMatch {
+    /**
+     * Index is the place's position in the names asked about.
+     */
+    "index": number;
+    "entryId": string;
+    "title": string;
+    "gist": string;
+
+    /**
+     * Name is the spelling to use: the entry's when the map's was misread, else the map's.
+     */
+    "name": string;
+
+    /**
+     * Exact: the names were the same, so no model was asked.
+     */
+    "exact": boolean;
+}
+
+/**
  * LoreTest shows what lore the next reply would get, and why.
  */
 export interface LoreTest {
@@ -839,6 +878,32 @@ export interface MapImport {
      * place sits on its mark.
      */
     "background": boolean;
+}
+
+/**
+ * MapLoreMatch is a proposed link for a place already on the map.
+ */
+export interface MapLoreMatch {
+    "locationId": string;
+    "current": string;
+
+    /**
+     * Index is the place's position in the names asked about.
+     */
+    "index": number;
+    "entryId": string;
+    "title": string;
+    "gist": string;
+
+    /**
+     * Name is the spelling to use: the entry's when the map's was misread, else the map's.
+     */
+    "name": string;
+
+    /**
+     * Exact: the names were the same, so no model was asked.
+     */
+    "exact": boolean;
 }
 
 /**

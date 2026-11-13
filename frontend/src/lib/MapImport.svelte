@@ -27,8 +27,9 @@
     single: boolean;
     alternatives: string[];
     reads: number;
+    lore: { id: string; title: string; gist: string } | null;
   };
-  type Way = { a: number; b: number; keep: boolean; ferry: boolean };
+  type Way = { a: number; b: number; keep: boolean; ferry: boolean; maybeSea: boolean };
 
   let picture = $state('');
   let reading = $state<MapReading | null>(null);
@@ -47,6 +48,13 @@
   let edited = $state(false);
   let linkTo = $state(-1);
   let input: HTMLInputElement | undefined = $state();
+  // The two checks after reading: lore matching and sea crossings. check names the running one.
+  let check = $state<'' | 'lore' | 'sea'>('');
+  let checkProgress = $state({ done: 0, total: 0 });
+  let checkNote = $state('');
+  const maybeSea = $derived(
+    ways.map((w, i) => ({ w, i })).filter(({ w }) => w.maybeSea && !w.ferry && w.keep && places[w.a]?.keep && places[w.b]?.keep),
+  );
 
   // The view over the picture (an SVG viewBox in picture pixels), panned and zoomed.
   let svg: SVGSVGElement | undefined = $state();
@@ -95,7 +103,17 @@
     const off = Events.On('mapread.progress', (e: any) => {
       if (e.data?.worldId === id) progress = { done: e.data.done, total: e.data.total, names: e.data.names };
     });
-    return () => off();
+    const offLore = Events.On('lorematch.progress', (e: any) => {
+      if (e.data?.worldId === id) checkProgress = { done: e.data.done, total: e.data.total };
+    });
+    const offSea = Events.On('mapsea.progress', (e: any) => {
+      if (e.data?.worldId === id) checkProgress = { done: e.data.done, total: e.data.total };
+    });
+    return () => {
+      off();
+      offLore();
+      offSea();
+    };
   });
 
   // Track wheel zoom on the review canvas (a listener that may prevent scrolling).
@@ -121,8 +139,9 @@
       single: !!c.single,
       alternatives: c.alternatives ?? [],
       reads: c.reads,
+      lore: null,
     }));
-    ways = (read.ways ?? []).map((w) => ({ a: w.a, b: w.b, keep: true, ferry: false }));
+    ways = (read.ways ?? []).map((w) => ({ a: w.a, b: w.b, keep: true, ferry: false, maybeSea: false }));
     selected = -1;
     edited = false;
     view = { x: 0, y: 0, w: read.width || 1000, h: read.height || 1000 };
@@ -159,6 +178,65 @@
     }
   }
 
+  async function matchLore() {
+    if (check) return;
+    check = 'lore';
+    checkProgress = { done: 0, total: 0 };
+    checkNote = '';
+    errorCode = '';
+    try {
+      const found = (await MapImportService.MatchLore(worldId, places.map((p) => p.name))) ?? [];
+      let renamed = 0;
+      for (const m of found) {
+        const p = places[m.index];
+        if (!p) continue;
+        p.lore = { id: m.entryId, title: m.title, gist: m.gist };
+        if (m.name && m.name !== p.name) {
+          p.alternatives = [p.name, ...p.alternatives.filter((a) => a !== m.name)];
+          p.name = m.name;
+          renamed++;
+        }
+      }
+      if (found.length) edited = true;
+      checkNote = t('mapimport.lore.done', { n: found.length, renamed });
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      check = '';
+    }
+  }
+
+  async function suggestSea() {
+    if (check) return;
+    check = 'sea';
+    checkProgress = { done: 0, total: 0 };
+    checkNote = '';
+    errorCode = '';
+    const asked = ways.map((w, i) => ({ w, i })).filter(({ w }) => w.keep && places[w.a]?.keep && places[w.b]?.keep);
+    try {
+      const found =
+        (await MapImportService.SuggestFerries(
+          worldId,
+          places.map((p) => ({ x: p.x, y: p.y })),
+          asked.map(({ w }) => [w.a, w.b]),
+        )) ?? [];
+      for (const k of found) {
+        const i = asked[k]?.i;
+        if (i !== undefined) ways[i].maybeSea = true;
+      }
+      checkNote = t('mapimport.sea.done', { n: found.length });
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      check = '';
+    }
+  }
+
+  function judgeSea(i: number, bySea: boolean) {
+    ways[i] = { ...ways[i], ferry: bySea, maybeSea: false };
+    edited = true;
+  }
+
   function minutes(w: Way): number {
     const a = places[w.a];
     const b = places[w.b];
@@ -169,11 +247,11 @@
 
   async function apply() {
     const index = new Map<number, number>();
-    const out: { name: string; x: number; y: number }[] = [];
+    const out: { name: string; x: number; y: number; loreEntryId: string }[] = [];
     places.forEach((p, i) => {
       if (p.keep && p.name.trim()) {
         index.set(i, out.length);
-        out.push({ name: p.name.trim(), x: p.x, y: p.y });
+        out.push({ name: p.name.trim(), x: p.x, y: p.y, loreEntryId: p.lore?.id ?? '' });
       }
     });
     const outWays = ways
@@ -232,7 +310,7 @@
     const [a, b] = [Math.min(selected, linkTo), Math.max(selected, linkTo)];
     const had = ways.findIndex((w) => w.a === a && w.b === b);
     if (had >= 0) setWay(had, { keep: true });
-    else ways = [...ways, { a, b, keep: true, ferry: false }];
+    else ways = [...ways, { a, b, keep: true, ferry: false, maybeSea: false }];
     linkTo = -1;
     edited = true;
   }
@@ -351,6 +429,24 @@
         </div>
       {/if}
       {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
+      {#if complete}
+        <div class="progress">
+          {#if check}
+            <span class="hint">
+              {check === 'lore' ? t('mapimport.lore.running', checkProgress) : t('mapimport.sea.running', checkProgress)}
+            </span>
+            <button class="btn small danger" onclick={() => ChatService.Abort()}>{t('chat.stop')}</button>
+          {:else}
+            <button class="btn small ghost" disabled={busy} onclick={matchLore} title={t('mapimport.lore.hint')}>
+              {t('mapimport.lore.run')}
+            </button>
+            <button class="btn small ghost" disabled={busy || !picture} onclick={suggestSea} title={t('mapimport.sea.hint')}>
+              {t('mapimport.sea.run')}
+            </button>
+            {#if checkNote}<span class="hint">{checkNote}</span>{/if}
+          {/if}
+        </div>
+      {/if}
 
       <div class="body">
         <div class="canvas">
@@ -365,7 +461,7 @@
               {@const a = places[w.a]}
               {@const b = places[w.b]}
               {#if a && b && w.keep && a.keep && b.keep}
-                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="way" class:ferry={w.ferry}
+                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="way" class:ferry={w.ferry} class:maybe={w.maybeSea && !w.ferry}
                   class:lit={w.a === selected || w.b === selected} stroke-width={r / 3} />
               {/if}
             {/each}
@@ -412,6 +508,16 @@
                 {/each}
               </div>
             {/if}
+            {#if current.lore}
+              <div class="lore">
+                <span class="label">{t('mapimport.lore.from', { title: current.lore.title })}</span>
+                {#if current.lore.gist}<p class="hint">{current.lore.gist}</p>{/if}
+                <button class="btn small ghost" onclick={() => {
+                  places[selected].lore = null;
+                  edited = true;
+                }}>{t('mapimport.lore.unlink')}</button>
+              </div>
+            {/if}
             {#if current.edge}<p class="hint flag edge">{t('mapimport.why.edge')}</p>{/if}
             {#if current.single}<p class="hint flag single">{t('mapimport.why.single')}</p>{/if}
             <button class="btn small" class:danger={current.keep} onclick={() => toggleKeep(selected)}>
@@ -421,6 +527,13 @@
             <h3>{t('mapimport.ways')}</h3>
             {#each mine as { w, i } (i)}
               {@const other = places[w.a === selected ? w.b : w.a]}
+              {#if w.maybeSea && !w.ferry && w.keep}
+                <div class="sea-ask">
+                  <span class="hint">{t('mapimport.sea.maybe')}</span>
+                  <button class="btn small" onclick={() => judgeSea(i, true)}>{t('mapimport.sea.yes')}</button>
+                  <button class="btn small ghost" onclick={() => judgeSea(i, false)}>{t('mapimport.sea.no')}</button>
+                </div>
+              {/if}
               <div class="way-row" class:off={!w.keep || !other.keep}>
                 <button class="link" onclick={() => focus(w.a === selected ? w.b : w.a)}>{other.name}</button>
                 <span class="hint">{shortDuration(minutes(w))}</span>
@@ -444,6 +557,18 @@
               </div>
             {/if}
           {:else}
+            {#if maybeSea.length}
+              <h3>{t('mapimport.sea.list', { n: maybeSea.length })}</h3>
+              <ul class="list sea-list">
+                {#each maybeSea as { w, i } (i)}
+                  <li class="sea-item">
+                    <button class="item" onclick={() => focus(w.a)}>{places[w.a].name} – {places[w.b].name}</button>
+                    <button class="icon-btn" title={t('mapimport.sea.yes')} onclick={() => judgeSea(i, true)}>⛵</button>
+                    <button class="icon-btn" title={t('mapimport.sea.no')} onclick={() => judgeSea(i, false)}>×</button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
             <input class="input" placeholder={t('mapimport.filter')} bind:value={filter} />
             <ul class="list">
               {#each listed as { p, i } (i)}
@@ -451,6 +576,7 @@
                   <button class="item" class:dropped={!p.keep} onclick={() => focus(i)}>
                     <i class="dot-key {colour(p)}"></i>
                     <span>{p.name}</span>
+                    {#if p.lore}<span class="badge" title={p.lore.title}>{t('mapimport.lore.badge')}</span>{/if}
                   </button>
                 </li>
               {/each}
@@ -771,5 +897,50 @@
       grid-template-columns: 1fr;
       grid-template-rows: 1fr 14rem;
     }
+  }
+
+  .way.maybe {
+    stroke: #e0a33a;
+    stroke-opacity: 1;
+    stroke-dasharray: 10 6;
+  }
+
+  .lore {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.4rem 0.5rem;
+    border-inline-start: 3px solid var(--ok);
+    background: var(--bg-raised);
+    border-radius: 4px;
+  }
+
+  .lore p {
+    margin: 0;
+  }
+
+  .sea-ask,
+  .sea-item {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .sea-item .item {
+    flex: 1;
+  }
+
+  .sea-list {
+    max-block-size: 12rem;
+    flex: none;
+  }
+
+  .badge {
+    margin-inline-start: auto;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    background: color-mix(in srgb, var(--ok) 25%, transparent);
+    color: var(--fg-muted);
   }
 </style>

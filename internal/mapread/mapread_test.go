@@ -1,6 +1,8 @@
 package mapread
 
 import (
+	"image"
+	"image/color"
 	"slices"
 	"testing"
 )
@@ -268,5 +270,31 @@ func TestMergeRulesMeasuredOnARealMap(t *testing.T) {
 		if c.Name == "Windadwood Manor" && c.Spelling {
 			t.Errorf("a cut reading offered as a spelling: %+v", c)
 		}
+	}
+}
+
+func TestAssignAndDrawWays(t *testing.T) {
+	ts := pair() // 1000x500, two sections
+	pts := []Point{{50, 100}, {150, 120}, {850, 300}, {950, 320}, {480, 250}, {520, 260}}
+	ways := [][2]int{{0, 1}, {2, 3}, {4, 5}}
+	got := AssignWays(ts, pts, ways)
+	n := 0
+	for _, ws := range got {
+		n += len(ws)
+	}
+	if n != 3 || len(got[0]) == 0 || len(got[1]) == 0 {
+		t.Errorf("each way once, to its nearest section: %v", got)
+	}
+	src := image.NewRGBA(image.Rect(0, 0, 1000, 500))
+	r := OverlayRect(ts[0], 1000, 500)
+	if r.Min.X != 0 || r.Max.X > 1000 || r.Max.Y != 500 {
+		t.Errorf("overlay rect %v", r)
+	}
+	img := DrawWays(src, r, pts, [][2]int{{0, 1}})
+	if c := img.RGBAAt(100, 110); c != LineColour && c != (color.RGBA{255, 255, 255, 255}) && c != (color.RGBA{0, 0, 0, 255}) {
+		t.Errorf("no line or label at the way's middle: %v", c)
+	}
+	if c := img.RGBAAt(60, 102); c != LineColour {
+		t.Errorf("line pixel %v", c)
 	}
 }

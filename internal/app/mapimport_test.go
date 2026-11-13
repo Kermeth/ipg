@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"ipg/internal/apperr"
+	"ipg/internal/mapread"
 	"ipg/internal/store"
 )
 
@@ -181,5 +182,29 @@ func TestApplyMapImportKeepsThePictureUnderTheMap(t *testing.T) {
 	}
 	if cleared, err := maps.ClearMapBackground(f.ctx, f.world.ID); err != nil || cleared.Background.Has {
 		t.Errorf("cleared: %+v %v", cleared.Background, err)
+	}
+}
+
+func TestSuggestFerriesMarksWhatTheModelNames(t *testing.T) {
+	f := newChatFixture(t)
+	mi := NewMapImportService(f.chat)
+	if _, err := mi.SuggestFerries(f.ctx, f.world.ID, nil, nil); apperr.CodeOf(err) != apperr.CodeNotFound {
+		t.Errorf("without a read: %v", err)
+	}
+	f.model.setVision(true)
+	f.model.tiles = []string{tileAnswer(), tileAnswer(), tileAnswer()}
+	if _, err := mi.ReadMap(f.ctx, f.world.ID, pngDataURL(t, 1200, 600)); err != nil {
+		t.Fatal(err)
+	}
+	// Three ways, one in the left section, two in the right one.
+	pts := []mapread.Point{{X: 50, Y: 100}, {X: 150, Y: 120}, {X: 1000, Y: 300}, {X: 1100, Y: 320}, {X: 1050, Y: 500}}
+	ways := [][2]int{{0, 1}, {2, 3}, {3, 4}}
+	f.model.seas = []string{`{"water": []}`, `{"water": [2]}`}
+	got, err := mi.SuggestFerries(f.ctx, f.world.ID, pts, ways)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.model.seaCalls != 2 || len(got) != 1 || got[0] != 2 {
+		t.Errorf("%d calls, suggested %v; want 2 calls and way 2", f.model.seaCalls, got)
 	}
 }

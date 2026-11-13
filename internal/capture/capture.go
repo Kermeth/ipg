@@ -54,10 +54,14 @@ const (
 	PortraitLook = "portraitlook"
 	// MapRead reads the place names off one section of a map picture (vision models only).
 	MapRead = "mapread"
+	// LoreMatch matches places on a map with the lore entries that describe them.
+	LoreMatch = "lorematch"
+	// MapSea asks which ways drawn on a map section cross water (vision models only).
+	MapSea = "mapsea"
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook, MapRead}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook, MapRead, LoreMatch, MapSea}
 
 // Version is the record format.
 const Version = 1

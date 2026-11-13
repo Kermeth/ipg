@@ -137,6 +137,16 @@ func replayParse(rec capture.Record) (out any, perr error, bad error) {
 		if bad = in(&x); bad == nil {
 			out, perr = ParseMapTile(rec.Raw, x)
 		}
+	case capture.LoreMatch:
+		var x LoreMatchInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParseLoreMatch(rec.Raw, x)
+		}
+	case capture.MapSea:
+		var x MapSeaInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParseMapSea(rec.Raw, x)
+		}
 	case capture.Reply:
 		var x ReplyInput
 		if bad = in(&x); bad == nil {
@@ -213,6 +223,16 @@ func replayBuild(rec capture.Record) string {
 		var x MapTileInput
 		if in(&x) {
 			_, g = BuildMapTile(x, "")
+		}
+	case capture.LoreMatch:
+		var x LoreMatchInput
+		if in(&x) {
+			_, g = BuildLoreMatch(x)
+		}
+	case capture.MapSea:
+		var x MapSeaInput
+		if in(&x) {
+			_, g = BuildMapSea(x, "")
 		}
 	case capture.Conceive:
 		var x ConceiveInput

@@ -39,6 +39,20 @@ type fakeModel struct {
 	// call with a server error. tileCalls counts the calls.
 	tiles     []string
 	tileCalls int
+	// seas answer the sea-crossing calls in order; seaCalls counts them.
+	seas     []string
+	seaCalls int
+}
+
+// isMapSea says a request is a sea-crossing call.
+func isMapSea(body map[string]any) bool {
+	msgs, _ := body["messages"].([]any)
+	if len(msgs) == 0 {
+		return false
+	}
+	m, _ := msgs[0].(map[string]any)
+	sys, _ := m["content"].(string)
+	return strings.HasPrefix(sys, prompt.MapSeaTask)
 }
 
 // isMapTile says a request is a map section call.
@@ -136,6 +150,16 @@ func (f *fakeModel) serve(t *testing.T) *httptest.Server {
 			f.mu.Lock()
 			stream, _ := body["stream"].(bool)
 			var text string
+			if isMapSea(body) {
+				f.seaCalls++
+				if len(f.seas) > 0 {
+					text, f.seas = f.seas[0], f.seas[1:]
+				}
+				f.mu.Unlock()
+				out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": text}}}})
+				w.Write(out)
+				return
+			}
 			if isMapTile(body) {
 				f.tileCalls++
 				if len(f.tiles) > 0 {

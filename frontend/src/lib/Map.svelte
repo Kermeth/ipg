@@ -6,6 +6,7 @@
   import Avatar from './Avatar.svelte';
   import BackdropPicker from './BackdropPicker.svelte';
   import MapImport from './MapImport.svelte';
+  import LoreMatch from './LoreMatch.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
@@ -80,6 +81,14 @@
     .then((v) => (canSee = v))
     .catch(() => (canSee = false));
   let importing = $state(false);
+  let matchingLore = $state(false);
+  // Places with no lore entry, offered "Match with lore" while the world has lore at all.
+  const unlinked = $derived(locations.filter((l) => !l.loreEntryId).length);
+
+  async function loreMatched(applied: boolean) {
+    matchingLore = false;
+    if (applied) await refresh();
+  }
 
   // The picture under the map (from an import), fetched once per version. Whether it shows and
   // how strongly are this viewer's to choose, kept in localStorage.
@@ -88,6 +97,18 @@
   let showPicture = $state(readPref('ipg.map.picture', '1') !== '0');
   let pictureOpacity = $state(Number(readPref('ipg.map.pictureOpacity', '0.85')) || 0.85);
   const picture = $derived(map?.background?.has ? map.background : null);
+  // Over the picture the map is drawn the way the import's review draws it: small bright dots
+  // that leave the picture's own icons visible, bright outlined ways, and names only where they
+  // matter, since the picture carries its own.
+  const pictured = $derived(!!picture && showPicture);
+  const PR = 7;
+  const nodeR = $derived(pictured ? PR : R);
+  let allNames = $state(readPref('ipg.map.allNames', '0') === '1');
+
+  function toggleNames() {
+    allNames = !allNames;
+    writePref('ipg.map.allNames', allNames ? '1' : '0');
+  }
 
   function readPref(key: string, def: string): string {
     try {
@@ -445,7 +466,9 @@
     return l.id === selected || l.id === hovered;
   }
   const labels = $derived(
-    locations.filter((l) => scale >= hideNames || important(l)).sort((a, b) => Number(hot(a)) - Number(hot(b))),
+    locations
+      .filter((l) => (pictured ? allNames || important(l) : scale >= hideNames || important(l)))
+      .sort((a, b) => Number(hot(a)) - Number(hot(b))),
   );
 </script>
 
@@ -465,11 +488,17 @@
       {#if map?.importUndo}
         <button class="btn small ghost" onclick={undoImport}>{t('mapimport.undo')}</button>
       {/if}
+      {#if map && map.places.total > 0 && unlinked > 0}
+        <button class="btn small ghost" onclick={() => (matchingLore = true)} title={t('lorematch.hint')}>{t('lorematch.open')}</button>
+      {/if}
       {#if picture}
         <button class="btn small ghost" class:on={showPicture} onclick={togglePicture} title={t('map.picture.toggleHint')}>
           {showPicture ? t('map.picture.hide') : t('map.picture.show')}
         </button>
         {#if showPicture}
+          <label class="grow-toggle" title={t('map.picture.namesHint')}>
+            <input type="checkbox" checked={allNames} onchange={toggleNames} />{t('mapimport.showNames')}
+          </label>
           <input class="opacity" type="range" min="0.2" max="1" step="0.05" value={pictureOpacity}
             oninput={(e) => setOpacity(Number(e.currentTarget.value))} aria-label={t('map.picture.opacity')}
             title={t('map.picture.opacity')} />
@@ -503,7 +532,7 @@
       {/if}
       {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}
     </div>
-    <svg bind:this={svg} viewBox="{view.x} {view.y} {view.w} {view.h}" role="presentation"
+    <svg bind:this={svg} viewBox="{view.x} {view.y} {view.w} {view.h}" role="presentation" class:pictured
       class:panning={pan?.moved} onpointermove={move} onpointerdown={backgroundDown} onpointerup={backgroundUp}>
       {#if picture && backdrop && showPicture}
         <image href={backdrop} x={picture.x} y={picture.y} width={picture.w} height={picture.h}
@@ -514,8 +543,9 @@
         {@const b = byId.get(c.b)}
         {#if a && b}
           {@const on = lit(c)}
+          {#if pictured}<line x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="way-halo" />{/if}
           <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="way" class:active={on} />
-          {#if on || scale >= showMins}
+          {#if on || (!pictured && scale >= showMins)}
             <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 6} class="mins" class:active={on}>{shortDuration(c.minutes)}</text>
           {/if}
         {/if}
@@ -534,16 +564,17 @@
             if (hovered === l.id) hovered = '';
           }}
           onkeydown={(e) => e.key === 'Enter' && select(l.id)}>
-          <circle r={R} />
-          {#if l.id === map?.hereId}<circle r={R + 6} class="ring" />{/if}
+          {#if pictured}<circle r={PR * 2.2} class="hit" />{/if}
+          <circle r={nodeR} class="dot" />
+          {#if l.id === map?.hereId}<circle r={nodeR + (pictured ? 4 : 6)} class="ring" />{/if}
           {#if people.length}
-            <text y="5" class="count">{people.length}</text>
+            <text y={pictured ? -PR - 4 : 5} class="count">{people.length}</text>
           {/if}
         </g>
       {/each}
       <!-- Names go over every circle and way, so a neighbour never hides one. -->
       {#each labels as l (l.id)}
-        <text x={l.x} y={l.y + R + 16} class="name" class:hot={hot(l)}>{l.name}</text>
+        <text x={l.x} y={l.y + nodeR + (pictured ? 14 : 16)} class="name" class:hot={hot(l)}>{l.name}</text>
       {/each}
     </svg>
     <div class="zoom">
@@ -558,6 +589,9 @@
 
   {#if importing}
     <MapImport {worldId} onclose={imported} />
+  {/if}
+  {#if matchingLore}
+    <LoreMatch {worldId} onclose={loreMatched} />
   {/if}
 
   <aside class="panel">
@@ -770,7 +804,7 @@
     stroke-width: 2;
   }
 
-  .node.selected circle:first-child {
+  .node.selected .dot {
     stroke: var(--accent);
     stroke-width: 3;
   }
@@ -872,5 +906,68 @@
 
   .opacity {
     inline-size: 6rem;
+  }
+
+  /* Over the map picture: the review's look. */
+  .pictured .way-halo {
+    stroke: rgba(0, 0, 0, 0.55);
+    stroke-width: 6;
+    stroke-linecap: round;
+  }
+
+  .pictured .way {
+    stroke: var(--accent);
+    stroke-opacity: 0.8;
+    stroke-width: 3;
+    stroke-linecap: round;
+  }
+
+  .pictured .way.active {
+    stroke-opacity: 1;
+    stroke-width: 4;
+  }
+
+  .pictured .node .dot {
+    fill: var(--ok);
+    stroke: rgba(0, 0, 0, 0.75);
+    stroke-width: 2;
+  }
+
+  .pictured .node.here .dot {
+    fill: var(--accent);
+  }
+
+  .pictured .node.selected .dot {
+    stroke: var(--fg);
+    stroke-width: 3;
+  }
+
+  .pictured .hit {
+    fill: transparent;
+    stroke: none;
+  }
+
+  .pictured .count {
+    font-size: 11px;
+    font-weight: 700;
+    paint-order: stroke;
+    stroke: rgba(0, 0, 0, 0.8);
+    stroke-width: 3px;
+    fill: #fff;
+  }
+
+  .pictured .name {
+    font-size: 13px;
+    stroke: rgba(0, 0, 0, 0.75);
+    fill: #fff;
+  }
+
+  .pictured .name.hot {
+    fill: var(--accent);
+  }
+
+  .pictured .mins {
+    stroke: rgba(0, 0, 0, 0.75);
+    fill: #fff;
   }
 </style>
