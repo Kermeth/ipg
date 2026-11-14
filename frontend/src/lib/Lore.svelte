@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from './asking.svelte';
   import { LoreService } from '../../bindings/ipg/internal/app';
   import type { LoreView, LoreTest } from '../../bindings/ipg/internal/app/models';
   import type { LoreEntry, Lorebook } from '../../bindings/ipg/internal/store/models';
@@ -48,7 +49,7 @@
   }
 
   async function open(id: string) {
-    if (editing && !confirm(t('nav.discard'))) return;
+    if (editing && !(await ask(t('nav.discard'), { ok: t('confirm.discard'), danger: true }))) return;
     editing = '';
     bookId = id;
     const b = books.find((x) => x.id === id);
@@ -83,7 +84,7 @@
   }
 
   async function deleteBook() {
-    if (!current || !confirm(t('lore.confirmDeleteBook', { name: current.name }))) return;
+    if (!current || !(await ask(t('lore.confirmDeleteBook', { name: current.name }), { ok: t('confirm.delete'), danger: true }))) return;
     const v = await run(() => LoreService.DeleteBook(worldId, current.id));
     if (v) {
       view = v;
@@ -130,7 +131,7 @@
   }
 
   async function removeEntry(e: LoreEntry) {
-    if (!confirm(t('lore.confirmDeleteEntry'))) return;
+    if (!(await ask(t('lore.confirmDeleteEntry'), { ok: t('confirm.delete'), danger: true }))) return;
     const list = await run(() => LoreService.DeleteEntry(worldId, e.id));
     if (list) {
       entries = list;

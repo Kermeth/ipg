@@ -11,6 +11,7 @@
   import { colourOf } from './colours.svelte';
   import { lightAt } from './light';
   import TitleCard from './TitleCard.svelte';
+  import Avatar from './Avatar.svelte';
   import type { SceneStarted } from '../../bindings/ipg/internal/app/models';
 
   let {
@@ -22,6 +23,7 @@
     card = null,
     ondismiss,
     onaddress,
+    side = false,
   }: {
     people: CastEntry[];
     moods: Map<string, { mood?: string } | undefined>;
@@ -34,10 +36,12 @@
     card?: SceneStarted | null;
     ondismiss?: () => void;
     onaddress?: (id: string) => void;
+    // A column beside the story (wide windows) rather than a band above it: full height, no
+    // drag to resize.
+    side?: boolean;
   } = $props();
 
   // Size and collapse are this viewer's preference, kept in the browser when it can be.
-  const HEIGHT_KEY = 'ipg.stage.height';
   const COLLAPSED_KEY = 'ipg.stage.collapsed';
   function stored(key: string): string | null {
     try {
@@ -53,8 +57,18 @@
       // Not kept: it still works for this session.
     }
   }
-  let height = $state(Number(stored(HEIGHT_KEY)) || 300);
-  let collapsed = $state(stored(COLLAPSED_KEY) === null ? window.innerWidth < 900 : stored(COLLAPSED_KEY) === '1');
+  // The height is kept as a share of the window, so a size picked maximised still fits a small
+  // window. Until it is dragged, it follows the window: about a quarter, within reason.
+  const SHARE_KEY = 'ipg.stage.share';
+  const MIN_H = 140;
+  let viewport = $state(window.innerHeight);
+  let share = $state(Number(stored(SHARE_KEY)) || 0);
+  function clampHeight(h: number): number {
+    return Math.round(Math.min(Math.max(h, MIN_H), Math.max(MIN_H, viewport * 0.6)));
+  }
+  const height = $derived(share > 0 ? clampHeight(share * viewport) : clampHeight(Math.min(viewport * 0.28, 420)));
+  // A short window starts with the stage folded to a strip of faces, so the story keeps the room.
+  let collapsed = $state(stored(COLLAPSED_KEY) === null ? window.innerHeight < 760 : stored(COLLAPSED_KEY) === '1');
 
   // Close framing crops a figure at the thighs, as visual novels do: bigger, and no feet
   // floating over a backdrop. Full shows them head to toe.
@@ -78,15 +92,24 @@
     const y0 = e.clientY;
     const h0 = height;
     const move = (ev: PointerEvent) => {
-      height = Math.round(Math.min(Math.max(h0 + ev.clientY - y0, 140), window.innerHeight * 0.6));
+      share = clampHeight(h0 + ev.clientY - y0) / viewport;
     };
     const up = () => {
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', up);
-      store(HEIGHT_KEY, String(height));
+      store(SHARE_KEY, share.toFixed(4));
     };
     handle.addEventListener('pointermove', move);
     handle.addEventListener('pointerup', up);
+  }
+
+  // The handle also takes the arrow keys.
+  function resizeKey(e: KeyboardEvent) {
+    const step = e.key === 'ArrowUp' ? -24 : e.key === 'ArrowDown' ? 24 : 0;
+    if (!step) return;
+    e.preventDefault();
+    share = clampHeight(height + step) / viewport;
+    store(SHARE_KEY, share.toFixed(4));
   }
 
   type Shown = { src: string; sprite: boolean };
@@ -146,6 +169,10 @@
   {/if}
 {/snippet}
 
+<svelte:window bind:innerHeight={viewport} />
+
+{#if people.length > 0 || place?.hasBackdrop || card}
+<div class="slot" class:side class:folded={collapsed}>
 {#if !(people.length > 0 || place?.hasBackdrop) || collapsed}
   <!-- No stage to lay the card over: it shows on a strip of its own while it lasts. -->
   {#if card}
@@ -154,7 +181,17 @@
 {/if}
 {#if people.length > 0 || place?.hasBackdrop}
   {#if collapsed}
+    <!-- Folded: the faces stay, to see who is here and to address them. -->
     <div class="bar">
+      <div class="faces">
+        {#each people as c (c.id)}
+          <span class="face" class:speaking={speaking === c.id} style:--who={colourOf(c) || 'var(--accent)'}>
+            <Avatar characterId={c.id} version={c.portraitVersion} name={c.name} size="sm"
+              expressions={c.expressions} mood={moods.get(c.id)?.mood ?? ''}
+              onclick={() => onaddress?.(c.id)} />
+          </span>
+        {/each}
+      </div>
       <button class="btn small ghost" onclick={toggle}>{t('stage.show')}</button>
     </div>
   {:else}
@@ -188,7 +225,11 @@
                   <img src={view.src} alt={c.name} transition:fade={{ duration: 350 }} />
                 {/key}
               {:else}
-                <span class="blank">{c.name.slice(0, 1)}</span>
+                <!-- No picture yet: a figure in their colour, not a box that looks broken. -->
+                <svg class="blank" viewBox="0 0 60 100" aria-hidden="true">
+                  <circle cx="30" cy="22" r="13" />
+                  <path d="M6 100 C6 64 14 44 30 44 C46 44 54 64 54 100 Z" />
+                </svg>
               {/if}
             </span>
             <span class="name">{c.name}</span>
@@ -201,13 +242,42 @@
         <button class="icon-btn" onclick={toggle} title={t('stage.hide')} aria-label={t('stage.hide')}>×</button>
       </div>
       {@render titleCard()}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="grip" onpointerdown={startResize} title={t('stage.resize')}></div>
+      {#if !side}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+        <div class="grip" role="separator" aria-orientation="horizontal" aria-label={t('stage.resize')}
+          aria-valuenow={height} tabindex="0"
+          onpointerdown={startResize} onkeydown={resizeKey} title={t('stage.resize')}><span></span></div>
+      {/if}
     </section>
   {/if}
 {/if}
+</div>
+{/if}
 
 <style>
+  /* Above the story the slot adds nothing; beside it, it is the stage's column. */
+  .slot {
+    display: contents;
+  }
+
+  .slot.side {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    inline-size: clamp(18rem, 28%, 34rem);
+    min-block-size: 0;
+  }
+
+  .slot.side.folded {
+    inline-size: auto;
+  }
+
+  .side .stage {
+    flex: 1;
+    block-size: auto;
+  }
+
   .solo {
     position: relative;
     flex: none;
@@ -219,7 +289,39 @@
 
   .bar {
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-raised);
+  }
+
+  .faces {
+    flex: 1;
+    display: flex;
+    gap: 0.35rem;
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+
+  .side .bar {
+    flex-direction: column;
+  }
+
+  .side .faces {
+    flex-direction: column;
+    flex: none;
+  }
+
+  .face {
+    border-radius: 50%;
+    outline: 2px solid transparent;
+    outline-offset: 1px;
+  }
+
+  .face.speaking {
+    outline-color: var(--who);
   }
 
   .stage {
@@ -410,21 +512,19 @@
   }
 
   .blank {
-    display: grid;
-    place-items: center;
-    aspect-ratio: 3 / 4;
-    block-size: 60%;
-    align-self: center;
-    border-radius: 12px;
-    border: 1px dashed var(--border);
-    font-size: 2rem;
-    color: var(--fg-faint);
+    display: block;
+    block-size: 82%;
+    align-self: end;
+    aspect-ratio: 3 / 5;
+    max-block-size: 22rem;
+    fill: color-mix(in srgb, var(--who) 30%, var(--bg-raised));
+    opacity: 0.85;
   }
 
   /* The name on a small dark pill in their colour, readable over any backdrop. */
   .name {
     position: absolute;
-    inset-block-end: 0.55rem;
+    inset-block-end: 0.9rem;
     inset-inline-start: 50%;
     transform: translateX(-50%);
     padding: 0.1rem 0.6rem;
@@ -461,17 +561,36 @@
     background: rgb(0 0 0 / 0.45);
   }
 
+  /* The drag handle: a short bar at the foot, brighter under the pointer or the keyboard. */
   .grip {
     position: absolute;
     z-index: 2;
     inset-inline: 0;
     inset-block-end: 0;
-    block-size: 8px;
+    block-size: 12px;
+    display: grid;
+    place-items: center;
     cursor: ns-resize;
   }
 
-  .grip:hover {
-    background: color-mix(in srgb, var(--accent) 35%, transparent);
+  .grip span {
+    inline-size: 2.5rem;
+    block-size: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fg) 35%, transparent);
+    transition:
+      background-color 0.15s,
+      inline-size 0.15s;
+  }
+
+  .grip:hover span,
+  .grip:focus-visible span {
+    inline-size: 4rem;
+    background: var(--accent);
+  }
+
+  .grip:focus-visible {
+    outline: none;
   }
 
   @media (prefers-reduced-motion: reduce) {

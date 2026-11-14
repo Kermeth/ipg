@@ -35,14 +35,17 @@ zoomed out they hide except the selected, hovered, current and peopled places, a
 times show only on the lit place's ways until zoomed in. "Tidy layout" calls
 `MapService.Tidy` (`world.Layout`) and keeps its `before` for "Undo tidy". `Stage.svelte` sits between the scene bar and the transcript: the present cast standing as
 sprites (mood → `faceFor` → sprite, else their neutral sprite, else the mood's head crop framed, else the main picture framed),
-the latest character speaker forward (in a pool of their colour, `colourOf`) and the rest dimmed, click to address, over the place's backdrop (`BackdropPicker.svelte` in the Map panel sets it), in the light of the story hour (`light.ts`: keyframes blended by the minute, a multiply tint and dimming, the people lit less than the scene; a place marked indoors in the Map panel, `locations.indoors`, gets window light by day and lamplight at night); its height and
-collapse are per-viewer `localStorage` (wrapped in try/catch). `SceneTrail.svelte` sits under the scene bar: past scenes as chips (`scenes.ts` names them:
+the latest character speaker forward (in a pool of their colour, `colourOf`) and the rest dimmed, click to address, over the place's backdrop (`BackdropPicker.svelte` in the Map panel sets it), in the light of the story hour (`light.ts`: keyframes blended by the minute, a multiply tint and dimming, the people lit less than the scene; a place marked indoors in the Map panel, `locations.indoors`, gets window light by day and lamplight at night); its height (a share of the window, `ipg.stage.share`; by default about 28% of it) and
+collapse are per-viewer `localStorage` (wrapped in try/catch); folded, it is a strip of faces, and
+a window under 760px tall starts folded. From 1500px wide (`SIDE_STAGE_AT` in `Chat.svelte`) the
+stage is a full-height column beside the story, whose transcript and composer share one centred
+column. `SceneTrail.svelte` sits under the scene bar: past scenes as chips (`scenes.ts` names them:
 title, else place, else "Scene n"), the rest behind "…", reloading on `scene.started` and
 `memory.updated`; a chip opens the read-only reader in `Chat.svelte` (`reading`, messages via
 `Older` with the scene id, `Message.readonly`). `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
 opens the clock. `clock.ts` only formats and does arithmetic; Go owns the breakdown.
 `system` messages (journeys) render as dividers in `Chat.svelte`, not as `Message`s.
-The chat's rail has three tabs (`railTab`): Scene, Trackers and Activity; the last two widen the rail rather than covering the transcript. `Trackers.svelte` is the Trackers tab; it listens to `trackers.updated` and
+The chat's rail has three tabs (`railTab`): Scene, Trackers and Activity, all one width (it grows a little on large windows), so switching never moves the story. `Trackers.svelte` is the Trackers tab; it listens to `trackers.updated` and
 reloads, and `Chat.svelte` reloads its view on the same event (trackers move the clock and
 presence). Its Threads section lists open threads, a collapsed unheard rumour (seed) and
 closed ones, all editable by hand. The rail summarises the same `TrackerView` (`Chat.svelte` loads it on `trackers.updated`, and the Trackers tab hands back its view after hand edits through `onview`): a "Story state" block with the player, the last update and up to three open threads, and a one-line mood/closeness peek under each present character, opened out by its chevron (`StatePeek.svelte`). Editing stays in the Trackers tab, whose item actions show on hover. `chat.state` events with `background: true` are the tracker pass: they set a
@@ -70,6 +73,12 @@ for other worlds. `Message.svelte` draws one entry with flat props, because the 
 streamed is not a stored message yet. `Prose.svelte`/`prose.ts`, `Avatar`, `PortraitPicker`
 and the portrait cache survive from `main`. Shared `.btn`, `.icon-btn` and `.input` styles
 live in `public/style.css`.
+
+**Never use the browser's `confirm()`.** `ask()` / `askCheck()` (`asking.svelte.ts`) open the one
+confirmation (`Confirm.svelte`, mounted in `App.svelte`) beside the button that was pressed, always
+inside the window; it owns the keyboard while open. Settings opens as a panel over the current
+screen (`App.svelte`), and `ModelChip.svelte` shows the connection (`connection.svelte.ts`, probed on
+start and when Settings closes, never on a timer).
 
 **A helper read in a template must never write `$state`.** Svelte 5 throws
 `state_unsafe_mutation` on a write during a template expression or `$derived`, and the

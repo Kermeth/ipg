@@ -127,10 +127,9 @@ func main() {
 		},
 	})
 
-	wails.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "ipg",
-		Width:  1100,
-		Height: 720,
+	ws, saved := loadWindowState(st)
+	window := wails.Window.NewWithOptions(windowOptions(application.WebviewWindowOptions{
+		Title: "ipg",
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTranslucent,
@@ -138,7 +137,8 @@ func main() {
 		},
 		BackgroundColour: application.NewRGB(6, 7, 15),
 		URL:              "/",
-	})
+	}, ws))
+	keepWindowState(st, window, ws, saved)
 
 	if err := wails.Run(); err != nil {
 		fatal("run", err)

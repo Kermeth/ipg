@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from './asking.svelte';
   import { WorldService } from '../../bindings/ipg/internal/app';
   import type { World } from '../../bindings/ipg/internal/store/models';
   import Chat from './Chat.svelte';
@@ -7,6 +8,7 @@
   import Memory from './Memory.svelte';
   import Lore from './Lore.svelte';
   import Presets from './Presets.svelte';
+  import ModelChip from './ModelChip.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { hasUnsaved, markUnsaved } from './unsaved.svelte';
@@ -29,9 +31,9 @@
     })();
   });
 
-  function go(next: Tab) {
+  async function go(next: Tab) {
     if (next === tab) return;
-    if (hasUnsaved() && !confirm(t('nav.discard'))) return;
+    if (hasUnsaved() && !(await ask(t('nav.discard'), { ok: t('confirm.discard'), danger: true }))) return;
     markUnsaved(false);
     tab = next;
   }
@@ -52,6 +54,7 @@
       <button class:active={tab === 'lore'} onclick={() => go('lore')}>{t('nav.lore')}</button>
       <button class:active={tab === 'preset'} onclick={() => go('preset')}>{t('nav.preset')}</button>
       <span class="sep" aria-hidden="true"></span>
+      <ModelChip onopen={onSettings} />
       <button onclick={onSettings}>{t('nav.settings')}</button>
     </nav>
   </div>
@@ -112,6 +115,7 @@
 
   .tabs {
     display: flex;
+    align-items: center;
     gap: 0.25rem;
     margin-inline-start: auto;
   }

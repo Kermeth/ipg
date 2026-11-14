@@ -46,6 +46,11 @@
   let previewing = $state(false);
   // The rail's tab: the scene and its summary, the full trackers, or background activity.
   let railTab = $state<'scene' | 'trackers' | 'activity'>('scene');
+  // Past this width the stage moves into a column beside the story, which then keeps a
+  // readable width with the composer under it.
+  const SIDE_STAGE_AT = 1500;
+  let windowWidth = $state(window.innerWidth);
+  const sideStage = $derived(windowWidth >= SIDE_STAGE_AT);
   // The trackers, summarised in the rail; the Trackers tab has the rest and the editing.
   let trackers = $state<TrackerView | null>(null);
   // People whose tracked state is opened out in the rail, by character id.
@@ -622,20 +627,23 @@
   }
 </script>
 
-<svelte:window onkeydown={shortcut} />
+<svelte:window onkeydown={shortcut} bind:innerWidth={windowWidth} />
 
-<div class="chat" class:wide={railTab !== 'scene'}>
+<div class="chat">
   <div class="main">
     {#if view}
       <SceneBar {worldId} {view} {busy} {act} onarrive={() => act(() => ChatService.Send(worldId, '', NARRATOR))} />
       <SceneTrail {worldId} sceneId={view.sceneId} version={trailVersion} reading={reading?.id ?? ''}
         onopen={openReading} onback={closeReading} />
-      {#if !reading}
-        <Stage bind:this={stageRef} people={present} moods={states} speakerId={stageSpeaker} place={view?.location ?? null}
-        minute={view ? view.clock.hour * 60 + view.clock.minute : null} card={titleCard} ondismiss={dismissTitle}
-        onaddress={address} />
-      {/if}
     {/if}
+    <!-- The stage stands above the story, or beside it on a wide window. -->
+    <div class="body" class:side={sideStage}>
+    {#if view && !reading}
+      <Stage bind:this={stageRef} people={present} moods={states} speakerId={stageSpeaker} place={view?.location ?? null}
+      minute={view ? view.clock.hour * 60 + view.clock.minute : null} card={titleCard} ondismiss={dismissTitle}
+      onaddress={address} side={sideStage} />
+    {/if}
+    <div class="story">
     {#if thrown}
       {#key thrown.n}
         <DiceThrow result={thrown.result} ondone={() => (thrown = null)} />
@@ -918,6 +926,8 @@
       </div>
     </div>
     {/if}
+    </div>
+    </div>
   </div>
 
 
@@ -1042,21 +1052,42 @@
 </div>
 
 <style>
+  /* The rail keeps one width whichever tab is open, so switching never moves the story; it
+     grows a little on a large window. */
   .chat {
     flex: 1;
     display: grid;
-    grid-template-columns: 1fr 16rem;
-    transition: grid-template-columns 0.15s;
+    grid-template-columns: minmax(0, 1fr) clamp(18rem, 16vw, 22rem);
     gap: 1.25rem;
     min-block-size: 0;
   }
 
-  .main {
+  .main,
+  .body,
+  .story {
     position: relative;
     display: flex;
     flex-direction: column;
     min-block-size: 0;
+    min-inline-size: 0;
     gap: 0.75rem;
+  }
+
+  .body,
+  .story {
+    flex: 1;
+  }
+
+  .body.side {
+    flex-direction: row;
+    gap: 1.25rem;
+  }
+
+  /* Beside the stage, the transcript and the composer share one centred column. */
+  .side .story {
+    inline-size: 100%;
+    max-inline-size: 60rem;
+    margin-inline: auto;
   }
 
   .transcript {
@@ -1106,8 +1137,10 @@
     color: var(--fg-muted);
   }
 
+  /* On a narrow window the buttons wrap to a second line rather than overflow. */
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.4rem;
   }
 
@@ -1427,9 +1460,7 @@
     cursor: pointer;
   }
 
-  .chat.wide {
-    grid-template-columns: 1fr 22rem;
-  }
+
 
   .rail-tabs {
     position: sticky;

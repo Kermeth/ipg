@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from './asking.svelte';
   import { Events } from '@wailsio/runtime';
   import { ChatService, LoreService, MapImportService, MapService, SettingsService } from '../../bindings/ipg/internal/app';
   import type { MapView, CastEntry } from '../../bindings/ipg/internal/app/models';
@@ -192,7 +193,7 @@
   }
 
   async function removePicture() {
-    if (!confirm(t('map.picture.removeConfirm'))) return;
+    if (!(await ask(t('map.picture.removeConfirm'), { ok: t('confirm.delete'), danger: true }))) return;
     await act(() => MapService.ClearMapBackground(worldId));
   }
 
@@ -205,7 +206,7 @@
   }
 
   async function undoImport() {
-    if (!confirm(t('mapimport.undoConfirm'))) return;
+    if (!(await ask(t('mapimport.undoConfirm')))) return;
     await act(() => MapImportService.UndoMapImport(worldId));
     fit();
   }
@@ -231,6 +232,7 @@
     try {
       await LoreService.ReadPlaces(worldId);
       await refresh();
+      fit();
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
@@ -299,7 +301,7 @@
   }
 
   async function tidy() {
-    if (map?.background?.has && !confirm(t('map.picture.tidyConfirm'))) return;
+    if (map?.background?.has && !(await ask(t('map.picture.tidyConfirm')))) return;
     errorCode = '';
     try {
       const r = await MapService.Tidy(worldId);
@@ -337,9 +339,9 @@
     }
   }
 
-  function select(id: string) {
+  async function select(id: string) {
     if (id === selected) return;
-    if (dirty && !confirm(t('nav.discard'))) return;
+    if (dirty && !(await ask(t('nav.discard'), { ok: t('confirm.discard'), danger: true }))) return;
     selected = id;
     const l = locations.find((x) => x.id === id);
     name = l?.name ?? '';
@@ -371,7 +373,7 @@
   }
 
   async function remove() {
-    if (!current || !confirm(t('map.confirmDelete', { name: current.name }))) return;
+    if (!current || !(await ask(t('map.confirmDelete', { name: current.name }), { ok: t('confirm.delete'), danger: true }))) return;
     const id = current.id;
     selected = '';
     markUnsaved(false);
@@ -494,6 +496,31 @@
   function hot(l: Location) {
     return l.id === selected || l.id === hovered;
   }
+  // Names and travel times never get smaller on screen than this many pixels, however far out
+  // the map is zoomed: the sizes are in map units, so they grow as the scale falls.
+  const MIN_NAME_PX = 11;
+  const MIN_MINS_PX = 10;
+  const nameSize = $derived(Math.max(pictured ? 13 : 15, MIN_NAME_PX / scale));
+  const minsSize = $derived(Math.max(13, MIN_MINS_PX / scale));
+  // A name grown past its base size moves down with it, so it never sits on its circle.
+  const nameLift = $derived(nameSize - (pictured ? 13 : 15));
+
+  // A way's travel time sits at the middle of the line, off to its upper side, so it never
+  // lands on either place's circle or name.
+  function minsAt(a: { x: number; y: number }, b: { x: number; y: number }) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    let nx = -dy / len;
+    let ny = dx / len;
+    if (ny > 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const off = minsSize * 0.8;
+    return { x: (a.x + b.x) / 2 + nx * off, y: (a.y + b.y) / 2 + ny * off + minsSize * 0.35 };
+  }
+
   const labels = $derived(
     locations
       .filter((l) => (pictured ? allNames || important(l) : scale >= hideNames || important(l)))
@@ -561,7 +588,8 @@
       {/if}
       {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}
     </div>
-    <svg bind:this={svg} viewBox="{view.x} {view.y} {view.w} {view.h}" role="presentation" class:pictured
+    <svg bind:this={svg} viewBox="{view.x} {view.y} {view.w} {view.h}" role="application"
+      aria-label={t('map.canvas')} class:pictured
       class:panning={pan?.moved} onpointermove={move} onpointerdown={backgroundDown} onpointerup={backgroundUp}>
       {#if picture && backdrop && showPicture}
         <image href={backdrop} x={picture.x} y={picture.y} width={picture.w} height={picture.h}
@@ -575,7 +603,8 @@
           {#if pictured}<line x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="way-halo" />{/if}
           <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} class="way" class:active={on} />
           {#if on || (!pictured && scale >= showMins)}
-            <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 6} class="mins" class:active={on}>{shortDuration(c.minutes)}</text>
+            {@const at = minsAt(a, b)}
+            <text x={at.x} y={at.y} class="mins" class:active={on} style:font-size="{minsSize}px">{shortDuration(c.minutes)}</text>
           {/if}
         {/if}
       {/each}
@@ -592,7 +621,12 @@
           onpointerleave={() => {
             if (hovered === l.id) hovered = '';
           }}
-          onkeydown={(e) => e.key === 'Enter' && select(l.id)}>
+          onkeydown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              void select(l.id);
+            }
+          }}>
           {#if pictured}<circle r={PR * 2.2} class="hit" />{/if}
           <circle r={nodeR} class="dot" />
           {#if l.id === map?.hereId}<circle r={nodeR + (pictured ? 4 : 6)} class="ring" />{/if}
@@ -603,13 +637,24 @@
       {/each}
       <!-- Names go over every circle and way, so a neighbour never hides one. -->
       {#each labels as l (l.id)}
-        <text x={l.x} y={l.y + nodeR + (pictured ? 14 : 16)} class="name" class:hot={hot(l)}>{l.name}</text>
+        <!-- A name takes the same clicks and drags as its place. -->
+        <text x={l.x} y={l.y + nodeR + (pictured ? 14 : 16) + nameLift} class="name" class:hot={hot(l)}
+          style:font-size="{nameSize}px" aria-hidden="true"
+          onpointerdown={(e) => down(e, l)}
+          onpointerup={(e) => {
+            e.stopPropagation();
+            up(l);
+          }}
+          onpointerenter={() => (hovered = l.id)}
+          onpointerleave={() => {
+            if (hovered === l.id) hovered = '';
+          }}>{l.name}</text>
       {/each}
     </svg>
     <div class="zoom">
-      <button class="icon-btn" onclick={() => zoom(1 / 1.3)} title={t('map.zoomIn')}>+</button>
-      <button class="icon-btn" onclick={() => zoom(1.3)} title={t('map.zoomOut')}>−</button>
-      <button class="icon-btn" onclick={fit} title={t('map.fit')}>⤢</button>
+      <button class="icon-btn" onclick={() => zoom(1 / 1.3)} title={t('map.zoomIn')} aria-label={t('map.zoomIn')}>+</button>
+      <button class="icon-btn" onclick={() => zoom(1.3)} title={t('map.zoomOut')} aria-label={t('map.zoomOut')}>−</button>
+      <button class="icon-btn" onclick={fit} title={t('map.fit')} aria-label={t('map.fit')}>⤢</button>
     </div>
     {#if locations.length === 0}
       <p class="empty overlay">{t('map.empty')}</p>
@@ -713,6 +758,7 @@
         <div class="way-row">
           <button class="link grow" onclick={() => select(l.other!.id)}>{l.other!.name}</button>
           <input class="input mins-in" type="number" min="0" value={l.conn.minutes}
+            aria-label={t('map.minutesTo', { name: l.other!.name })}
             onchange={(e) => setMinutes(l.conn, (e.currentTarget as HTMLInputElement).value)} />
           <span class="hint">min</span>
           <button class="icon-btn" onclick={() => act(() => MapService.Disconnect(worldId, l.conn.a, l.conn.b))}
@@ -729,7 +775,7 @@
               <option value={l.id}>{l.name}</option>
             {/each}
           </select>
-          <input class="input mins-in" type="number" min="0" bind:value={linkMinutes} />
+          <input class="input mins-in" type="number" min="0" bind:value={linkMinutes} aria-label={t('map.minutes')} />
           <span class="hint">min</span>
           <button class="btn small ghost" disabled={!linkTo} onclick={link}>{t('map.connect')}</button>
         </div>
@@ -838,13 +884,13 @@
     stroke: var(--bg-raised);
     stroke-width: 4px;
     stroke-linejoin: round;
-    pointer-events: none;
   }
 
   .mins {
     fill: var(--fg-faint);
     font-size: 13px;
     text-anchor: middle;
+    pointer-events: none;
   }
 
   .mins.active {
@@ -877,6 +923,7 @@
     fill: var(--fg);
     font-size: 15px;
     text-anchor: middle;
+    cursor: grab;
   }
 
   .name.hot {
@@ -928,8 +975,13 @@
     min-inline-size: 0;
   }
 
+  /* A picker and its button share a row while they fit, else the button goes under. */
+  .row {
+    flex-wrap: wrap;
+  }
+
   .row select {
-    flex: 1;
+    flex: 1 1 10rem;
     min-inline-size: 0;
   }
 

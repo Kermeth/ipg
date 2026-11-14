@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from './asking.svelte';
   import type { Palette } from '../../bindings/ipg/internal/theme/models';
   import { palettes, activeId, choose, save, remove, preview, revert } from './theme.svelte';
   import { t, tError } from './i18n/index.svelte';
@@ -77,7 +78,7 @@
   }
 
   async function del(p: Palette) {
-    if (!confirm(t('palette.confirmDelete', { name: p.name }))) return;
+    if (!(await ask(t('palette.confirmDelete', { name: p.name }), { ok: t('confirm.delete'), danger: true }))) return;
     await run(() => remove(p.id));
   }
 </script>

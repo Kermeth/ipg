@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from './asking.svelte';
   import { Events } from '@wailsio/runtime';
   import { ArcService, ChatService, MemoryService } from '../../bindings/ipg/internal/app';
   import type { MemoryView, EventView, DebugQuery, MemoryOptions, GrowthOptions } from '../../bindings/ipg/internal/app/models';
@@ -42,7 +43,7 @@
   );
 
   async function embed(all: boolean) {
-    if (all && !confirm(t('memory.reembedConfirm'))) return;
+    if (all && !(await ask(t('memory.reembedConfirm')))) return;
     progress = { done: 0, total: 0 };
     await act(() => MemoryService.Embed(worldId, all));
     progress = null;
@@ -128,7 +129,7 @@
   }
 
   async function remove(e: EventView) {
-    if (!confirm(t('memory.confirmDelete'))) return;
+    if (!(await ask(t('memory.confirmDelete'), { ok: t('confirm.delete'), danger: true }))) return;
     await act(() => MemoryService.DeleteEvent(worldId, e.id));
   }
 
@@ -217,7 +218,9 @@
           <button class="btn small ghost" title={t('memory.summariseNowHint')}
             onclick={() => act(() => MemoryService.SummariseNow(worldId))}>{t('memory.summariseNow')}</button>
         {/if}
-        <button class="btn small" onclick={() => act(() => MemoryService.ExtractNow(worldId))}>{t('memory.extractNow')}</button>
+        <!-- The main action only while there is something left to remember. -->
+        <button class="btn small" class:ghost={!view?.status.unread}
+          onclick={() => act(() => MemoryService.ExtractNow(worldId))}>{t('memory.extractNow')}</button>
       {/if}
     </div>
     {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
@@ -447,8 +450,25 @@
     flex-wrap: wrap;
   }
 
+  .toolbar {
+    flex-wrap: wrap;
+  }
+
+  .toolbar .btn {
+    white-space: nowrap;
+  }
+
+  /* The selects size to their words; the search takes the rest. */
+  .filters .input {
+    flex: none;
+    inline-size: auto;
+    max-inline-size: 14rem;
+  }
+
   .filters .input:first-child {
     flex: 1;
+    min-inline-size: 10rem;
+    max-inline-size: none;
   }
 
   .grow {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask, askCheck } from './asking.svelte';
   import { untrack } from 'svelte';
   import { CharacterService, ChatService, LoreService, SettingsService } from '../../bindings/ipg/internal/app';
   import type { Conceived } from '../../bindings/ipg/internal/app/models';
@@ -90,7 +91,6 @@
       draft = fieldsOf(character);
       saved = JSON.stringify(fieldsOf(character));
       errorCode = '';
-      deleting = null;
     });
   });
 
@@ -176,25 +176,18 @@
     }
   }
 
-  // The delete being confirmed: book names the lorebook their card added, if it still exists.
-  let deleting = $state<{ book: string } | null>(null);
-  let withLore = $state(true);
-
+  // Deleting asks beside the button, with the lorebook their card added, if it still exists.
   async function askDelete() {
     errorCode = '';
     try {
-      deleting = { book: await CharacterService.CardLore(character.id) };
-      withLore = true;
-    } catch (e) {
-      errorCode = codeOf(e);
-    }
-  }
-
-  async function remove() {
-    if (!deleting) return;
-    try {
-      await CharacterService.Delete(character.id, !!deleting.book && withLore);
-      deleting = null;
+      const book = await CharacterService.CardLore(character.id);
+      const answer = await askCheck(
+        t('cast.confirmDelete', { name: character.name }),
+        { label: book ? t('cast.deleteLore', { book }) : '', value: true },
+        { ok: t('cast.delete'), danger: true },
+      );
+      if (!answer.ok) return;
+      await CharacterService.Delete(character.id, !!book && answer.checked);
       markUnsaved(false);
       ondeleted();
     } catch (e) {
@@ -203,7 +196,7 @@
   }
 
   async function restore() {
-    if (!confirm(t('cast.restoreConfirm', { name: character.name }))) return;
+    if (!(await ask(t('cast.restoreConfirm', { name: character.name })))) return;
     errorCode = '';
     try {
       const next = await CharacterService.RestoreCard(character.id);
@@ -283,6 +276,8 @@
 </script>
 
 <section class="editor">
+  <!-- On a wide window the card and what grows around it stand side by side. -->
+  <div class="col">
   <div class="panel identity">
     <PortraitPicker
       characterId={character.id}
@@ -371,7 +366,7 @@
       <textarea class="input grows" rows="7" bind:value={draft.description}></textarea>
       <span class="hint split">
         <span>{character.isPlayer ? t('cast.description.playerHint') : t('cast.description.hint')}</span>
-        <span class="tokens">{t('cast.tokens', { n: cardTokens })}</span>
+        <span class="tokens">{t(cardTokens === 1 ? 'cast.tokens.one' : 'cast.tokens', { n: cardTokens })}</span>
       </span>
     </label>
     {#if !character.isPlayer}
@@ -401,7 +396,9 @@
       </details>
     </div>
   {/if}
+  </div>
 
+  <div class="col">
   <Expressions {character} onchange={onsaved} />
 
   <ImagePrompts
@@ -471,7 +468,7 @@
     </div>
   {/if}
 
-  <details class="panel more" open={!!deleting}>
+  <details class="panel more">
     <summary>{t('cast.section.more')}</summary>
     {#if character.hasOriginal}
       <div class="row">
@@ -479,26 +476,11 @@
         <button class="btn small ghost" onclick={restore}>{t('cast.restore')}</button>
       </div>
     {/if}
-    {#if deleting}
-      <div class="confirm-delete">
-        <p>{t('cast.confirmDelete', { name: character.name })}</p>
-        {#if deleting.book}
-          <label class="check">
-            <input type="checkbox" bind:checked={withLore} />
-            <span>{t('cast.deleteLore', { book: deleting.book })}</span>
-          </label>
-        {/if}
-        <div class="row">
-          <button class="btn danger" onclick={remove}>{t('cast.delete')}</button>
-          <button class="btn ghost" onclick={() => (deleting = null)}>{t('chat.cancel')}</button>
-        </div>
-      </div>
-    {:else}
-      <div class="row">
-        <button class="btn small danger" onclick={askDelete}>{t('cast.delete')}</button>
-      </div>
-    {/if}
+    <div class="row">
+      <button class="btn small danger" onclick={askDelete}>{t('cast.delete')}</button>
+    </div>
   </details>
+  </div>
 
   <div class="savebar">
     {#if errorCode}
@@ -518,6 +500,30 @@
     flex-direction: column;
     gap: 1rem;
     max-inline-size: 48rem;
+  }
+
+  .col {
+    display: contents;
+  }
+
+  @media (min-width: 1500px) {
+    .editor {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 46rem));
+      align-items: start;
+      max-inline-size: none;
+    }
+
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      min-inline-size: 0;
+    }
+
+    .savebar {
+      grid-column: 1 / -1;
+    }
   }
 
   .panel {
@@ -726,26 +732,6 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 0.6rem;
-  }
-
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-size: 0.9rem;
-  }
-
-  .confirm-delete {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    padding: 0.75rem 0.9rem;
-    border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--border));
-    border-radius: 10px;
-  }
-
-  .confirm-delete p {
-    margin: 0;
   }
 
   /* Stays at the bottom of the scrolling pane, so Save is never a scroll away. */

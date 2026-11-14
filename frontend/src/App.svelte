@@ -1,14 +1,18 @@
 <script lang="ts">
+  import { ask } from './lib/asking.svelte';
   import Settings from './lib/Settings.svelte';
+  import Confirm from './lib/Confirm.svelte';
+  import ModelChip from './lib/ModelChip.svelte';
+  import { recheck } from './lib/connection.svelte';
+  import { asking } from './lib/asking.svelte';
   import Worlds from './lib/Worlds.svelte';
   import WorldHome from './lib/WorldHome.svelte';
   import { t } from './lib/i18n/index.svelte';
   import { load as loadTheme } from './lib/theme.svelte';
   import { hasUnsaved } from './lib/unsaved.svelte';
 
-  type View = 'worlds' | 'settings';
-
-  let view = $state<View>('worlds');
+  // Settings opens as a panel over whatever is on screen, so a world stays open behind it.
+  let settingsOpen = $state(false);
   // Non-empty means a world is open and its screens replace the list.
   let openWorld = $state('');
 
@@ -18,42 +22,76 @@
   });
 
   /** Leaving a screen throws away whatever its editor has not saved, so ask first. */
-  function leave(go: () => void) {
-    if (hasUnsaved() && !confirm(t('nav.discard'))) return;
+  async function leave(go: () => void) {
+    if (hasUnsaved() && !(await ask(t('nav.discard'), { ok: t('confirm.discard'), danger: true }))) return;
     go();
   }
 
+  $effect(() => {
+    void recheck();
+  });
+
   /** Settings is a detour from wherever you are, so one button toggles it. */
   function toggleSettings() {
-    leave(() => (view = view === 'settings' ? 'worlds' : 'settings'));
+    leave(() => {
+      settingsOpen = !settingsOpen;
+      // What was changed there may have been the connection.
+      if (!settingsOpen) void recheck();
+    });
+  }
+
+  $effect(() => {
+    window.addEventListener('keydown', keydown, true);
+    return () => window.removeEventListener('keydown', keydown, true);
+  });
+
+  // While Settings is open it owns the keyboard: Esc closes it, and the screen behind it
+  // takes no shortcuts.
+  function keydown(e: KeyboardEvent) {
+    if (!settingsOpen || asking.current) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleSettings();
+    } else if (e.altKey || e.key === 'F1' || (e.ctrlKey && e.key === '/')) {
+      e.stopPropagation();
+    }
   }
 </script>
 
 <div class="app">
   <!-- In a world, its own bar carries the name and Settings, so the story gets the height. -->
-  {#if !(openWorld && view !== 'settings')}
+  {#if !openWorld}
   <header>
     <div class="brand">
       <h1>{t('app.name')}</h1>
       <p>{t('app.tagline')}</p>
     </div>
     <nav>
-      <button class:active={view === 'settings'} onclick={toggleSettings}>
-        {view === 'settings' ? t('nav.leaveSettings') : t('nav.settings')}
-      </button>
+      <ModelChip onopen={toggleSettings} />
+      <button class:active={settingsOpen} onclick={toggleSettings}>{t('nav.settings')}</button>
     </nav>
   </header>
   {/if}
 
-  <main class:tight={openWorld && view !== 'settings'}>
-    {#if view === 'settings'}
-      <Settings />
-    {:else if openWorld}
+  <main class:tight={!!openWorld}>
+    {#if openWorld}
       <WorldHome worldId={openWorld} onBack={() => leave(() => (openWorld = ''))} onSettings={toggleSettings} />
     {:else}
       <Worlds onOpen={(id) => (openWorld = id)} />
     {/if}
   </main>
+
+  {#if settingsOpen}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="scrim" onclick={toggleSettings}></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label={t('nav.settings')}>
+      <button class="icon-btn close" onclick={toggleSettings} aria-label={t('nav.closeSettings')}
+        title={t('nav.closeSettings')}>×</button>
+      <Settings />
+    </div>
+  {/if}
+  <Confirm />
 </div>
 
 <style>
@@ -91,7 +129,8 @@
 
   nav {
     display: flex;
-    gap: 0.25rem;
+    align-items: center;
+    gap: 0.5rem;
     --wails-draggable: no-drag;
   }
 
@@ -124,6 +163,49 @@
     overflow-y: auto;
     padding-block: 1.5rem;
     padding-inline: 2rem;
+  }
+
+  /* Settings slides over the screen from the right; the screen stays as it was behind it. */
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 800;
+    background: rgb(0 0 0 / 0.45);
+  }
+
+  .sheet {
+    position: fixed;
+    z-index: 801;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: min(48rem, 100vw);
+    overflow-y: auto;
+    padding: 1.25rem 2rem 2rem;
+    border-inline-start: 1px solid var(--border);
+    background: var(--bg);
+    box-shadow: -12px 0 40px rgb(0 0 0 / 0.4);
+    animation: slide 0.18s ease-out;
+  }
+
+  .close {
+    position: sticky;
+    inset-block-start: 0;
+    float: inline-end;
+    z-index: 1;
+    font-size: 1.3rem;
+  }
+
+  @keyframes slide {
+    from {
+      transform: translateX(2rem);
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sheet {
+      animation: none;
+    }
   }
 
   main.tight {

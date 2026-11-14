@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from './asking.svelte';
   import { untrack } from 'svelte';
   import { PresetService, SettingsService } from '../../bindings/ipg/internal/app';
   import type { PresetSummary, PresetView } from '../../bindings/ipg/internal/app/models';
@@ -43,7 +44,7 @@
   }
 
   async function select(id: string, force = false) {
-    if (!force && dirty && !confirm(t('nav.discard'))) return;
+    if (!force && dirty && !(await ask(t('nav.discard'), { ok: t('confirm.discard'), danger: true }))) return;
     const v = await PresetService.Get(id);
     show(v);
   }
@@ -78,11 +79,11 @@
     });
   const duplicate = () => act(() => PresetService.Duplicate(current!.id));
   const fresh = () => act(() => PresetService.NewFromBuiltin());
-  const reset = () => {
-    if (confirm(t('preset.confirmReset'))) act(() => PresetService.ResetToBuiltin(current!.id));
+  const reset = async () => {
+    if (await ask(t('preset.confirmReset'))) act(() => PresetService.ResetToBuiltin(current!.id));
   };
-  const remove = () => {
-    if (confirm(t('preset.confirmDelete', { name: current!.name })))
+  const remove = async () => {
+    if (await ask(t('preset.confirmDelete', { name: current!.name }), { ok: t('confirm.delete'), danger: true }))
       act(async () => {
         await PresetService.Delete(current!.id);
       });

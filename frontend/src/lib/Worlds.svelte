@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ask } from './asking.svelte';
   import { WorldService } from '../../bindings/ipg/internal/app';
   import type { World } from '../../bindings/ipg/internal/store/models';
   import { t, tError } from './i18n/index.svelte';
@@ -75,7 +76,7 @@
   }
 
   async function remove(w: World) {
-    if (!confirm(t('worlds.confirmDelete', { name: w.name }))) return;
+    if (!(await ask(t('worlds.confirmDelete', { name: w.name }), { ok: t('confirm.delete'), danger: true }))) return;
     try {
       await WorldService.Delete(w.id);
       await refresh();

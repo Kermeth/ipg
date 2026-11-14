@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import { ask } from './asking.svelte';
   // Building the map from a picture of one (M15): pick the picture, let the model read it
   // section by section, then review what it found over the picture before anything is stored.
   // The places' positions are the picture's pixels; ways are proposed from geometry in Go and
@@ -163,7 +164,7 @@
 
   async function read() {
     if (!picture || busy) return;
-    if (edited && !confirm(t('mapimport.resumeLoses'))) return;
+    if (edited && !(await ask(t('mapimport.resumeLoses')))) return;
     busy = true;
     errorCode = '';
     progress = { done: reading?.done ?? 0, total: reading?.total ?? 0, names: 0 };
@@ -271,7 +272,7 @@
   }
 
   async function discard() {
-    if (reading && !confirm(t('mapimport.discardConfirm'))) return;
+    if (reading && !(await ask(t('mapimport.discardConfirm'), { ok: t('confirm.discard'), danger: true }))) return;
     await MapImportService.DiscardMapRead(worldId);
     pictures.delete(worldId);
     onclose(false);

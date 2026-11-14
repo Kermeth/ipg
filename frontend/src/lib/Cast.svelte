@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { ask } from './asking.svelte';
   import { CharacterService, ChatService } from '../../bindings/ipg/internal/app';
   import type { Character } from '../../bindings/ipg/internal/store/models';
   import Avatar from './Avatar.svelte';
@@ -36,8 +38,8 @@
   // The "from an idea" panel holds the detail pane while it is open.
   let conceiving = $state(false);
 
-  function startIdea() {
-    if (hasUnsaved() && !confirm(t('nav.discard'))) return;
+  async function startIdea() {
+    if (hasUnsaved() && !(await ask(t('nav.discard'), { ok: t('confirm.discard'), danger: true }))) return;
     markUnsaved(false);
     conceiving = true;
   }
@@ -61,12 +63,25 @@
     }
   }
 
-  function choose(id: string) {
+  async function choose(id: string) {
     if (conceiving) conceiving = false;
     else if (id === selected) return;
-    if (hasUnsaved() && !confirm(t('nav.discard'))) return;
+    if (hasUnsaved() && !(await ask(t('nav.discard'), { ok: t('confirm.discard'), danger: true }))) return;
     markUnsaved(false);
     selected = id;
+    await toTop();
+  }
+
+  // A character opens at the top of their card, not where the last one was left; a new one
+  // also puts the cursor in the name, selected, so typing replaces the placeholder.
+  let detail: HTMLDivElement | undefined = $state();
+  async function toTop(focusName = false) {
+    await tick();
+    detail?.scrollTo({ top: 0 });
+    if (!focusName) return;
+    const name = detail?.querySelector<HTMLInputElement>('input.name');
+    name?.focus();
+    name?.select();
   }
 
   async function create() {
@@ -82,6 +97,7 @@
       await refresh();
       selected = c.id;
       conceiving = false;
+      await toTop(true);
     } catch (e) {
       errorCode = codeOf(e);
     }
@@ -196,7 +212,7 @@
     </div>
   </aside>
 
-  <div class="detail">
+  <div class="detail" bind:this={detail}>
     {#if conceiving}
       <NewCharacter {worldId} {cast} onadopted={adopted} onclose={() => (conceiving = false)} />
     {:else if current}

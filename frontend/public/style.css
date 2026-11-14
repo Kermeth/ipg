@@ -120,6 +120,15 @@ body {
   cursor: default;
 }
 
+/* A primary button that cannot be pressed drops its fill, so it no longer reads as the thing
+   to press. */
+.btn:disabled:not(.ghost, .danger) {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--fg-faint);
+  opacity: 1;
+}
+
 .btn.ghost {
   background: transparent;
   border-color: var(--border);

@@ -784,7 +784,10 @@ attaches with `connectOverCDP`. Wails' loader ignores `WEBVIEW2_ADDITIONAL_BROWS
 Point `APPDATA` at a scratch folder to keep real worlds out of it, but keep the exe outside that
 folder's root: WebView2's data goes to `%APPDATA%\<exe name>`, and if that is the exe itself
 it fails with `8000ffff`. A plain `go build` lacks the manifest `.syso` and crashes on start.
-The window resizes through the runtime (`POST /wails/runtime`, object 6, method 33 `SetSize`).
+The window resizes through the runtime (`POST /wails/runtime`, object 6, method 33 `SetSize`),
+which ignores the minimum size: Wails enforces `MinWidth`/`MinHeight` only on dragging. The window's
+size and maximised state are kept in the `window.state` setting (`window.go`), so close the app
+gracefully (`taskkill` without `/F`) to test it.
 
 **Do not run `go build ./...`, `go test ./...` or `gofmt -w .`.** `build/ios` is stock Wails
 scaffolding behind `//go:build ios`, so the first two fail and gofmt reformats it. Format with
