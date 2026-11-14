@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { ask } from './lib/asking.svelte';
   import Settings from './lib/Settings.svelte';
   import Confirm from './lib/Confirm.svelte';
@@ -27,8 +28,10 @@
     go();
   }
 
+  // Once on start. recheck reads connection.checking, so a tracked call would re-run this
+  // effect every time a probe finished: an endless probe (and test embedding) loop.
   $effect(() => {
-    void recheck();
+    untrack(() => void recheck());
   });
 
   /** Settings is a detour from wherever you are, so one button toggles it. */
