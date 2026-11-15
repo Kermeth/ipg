@@ -99,6 +99,7 @@ export type {
     ReworkRequest,
     SceneChoice,
     SceneEntry,
+    SceneRequest,
     SceneStarted,
     Settings,
     Spark,

@@ -11,19 +11,80 @@ import (
 	"ipg/internal/llm"
 )
 
-// Ending a scene: one grammar-constrained call proposes three ways the next scene could open,
-// each pulled a different way (SceneDirections), and each saying as app state where it is,
-// how much time has passed and who is there. The app applies the chosen card exactly as it
-// applies travel and the story's opening, then the narrator writes the opening from its pitch
-// (SceneNudge). A card may also open somewhere the map lacks (NewPlace) or bring somebody with
-// no card yet (Newcomer); the app draws the place and invents the person before the scene
-// begins. The player's own wish ("Just begin") is read by one more call (BuildSceneWish) into
-// the same app state.
+// Ending a scene: one grammar-constrained call proposes ways the next scene could open, one per
+// brief, each saying as app state where it is, how much time has passed and who is there. The
+// app applies the chosen card exactly as it applies travel and the story's opening, then the
+// narrator writes the opening from its pitch (SceneNudge). A card may also open somewhere the map
+// lacks (NewPlace) or bring somebody with no card yet (Newcomer); the app draws the place and
+// invents the person before the scene begins. The player's own wish ("Just begin") is read by
+// one more call (BuildSceneWish) into the same app state.
+//
+// **Go decides what each card is about; the model only dramatises it.** The first brief is
+// "follow" (what comes next from how the scene ended); the others are hooks the app picked from
+// its own state (an open thread, a want, a miss coming back, ...) with the facts about them.
+// Asked for ideas of its own, a small model wrote "a priest alone at the altar watching incense
+// smoke" (TestLiveSceneHooks measured 1.8 of 5 for specific and appealing).
 
-// SceneDirections are the three pulls, in the order the cards come back. They are fixed rather
-// than left to the model: a small model asked for three different ideas writes one idea three
-// times.
+// SceneDirections are the briefs used when the app has no hooks: fixed rather than left to the
+// model, since a small model asked for three different ideas writes one idea three times.
 var SceneDirections = []string{"follow", "character", "complication"}
+
+// Hook kinds: what a brief asks the scene to be built around.
+const (
+	HookFollow       = "follow"
+	HookThread       = "thread"
+	HookRumour       = "rumour"
+	HookWant         = "want"
+	HookBond         = "bond"
+	HookMiss         = "miss"
+	HookStranger     = "stranger"
+	HookAbsent       = "absent"
+	HookMeet         = "meet"
+	HookCharacter    = "character"
+	HookComplication = "complication"
+)
+
+// SceneHook is one brief: what a card is built around. Every fact in it is something the player
+// could know, since the player reads the card.
+type SceneHook struct {
+	// Key is stable across presses ("thread:<id>"), so the app can skip hooks already shown.
+	Key  string `json:"key"`
+	Kind string `json:"kind"`
+	// Label is what the card shows it pulls on ("Odo's debt to Varek"), "" for follow.
+	Label string `json:"label"`
+	// People are the cast (or, for a stranger, the uncarded person) it is about.
+	People []string `json:"people"`
+	// Place is where it points, a listed place or "".
+	Place string   `json:"place"`
+	Facts []string `json:"facts"`
+}
+
+// hookAsk is what each kind of brief asks of its scene.
+var hookAsk = map[string]string{
+	HookFollow:       "What happens next, straight from how the scene ended: someone acts on its loose end, and {{user}} must answer it.",
+	HookThread:       "This open thread moves now: a new lead, a demand, a deadline or a person forces it into the scene.",
+	HookRumour:       "{{user}} hears of this for the first time, from someone who wants something because of it, or runs into it in a way that costs something to ignore.",
+	HookWant:         "{{name}} acts on this want now, in a way that pulls {{user}} in or puts it in {{user}}'s way.",
+	HookBond:         "This bond is tested: {{name}} needs something from {{user}}, or something puts it under strain.",
+	HookMiss:         "This failure comes back: someone who saw or heard it, or what it broke or let slip, now costs {{user}} something. Build on what came of it, not on the object.",
+	HookStranger:     "{{name}}, talked about but never met, turns up in person and wants something (bring them as a newcomer under that name).",
+	HookAbsent:       "{{name}}, not seen for a while, crosses {{user}}'s path again with a reason of their own.",
+	HookMeet:         "{{name}}, one of the cast whom {{user}} has not met yet, comes into {{user}}'s life with a reason of their own.",
+	HookCharacter:    "A turn about someone in the cast: their bond with {{user}}, a want, a secret or a wound, played out in front of {{user}}.",
+	HookComplication: "Trouble arrives, an open thread pulls, or something goes wrong.",
+}
+
+// briefs are the input's briefs, or the fixed directions when it has none.
+func briefs(in SceneCardsInput) []SceneHook {
+	if len(in.Briefs) > 0 {
+		return in.Briefs
+	}
+	out := make([]SceneHook, len(SceneDirections))
+	for i, d := range SceneDirections {
+		out[i] = SceneHook{Key: d, Kind: d}
+	}
+	return out
+}
 
 // Caps on the scene cards.
 const (
@@ -114,6 +175,10 @@ type SceneCardsInput struct {
 	// Mentioned are people the story keeps bringing up who have no card yet (Core is what
 	// it said of them); a newcomer may be one of them.
 	Mentioned []OpeningChar
+	// StorySoFar are the latest scene summaries the player witnessed, oldest first.
+	StorySoFar []string
+	// Briefs are the cards to write, one each, in order; empty means SceneDirections.
+	Briefs []SceneHook
 }
 
 // SceneCard is one proposed opening. Every name in it is one of the input's.
@@ -128,39 +193,76 @@ type SceneCard struct {
 	// NewPlace, when set, is where the scene opens instead of Place.
 	NewPlace  *NewPlace  `json:"newPlace"`
 	Newcomers []Newcomer `json:"newcomers"`
+	// Hook is the brief it was written to (its Kind is Direction).
+	Hook SceneHook `json:"hook"`
 }
 
-// BuildSceneCards assembles the call that proposes the three cards.
+// BuildSceneCards assembles the call that proposes one card per brief. The craft rules come
+// first because the model's habit, left alone, is a tableau: someone alone, waiting, in a mood.
 func BuildSceneCards(in SceneCardsInput) ([]llm.Message, string) {
 	p := in.PlayerName
 	places := sceneplaces(in)
-	system := "You are the story's director. The current scene of a roleplay has ended. Propose three different " +
-		"ways the next scene could open for " + p + ", one per direction, in this order:\n" +
-		"1. follow: what naturally comes next from how this scene ended.\n" +
-		"2. character: a quieter turn about someone in the cast: their bond with " + p + " or with each other, " +
-		"a want, a secret or a wound from their card.\n" +
-		"3. complication: trouble arrives, an open thread pulls, or something goes wrong.\n" +
-		"For each give an emoji, a short evocative title (under 8 words, plain text), and a pitch of two or " +
-		"three sentences saying what situation the scene opens on. Every scene opens with " + p + " in it, " +
-		"on something " + p + " can see, hear or answer; the pitch shows what happens, never anyone's private " +
-		"thoughts, and never what " + p + " says, does or decides. " +
-		"Also say where it opens (one of the places, exactly as written), how many hours have passed since this " +
-		"scene (0 for straight on, 8 for a night's sleep, more for longer; the hours must agree with the pitch and " +
-		"the time now: a breakfast scene after an evening needs the hours until morning), and who of the cast is there (at most " +
-		strconv.Itoa(MaxSceneWith) + ", names exactly as written, or nobody). Keep the world, the people and what " +
-		"has happened consistent. Make the three truly different: not all at the same place, after the same time, with the " +
-		"same people. Follow the player's wish when there is one, each card in its own direction. " +
-		"A card may open somewhere the places lack (newPlace: its name, a sentence about it, the listed place it lies " +
+	bs := briefs(in)
+	n := strconv.Itoa(len(bs))
+	system := "You are the story's director, pitching the next scene of a roleplay to its player, who plays " + p + ". " +
+		"The current scene has ended. Write " + n + " pitches, one for each brief at the end, in order.\n\n" +
+		"A good pitch:\n" +
+		"- opens in the middle of something already happening, with " + p + " there and able to act;\n" +
+		"- is built from this story: its people, places, objects and unfinished business, by name, never generic;\n" +
+		"- has one concrete detail you could see or hear (an object, a sound, a mark, a smell);\n" +
+		"- puts something at stake for " + p + " or for someone " + p + " cares about;\n" +
+		"- ends on a beat " + p + " has to answer, and its last sentence is that beat: a question put to " + p + ", a demand, a hand held out, a door kicked in, a choice forced. Someone pointing at something, or watching, is not a beat.\n" +
+		"Only the follow pitch may open where and when this scene ended; every other pitch opens at another place, or hours later, or both, so no two pitches share a place and a time. " +
+		"It is two or three sentences in the present tense, showing only what can be seen and heard: nobody's private " +
+		"thoughts, and never what " + p + " says, does, feels or decides. Never a scene of someone alone, waiting or " +
+		"brooding; never a nameless stranger when the story has a name; never a summary of mood. Avoid these words: " +
+		"\"a quiet moment\", \"tension hangs\", \"little do they know\", \"mysterious\", \"reflects\", \"unaware\", \"ominous\".\n\n" +
+		"For each pitch also give: an emoji; a title (under 8 words, plain text, as specific as the pitch); where it " +
+		"opens (one of the places, exactly as written); how many hours have passed since this scene (0 for straight on, " +
+		"8 for a night's sleep, more for longer; they must agree with the pitch and the time now: a breakfast scene after " +
+		"an evening needs the hours until morning); and who of the cast is there (at most " + strconv.Itoa(MaxSceneWith) +
+		", names exactly as written; whoever the pitch names). Keep the world, the people and what has happened " +
+		"consistent. Follow the player's wish when there is one: each pitch takes its brief as the twist. " +
+		"A pitch may open somewhere the places lack (newPlace: its name, a sentence about it, the listed place it lies " +
 		"near, which way it lies from there (a compass direction, or \"\" if nothing says) and the minutes from there; " +
-		"place is then ignored) or bring one person who is not in the cast " +
-		"(newcomers: a name that fits the world and a sentence of who they are). Do that only when the player's wish " +
-		"asks for it or the story truly needs somewhere or someone new; otherwise newPlace is null and newcomers is []. " +
-		"Somebody the story has mentioned who has no card yet may come as a newcomer under that name. " +
-		`Answer with JSON only: {"cards": [{"emoji": "", "title": "", "pitch": "", "place": "", "newPlace": null, "hours": 0, "with": [], "newcomers": []}, ...three]}`
+		"place is then ignored) or bring one person who is not in the cast (newcomers: a name that fits the world and a " +
+		"sentence of who they are). Do that only when the brief or the player's wish asks for it, or the story truly " +
+		"needs it; otherwise newPlace is null and newcomers is []. Somebody the story has mentioned who has no card yet " +
+		"comes as a newcomer under that name.\n" +
+		`Answer with JSON only: {"cards": [{"emoji": "", "title": "", "pitch": "", "place": "", "newPlace": null, "hours": 0, "with": [], "newcomers": []}, ...` + n + `]}`
 	return []llm.Message{
 		{Role: llm.RoleSystem, Content: system},
-		{Role: llm.RoleUser, Content: sceneFacts(in, places)},
-	}, sceneGrammar(places, in.Cast)
+		{Role: llm.RoleUser, Content: sceneFacts(in, places) + briefText(bs, p)},
+	}, sceneGrammar(places, in.Cast, len(bs))
+}
+
+// briefText lists the briefs after the facts, nearest to where the answer starts.
+func briefText(bs []SceneHook, player string) string {
+	var u strings.Builder
+	u.WriteString("\nBriefs, one pitch each:\n")
+	for i, b := range bs {
+		ask := hookAsk[b.Kind]
+		if ask == "" {
+			ask = hookAsk[HookComplication]
+		}
+		name := player
+		if len(b.People) > 0 {
+			name = b.People[0]
+		}
+		ask = strings.ReplaceAll(strings.ReplaceAll(ask, "{{user}}", player), "{{name}}", name)
+		u.WriteString(strconv.Itoa(i+1) + ". " + b.Kind)
+		if b.Label != "" {
+			u.WriteString(": " + b.Label)
+		}
+		u.WriteString(". " + ask + "\n")
+		for _, f := range b.Facts {
+			u.WriteString("   - " + f + "\n")
+		}
+		if b.Place != "" {
+			u.WriteString("   - It points at " + b.Place + ".\n")
+		}
+	}
+	return u.String()
 }
 
 // sceneFacts is the user message the scene calls share: the world, the time, the wish, the
@@ -210,6 +312,9 @@ func sceneFacts(in SceneCardsInput, places []ScenePlace) string {
 			default:
 				line += ", at " + c.Where
 			}
+			if note := c.Note; note != "" {
+				line += "; " + note
+			}
 			u.WriteString(line + "\n")
 		}
 	}
@@ -228,6 +333,12 @@ func sceneFacts(in SceneCardsInput, places []ScenePlace) string {
 	}
 	if len(in.Threads) > 0 {
 		u.WriteString("\nOpen threads: " + strings.Join(in.Threads, "; ") + "\n")
+	}
+	if len(in.StorySoFar) > 0 {
+		u.WriteString("\nThe story so far, scene by scene:\n")
+		for _, l := range in.StorySoFar {
+			u.WriteString("- " + l + "\n")
+		}
 	}
 	if recent := in.Recent; len(recent) > 0 {
 		if len(recent) > maxSceneRecent {
@@ -289,9 +400,10 @@ func sceneplaces(in SceneCardsInput) []ScenePlace {
 	return out
 }
 
-func sceneGrammar(places []ScenePlace, cast []OpeningChar) string {
+func sceneGrammar(places []ScenePlace, cast []OpeningChar, n int) string {
+	cards := "card" + strings.Repeat(` "," ws card`, max(n, 1)-1)
 	return strings.Join(append([]string{
-		`root ::= "{" ws "\"cards\":" ws "[" ws card "," ws card "," ws card ws "]" ws "}"`,
+		`root ::= "{" ws "\"cards\":" ws "[" ws ` + cards + ` ws "]" ws "}"`,
 		`card ::= "{" ws "\"emoji\":" ws str "," ws "\"title\":" ws str "," ws "\"pitch\":" ws str "," ws ` +
 			`"\"place\":" ws place "," ws "\"newPlace\":" ws newplace "," ws "\"hours\":" ws hours "," ws ` +
 			`"\"with\":" ws with "," ws "\"newcomers\":" ws newcomers ws "}"`,
@@ -345,8 +457,9 @@ func sceneRules(places []ScenePlace, cast []OpeningChar, maxWith, maxNew int) []
 
 // ParseSceneCards reads the answer as untrusted text. Each card keeps only names from the
 // input; a place outside the list becomes here (or nowhere), hours are clamped and fitted to the
-// pitch's time words (fitSceneHours), and a card with no pitch is dropped. Cards take the directions in order.
+// pitch's time words (fitSceneHours), and a card with no pitch is dropped. Cards take the briefs in order.
 func ParseSceneCards(answer string, in SceneCardsInput) []SceneCard {
+	bs := briefs(in)
 	var raw struct {
 		Cards []struct {
 			Emoji string   `json:"emoji"`
@@ -361,7 +474,7 @@ func ParseSceneCards(answer string, in SceneCardsInput) []SceneCard {
 	decodeLoose(answer, &raw)
 	var out []SceneCard
 	for i, c := range raw.Cards {
-		if i >= len(SceneDirections) {
+		if i >= len(bs) {
 			break
 		}
 		pitch := clipText(c.Pitch, maxScenePitch)
@@ -369,7 +482,8 @@ func ParseSceneCards(answer string, in SceneCardsInput) []SceneCard {
 			continue
 		}
 		card := SceneCard{
-			Direction: SceneDirections[i],
+			Direction: bs[i].Kind,
+			Hook:      bs[i],
 			Emoji:     sceneEmoji(c.Emoji),
 			Title:     strings.Trim(clipText(c.Title, maxSceneTitle), "*_ "),
 			Pitch:     pitch,

@@ -447,9 +447,23 @@ recent events ~700, lore ~600, history ~9k.
   export `first_mes` and alternate greetings, but nothing uses them and the editor hides them.
 - **A scene can end without travel** (`app/newscene.go`, `prompt/scenes.go`, `NewScene.svelte`
   behind the scene bar's "End scene"). `SuggestScenes` makes one grammar-constrained call for
-  three cards in fixed directions (`prompt.SceneDirections`: follow, character, complication;
-  fixed because a small model asked for three ideas writes one three times), each an emoji,
-  title and pitch **plus app state**: a map place (here first), hours passed
+  one card per brief. **Go decides what each card is about; the model only dramatises it**
+  (`app/scenehooks.go`, plan `C:\Users\denze\.claude\plans\scene-hooks.md`): left to its own
+  ideas a small model wrote tableaux ("a priest alone at the altar watching incense smoke";
+  `TestLiveSceneHooks`' judge scored 1.8 of 5 for specific and appealing, about 3.4 with hooks).
+  The first brief is `follow` (with this scene's threads); the others are hooks
+  (`sceneHookCands`: stalest open thread, the unheard rumour, a want, a bond toward the player,
+  a miss rolled this scene with what came of it, an uncarded person the story keeps mentioning,
+  someone away or never met), picked by score, of different kinds and people
+  (`pickHooks`), each with only facts the player may know (`arcLook` with the player as viewer;
+  summaries for "the story so far"; cast notes of mood and regard). The screen sends the keys
+  of hooks already shown (`SceneRequest.Avoid`) so "New ideas" walks the story's material, and
+  `Only` rerolls one card. With too few hooks, the old fixed directions
+  (`prompt.SceneDirections`, fixed because a small model asked for three ideas writes one three
+  times) fill in, and old captures (no `Briefs`) parse as before. The prompt is craft first
+  (mid-action, one concrete detail, a stake, the last sentence a beat the player must answer,
+  only follow may stay where and when the scene ended). Each card is an emoji,
+  title and pitch, its `Hook`, **plus app state**: a map place (here first), hours passed
   (capped at `MaxSceneHours`) and up to `MaxSceneWith` of the cast, and, only when the wish asks
   or the story needs it, a `newPlace` (name, about, the listed place it is near, minutes) and up
   to `MaxCardNewcomers` newcomers (name, idea; people the story mentions with no card,

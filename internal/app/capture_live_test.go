@@ -66,7 +66,7 @@ func TestLiveCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Three ways the next scene could open.
-	if _, err = r.chat.SuggestScenes(r.ctx, w, ""); err != nil {
+	if _, err = r.chat.SuggestScenes(r.ctx, w, SceneRequest{}); err != nil {
 		t.Logf("scene cards: %v", err)
 	}
 	r.settings.rec.Wait()

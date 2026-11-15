@@ -27,6 +27,9 @@ type OpeningChar struct {
 	Name  string
 	Core  string
 	Where string // their place on the map, or "" when offstage
+	// Note is what the player knows of them beyond the core (mood, how they regard the
+	// player, how they have changed); only the scene cards read it.
+	Note string
 }
 
 // OpeningNudge is the instruction that asks the narrator for the story's first message.

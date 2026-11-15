@@ -1,7 +1,9 @@
 <script lang="ts">
-  // Ending the scene without travelling: the player's wish, then either three proposed openings
-  // pulled different ways (each with its own place, time and company, which Go applies) or
-  // straight on from the wish alone. The narrator opens the scene chosen.
+  // Ending the scene without travelling: the player's wish, then either proposed openings (what
+  // follows from this scene, and hooks Go picked from the story, each with its own place, time
+  // and company, which Go applies) or straight on from the wish alone. The narrator opens the
+  // scene chosen. "New ideas" and each card's reroll send the hooks already shown, so Go brings
+  // the story's other material before it repeats any.
   import { ChatService } from '../../bindings/ipg/internal/app';
   import type { ChatView } from '../../bindings/ipg/internal/app/models';
   import type { SceneCard } from '../../bindings/ipg/internal/prompt/models';
@@ -26,6 +28,10 @@
   let hint = $state('');
   let cards = $state<SceneCard[]>([]);
   let suggesting = $state(false);
+  // The card being rerolled, or -1.
+  let rerolling = $state(-1);
+  // Keys of every hook shown since the panel opened.
+  let shown: string[] = [];
   let errorCode = $state('');
   // Time for "Just begin", in hours; the cards carry their own.
   let hours = $state(0);
@@ -38,11 +44,35 @@
     suggesting = true;
     errorCode = '';
     try {
-      cards = (await ChatService.SuggestScenes(worldId, hint)) ?? [];
+      cards = (await ChatService.SuggestScenes(worldId, { hint, avoid: shown, only: '' })) ?? [];
+      remember(cards);
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
       suggesting = false;
+    }
+  }
+
+  function remember(cs: SceneCard[]) {
+    for (const c of cs) if (c.hook?.key && !shown.includes(c.hook.key)) shown = [...shown, c.hook.key];
+  }
+
+  // One card again: the follow card follows again, any other takes the next hook.
+  async function reroll(i: number) {
+    const c = cards[i];
+    rerolling = i;
+    errorCode = '';
+    try {
+      const avoid = [...shown, ...cards.map((x) => x.hook?.key ?? '')].filter((k) => k);
+      const got = (await ChatService.SuggestScenes(worldId, { hint, avoid, only: c.direction === 'follow' ? 'follow' : 'hook' })) ?? [];
+      if (got.length) {
+        remember(got);
+        cards = cards.map((x, j) => (j === i ? got[0] : x));
+      }
+    } catch (e) {
+      errorCode = codeOf(e);
+    } finally {
+      rerolling = -1;
     }
   }
 
@@ -85,7 +115,7 @@
   <p class="hint">{t('scene.end.intro')}</p>
   <textarea class="input" rows="2" bind:value={hint} placeholder={t('scene.end.hint')} disabled={suggesting}></textarea>
   <div class="row">
-    <button class="btn small" disabled={busy || suggesting} onclick={suggest}>
+    <button class="btn small" disabled={busy || suggesting || rerolling >= 0} onclick={suggest}>
       {cards.length ? t('scene.end.again') : t('scene.end.suggest')}
     </button>
     <span class="or">{t('scene.end.or')}</span>
@@ -112,8 +142,15 @@
           <header>
             <span class="emoji" aria-hidden="true">{c.emoji}</span>
             <span class="title">{c.title}</span>
+            <button
+              class="icon-btn reroll"
+              title={t('scene.end.reroll')}
+              aria-label={t('scene.end.reroll')}
+              disabled={busy || suggesting || rerolling >= 0}
+              onclick={() => reroll(i)}>{rerolling === i ? '…' : '↻'}</button>
           </header>
           <span class="direction">{t(`scene.end.direction.${c.direction}`)}</span>
+          {#if c.hook?.label}<span class="pulls" title={c.hook.label}>{c.hook.label}</span>{/if}
           <textarea class="input pitch" rows="4" bind:value={c.pitch} aria-label={t('scene.end.pitch')}></textarea>
           <div class="facts">
             {#if c.newPlace}
@@ -205,6 +242,23 @@
 
   .title {
     font-weight: 600;
+  }
+
+  .reroll {
+    margin-inline-start: auto;
+    align-self: center;
+  }
+
+  .pulls {
+    margin-block-start: -0.3rem;
+    font-size: 0.78rem;
+    font-style: italic;
+    color: var(--fg-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   .direction {

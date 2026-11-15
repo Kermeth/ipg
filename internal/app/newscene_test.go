@@ -24,7 +24,7 @@ func TestEndingASceneProposesAndBeginsTheNext(t *testing.T) {
 	}
 
 	// Nothing to end before the story begins.
-	if _, err := f.chat.SuggestScenes(f.ctx, f.world.ID, ""); apperr.CodeOf(err) != apperr.CodeInvalidInput {
+	if _, err := f.chat.SuggestScenes(f.ctx, f.world.ID, SceneRequest{}); apperr.CodeOf(err) != apperr.CodeInvalidInput {
 		t.Errorf("suggest before the story: %v", err)
 	}
 
@@ -39,8 +39,8 @@ func TestEndingASceneProposesAndBeginsTheNext(t *testing.T) {
 	 {"emoji": "🌅", "title": "Morning", "pitch": "Dawn at the harbour.", "place": "Harbour", "hours": 8, "with": ["Niko", "Rin"]},
 	 {"emoji": "🕯", "title": "The Tower", "pitch": "Niko climbs the dead lighthouse.", "place": "Tower", "hours": 9, "with": ["Niko"]},
 	 {"emoji": "🔥", "title": "Fire", "pitch": "The harbour burns.", "place": "Harbour", "hours": 0, "with": []}]}`}
-	cards, err := f.chat.SuggestScenes(f.ctx, f.world.ID, "a quiet night")
-	if err != nil || len(cards) != 3 || cards[1].Place != "Tower" || cards[1].Direction != "character" {
+	cards, err := f.chat.SuggestScenes(f.ctx, f.world.ID, SceneRequest{Hint: "a quiet night"})
+	if err != nil || len(cards) != 3 || cards[1].Place != "Tower" || cards[1].Direction != "meet" || cards[1].Hook.Label != "Keeper" {
 		t.Fatalf("cards = %+v, %v", cards, err)
 	}
 	p := f.model.lastPrompt()

@@ -107,6 +107,39 @@ export interface SceneCard {
      */
     "newPlace": NewPlace | null;
     "newcomers": Newcomer[] | null;
+
+    /**
+     * Hook is the brief it was written to (its Kind is Direction).
+     */
+    "hook": SceneHook;
+}
+
+/**
+ * SceneHook is one brief: what a card is built around. Every fact in it is something the player
+ * could know, since the player reads the card.
+ */
+export interface SceneHook {
+    /**
+     * Key is stable across presses ("thread:<id>"), so the app can skip hooks already shown.
+     */
+    "key": string;
+    "kind": string;
+
+    /**
+     * Label is what the card shows it pulls on ("Odo's debt to Varek"), "" for follow.
+     */
+    "label": string;
+
+    /**
+     * People are the cast (or, for a stranger, the uncarded person) it is about.
+     */
+    "people": string[] | null;
+
+    /**
+     * Place is where it points, a listed place or "".
+     */
+    "place": string;
+    "facts": string[] | null;
 }
 
 /**

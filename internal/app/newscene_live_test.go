@@ -19,7 +19,7 @@ func TestLiveSceneCards(t *testing.T) {
 	r.say(t, store.RoleCharacter, "Odo", r.odo.ID, "\"Maybe. A merchant lost a caravan by the lake. Pays well, if you live.\" *He leans closer.* \"Ask Mira at the market tomorrow.\"")
 	r.say(t, store.RolePlayer, "Aria", r.aria.ID, "\"Then I'll sleep here tonight.\" *She tosses him a coin for a room.*")
 
-	cards, err := r.chat.SuggestScenes(r.ctx, r.w.ID, "")
+	cards, err := r.chat.SuggestScenes(r.ctx, r.w.ID, SceneRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}

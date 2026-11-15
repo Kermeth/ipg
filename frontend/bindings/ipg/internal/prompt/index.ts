@@ -10,6 +10,7 @@ export type {
     Newcomer,
     Past,
     SceneCard,
+    SceneHook,
     ThreadClosed,
     ThreadDelta,
     ThreadNote,

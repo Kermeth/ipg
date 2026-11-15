@@ -389,12 +389,14 @@ export function SuggestExpression(characterID: string, dataURL: string): $Cancel
 }
 
 /**
- * SuggestScenes proposes three ways the next scene could open, pulled in different directions
- * (prompt.SceneDirections), from how this one ended, the cast, the map, the open threads and
- * the player's wish (hint, may be empty). It changes nothing.
+ * SuggestScenes proposes ways the next scene could open: what follows from how this one ended,
+ * and hooks Go picks from the story (sceneHookCands: threads, the rumour, wants, bonds, a miss,
+ * people mentioned or away), skipping the keys in req.Avoid while others are left. req.Only asks
+ * for one card (see SceneRequest). The player's wish (req.Hint, may be empty) steers them all.
+ * It changes nothing.
  */
-export function SuggestScenes(worldID: string, hint: string): $CancellablePromise<prompt$0.SceneCard[] | null> {
-    return $Call.ByID(2912505017, worldID, hint);
+export function SuggestScenes(worldID: string, req: $models.SceneRequest): $CancellablePromise<prompt$0.SceneCard[] | null> {
+    return $Call.ByID(2912505017, worldID, req);
 }
 
 /**

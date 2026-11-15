@@ -61,10 +61,12 @@ type scenePitch struct {
 
 func scenePitchKey(worldID string) string { return "scene.pitch." + worldID }
 
-// SuggestScenes proposes three ways the next scene could open, pulled in different directions
-// (prompt.SceneDirections), from how this one ended, the cast, the map, the open threads and
-// the player's wish (hint, may be empty). It changes nothing.
-func (s *ChatService) SuggestScenes(ctx context.Context, worldID, hint string) ([]prompt.SceneCard, error) {
+// SuggestScenes proposes ways the next scene could open: what follows from how this one ended,
+// and hooks Go picks from the story (sceneHookCands: threads, the rumour, wants, bonds, a miss,
+// people mentioned or away), skipping the keys in req.Avoid while others are left. req.Only asks
+// for one card (see SceneRequest). The player's wish (req.Hint, may be empty) steers them all.
+// It changes nothing.
+func (s *ChatService) SuggestScenes(ctx context.Context, worldID string, req SceneRequest) ([]prompt.SceneCard, error) {
 	var cards []prompt.SceneCard
 	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
 		sc, err := s.load(ctx, worldID)
@@ -78,10 +80,11 @@ func (s *ChatService) SuggestScenes(ctx context.Context, worldID, hint string) (
 		if client == nil {
 			return apperr.New(apperr.CodeNoModel, "no endpoint configured")
 		}
-		in, err := s.sceneCardsInput(ctx, sc, hint)
+		in, err := s.sceneCardsInput(ctx, sc, req.Hint)
 		if err != nil {
 			return err
 		}
+		in.Briefs = sceneBriefs(s.hookCands(ctx, sc, in), req)
 		s.queue.stage(worldID, StageScenes)
 		msgs, grammar := prompt.BuildSceneCards(in)
 		cctx, cancel := context.WithTimeout(ctx, sceneCardsTimeout)
@@ -148,6 +151,7 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 				Dir: world.Compass(a.X, a.Y, b.X, b.Y)})
 		}
 	}
+	look := s.loadArcLook(ctx, sc, sc.player.ID, "")
 	for _, c := range sc.cast {
 		if c.IsPlayer {
 			continue
@@ -156,8 +160,10 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 		if isPresent(sc.present, c.ID) {
 			where = "here"
 		}
-		in.Cast = append(in.Cast, prompt.OpeningChar{Name: c.Name, Core: prompt.CoreOf(toPromptChar(c), plainEx(c, sc)), Where: where})
+		note := castNote(c, stateOf(sc.states, c.ID), visibleLately(look, look.states[c.ID]), sc.player.Name)
+		in.Cast = append(in.Cast, prompt.OpeningChar{Name: c.Name, Core: prompt.CoreOf(toPromptChar(c), plainEx(c, sc)), Where: where, Note: note})
 	}
+	in.StorySoFar = s.storySoFar(ctx, sc.world.ID)
 	// People the story keeps bringing up who have no card yet, most mentioned first: a newcomer
 	// may be one of them.
 	if gs, err := s.st.Suggestions(ctx, sc.world.ID); err == nil {
