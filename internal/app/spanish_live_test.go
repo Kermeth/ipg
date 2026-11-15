@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"ipg/internal/dice"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
 )
@@ -412,5 +413,29 @@ func TestLiveSpanishIdeas(t *testing.T) {
 	report("tidy core", tidied.Character.Core)
 	if prompt.LookOf(tidied.Character.Description) == "" {
 		t.Errorf("the tidied description has no Look: paragraph Go can find")
+	}
+}
+
+// TestLiveSpanishRoll has Odo roll in the middle of a Spanish reply: the roll line is written
+// in Spanish and the model continues from it; the reply is logged with how Spanish it reads.
+func TestLiveSpanishRoll(t *testing.T) {
+	r := spanishRig(t, TrackerOptions{})
+	ctx, w := r.ctx, r.w.ID
+	r.say(t, store.RolePlayer, "Aria", r.aria.ID, "—Odo, ¿puedes atrapar esa jarra antes de que caiga?")
+	r.say(t, store.RoleCharacter, "Odo", r.odo.ID, "*Odo se lanza por encima de la barra, estirando el brazo hacia la jarra que cae.*")
+	sc, err := r.chat.load(ctx, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := sc.msgs[len(sc.msgs)-1]
+	odo := r.odo
+	if err := r.chat.settleRoll(ctx, w, last.ID, speaker{char: &odo}, dice.Marker{Who: "Odo", Action: "atrapar la jarra al vuelo", Difficulty: "hard"}); err != nil {
+		t.Fatal(err)
+	}
+	msg, _ := r.st.Message(ctx, last.ID)
+	es, en := langWords(msg.Content)
+	t.Logf("[es %d / en %d]\n%s", es, en, msg.Content)
+	if !strings.Contains(msg.Content, "(difícil)") {
+		t.Errorf("the roll line is not in Spanish")
 	}
 }

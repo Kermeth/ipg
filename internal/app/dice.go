@@ -28,6 +28,23 @@ func pendingView(p store.PendingRoll, player store.Character) PendingRollView {
 	return PendingRollView{MessageID: p.MessageID, Check: c, Odds: dice.OddsFor(c.Modifier)}
 }
 
+// rollLanguageLines is how many of the latest story messages say which language a roll line
+// is written in.
+const rollLanguageLines = 6
+
+// rollLanguage is the story's language for a roll line (dice.Result.LineIn), read off the
+// latest story messages and any text given (the action, the reply that asked for the roll).
+func rollLanguage(msgs []store.Message, extra ...string) string {
+	texts := append([]string(nil), extra...)
+	for i, n := len(msgs)-1, 0; i >= 0 && n < rollLanguageLines; i-- {
+		if msgs[i].Role != store.RoleSystem {
+			texts = append(texts, msgs[i].Content)
+			n++
+		}
+	}
+	return prompt.StoryLanguage(texts...)
+}
+
 // settleRoll handles the roll a reply (message msgID, by sp) stopped at.
 func (s *ChatService) settleRoll(ctx context.Context, worldID, msgID string, sp speaker, m dice.Marker) error {
 	sc, err := s.load(ctx, worldID)
@@ -64,7 +81,7 @@ func (s *ChatService) settleRoll(ctx context.Context, worldID, msgID string, sp 
 	}
 	// Someone in the cast, or someone the narrator voices without a card: roll for them now.
 	r := dice.Resolve(dice.NewCheck(who, m.Action, m.Difficulty, m.Tags, strengths, weaknesses), sc.world.Seed, msg.Idx, 0)
-	return s.continueAfterRoll(ctx, worldID, msgID, sp, r.Line(), resultNudge(r))
+	return s.continueAfterRoll(ctx, worldID, msgID, sp, r.LineIn(rollLanguage(sc.msgs, msg.Content, m.Action)), resultNudge(r))
 }
 
 func resultNudge(r dice.Result) string {
@@ -129,15 +146,16 @@ func (s *ChatService) ResolveRoll(ctx context.Context, worldID string, roll bool
 		if c, ok := sc.find(p.SpeakerID); ok && !c.IsPlayer {
 			sp = speaker{char: &c}
 		}
+		lang := rollLanguage(sc.msgs, msg.Content, p.Action)
 		if !roll {
-			return s.continueAfterRoll(ctx, worldID, msg.ID, sp, dice.BackOffLine(sc.player.Name, p.Action),
+			return s.continueAfterRoll(ctx, worldID, msg.ID, sp, dice.BackOffLineIn(sc.player.Name, p.Action, lang),
 				"[{{user}} holds back and does not attempt it after all. Continue {{char}}'s reply from exactly where "+
 					"it stopped, showing what happens instead. Do not ask for a roll.]")
 		}
 		pv := pendingView(p, s.withEarned(ctx, sc.player))
 		r := dice.Resolve(pv.Check, sc.world.Seed, msg.Idx, 0)
 		s.announceRoll(worldID, r)
-		return s.continueAfterRoll(ctx, worldID, msg.ID, sp, r.Line(), resultNudge(r))
+		return s.continueAfterRoll(ctx, worldID, msg.ID, sp, r.LineIn(lang), resultNudge(r))
 	})
 	if err != nil {
 		return ChatView{}, err
@@ -176,9 +194,13 @@ func (s *ChatService) RollManual(ctx context.Context, worldID, action, difficult
 		return ChatView{}, codedStorageErr(err)
 	}
 	player = s.withEarned(ctx, player)
+	recent, err := s.st.LatestMessages(ctx, worldID, rollLanguageLines*2)
+	if err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
 	r := dice.Resolve(dice.NewCheck(player.Name, action, difficulty, tags, player.Strengths, player.Weaknesses), w.Seed, idx, 0)
 	if _, err := s.st.AppendMessage(ctx, store.NewMessage{
-		WorldID: worldID, SceneID: sc.ID, Role: store.RoleSystem, Swipes: []string{r.Line()},
+		WorldID: worldID, SceneID: sc.ID, Role: store.RoleSystem, Swipes: []string{r.LineIn(rollLanguage(recent, action))},
 	}); err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}

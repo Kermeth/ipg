@@ -186,7 +186,7 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 			system += " Answer lore with an empty list: the world lore is taken from this card once, elsewhere."
 		}
 	}
-	lang := storyLanguage(in.Description, in.Personality, in.Scenario)
+	lang := StoryLanguage(in.Description, in.Personality, in.Scenario)
 	system += "\n" + cardLanguageRule(lang, "in the language the card is written in")
 	if in.Shape {
 		system += "\n" + cardShapeRule("", true)

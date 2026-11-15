@@ -26,20 +26,22 @@ export function splitRolls(content: string): Segment[] {
   return out;
 }
 
-/** Which band a roll line ended in, for colouring. */
+/** Which band a roll line ended in, for colouring. Go writes the line in the story's
+ *  language, English or Spanish (dice.Result.LineIn). */
 export function bandOf(rollText: string): 'hit' | 'partial' | 'miss' | 'off' {
-  if (/success at a cost\s*$/.test(rollText)) return 'partial';
-  if (/success\s*$/.test(rollText)) return 'hit';
-  if (/failure\s*$/.test(rollText)) return 'miss';
+  if (/(success at a cost|éxito con un coste)\s*$/.test(rollText)) return 'partial';
+  if (/(success|éxito)\s*$/.test(rollText)) return 'hit';
+  if (/(failure|fallo)\s*$/.test(rollText)) return 'miss';
   return 'off';
 }
 
-/** Go's roll line, "Aria — pick the lock (hard): 4 + 3 (−1) = 6, failure" (dice.Result.Line),
- *  and its backed-off form, "Aria backs off from: pick the lock" (dice.BackOffLine). Go keeps
- *  them in English whatever the story's language, since it reads them back. */
-const ROLL_LINE = /^(.+?) — (.+) \(([a-z ]+)\): (\d+ \+ \d+(?: \([+−]\d+\))?) = (-?\d+), (.+)$/;
-const OFF_LINE = /^(.+?) backs off from: (.+)$/;
-const DIFFS = ['easy', 'normal', 'hard'];
+/** Go's roll line, "Aria — pick the lock (hard): 4 + 3 (−1) = 6, failure" (dice.Result.LineIn),
+ *  and its backed-off form, "Aria backs off from: pick the lock" (dice.BackOffLineIn), each in
+ *  the story's language, English or Spanish ("(difícil): … = 6, fallo", "se echa atrás:"). The
+ *  screen words them in its own. */
+const ROLL_LINE = /^(.+?) — (.+) \(([\p{L} ]+)\): (\d+ \+ \d+(?: \([+−]\d+\))?) = (-?\d+), (.+)$/u;
+const OFF_LINE = /^(.+?) (?:backs off from|se echa atrás): (.+)$/;
+const DIFFS: Record<string, string> = { easy: 'easy', normal: 'normal', hard: 'hard', 'fácil': 'easy', 'difícil': 'hard' };
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -51,7 +53,7 @@ export function rollText(text: string, t: Translate): string {
   const m = text.match(ROLL_LINE);
   const band = bandOf(text);
   if (!m || band === 'off') return text;
-  const diff = DIFFS.includes(m[3]) ? t(`dice.diff.${m[3]}`) : m[3];
+  const diff = DIFFS[m[3]] ? t(`dice.diff.${DIFFS[m[3]]}`) : m[3];
   return t('dice.line', {
     who: m[1], action: m[2], diff, dice: m[4], total: m[5],
     band: t(`dice.band.${band}`).toLocaleLowerCase(),

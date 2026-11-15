@@ -57,7 +57,7 @@ func BuildSummary(in SummaryInput) ([]llm.Message, string) {
 	for _, e := range in.Events {
 		texts = append(texts, e.Text)
 	}
-	lang := storyLanguage(texts...)
+	lang := StoryLanguage(texts...)
 	system := strings.Join([]string{
 		"You keep the long-term memory of a roleplay. Below are the events of one finished scene, in order. " +
 			"Summarise the scene as JSON, " + inLanguage(lang, "in the language the events are written in") +

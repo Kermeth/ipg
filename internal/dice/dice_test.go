@@ -1,6 +1,7 @@
 package dice
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -90,6 +91,27 @@ func TestParseRollLine(t *testing.T) {
 		}
 	}
 	if _, _, _, ok := ParseRollLine(BackOffLine("Aria", "jump")); ok {
+		t.Error("a backed-off roll read as a roll")
+	}
+}
+
+// A Spanish story's roll line is worded in Spanish and reads back the same.
+func TestSpanishRollLine(t *testing.T) {
+	for _, mod := range []int{-3, 0, 3} {
+		r := Resolve(Check{Who: "Aria", Action: "forzar la cerradura", Difficulty: "hard", Modifier: mod}, 7, 3, 0)
+		line := r.LineIn("Spanish")
+		if !strings.Contains(line, "(difícil)") || !strings.HasSuffix(line, ", "+spanishLabel[r.Band]+"]") {
+			t.Errorf("not Spanish: %q", line)
+		}
+		who, action, band, ok := ParseRollLine(line)
+		if !ok || who != "Aria" || action != "forzar la cerradura" || band != r.Band {
+			t.Errorf("%q read as %q %q %q %v", line, who, action, band, ok)
+		}
+	}
+	if got := BackOffLineIn("Aria", "saltar", "Spanish"); got != "[🎲 Aria se echa atrás: saltar]" {
+		t.Errorf("back off = %q", got)
+	}
+	if _, _, _, ok := ParseRollLine(BackOffLineIn("Aria", "saltar", "Spanish")); ok {
 		t.Error("a backed-off roll read as a roll")
 	}
 }

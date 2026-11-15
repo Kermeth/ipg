@@ -79,7 +79,7 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 		texts = append(texts, c.Description)
 		texts = append(texts, c.Recent...)
 	}
-	lang := storyLanguage(append(texts, in.WorldDescription)...)
+	lang := StoryLanguage(append(texts, in.WorldDescription)...)
 	rules := []string{
 		"You run the world off-screen in a roleplay while " + in.PlayerName + " is elsewhere. Say what the characters below did in the meantime, as JSON.",
 		"Keep it small and plausible: errands, work, conversations among themselves, plans moving forward, consequences of what they recently saw. " +

@@ -128,7 +128,7 @@ const (
 
 // BuildExtract assembles the extraction call and its grammar.
 func BuildExtract(in ExtractInput) ([]llm.Message, string) {
-	lang := storyLanguage(lineTexts(in.Window)...)
+	lang := StoryLanguage(lineTexts(in.Window)...)
 	system := strings.Join(slices.DeleteFunc([]string{
 		"You keep the long-term memory of a roleplay. Read the NEW lines and write down what happened in them as events, as JSON.",
 		"An event is one concrete thing worth remembering later: an action and its result, a promise, a secret told, a decision, " +

@@ -200,3 +200,23 @@ func TestLetThemTalk(t *testing.T) {
 		t.Errorf("no narrator rule: %s", msgs)
 	}
 }
+
+// In a Spanish story the roll line is worded in Spanish, so the history the model reads and
+// memory extracts stays in the story's language; the arc pass still reads it back.
+func TestManualRollInSpanish(t *testing.T) {
+	f := newChatFixture(t)
+	sc, _ := f.st.OpenScene(f.ctx, f.world.ID)
+	f.st.AppendMessage(f.ctx, store.NewMessage{WorldID: f.world.ID, SceneID: sc.ID, Role: store.RoleNarrator,
+		Swipes: []string{"*La puerta del almacén está cerrada con un candado oxidado, y los guardias del puerto pasan por la calle de al lado cada pocos minutos.*"}})
+	v, err := f.chat.RollManual(f.ctx, f.world.ID, "forzar el candado", "hard", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := v.Messages[len(v.Messages)-1]
+	if !strings.Contains(m.Content, "(difícil)") {
+		t.Errorf("roll line not in Spanish: %q", m.Content)
+	}
+	if who, action, band, ok := dice.ParseRollLine(m.Content); !ok || action != "forzar el candado" || who == "" || band == "" {
+		t.Errorf("Spanish roll line read as %q %q %q %v", who, action, band, ok)
+	}
+}

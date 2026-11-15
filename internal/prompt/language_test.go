@@ -12,8 +12,8 @@ func TestStoryLanguage(t *testing.T) {
 		"—¡Corre!": "",
 		"[🎲 Aria — plantar cara a los guardias (normal): 5 + 6 = 11, success]": "",
 	} {
-		if got := storyLanguage(text); got != want {
-			t.Errorf("storyLanguage(%q) = %q, want %q", text, got, want)
+		if got := StoryLanguage(text); got != want {
+			t.Errorf("StoryLanguage(%q) = %q, want %q", text, got, want)
 		}
 	}
 }

@@ -133,7 +133,7 @@ func languageRule(lang string) string {
 // BuildTracker assembles the tracker call: messages and a GBNF grammar that pins names to the
 // people who can actually appear in each list.
 func BuildTracker(in TrackerInput) ([]llm.Message, string) {
-	lang := storyLanguage(lineTexts(in.New)...)
+	lang := StoryLanguage(lineTexts(in.New)...)
 	var rules []string
 	rules = append(rules, "You keep the state tables of a roleplay. Read the NEW lines and report only what changed in them, as JSON.",
 		// The values ride back into every story prompt and onto the screen: an English mood

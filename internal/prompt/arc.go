@@ -213,7 +213,7 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 	for _, e := range in.Events {
 		texts = append(texts, e.Text)
 	}
-	lang := storyLanguage(texts...)
+	lang := StoryLanguage(texts...)
 	rules := []string{
 		"You keep the long-term memory of a roleplay and follow how its characters grow. Below is one finished " +
 			"scene: its events, and the people in it with what each of them saw. Decide, for each person, whether " +

@@ -151,22 +151,47 @@ func Resolve(c Check, seed uint64, idx, ordinal int) Result {
 // RollPrefix starts every roll line in the transcript, so the UI can show it as a roll.
 const RollPrefix = "[🎲 "
 
+// Spanish words a roll line uses in a Spanish story (see LineIn): the model reads the line in
+// the history and memory extracts it, so an English one pulls both toward English.
+var (
+	spanishDifficulty = map[string]string{"easy": "fácil", "normal": "normal", "hard": "difícil"}
+	spanishLabel      = map[string]string{Hit: "éxito", Partial: "éxito con un coste", Miss: "fallo"}
+)
+
 // Line records a roll in the transcript, readable by the model and the player:
 // "[🎲 Aria — pick the lock (hard): 4 + 3 (−1) = 6, failure]". The dice, then the modifier in
 // brackets, so the two never read as three dice.
-func (r Result) Line() string {
+func (r Result) Line() string { return r.LineIn("") }
+
+// LineIn is Line in the story's language: "Spanish" words the difficulty and the band in
+// Spanish ("(difícil): 4 + 3 (−1) = 6, fallo"); anything else is English. ParseRollLine reads
+// both.
+func (r Result) LineIn(lang string) string {
 	mod := ""
 	if r.Modifier > 0 {
 		mod = fmt.Sprintf(" (+%d)", r.Modifier)
 	} else if r.Modifier < 0 {
 		mod = fmt.Sprintf(" (−%d)", -r.Modifier)
 	}
-	return fmt.Sprintf("%s%s — %s (%s): %d + %d%s = %d, %s]", RollPrefix, r.Who, r.Action, r.Difficulty,
-		r.Dice[0], r.Dice[1], mod, r.Total, Label(r.Band))
+	diff, label := r.Difficulty, Label(r.Band)
+	if lang == "Spanish" {
+		if d, ok := spanishDifficulty[diff]; ok {
+			diff = d
+		}
+		label = spanishLabel[r.Band]
+	}
+	return fmt.Sprintf("%s%s — %s (%s): %d + %d%s = %d, %s]", RollPrefix, r.Who, r.Action, diff,
+		r.Dice[0], r.Dice[1], mod, r.Total, label)
 }
 
 // BackOffLine records a roll the player declined.
-func BackOffLine(who, action string) string {
+func BackOffLine(who, action string) string { return BackOffLineIn(who, action, "") }
+
+// BackOffLineIn is BackOffLine in the story's language (see LineIn).
+func BackOffLineIn(who, action, lang string) string {
+	if lang == "Spanish" {
+		return fmt.Sprintf("%s%s se echa atrás: %s]", RollPrefix, who, action)
+	}
 	return fmt.Sprintf("%s%s backs off from: %s]", RollPrefix, who, action)
 }
 
@@ -251,18 +276,18 @@ func Strip(text string) string {
 // Match finds which of own a named tag refers to, by the rule rolls use (see match).
 func Match(tag string, own []string) (string, bool) { return match(tag, own) }
 
-// rollLine reads a Line back: who, action, then the band's label at the end.
-var rollLine = regexp.MustCompile(`^\[🎲 (.+?) — (.+) \([a-z ]+\): \d+ \+ \d+(?: \([+−]\d+\))? = -?\d+, (.+)\]$`)
+// rollLine reads a Line back, in either language: who, action, then the band's label at the end.
+var rollLine = regexp.MustCompile(`^\[🎲 (.+?) — (.+) \([\p{L} ]+\): \d+ \+ \d+(?: \([+−]\d+\))? = -?\d+, (.+)\]$`)
 
-// ParseRollLine reads who rolled for what and the band from a roll line (see Line). A
-// backed-off roll, or anything else, is not one.
+// ParseRollLine reads who rolled for what and the band from a roll line (see Line and
+// LineIn). A backed-off roll, or anything else, is not one.
 func ParseRollLine(s string) (who, action, band string, ok bool) {
 	m := rollLine.FindStringSubmatch(strings.TrimSpace(s))
 	if m == nil {
 		return "", "", "", false
 	}
 	for _, b := range []string{Hit, Partial, Miss} {
-		if m[3] == Label(b) {
+		if m[3] == Label(b) || m[3] == spanishLabel[b] {
 			return m[1], m[2], b, true
 		}
 	}

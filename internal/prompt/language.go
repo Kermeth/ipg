@@ -27,9 +27,9 @@ func wordSet(s string) map[string]bool {
 	return m
 }
 
-// storyLanguage names the language of the texts, "Spanish" or "English", when one plainly
+// StoryLanguage names the language of the texts, "Spanish" or "English", when one plainly
 // outweighs the other, else "".
-func storyLanguage(texts ...string) string {
+func StoryLanguage(texts ...string) string {
 	es, en := 0, 0
 	for _, t := range texts {
 		for _, w := range strings.FieldsFunc(strings.ToLower(t), func(r rune) bool { return !unicode.IsLetter(r) }) {
@@ -103,7 +103,7 @@ func sceneLanguage(in SceneCardsInput, bs []SceneHook) string {
 	for _, b := range bs {
 		texts = append(texts, b.Facts...)
 	}
-	return storyLanguage(texts...)
+	return StoryLanguage(texts...)
 }
 
 // conceiveLanguage reads the language of the idea, the world, its lore and any card being
@@ -117,5 +117,5 @@ func conceiveLanguage(in ConceiveInput) string {
 	if e := in.Existing; e != nil {
 		texts = append(texts, e.Core, e.Description, e.Personality, e.Examples)
 	}
-	return storyLanguage(texts...)
+	return StoryLanguage(texts...)
 }

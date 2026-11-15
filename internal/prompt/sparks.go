@@ -104,7 +104,7 @@ func BuildSparks(in SparksInput) ([]llm.Message, string) {
 	for _, c := range in.Cast {
 		texts = append(texts, c.Core)
 	}
-	lang := storyLanguage(append(texts, in.Threads...)...)
+	lang := StoryLanguage(append(texts, in.Threads...)...)
 	system := "You help a player add people to their roleplay world. Propose three new characters, one per " +
 		"direction, in this order:\n" +
 		"1. belongs: someone who lives or works at one of the places, best one where nobody lives yet, and gives it life.\n" +
