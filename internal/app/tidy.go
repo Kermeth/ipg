@@ -223,6 +223,10 @@ func (s *ChatService) tidyGroup(ctx context.Context, client *llm.Client, c store
 
 // tidyCall runs one tidy and reads its answer.
 func (s *ChatService) tidyCall(ctx context.Context, client *llm.Client, worldID string, in prompt.TidyInput) (prompt.Tidy, error) {
+	// Only KoboldCpp enforces the grammar; anywhere else the prompt must state the shape.
+	if info, _ := s.settings.serverInfo(ctx); !info.Kobold {
+		in.Shape = true
+	}
 	msgs, grammar := prompt.BuildTidy(in)
 	t := 0.4
 	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Tidy,

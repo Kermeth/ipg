@@ -200,6 +200,10 @@ func (s *ChatService) conceiveInput(ctx context.Context, sc scene, req ConceiveR
 	}
 	lr := s.loreBlocks(ctx, sc.world.ID, []store.Message{{Role: store.RoleNarrator, Content: seed}}, s.lazyEmbed(ctx, seed), "")
 	in.Lore = clipRunes(strings.TrimSpace(strings.Join(nonBlank(lr.before, lr.after), "\n\n")), conceiveLoreRunes)
+	// Only KoboldCpp enforces the grammar; anywhere else the prompt must state the shape.
+	if info, _ := s.settings.serverInfo(ctx); !info.Kobold {
+		in.Shape = true
+	}
 	return in, placeID, nil
 }
 

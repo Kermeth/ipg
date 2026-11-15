@@ -121,8 +121,12 @@ recent events ~700, lore ~600, history ~9k.
   `{"Odo": "Harbour"}`). The arc pass does too (`arcShape`, and `ArcMaxTokensPerShaped`,
   since indented JSON with cites ran out at 170 a person); its parser reads a bare list,
   nameless entries by position, plain-string items with inline cites "(E3, E5)", and a tag's
-  kind from the roll it cites, while every guard still holds. Summaries and the speaker pick
-  needed nothing (measured); scene ideas, the card tidy and the rest are not yet measured.
+  kind from the roll it cites, while every guard still holds. The card tidy and conceive
+  (also Flesh out) state their shape too (`cardShapeRule`): told "- strengths and weaknesses:
+  ...", Gemma made one key of it, and wrote past episodes under "story"; `ParseTidy` and
+  `Past` read both. Measured fine with no change: summaries, the speaker pick, opening setup,
+  scene ideas and wish, split, places, sparks, draft, rework, lore match. The vision calls
+  are not measured off KoboldCpp.
 - **Open threads are story hooks the player knows of, kept by the tracker pass** (`threads`
   table, `app/threads.go`, `prompt/threads.go`). They are rumours, promises, mysteries and threats, not
   quests. The tracker pass (kind `Threads`) sees open ones as `T1..` and unheard seeds as

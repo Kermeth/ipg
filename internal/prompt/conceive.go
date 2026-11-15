@@ -34,6 +34,9 @@ type ConceiveInput struct {
 	// invent: everything it says is kept. Name is then their name. Idea, if any, is how the
 	// user wants them taken further.
 	Existing *ExistingCard `json:",omitempty"`
+	// Shape adds the answer's exact shape to the prompt, for servers that do not enforce the
+	// grammar (anything but KoboldCpp; see TrackerInput.Shape).
+	Shape bool `json:",omitempty"`
 }
 
 // ExistingCard is what a character's card says now.
@@ -183,6 +186,9 @@ func BuildConceive(in ConceiveInput) ([]llm.Message, string) {
 			line += ": " + b
 		}
 		u.WriteString(line + " (one of the bonds)\n")
+	}
+	if in.Shape {
+		system += "\n" + cardShapeRule(`"name": "...", `, false)
 	}
 	return []llm.Message{
 		{Role: llm.RoleSystem, Content: system},

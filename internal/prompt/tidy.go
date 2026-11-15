@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -21,6 +22,22 @@ type TidyInput struct {
 	Focus  string
 	Others []string
 	NoLore bool
+	// Shape adds the answer's exact shape to the prompt, for servers that do not enforce the
+	// grammar (anything but KoboldCpp; see TrackerInput.Shape).
+	Shape bool
+}
+
+// cardShapeRule spells out the keys the tidy and conceive grammars enforce, for servers that
+// do not enforce them. Told "- strengths and weaknesses: ...", Gemma 4 made one key of it.
+func cardShapeRule(lead string, lore bool) string {
+	s := "Answer with one JSON object of exactly this shape, the same keys in the same order (the values here are only placeholders):\n{" + lead +
+		`"description": "...", "personality": "...", "core": "...", "strengths": ["..."], "weaknesses": ["..."], "examples": ["..."], ` +
+		`"outfit": "...", "inventory": ["..."], "backstory": [{"text": "...", "importance": 5}], `
+	if lore {
+		s += `"lore": [{"title": "...", "keys": ["..."], "content": "..."}], `
+	}
+	return s + `"bonds": [{"with": "...", "bond": "...", "closeness": 0}]}` + "\n" +
+		"- strengths and weaknesses are two separate lists. importance and closeness are plain whole numbers."
 }
 
 // Tidy is the model's reorganisation of a card. Nothing in it is trusted: ParseTidy cleans it.
@@ -59,6 +76,33 @@ type LoreNote struct {
 type Past struct {
 	Text       string `json:"text"`
 	Importance int    `json:"importance"`
+}
+
+// UnmarshalJSON reads the {text, importance} the grammar enforces, or what a model without
+// it writes: the text under another name (Gemma 4 on OpenRouter wrote "story", "event" and
+// "episode"), importance as a string, or a bare string.
+func (p *Past) UnmarshalJSON(b []byte) error {
+	*p = Past{}
+	var o map[string]json.RawMessage
+	if json.Unmarshal(b, &o) != nil {
+		var s string
+		if json.Unmarshal(b, &s) == nil {
+			p.Text = s
+		}
+		return nil
+	}
+	for _, k := range []string{"text", "story", "event", "episode", "description", "summary"} {
+		var s looseText
+		if raw, ok := o[k]; ok && json.Unmarshal(raw, &s) == nil && s != "" {
+			p.Text = string(s)
+			break
+		}
+	}
+	var n looseInt
+	if raw, ok := o["importance"]; ok && json.Unmarshal(raw, &n) == nil {
+		p.Importance = int(n)
+	}
+	return nil
 }
 
 // Caps on what a tidy may bring. The description itself is not capped: a detailed character
@@ -141,6 +185,11 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 		if in.NoLore {
 			system += " Answer lore with an empty list: the world lore is taken from this card once, elsewhere."
 		}
+	}
+	if in.Shape {
+		system += "\n" + cardShapeRule("", true)
+	}
+	if in.Focus != "" {
 		u.WriteString("Character: " + in.Focus + " (from the card \"" + strings.TrimSpace(in.Name) + "\")\n\nDescription:\n" + strings.TrimSpace(in.Description) + "\n")
 	} else {
 		u.WriteString("Name: " + strings.TrimSpace(in.Name) + "\n\nDescription:\n" + strings.TrimSpace(in.Description) + "\n")
@@ -183,6 +232,23 @@ func ParseTidy(answer string) (Tidy, error) {
 	var t Tidy
 	if !decodeObject(answer, &t) {
 		return Tidy{}, ErrNoTidy
+	}
+	// Told "- strengths and weaknesses: ..." with no grammar to say otherwise, Gemma 4 wrote
+	// one key of that name holding both lists. Take them from any object that holds them.
+	if len(t.Strengths) == 0 && len(t.Weaknesses) == 0 {
+		var top map[string]json.RawMessage
+		if decodeObject(answer, &top) {
+			for _, v := range top {
+				var both struct {
+					Strengths  looseStrings `json:"strengths"`
+					Weaknesses looseStrings `json:"weaknesses"`
+				}
+				if json.Unmarshal(v, &both) == nil && (len(both.Strengths) > 0 || len(both.Weaknesses) > 0) {
+					t.Strengths, t.Weaknesses = both.Strengths, both.Weaknesses
+					break
+				}
+			}
+		}
 	}
 	t.Description = tidyParagraphs(t.Description)
 	t.Personality = strings.TrimSpace(t.Personality)
