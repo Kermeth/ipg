@@ -29,6 +29,9 @@ type ExtractInput struct {
 	Window  []Line
 	// Where says which parts of the place people were in during the window, as tracked.
 	Where []WhereWas
+	// Shape adds the answer's exact shape to the prompt, for servers that do not enforce the
+	// grammar (anything but KoboldCpp; see TrackerInput.Shape).
+	Shape bool
 }
 
 // WhereWas is the parts of the place someone was in during a window, in order.
@@ -140,6 +143,7 @@ func BuildExtract(in ExtractInput) ([]llm.Message, string) {
 		"- keywords: up to five words someone might later search for this by.",
 		earshotRule(in),
 		"Also list new_people and new_places: named or clearly distinct people and places the story introduced that are not in the known lists, each with a short note. Empty lists if none.",
+		extractShape(in),
 	}, func(r string) bool { return r == "" }), "\n")
 
 	var u strings.Builder
@@ -172,6 +176,23 @@ func BuildExtract(in ExtractInput) ([]llm.Message, string) {
 		{Role: llm.RoleSystem, Content: system},
 		{Role: llm.RoleUser, Content: u.String()},
 	}, extractGrammar(in)
+}
+
+// extractShape spells out what the grammar enforces, for servers that do not enforce it (see
+// ExtractInput.Shape): the keys in order and the types, with placeholder values.
+func extractShape(in ExtractInput) string {
+	if !in.Shape {
+		return ""
+	}
+	ear, bools := "", "persist is"
+	if in.apart() {
+		ear = `, "quiet": false, "at": "` + jsonEscape(in.spotsSeen()[0]) + `"`
+		bools = "persist and quiet are"
+	}
+	return "Answer with one JSON object of exactly this shape, the same keys in the same order (the values here are only placeholders):\n" +
+		`{"events": [{"text": "...", "kind": "action", "importance": 5, "persist": false, "characters": ["..."]` + ear +
+		`, "witnesses": [], "keywords": ["..."]}], "new_people": [{"name": "...", "note": "..."}], "new_places": [{"name": "...", "note": "..."}]}` + "\n" +
+		"- importance is a plain whole number; " + bools + " true or false without quotes; characters, witnesses and keywords are lists of strings."
 }
 
 // awayFrom reports whether someone spent the whole window in other parts of the place than
@@ -275,7 +296,14 @@ func ParseExtract(answer string, in ExtractInput) (Extraction, error) {
 		return Extraction{}, ErrNoTrackerAnswer
 	}
 	s = s[i:]
-	var raw Extraction
+	// Lenient types: off KoboldCpp no grammar fixes them, and a strict decode lost a whole
+	// window to one quoted number. Each event decodes on its own, so a broken one costs only
+	// itself.
+	var raw struct {
+		Events    []json.RawMessage `json:"events"`
+		NewPeople looseMentions     `json:"new_people"`
+		NewPlaces looseMentions     `json:"new_places"`
+	}
 	if err := json.Unmarshal([]byte(s), &raw); err != nil {
 		if j := strings.LastIndex(s, "}"); j >= 0 && json.Unmarshal([]byte(s[:j+1]), &raw) == nil {
 			err = nil
@@ -295,8 +323,22 @@ func ParseExtract(answer string, in ExtractInput) (Extraction, error) {
 		kinds[k] = true
 	}
 	var out Extraction
-	for _, e := range raw.Events {
-		text := strings.Join(strings.Fields(e.Text), " ")
+	for _, item := range raw.Events {
+		var e struct {
+			Text       looseText    `json:"text"`
+			Kind       looseText    `json:"kind"`
+			Importance looseInt     `json:"importance"`
+			Persist    looseBool    `json:"persist"`
+			Characters looseStrings `json:"characters"`
+			Witnesses  looseStrings `json:"witnesses"`
+			Quiet      looseBool    `json:"quiet"`
+			At         looseText    `json:"at"`
+			Keywords   looseStrings `json:"keywords"`
+		}
+		if json.Unmarshal(item, &e) != nil {
+			continue
+		}
+		text := strings.Join(strings.Fields(string(e.Text)), " ")
 		if text == "" {
 			continue
 		}
@@ -305,9 +347,9 @@ func ParseExtract(answer string, in ExtractInput) (Extraction, error) {
 		}
 		ev := ExtractedEvent{
 			Text:       text,
-			Kind:       strings.ToLower(strings.TrimSpace(e.Kind)),
-			Importance: min(max(e.Importance, 1), 10),
-			Persist:    e.Persist,
+			Kind:       strings.ToLower(strings.TrimSpace(string(e.Kind))),
+			Importance: min(max(int(e.Importance), 1), 10),
+			Persist:    bool(e.Persist),
 			Characters: cleanList(e.Characters, 12, MaxItem),
 			Keywords:   cleanList(e.Keywords, MaxKeywords, 40),
 		}
@@ -321,8 +363,8 @@ func ParseExtract(answer string, in ExtractInput) (Extraction, error) {
 		}
 		// Quiet words were heard only in the part of the place they were spoken in: Go decides
 		// that from the tracked spots rather than trusting the model's own list.
-		if in.apart() && e.Quiet {
-			if near := in.within(e.At); len(near) > 0 {
+		if in.apart() && bool(e.Quiet) {
+			if near := in.within(string(e.At)); len(near) > 0 {
 				ev.Witnesses = near
 			}
 		}

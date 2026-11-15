@@ -116,7 +116,7 @@ recent events ~700, lore ~600, history ~9k.
   **Off KoboldCpp the grammar binds nothing**, and a hosted model (Gemma 4 on OpenRouter)
   wrote every person's changes without `"name"`, so all were dropped. When the server is not
   KoboldCpp, `TrackerInput.Shape` adds the exact answer shape with the pass's own names and
-  ids (`trackerShape`); KoboldCpp's prompt is unchanged. Other structured calls lack this yet.
+  ids (`trackerShape`); KoboldCpp's prompt is unchanged. Extraction does the same; the other structured calls do not yet.
 - **Open threads are story hooks the player knows of, kept by the tracker pass** (`threads`
   table, `app/threads.go`, `prompt/threads.go`). They are rumours, promises, mysteries and threats, not
   quests. The tracker pass (kind `Threads`) sees open ones as `T1..` and unheard seeds as
@@ -176,6 +176,9 @@ recent events ~700, lore ~600, history ~9k.
   `scene_presence`) plus the player; the extractor may only narrow them. `retrack` marks
   windows holding a changed message dirty, and dirty windows are re-extracted first, in place.
   An unparseable extraction saves an **empty** window rather than blocking every later one.
+  So `ParseExtract` decodes leniently (`prompt/loose.go`: quoted numbers, "yes", a string for
+  a list, bare names for mentions; each event on its own), since one wrong type once lost a
+  whole window off KoboldCpp. Off KoboldCpp, `ExtractInput.Shape` also states the shape.
 - **Recall runs on every generation, inside `buildPlan`** (so the preview shows it). Ghosting
   first: messages covered by clean windows and older than `KeepRecent` leave the history.
   Candidates are events the rememberer witnessed (the speaker; for the narrator, the player

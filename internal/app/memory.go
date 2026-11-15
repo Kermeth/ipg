@@ -388,6 +388,10 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 		return codedStorageErr(err)
 	}
 
+	// Only KoboldCpp enforces the grammar; anywhere else the prompt must state the shape.
+	if info, _ := s.settings.serverInfo(ctx); !info.Kobold {
+		in.Shape = true
+	}
 	s.queue.stage(worldID, StageRemembering)
 	msgs, grammar := prompt.BuildExtract(in)
 	t := 0.3
