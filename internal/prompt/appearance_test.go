@@ -18,6 +18,19 @@ func TestParseAppearanceKeepsOnlyLastingLook(t *testing.T) {
 	}
 }
 
+// Read from one picture, a model also tags what that picture happens to show; the look is
+// what they always look like (a portrait read once kept such a tag).
+func TestAppearanceDropsWhatOnePictureShows(t *testing.T) {
+	got, err := appearanceTags("1girl", []string{"dark elf", "white hair", "midriff visible",
+		"shoulders exposed", "see-through sleeves", "violet eyes"}, "Rhea")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "1girl, dark elf, white hair, violet eyes"; got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
 func TestParseAppearanceRecoversTruncatedAndRefusesEmpty(t *testing.T) {
 	got, err := ParseAppearance(`{"count": "1boy", "tags": ["short hair", "scar on cheek", "brown ey`, AppearanceInput{Name: "Bram"})
 	if err != nil || !strings.HasPrefix(got, "1boy, short hair, scar on cheek") {
