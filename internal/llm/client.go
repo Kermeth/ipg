@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"ipg/internal/apperr"
@@ -37,6 +38,12 @@ type Client struct {
 	v1   string // base + "/v1"
 	root string // base without "/v1", where KoboldCpp's /api/extra routes live
 	http *http.Client
+
+	// sees caches what the model list said about each model's inputs (see listedVision).
+	// A model's modalities do not change, and OpenRouter's list runs to hundreds of
+	// kilobytes, so it is read once per client. Failed listings are not cached.
+	seesMu sync.Mutex
+	sees   map[string]bool
 }
 
 // New validates the base URL and builds a client. The URL may be given with or without a
@@ -82,21 +89,89 @@ func (c *Client) Config() Config { return c.cfg }
 // Models lists the ids the server offers. KoboldCpp lists the one loaded model (and the
 // embeddings model, when one is loaded, under its own id).
 func (c *Client) Models(ctx context.Context) ([]string, error) {
+	listed, err := c.listModels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(listed))
+	for _, m := range listed {
+		ids = append(ids, m.ID)
+	}
+	return ids, nil
+}
+
+// listedModel is one entry of /v1/models. Architecture is OpenRouter's: it lists what each
+// model takes in ("text", "image", ...). Other servers leave it out.
+type listedModel struct {
+	ID           string `json:"id"`
+	Architecture struct {
+		InputModalities []string `json:"input_modalities"`
+	} `json:"architecture"`
+}
+
+func (c *Client) listModels(ctx context.Context) ([]listedModel, error) {
 	var out struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
+		Data []listedModel `json:"data"`
 	}
 	if err := c.getJSON(ctx, c.v1+"/models", &out); err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(out.Data))
+	kept := out.Data[:0]
 	for _, m := range out.Data {
 		if m.ID != "" {
-			ids = append(ids, m.ID)
+			kept = append(kept, m)
 		}
 	}
-	return ids, nil
+	return kept, nil
+}
+
+// visionIn says whether the model list declares that the model in use takes images: the
+// configured chat model, or the only model listed when none is configured. A model the list
+// does not name, or names without modalities, does not see.
+func (c *Client) visionIn(listed []listedModel) bool {
+	model := c.cfg.ChatModel
+	if model == "" {
+		if len(listed) != 1 {
+			return false
+		}
+		model = listed[0].ID
+	}
+	for _, m := range listed {
+		if m.ID != model {
+			continue
+		}
+		for _, in := range m.Architecture.InputModalities {
+			if strings.EqualFold(strings.TrimSpace(in), "image") {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
+// listedVision asks the model list, once per client and model, whether the model in use
+// takes images. A failed listing is false and is asked again next time.
+func (c *Client) listedVision(ctx context.Context) bool {
+	key := c.cfg.ChatModel
+	c.seesMu.Lock()
+	sees, known := c.sees[key]
+	c.seesMu.Unlock()
+	if known {
+		return sees
+	}
+	listed, err := c.listModels(ctx)
+	if err != nil {
+		return false
+	}
+	sees = c.visionIn(listed)
+	c.seesMu.Lock()
+	if c.sees == nil {
+		c.sees = map[string]bool{}
+	}
+	c.sees[key] = sees
+	c.seesMu.Unlock()
+	return sees
 }
 
 // ---------------------------------------------------------------- embeddings
@@ -179,8 +254,10 @@ type Info struct {
 	Kobold     bool   `json:"kobold"`
 	Version    string `json:"version"`
 	MaxContext int    `json:"maxContext"`
-	// Vision is true only when KoboldCpp says a vision projector is loaded. Other servers
-	// do not say, so it stays false there: images are never sent on a guess.
+	// Vision is true only when the server says the model reads images: KoboldCpp with a
+	// vision projector loaded, or a model list that declares "image" among the model's
+	// input modalities (OpenRouter). Servers that do not say read as false: images are never
+	// sent on a guess.
 	Vision bool `json:"vision"`
 	// Embeddings is known only from an actual embed call: see Embed.
 	Embeddings     bool   `json:"embeddings"`
@@ -196,11 +273,13 @@ func (c *Client) Probe(ctx context.Context) (Info, error) {
 	defer cancel()
 
 	var info Info
-	models, err := c.Models(ctx)
+	listed, err := c.listModels(ctx)
 	if err != nil {
 		return info, err
 	}
-	info.Models = models
+	for _, m := range listed {
+		info.Models = append(info.Models, m.ID)
+	}
 
 	var ver struct {
 		Version string `json:"version"`
@@ -216,6 +295,8 @@ func (c *Client) Probe(ctx context.Context) (Info, error) {
 		if err := c.getJSON(ctx, c.root+"/api/extra/true_max_context_length", &maxCtx); err == nil {
 			info.MaxContext = maxCtx.Value
 		}
+	} else {
+		info.Vision = c.visionIn(listed)
 	}
 
 	emb, err := c.Embed(ctx, []string{"ping"})
@@ -229,16 +310,25 @@ func (c *Client) Probe(ctx context.Context) (Info, error) {
 	return info, nil
 }
 
-// Vision asks the server now, uncached, whether it reads images: KoboldCpp says so in
-// /api/extra/version. Any failure, or a server that does not say, is false.
+// Vision asks the server whether the model reads images. KoboldCpp says so in
+// /api/extra/version, asked now and uncached, since it may have restarted without its
+// projector. Any other server is asked through its model list (OpenRouter declares each
+// model's input modalities), cached per model by listedVision. Any failure, or a server that
+// does not say, is false.
 func (c *Client) Vision(ctx context.Context) bool {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var ver struct {
 		Version string `json:"version"`
 		Vision  bool   `json:"vision"`
 	}
-	return c.getJSON(ctx, c.root+"/api/extra/version", &ver) == nil && ver.Version != "" && ver.Vision
+	if c.getJSON(ctx, c.root+"/api/extra/version", &ver) == nil && ver.Version != "" {
+		return ver.Vision
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	return c.listedVision(ctx)
 }
 
 // TokenCount measures text with the loaded model's tokenizer when the server is KoboldCpp,

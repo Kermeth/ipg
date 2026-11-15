@@ -54,7 +54,8 @@ const (
 	// machine or its local network).
 	CodeDownloadFailed = "ERR_DOWNLOAD_FAILED"
 	// CodeNoVision means the call needs a model that reads images and the server has none
-	// (KoboldCpp without a vision projector, or a server that does not say).
+	// (KoboldCpp without a vision projector, a model whose listing declares no image input,
+	// or a server that does not say).
 	CodeNoVision = "ERR_NO_VISION"
 )
 

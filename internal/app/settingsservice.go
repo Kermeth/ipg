@@ -183,9 +183,9 @@ func (s *SettingsService) serverInfo(ctx context.Context) (llm.Info, error) {
 	return info, infoErr
 }
 
-// vision says the server reads images (KoboldCpp with a vision projector loaded), asked now
-// rather than from the probe cache: KoboldCpp may have been restarted without its projector
-// a moment ago. Any doubt, a failed request included, is no: images are never sent on a guess.
+// vision says the model reads images (KoboldCpp with a vision projector loaded, or a model
+// list that declares image input, as OpenRouter's does), asked now rather than from the
+// probe cache: KoboldCpp may have been restarted without its projector a moment ago. Any doubt, a failed request included, is no: images are never sent on a guess.
 func (s *SettingsService) vision(ctx context.Context) bool {
 	c := s.llmClient()
 	return c != nil && c.Vision(ctx)

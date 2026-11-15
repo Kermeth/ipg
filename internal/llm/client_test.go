@@ -480,6 +480,84 @@ func TestProbeReadsVision(t *testing.T) {
 	}
 }
 
+// openRouterModels lists models the way OpenRouter does, with their input modalities.
+func openRouterModels(w http.ResponseWriter, r *http.Request) {
+	fmt.Fprint(w, `{"data":[
+		{"id":"vendor/text-only","architecture":{"input_modalities":["text"]}},
+		{"id":"vendor/sees","architecture":{"input_modalities":["text","image"]}},
+		{"id":"vendor/plain"}]}`)
+}
+
+// A server that is not KoboldCpp says through its model list which models take images.
+func TestVisionFromTheModelList(t *testing.T) {
+	f := &fake{models: openRouterModels}
+	srv := f.start(t)
+	for model, want := range map[string]bool{
+		"vendor/sees": true, "vendor/text-only": false, "vendor/plain": false, "vendor/absent": false, "": false,
+	} {
+		c := client(t, srv, Config{ChatModel: model})
+		if got := c.Vision(context.Background()); got != want {
+			t.Errorf("Vision(%q) = %v, want %v", model, got, want)
+		}
+		info, err := c.Probe(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Vision != want || info.Kobold {
+			t.Errorf("Probe(%q): vision %v kobold %v", model, info.Vision, info.Kobold)
+		}
+	}
+}
+
+// With no model configured, the only model listed is the one in use.
+func TestVisionOfTheOnlyListedModel(t *testing.T) {
+	f := &fake{models: func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":[{"id":"local/vl","architecture":{"input_modalities":["image","text"]}}]}`)
+	}}
+	if !client(t, f.start(t), Config{}).Vision(context.Background()) {
+		t.Error("Vision: false for the only listed model, which takes images")
+	}
+}
+
+// The list is read once per client; a failed listing is not remembered.
+func TestListedVisionIsCachedButNotFailures(t *testing.T) {
+	fail := true
+	reads := 0
+	f := &fake{models: func(w http.ResponseWriter, r *http.Request) {
+		reads++
+		if fail {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		openRouterModels(w, r)
+	}}
+	c := client(t, f.start(t), Config{ChatModel: "vendor/sees"})
+	if c.Vision(context.Background()) {
+		t.Error("Vision: true while the list fails")
+	}
+	fail = false
+	if !c.Vision(context.Background()) || !c.Vision(context.Background()) {
+		t.Error("Vision: false once the list answers")
+	}
+	if reads != 2 {
+		t.Errorf("model list read %d times, want 2", reads)
+	}
+}
+
+// KoboldCpp's own answer wins over anything its model list might say.
+func TestKoboldVersionDecidesVision(t *testing.T) {
+	f := &fake{version: "1.124", vision: false, models: func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":[{"id":"koboldcpp/x","architecture":{"input_modalities":["image"]}}]}`)
+	}}
+	c := client(t, f.start(t), Config{})
+	if c.Vision(context.Background()) {
+		t.Error("Vision: true although KoboldCpp says no projector")
+	}
+	if info, _ := c.Probe(context.Background()); info.Vision {
+		t.Error("Probe: vision although KoboldCpp says no projector")
+	}
+}
+
 // Images go as content parts after the text; a message without them stays a plain string.
 func TestImagesAreSentAsContentParts(t *testing.T) {
 	f := &fake{chat: func(w http.ResponseWriter, r *http.Request, body map[string]any) {

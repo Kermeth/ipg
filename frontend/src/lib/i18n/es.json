@@ -142,7 +142,7 @@
   "err.ERR_NOT_A_LOREBOOK": "Ese archivo no es World Info de SillyTavern ni el lorebook de un personaje.",
   "err.ERR_NOT_A_PRESET": "Ese archivo no es un preset de chat de SillyTavern.",
   "err.ERR_NOT_A_WORLD": "Ese archivo no es un mundo exportado por esta app, o viene de una versión más nueva.",
-  "err.ERR_NO_VISION": "El modelo cargado no puede ver imágenes. Carga un proyector de visión (mmproj) en KoboldCpp para usar esto.",
+  "err.ERR_NO_VISION": "El modelo no puede ver imágenes. Carga un proyector de visión (mmproj) en KoboldCpp, o elige un modelo que acepte imágenes, para usar esto.",
   "err.ERR_NOT_FOUND": "No encontrado.",
   "err.ERR_NO_EMBEDDINGS": "Este servidor no tiene cargado ningún modelo de embeddings.",
   "err.ERR_NO_MODEL": "No hay ningún modelo conectado. Indica la dirección del servidor en Ajustes.",

@@ -588,8 +588,11 @@ recent events ~700, lore ~600, history ~9k.
   answers appearance calls from `looks` and outfit calls from `outfits`, apart from `picks`.
 - **A portrait is read only by a model that says it can see** (`app/portraitlook.go`,
   `prompt/portraitlook.go`). `llm.Info.Vision` comes from KoboldCpp's `/api/extra/version`
-  (`"vision"`, true only with an mmproj loaded); other servers do not say, so it stays false
-  and images are never sent on a guess. `SettingsService.vision` asks the server afresh each
+  (`"vision"`, true only with an mmproj loaded); any other server is asked through its
+  `/v1/models` list, where OpenRouter declares each model's `architecture.input_modalities`
+  (`"image"` means it sees; the configured model, or the only one listed). That answer is
+  cached per client and model (`listedVision`; failures are not). Servers that say neither
+  stay false, and images are never sent on a guess. `SettingsService.vision` asks the server afresh each
   time (`llm.Client.Vision`, never the probe cache: KoboldCpp may have restarted without its
   projector). `SettingsService.CanSee` gates the editor's "Read the
   portrait" button and the automatic reading after a portrait upload (skipped while the

@@ -142,7 +142,7 @@
   "err.ERR_NOT_A_LOREBOOK": "That file is not SillyTavern World Info or a character's lorebook.",
   "err.ERR_NOT_A_PRESET": "That file is not a SillyTavern chat-completion preset.",
   "err.ERR_NOT_A_WORLD": "That file is not a world exported by this app, or it comes from a newer version.",
-  "err.ERR_NO_VISION": "The loaded model cannot see images. Load a vision projector (mmproj) in KoboldCpp to use this.",
+  "err.ERR_NO_VISION": "The model cannot see images. Load a vision projector (mmproj) in KoboldCpp, or choose a model that takes images, to use this.",
   "err.ERR_NOT_FOUND": "Not found.",
   "err.ERR_NO_EMBEDDINGS": "This server has no embeddings model loaded.",
   "err.ERR_NO_MODEL": "No model is connected. Set the server address in Settings.",
