@@ -6,11 +6,11 @@
 name: "ipg"
 arch: ${GOARCH}
 platform: "linux"
-version: "0.0.1"
+version: "0.1.0"
 section: "default"
 priority: "extra"
 maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
-description: "An agentic TTRPG that runs entirely on a local model"
+description: "Long-form roleplay with a language model that remembers"
 vendor: "Kermeth"
 homepage: "https://wails.io"
 license: "MIT"

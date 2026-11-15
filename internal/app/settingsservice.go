@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"ipg/internal/apperr"
+	"ipg/internal/buildinfo"
 	"ipg/internal/capture"
 	"ipg/internal/llm"
 	"ipg/internal/store"
@@ -39,6 +40,11 @@ type Settings struct {
 	UILang     string `json:"uiLang"`
 	// Profile is the connection profile in use: local, openrouter or custom.
 	Profile string `json:"profile"`
+	// KeyLost: a key is stored but does not open for this Windows account (the database came
+	// from another account or machine), so it has to be entered again.
+	KeyLost bool `json:"keyLost"`
+	// Version is the app's version, with the commit when the build carries one.
+	Version string `json:"version"`
 }
 
 // ConnectionInput is what the settings screen saves. An empty APIKey keeps the stored one,
@@ -106,6 +112,9 @@ func SetCaptureDir(s *SettingsService, dir string) {
 // ServiceStartup restores the saved connection and builds the client. A bad saved endpoint
 // must not prevent startup: the settings screen is where it gets fixed.
 func (s *SettingsService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	// A key that cannot be sealed now stays as it was and still works; the next start tries
+	// again. Never a reason not to start.
+	_ = s.sealStoredKeys(ctx)
 	cfg, err := s.loadConfig(ctx)
 	if err != nil {
 		return err
@@ -124,8 +133,15 @@ func (s *SettingsService) ServiceStartup(ctx context.Context, _ application.Serv
 	return nil
 }
 
-// loadConfig reads the stored connection settings.
+// loadConfig reads the stored connection settings, the key opened.
 func (s *SettingsService) loadConfig(ctx context.Context) (llm.Config, error) {
+	cfg, _, err := s.loadStored(ctx)
+	return cfg, err
+}
+
+// loadStored reads the stored connection settings, and says whether a stored key failed to
+// open (it then reads as no key).
+func (s *SettingsService) loadStored(ctx context.Context) (llm.Config, bool, error) {
 	var cfg llm.Config
 	for _, f := range []struct {
 		key, def string
@@ -138,11 +154,13 @@ func (s *SettingsService) loadConfig(ctx context.Context) (llm.Config, error) {
 	} {
 		v, err := s.st.Setting(ctx, f.key, f.def)
 		if err != nil {
-			return llm.Config{}, apperr.Wrap(apperr.CodeStorage, err)
+			return llm.Config{}, false, apperr.Wrap(apperr.CodeStorage, err)
 		}
 		*f.dst = v
 	}
-	return cfg, nil
+	var lost bool
+	cfg.APIKey, lost = openKey(cfg.APIKey)
+	return cfg, lost, nil
 }
 
 // llmClient returns the current client, or nil when the endpoint is unusable. Sibling services
@@ -228,7 +246,7 @@ func (s *SettingsService) remember(c *llm.Client, info llm.Info, err error) {
 
 // GetSettings returns the persisted configuration, without the key.
 func (s *SettingsService) GetSettings(ctx context.Context) (Settings, error) {
-	cfg, err := s.loadConfig(ctx)
+	cfg, lost, err := s.loadStored(ctx)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -247,6 +265,8 @@ func (s *SettingsService) GetSettings(ctx context.Context) (Settings, error) {
 		ChatModel:  cfg.ChatModel,
 		EmbedModel: cfg.EmbedModel,
 		UILang:     lang,
+		KeyLost:    lost,
+		Version:    buildinfo.String(),
 	}, nil
 }
 

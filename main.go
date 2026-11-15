@@ -12,7 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"ipg/internal/app"
-	"ipg/internal/capture"
+	"ipg/internal/buildinfo"
 	"ipg/internal/store"
 	"ipg/internal/trace"
 )
@@ -61,7 +61,7 @@ func main() {
 			panic(v)
 		}
 	}()
-	trace.Event(trace.OpStart, trace.Env("version", capture.AppVersion()),
+	trace.Event(trace.OpStart, trace.Env("version", buildinfo.String()),
 		trace.Env("go", runtime.Version()), trace.Env("os", runtime.GOOS), trace.Env("arch", runtime.GOARCH),
 		trace.N("pid", os.Getpid()))
 	defer func() { trace.Event(trace.OpStop, trace.Ms("uptime", time.Since(started))) }()

@@ -8,6 +8,7 @@ import (
 
 	"ipg/internal/apperr"
 	"ipg/internal/llm"
+	"ipg/internal/secret"
 )
 
 // Connection profiles: a quick switch between a local server, OpenRouter and an endpoint of
@@ -27,7 +28,7 @@ const (
 	openRouterURL = "https://openrouter.ai/api"
 )
 
-// storedProfile is a profile's slot. The key is stored like llm.apiKey, in plain text.
+// storedProfile is a profile's slot. The key is sealed like llm.apiKey (keys.go).
 type storedProfile struct {
 	BaseURL    string `json:"baseUrl"`
 	APIKey     string `json:"apiKey"`
@@ -80,7 +81,8 @@ func (s *SettingsService) profileConfig(ctx context.Context, id string) (llm.Con
 	}
 	var p storedProfile
 	if raw != "" && json.Unmarshal([]byte(raw), &p) == nil {
-		cfg := llm.Config{BaseURL: p.BaseURL, APIKey: p.APIKey, ChatModel: p.ChatModel, EmbedModel: p.EmbedModel}
+		key, _ := openKey(p.APIKey)
+		cfg := llm.Config{BaseURL: p.BaseURL, APIKey: key, ChatModel: p.ChatModel, EmbedModel: p.EmbedModel}
 		if id == ProfileOpenRouter {
 			cfg.BaseURL = openRouterURL
 		}
@@ -108,10 +110,14 @@ func (s *SettingsService) useConfig(ctx context.Context, id string, cfg llm.Conf
 	if newErr == nil {
 		cfg = c.Config()
 	}
-	slot, _ := json.Marshal(storedProfile{BaseURL: cfg.BaseURL, APIKey: cfg.APIKey, ChatModel: cfg.ChatModel, EmbedModel: cfg.EmbedModel})
+	sealed, err := secret.Seal(cfg.APIKey)
+	if err != nil {
+		return ConnectionStatus{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
+	slot, _ := json.Marshal(storedProfile{BaseURL: cfg.BaseURL, APIKey: sealed, ChatModel: cfg.ChatModel, EmbedModel: cfg.EmbedModel})
 	for _, kv := range [][2]string{
 		{keyBaseURL, cfg.BaseURL},
-		{keyAPIKey, cfg.APIKey},
+		{keyAPIKey, sealed},
 		{keyChatModel, cfg.ChatModel},
 		{keyEmbedModel, cfg.EmbedModel},
 		{keyProfilePrefix + id, string(slot)},

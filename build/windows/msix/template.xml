@@ -18,7 +18,7 @@
         PublisherName="CN=Kermeth"
         PublisherDisplayName="Kermeth"
         Version="0.1.0.0"
-        PackageDescription="An agentic TTRPG that runs entirely on a local model">
+        PackageDescription="Long-form roleplay with a language model that remembers">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
@@ -26,7 +26,7 @@
         <Applications>
             <Application
                 Id="io.github.kermeth.ipg"
-                Description="An agentic TTRPG that runs entirely on a local model"
+                Description="Long-form roleplay with a language model that remembers"
                 DisplayName="ipg"
                 ExecutableName="ipg.exe"
                 EntryPoint="Windows.FullTrustApplication">
@@ -37,13 +37,13 @@
             <Resource Language="en-us" />
         </Resources>
         <Dependencies>
-            <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+            <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.1.07763.0" MaxVersionTested="10.1.09041.0" />
         </Dependencies>
         <Properties>
             <Framework>false</Framework>
             <DisplayName>ipg</DisplayName>
             <PublisherDisplayName>Kermeth</PublisherDisplayName>
-            <Description>An agentic TTRPG that runs entirely on a local model</Description>
+            <Description>Long-form roleplay with a language model that remembers</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>

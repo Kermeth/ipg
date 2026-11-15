@@ -52,6 +52,7 @@ const (
 	OpPanic       Op = "panic"
 	OpFatal       Op = "fatal"
 	OpMigrate     Op = "store.migrate"
+	OpBackup      Op = "store.backup"
 )
 
 // Field is one key and value of an event, made only by this package's constructors.

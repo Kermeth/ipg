@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"ipg/internal/buildinfo"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -352,15 +353,11 @@ func safe(s string) string {
 	return b.String()
 }
 
-// Commit is set at link time by debug builds (build/windows/Taskfile.yml), whose Go VCS
-// stamp is off.
-var Commit string
-
 // AppVersion is the commit the app was built from ("-dirty"/"+dirty" when it had local
 // changes), or "dev" when the build carries none.
 func AppVersion() string {
-	if Commit != "" {
-		return Commit
+	if buildinfo.Commit != "" {
+		return buildinfo.Commit
 	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
