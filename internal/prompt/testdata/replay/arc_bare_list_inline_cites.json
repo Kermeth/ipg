@@ -1,0 +1,190 @@
+{
+  "app": "hand",
+  "flag": {
+    "at": 0,
+    "note": "Gemma 4 on OpenRouter, no grammar: a bare list, items as plain strings with cites inline (E3, E5); the strict decode kept nothing"
+  },
+  "input": {
+    "PlayerName": "Aria",
+    "Place": "Gilded Eel",
+    "Events": [
+      {
+        "Text": "Selka's thugs broke into the Gilded Eel's cellar looking for the lighthouse logbook.",
+        "Importance": 6,
+        "Characters": [
+          "Odo",
+          "Aria",
+          "Mira"
+        ]
+      },
+      {
+        "Text": "Aria fought off the two thugs with her longsword, saving Odo's life.",
+        "Importance": 8,
+        "Characters": [
+          "Aria",
+          "Odo"
+        ]
+      },
+      {
+        "Text": "Mira stood by the cellar door and did nothing to help.",
+        "Importance": 6,
+        "Characters": [
+          "Mira"
+        ]
+      },
+      {
+        "Text": "Odo, bleeding, gave Aria the logbook and begged her to keep it safe.",
+        "Importance": 8,
+        "Characters": [
+          "Odo",
+          "Aria"
+        ]
+      },
+      {
+        "Text": "Mira admitted she had sold Selka the location of Odo's tavern for gold.",
+        "Importance": 9,
+        "Characters": [
+          "Mira",
+          "Odo",
+          "Aria"
+        ]
+      },
+      {
+        "Text": "Aria let Mira go but warned her never to come back.",
+        "Importance": 7,
+        "Characters": [
+          "Aria",
+          "Mira"
+        ]
+      }
+    ],
+    "People": [
+      {
+        "Name": "Odo",
+        "Player": false,
+        "Core": "Friendly, nosy barkeep who hides a secret logbook.",
+        "Bonds": null,
+        "Saw": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "Lines": null,
+        "Want": "",
+        "Reflections": null,
+        "Opinions": [
+          {
+            "Of": "Mira",
+            "Text": "a regular he trusts",
+            "Closeness": 2
+          }
+        ],
+        "Rolls": [
+          {
+            "Action": "hold the cellar door shut",
+            "Band": "miss"
+          }
+        ],
+        "PastRolls": null,
+        "CardTags": null,
+        "Declined": null
+      },
+      {
+        "Name": "Mira",
+        "Player": false,
+        "Core": "Terse, cynical informant who sells secrets.",
+        "Bonds": null,
+        "Saw": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "Lines": null,
+        "Want": "steady coin from the temple",
+        "Reflections": null,
+        "Opinions": null,
+        "Rolls": [
+          {
+            "Action": "slip away unnoticed",
+            "Band": "partial"
+          }
+        ],
+        "PastRolls": null,
+        "CardTags": null,
+        "Declined": null
+      },
+      {
+        "Name": "Aria",
+        "Player": true,
+        "Core": "",
+        "Bonds": null,
+        "Saw": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "Lines": null,
+        "Want": "",
+        "Reflections": null,
+        "Opinions": null,
+        "Rolls": [
+          {
+            "Action": "fight off the thugs",
+            "Band": "hit"
+          }
+        ],
+        "PastRolls": null,
+        "CardTags": null,
+        "Declined": null
+      }
+    ],
+    "KnownPeople": [
+      "Aria",
+      "Odo",
+      "Mira",
+      "Selka"
+    ],
+    "Opinions": true,
+    "Tags": true,
+    "Wants": true,
+    "Shape": false
+  },
+  "msgIdx": -1,
+  "purpose": "arc",
+  "raw": "```json\r\n[\r\n  {\r\n    \"name\": \"Odo\",\r\n    \"impact\": \"He was saved by Aria but betrayed by Mira.\",\r\n    \"toward_player\": \"Deeply grateful and trusts her with his life.\",\r\n    \"change\": \"No longer trusts his regulars blindly.\",\r\n    \"reflection\": \"Mira's greed outweighs her loyalty to the tavern (E3, E5).\",\r\n    \"opinions\": [\r\n      {\r\n        \"of\": \"Mira\",\r\n        \"closeness\": -4\r\n      }\r\n    ],\r\n    \"tag\": null,\r\n    \"want\": \"To keep the logbook safe\"\r\n  },\r\n  {\r\n    \"name\": \"Mira\",\r\n    \"impact\": \"She was exposed as a traitor and banished from the Eel.\",\r\n    \"toward_player\": \"Fears her strength and judgment.\",\r\n    \"change\": \"Realizes that selling out local allies carries a high personal risk.\",\r\n    \"reflection\": \"Aria is a dangerous ally to cross (E2, E6).\",\r\n    \"opinions\": [],\r\n    \"tag\": \"slipping away unnoticed (D2)\",\r\n    \"want\": \"steady coin from the temple\"\r\n  },\r\n  {\r\n    \"name\": \"Aria\",\r\n    \"impact\": null,\r\n    \"toward_player\": null,\r\n    \"change\": null,\r\n    \"reflection\": null,\r\n    \"opinions\": [],\r\n    \"tag\": \"longsword combat (D3)\",\r\n    \"want\": null\r\n  }\r\n]\r\n```",
+  "v": 1,
+  "want": {
+    "people": [
+      {
+        "person": 0,
+        "reflection": {
+          "events": [
+            2,
+            4
+          ],
+          "text": "Mira's greed outweighs her loyalty to the tavern."
+        }
+      },
+      {
+        "person": 1,
+        "reflection": {
+          "events": [
+            1,
+            5
+          ],
+          "text": "Aria is a dangerous ally to cross."
+        }
+      }
+    ]
+  },
+  "worldId": "example"
+}

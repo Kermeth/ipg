@@ -371,6 +371,10 @@ func (s *ChatService) readArc(ctx context.Context, worldID string, span store.Sc
 	if client == nil {
 		return apperr.New(apperr.CodeNoModel, "no endpoint configured")
 	}
+	// Only KoboldCpp enforces the grammar; anywhere else the prompt must state the shape.
+	if info, _ := s.settings.serverInfo(ctx); !info.Kobold {
+		p.in.Shape = true
+	}
 	s.queue.stage(worldID, StageGrowing)
 	msgs, grammar := prompt.BuildArc(p.in)
 	t := 0.4

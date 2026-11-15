@@ -118,8 +118,11 @@ recent events ~700, lore ~600, history ~9k.
   KoboldCpp, `TrackerInput.Shape` adds the exact answer shape with the pass's own names and
   ids (`trackerShape`); KoboldCpp's prompt is unchanged. Extraction and meanwhile do the
   same, and parse leniently (`prompt/loose.go`; meanwhile once got moves as
-  `{"Odo": "Harbour"}`). Summaries needed neither (measured); arcs, the speaker pick and the
-  rest are not yet measured off KoboldCpp.
+  `{"Odo": "Harbour"}`). The arc pass does too (`arcShape`, and `ArcMaxTokensPerShaped`,
+  since indented JSON with cites ran out at 170 a person); its parser reads a bare list,
+  nameless entries by position, plain-string items with inline cites "(E3, E5)", and a tag's
+  kind from the roll it cites, while every guard still holds. Summaries and the speaker pick
+  needed nothing (measured); scene ideas, the card tidy and the rest are not yet measured.
 - **Open threads are story hooks the player knows of, kept by the tracker pass** (`threads`
   table, `app/threads.go`, `prompt/threads.go`). They are rumours, promises, mysteries and threats, not
   quests. The tracker pass (kind `Threads`) sees open ones as `T1..` and unheard seeds as

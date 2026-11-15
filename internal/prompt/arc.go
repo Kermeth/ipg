@@ -35,6 +35,9 @@ type ArcInput struct {
 	Opinions bool
 	Tags     bool
 	Wants    bool
+	// Shape adds the answer's exact shape to the prompt, for servers that do not enforce the
+	// grammar (anything but KoboldCpp; see TrackerInput.Shape).
+	Shape bool
 }
 
 // ArcEvent is one event of the scene.
@@ -191,8 +194,17 @@ func (in ArcInput) arcIDs() (lines, rolls map[string][2]int) {
 	return lines, rolls
 }
 
+// ArcMaxTokensPerShaped is the per-person reply length off KoboldCpp (ArcInput.Shape): with
+// no grammar, Gemma 4 wrote indented JSON and ran out at 170, cutting off the last person.
+const ArcMaxTokensPerShaped = 300
+
 // ArcMaxTokens is the reply length for an input.
-func ArcMaxTokens(in ArcInput) int { return 60 + ArcMaxTokensPer*len(in.People) }
+func ArcMaxTokens(in ArcInput) int {
+	if in.Shape {
+		return 60 + ArcMaxTokensPerShaped*len(in.People)
+	}
+	return 60 + ArcMaxTokensPer*len(in.People)
+}
 
 // BuildArc assembles the call and its grammar.
 func BuildArc(in ArcInput) ([]llm.Message, string) {
@@ -238,6 +250,10 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 				rules = append(rules, in.PlayerName+" is played by the user: give them nothing.")
 			}
 		}
+	}
+
+	if in.Shape {
+		rules = append(rules, arcShape(in))
 	}
 
 	lineIDs, rollIDs := in.arcIDs()
@@ -319,6 +335,73 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 	}, arcGrammar(in)
 }
 
+// arcShape spells out what the grammar enforces, for servers that do not enforce it (see
+// ArcInput.Shape): the wrapping object, a full entry for the first character, the player's
+// entry, and that every item is an object citing ids. Without it Gemma 4 wrote a bare list of
+// plain strings, nameless entries and no cites, which the guards rightly drop.
+func arcShape(in ArcInput) string {
+	var names []string
+	first, other, player := "", "", ""
+	for _, p := range in.People {
+		names = append(names, p.Name)
+		switch {
+		case p.Player:
+			player = p.Name
+		case first == "":
+			first = p.Name
+		case other == "":
+			other = p.Name
+		}
+	}
+	cited := `{"text": "...", "cites": ["E1"]}`
+	var fields []string
+	if first != "" {
+		fields = []string{`"name": "` + jsonEscape(first) + `"`, `"impact": "..."`, `"toward_player": ` + cited,
+			`"change": {"text": "...", "replaces": null, "cites": ["E1"]}`, `"reflection": {"text": "...", "cites": ["E1", "E2"]}`}
+		if in.Opinions {
+			op := `[]`
+			if other != "" {
+				op = `[{"of": "` + jsonEscape(other) + `", "text": "...", "closeness": -2, "cites": ["E1"]}]`
+			}
+			fields = append(fields, `"opinions": `+op)
+		}
+		if in.Tags {
+			fields = append(fields, `"tag": null`)
+		}
+		if in.Wants {
+			fields = append(fields, `"want": `+cited)
+		}
+	}
+	entries := []string{}
+	if len(fields) > 0 {
+		entries = append(entries, "{"+strings.Join(fields, ", ")+"}")
+	}
+	if player != "" {
+		pf := []string{`"name": "` + jsonEscape(player) + `"`, `"impact": "..."`, `"toward_player": null`, `"change": null`, `"reflection": null`}
+		if in.Opinions {
+			pf = append(pf, `"opinions": []`)
+		}
+		if in.Tags {
+			pf = append(pf, `"tag": {"kind": "knack", "text": "...", "heals": null, "cites": ["D1", "E1"]}`)
+		}
+		if in.Wants {
+			pf = append(pf, `"want": null`)
+		}
+		entries = append(entries, "{"+strings.Join(pf, ", ")+"}")
+	}
+	lines := []string{
+		"Answer with one JSON object of exactly this shape, the same keys in the same order (the values here are only placeholders):",
+		`{"people": [` + strings.Join(entries, ", ") + `]}`,
+		"- One entry per person, in this order, each starting with its name: " + strings.Join(names, ", ") + ".",
+		"- Every item that is not null is an object with its text and a cites list of ids (E for events, D for rolls), " +
+			"never a plain string, and the ids go in cites, not in the text. An item without cites is thrown away.",
+	}
+	if in.Tags {
+		lines = append(lines, `- tag is null or an object with kind ("knack", "scar" or "heal"), text, heals (an A id or null) and cites.`)
+	}
+	return strings.Join(lines, "\n")
+}
+
 func arcGrammar(in ArcInput) string {
 	var names, others []string
 	for _, p := range in.People {
@@ -368,6 +451,39 @@ type rawArcCited struct {
 	Cites    []any           `json:"cites"`
 }
 
+// inlineCites finds citations a model wrote into its text rather than a cites list: "(E3, E5)"
+// or "[D2]" at the end or in the middle of a sentence.
+var (
+	inlineCites = regexp.MustCompile(`\s*[(\[]\s*((?:[EDAeda]\d{1,2}\s*(?:,|and|&)?\s*)+)[)\]]`)
+	citeID      = regexp.MustCompile(`[EDAeda]\d{1,2}`)
+)
+
+// UnmarshalJSON reads the object the grammar enforces, or a plain string (Gemma 4 on
+// OpenRouter wrote "toward_player": "Views Aria as a protector."). Either way, citations
+// written into the text ("... (E3, E5).") become cites when the list is empty, and leave the
+// text. Nothing here loosens a guard: ParseArc still keeps only what cites what its person saw.
+func (c *rawArcCited) UnmarshalJSON(b []byte) error {
+	type plain rawArcCited
+	var o plain
+	if json.Unmarshal(b, &o) != nil {
+		o = plain{}
+		if json.Unmarshal(b, &o.Text) != nil {
+			*c = rawArcCited{}
+			return nil
+		}
+	}
+	if len(o.Cites) == 0 {
+		for _, m := range inlineCites.FindAllStringSubmatch(o.Text, -1) {
+			for _, id := range citeID.FindAllString(m[1], -1) {
+				o.Cites = append(o.Cites, strings.ToUpper(id))
+			}
+		}
+	}
+	o.Text = strings.TrimSpace(inlineCites.ReplaceAllString(o.Text, ""))
+	*c = rawArcCited(o)
+	return nil
+}
+
 type rawArcPerson struct {
 	Name       string        `json:"name"`
 	Reflection *rawArcCited  `json:"reflection"`
@@ -388,19 +504,27 @@ func ParseArc(answer string, in ArcInput) ArcResult {
 		People []rawArcPerson `json:"people"`
 	}
 	out := ArcResult{}
-	if !decodeObject(answer, &raw) {
+	// Off KoboldCpp, Gemma 4 answered with the people list alone, no {"people": ...} around it.
+	if list, ok := arcList(answer); ok {
+		raw.People = list
+	} else if !decodeObject(answer, &raw) {
 		return out
 	}
 	lineIDs, rollIDs := in.arcIDs()
 	strangers := in.arcStrangers()
 	done := map[int]bool{}
-	for _, rp := range raw.People {
+	for at, rp := range raw.People {
 		p := -1
 		for i, per := range in.People {
 			if SameName(rp.Name, per.Name) && !done[i] {
 				p = i
 				break
 			}
+		}
+		// The prompt asks for one entry per person in the order listed, and a model left
+		// without the grammar dropped the names: a nameless entry is the person at its place.
+		if p < 0 && strings.TrimSpace(rp.Name) == "" && at < len(in.People) && !done[at] {
+			p = at
 		}
 		if p < 0 {
 			continue
@@ -517,6 +641,30 @@ func ParseArc(answer string, in ArcInput) ArcResult {
 	return out
 }
 
+// arcList reads an answer that is the people list itself: a JSON array before any object.
+func arcList(answer string) ([]rawArcPerson, bool) {
+	s := strings.TrimSpace(answer)
+	s = strings.TrimPrefix(s, "```json")
+	s = strings.TrimPrefix(s, "```")
+	s = strings.TrimSuffix(strings.TrimSpace(s), "```")
+	i, j := strings.Index(s, "["), strings.Index(s, "{")
+	if i < 0 || (j >= 0 && j < i) {
+		return nil, false
+	}
+	s = s[i:]
+	var list []rawArcPerson
+	if json.Unmarshal([]byte(s), &list) == nil {
+		return list, true
+	}
+	if k := strings.LastIndex(s, "]"); k >= 0 && json.Unmarshal([]byte(s[:k+1]), &list) == nil {
+		return list, true
+	}
+	if json.Unmarshal([]byte(llm.CloseJSON(s)), &list) == nil {
+		return list, true
+	}
+	return nil, false
+}
+
 // towardFromImpact salvages how someone now sees the player from their impact sentence when
 // the model left toward_player empty, which a small model often does after a null or two:
 // an impact naming the player ("She feels a grudging respect for Aria's courage") is that
@@ -563,6 +711,16 @@ func (in ArcInput) arcTag(c *rawArcCited, p int, per ArcPerson, lineIDs map[stri
 	cite func(*rawArcCited) ([]int, []int)) *ArcTag {
 	evs, rolls := cite(c)
 	kind := strings.ToLower(strings.TrimSpace(c.Kind))
+	// A tag written as a plain string ("longsword combat (D3)") has no kind; the roll it cites
+	// decides, since a knack needs a hit and a scar a miss, so no other kind could stand.
+	if kind == "" && len(rolls) > 0 {
+		switch per.Rolls[rolls[0]].Band {
+		case dice.Hit:
+			kind = ArcKindKnack
+		case dice.Miss:
+			kind = ArcKindScar
+		}
+	}
 	if kind == ArcKindHeal {
 		h := lineRef(c.Heals, lineIDs, p)
 		if h < 0 || per.Lines[h].Kind != ArcKindScar || len(evs) == 0 {
