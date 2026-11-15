@@ -1,7 +1,6 @@
 package prompt
 
 import (
-	"encoding/json"
 	"strings"
 
 	"ipg/internal/llm"
@@ -69,18 +68,15 @@ func BuildSplit(in SplitInput) ([]llm.Message, string) {
 // not "Rhea & Ivy") is that person's card, whatever else the answer lists. Anything
 // unreadable is no split (nil).
 func ParseSplit(answer, title string) []string {
-	s := strings.TrimSpace(answer)
-	i := strings.Index(s, "{")
-	if i < 0 {
-		return nil
-	}
 	var raw struct {
 		People []struct {
 			Name  string `json:"name"`
 			Plays string `json:"plays"`
 		} `json:"people"`
 	}
-	if json.Unmarshal([]byte(s[i:]), &raw) != nil && json.Unmarshal([]byte(llm.CloseJSON(s[i:])), &raw) != nil {
+	// decodeObject reads past a fence or text around the object, which hosted models add
+	// (no grammar binds them).
+	if !decodeObject(answer, &raw) {
 		return nil
 	}
 	var names []string

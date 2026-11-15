@@ -1,7 +1,6 @@
 package prompt
 
 import (
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -77,15 +76,12 @@ func init() {
 // tags, the count tag, the character's name, anything longer than a short tag, and repeats,
 // and keeps at most MaxOutfitTags.
 func ParseOutfit(answer string, in OutfitInput) (string, error) {
-	s := strings.TrimSpace(answer)
-	i := strings.Index(s, "{")
-	if i < 0 {
-		return "", ErrNoOutfit
-	}
 	var raw struct {
 		Tags []string `json:"tags"`
 	}
-	if json.Unmarshal([]byte(s[i:]), &raw) != nil && json.Unmarshal([]byte(llm.CloseJSON(s[i:])), &raw) != nil {
+	// decodeObject reads past a fence or text around the object, which hosted models add
+	// (no grammar binds them).
+	if !decodeObject(answer, &raw) {
 		return "", ErrNoOutfit
 	}
 	return outfitTags(raw.Tags, in.Name)

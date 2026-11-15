@@ -1,7 +1,6 @@
 package prompt
 
 import (
-	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -100,17 +99,14 @@ var (
 // picture or the clothes, capped at a sentence end, and the tags as ParseAppearance keeps
 // them. It fails only when both come out empty.
 func ParsePortraitLook(answer string, in PortraitLookInput) (PortraitLook, error) {
-	s := strings.TrimSpace(answer)
-	i := strings.Index(s, "{")
-	if i < 0 {
-		return PortraitLook{}, ErrNoPortraitLook
-	}
 	var raw struct {
 		Look  string   `json:"look"`
 		Count string   `json:"count"`
 		Tags  []string `json:"tags"`
 	}
-	if json.Unmarshal([]byte(s[i:]), &raw) != nil && json.Unmarshal([]byte(llm.CloseJSON(s[i:])), &raw) != nil {
+	// decodeObject reads past a fence or text around the object, which hosted models add
+	// (no grammar binds them).
+	if !decodeObject(answer, &raw) {
 		return PortraitLook{}, ErrNoPortraitLook
 	}
 	var out PortraitLook

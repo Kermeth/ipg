@@ -1,7 +1,6 @@
 package prompt
 
 import (
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -79,16 +78,13 @@ func init() {
 // expressions, framing and quality tags, the character's name, anything longer than a short
 // tag, and repeats, and keeps at most MaxAppearanceTags.
 func ParseAppearance(answer string, in AppearanceInput) (string, error) {
-	s := strings.TrimSpace(answer)
-	i := strings.Index(s, "{")
-	if i < 0 {
-		return "", ErrNoAppearance
-	}
 	var raw struct {
 		Count string   `json:"count"`
 		Tags  []string `json:"tags"`
 	}
-	if json.Unmarshal([]byte(s[i:]), &raw) != nil && json.Unmarshal([]byte(llm.CloseJSON(s[i:])), &raw) != nil {
+	// decodeObject reads past a fence or text around the object, which hosted models add
+	// (no grammar binds them).
+	if !decodeObject(answer, &raw) {
 		return "", ErrNoAppearance
 	}
 	return appearanceTags(raw.Count, raw.Tags, in.Name)
