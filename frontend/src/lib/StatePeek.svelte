@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { CharacterState } from '../../bindings/ipg/internal/store/models';
   import { t } from './i18n/index.svelte';
+  import { wornText, offText } from './trackers';
 
   // One person's tracked state, folded into the chat rail: a one-line summary under their
   // name, and the rest when opened. Editing stays in the Trackers tab.
@@ -11,9 +12,11 @@
   }: { state: CharacterState | undefined; isPlayer?: boolean; open?: boolean } = $props();
 
   const items = $derived(state?.inventory ?? []);
+  const worn = $derived(wornText(state?.garments ?? [], t) || state?.outfit || '');
+  const off = $derived(offText(state?.garments ?? [], t));
   const closeness = $derived(isPlayer ? 0 : (state?.closeness ?? 0));
   const relation = $derived(isPlayer ? '' : (state?.relation ?? ''));
-  const empty = $derived(!state || (!state.spot && !state.position && !state.mood && !state.outfit && !items.length && !relation && !closeness));
+  const empty = $derived(!state || (!state.spot && !state.position && !state.mood && !worn && !off && !items.length && !relation && !closeness));
   // The folded line: where they are first, since it changes most, then how they feel.
   const line = $derived(
     [state?.spot, state?.position, state?.mood || relation].filter(Boolean).join(' · ') ||
@@ -45,7 +48,8 @@
           </span>
         </dd>
       {/if}
-      {#if state.outfit}<dt>{t('trackers.outfit')}</dt><dd>{state.outfit}</dd>{/if}
+      {#if worn}<dt>{t('trackers.outfit')}</dt><dd>{worn}</dd>{/if}
+      {#if off}<dt>{t('trackers.takenOff')}</dt><dd>{off}</dd>{/if}
       {#if items.length}
         <dt>{t('trackers.inventory')}</dt>
         <dd class="chips">{#each items as it}<span class="chip">{it}</span>{/each}</dd>

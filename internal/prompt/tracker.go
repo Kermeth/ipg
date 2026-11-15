@@ -17,9 +17,12 @@ import (
 
 // TrackedChar is one person's tracked state, as the pass sees it and the prompt shows it.
 type TrackedChar struct {
-	Name      string
-	IsPlayer  bool
-	Outfit    string
+	Name     string
+	IsPlayer bool
+	Outfit   string
+	// Garments are what they wear piece by piece (only those that show in this scene); when
+	// there are any, they say more than Outfit and are shown instead.
+	Garments  []Garment
 	Inventory []string
 	Mood      string
 	// Relation and Closeness are how they regard the player (NPCs only).
@@ -84,10 +87,13 @@ type TrackerDelta struct {
 
 // CharDelta is one person's changes.
 type CharDelta struct {
-	Name     string   `json:"name"`
-	Spot     *string  `json:"spot"`
-	Position *string  `json:"position"`
-	Outfit   *string  `json:"outfit"`
+	Name     string  `json:"name"`
+	Spot     *string `json:"spot"`
+	Position *string `json:"position"`
+	// Outfit is a whole new outfit in a phrase, read from older answers; the pass now asks
+	// for Clothes, the garments that changed.
+	Outfit   *string  `json:"outfit,omitempty"`
+	Clothes  Clothes  `json:"clothes"`
 	Gained   []string `json:"gained"`
 	Lost     []string `json:"lost"`
 	Mood     *string  `json:"mood"`
@@ -185,7 +191,10 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	}
 	if in.Kinds.Wardrobe {
 		charRules = append(charRules,
-			"  - outfit: what they wear now, in a short phrase, only if it changed (null otherwise). Clothes put on or taken off change the outfit; they are never gained or lost.",
+			"  - clothes: each garment whose state changed in the new lines, as {\"item\": its name, \"state\": \"worn\", \"open\" or \"off\", \"where\": where it is now}. "+
+				"worn: on as it should be (put on, done back up). open: still on but undone, opened, pushed aside, pulled down or up. off: taken off; where says where it is now "+
+				"(\"on the floor\", \"over the chair\"), null if not shown. Name a garment as their wearing list does; one not listed is added. "+
+				"Changing into other clothes: the old ones off, the new ones worn. Garments touched but not changed are not listed. Empty list if none. Clothes are never gained or lost.",
 			"  - gained: objects they now carry or hold that they did not before (picked up, given, bought, found, taken). Short names. "+
 				"Only objects: never clothing, body fluids, something on their skin, or a feeling. Empty list if none.",
 			"  - lost: items from their own \"carrying\" list that are gone from them in the new lines: eaten, drunk, used up, broken, "+
@@ -193,7 +202,7 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 			"  - When one person hands an item to another, it is lost by the giver and gained by the receiver. "+
 				"When a carried item changes (soaked, broken, opened), lose the old name and gain the new one.")
 	} else {
-		charRules = append(charRules, "  - outfit: null. gained / lost: empty lists.")
+		charRules = append(charRules, "  - clothes, gained and lost: empty lists.")
 	}
 	if in.Kinds.Relations {
 		charRules = append(charRules,
@@ -260,7 +269,7 @@ func trackerShape(in TrackerInput) string {
 	if in.Kinds.Presence {
 		names = append(names, in.Absent...)
 	}
-	char := `{"name": "` + jsonEscape(name) + `", "spot": null, "position": null, "outfit": null, "gained": [], "lost": [], "mood": null, "relation": null, "closeness": 0}`
+	char := `{"name": "` + jsonEscape(name) + `", "spot": null, "position": null, "clothes": [{"item": "...", "state": "off", "where": "..."}], "gained": [], "lost": [], "mood": null, "relation": null, "closeness": 0}`
 	shape := `{"minutes": 0, "arrived": [], "left": [], "characters": [` + char + `]`
 	if in.Kinds.Threads {
 		shape += `, "threads": {"opened": [{"text": "...", "place": ""}], "advanced": [{"id": "T1", "note": "..."}], ` +
@@ -272,6 +281,7 @@ func trackerShape(in TrackerInput) string {
 		shape,
 		"- Every entry in characters starts with \"name\", one of: " + strings.Join(names, ", ") + ". An entry without a name is thrown away.",
 		"- arrived and left are lists of names. minutes and closeness are plain whole numbers (no quotes, no plus sign). Unchanged text fields are null.",
+		"- clothes is a list of objects with item, state (worn, open or off) and where; an empty list when no garment changed.",
 	}
 	if in.Kinds.Threads {
 		lines = append(lines, "- threads: ids are the ones listed (T for open threads, S for rumours). "+
@@ -332,7 +342,7 @@ func trackerGrammar(in TrackerInput) string {
 		carrying[c.Name] = c.Inventory
 	}
 	charRule := func(i int, name string) string {
-		return fmt.Sprintf(`char%d ::= "{" ws "\"name\":" ws %s "," ws "\"spot\":" ws strnull "," ws "\"position\":" ws strnull "," ws "\"outfit\":" ws strnull "," ws "\"gained\":" ws strs "," ws "\"lost\":" ws lost%d "," ws "\"mood\":" ws strnull "," ws "\"relation\":" ws strnull "," ws "\"closeness\":" ws close ws "}"`+"\n%s",
+		return fmt.Sprintf(`char%d ::= "{" ws "\"name\":" ws %s "," ws "\"spot\":" ws strnull "," ws "\"position\":" ws strnull "," ws "\"clothes\":" ws clothes "," ws "\"gained\":" ws strs "," ws "\"lost\":" ws lost%d "," ws "\"mood\":" ws strnull "," ws "\"relation\":" ws strnull "," ws "\"closeness\":" ws close ws "}"`+"\n%s",
 			i, gbnfLiteral(`"`+jsonEscape(name)+`"`), i, list(fmt.Sprintf("lost%d", i), carrying[name]))
 	}
 	var alts, rules []string
@@ -361,6 +371,9 @@ func trackerGrammar(in TrackerInput) string {
 		list("arrived", in.Absent),
 		list("left", npcs),
 		`strs ::= "[" ws ( str ( "," ws str )* )? ws "]"`,
+		`clothes ::= "[" ws ( garment ( "," ws garment )* )? ws "]"`,
+		`garment ::= "{" ws "\"item\":" ws str "," ws "\"state\":" ws gstate "," ws "\"where\":" ws strnull ws "}"`,
+		`gstate ::= "\"worn\"" | "\"open\"" | "\"off\""`,
 		`strnull ::= str | "null"`,
 		`str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""`,
 		`num ::= [0-9] [0-9]? [0-9]? [0-9]?`,
@@ -480,7 +493,10 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 			out.Spot = spotOf(c.Spot, in.Place, in.Spots, &d.NewSpots)
 		}
 		if in.Kinds.Wardrobe {
-			out.Outfit = clip(c.Outfit, MaxOutfit)
+			out.Clothes = parseClothes(c.Clothes)
+			if len(out.Clothes) == 0 {
+				out.Outfit = clip(c.Outfit, MaxOutfit)
+			}
 			out.Gained = slices.DeleteFunc(items(c.Gained), notAnItem)
 			// A loss names something they carry; anything else (the clothes taken off) changes
 			// nothing. Lost goes before gained, so an item that changed is lost by its old name.
@@ -496,7 +512,7 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 				out.Closeness = min(max(c.Closeness, -2), 2)
 			}
 		}
-		if out.Spot != nil || out.Position != nil || out.Outfit != nil || len(out.Gained) > 0 || len(out.Lost) > 0 || out.Mood != nil || out.Relation != nil || out.Closeness != 0 {
+		if out.Spot != nil || out.Position != nil || out.Outfit != nil || len(out.Clothes) > 0 || len(out.Gained) > 0 || len(out.Lost) > 0 || out.Mood != nil || out.Relation != nil || out.Closeness != 0 {
 			d.Characters = append(d.Characters, out)
 		}
 	}
@@ -819,7 +835,8 @@ func itemWords(s string) []string {
 	var out []string
 	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 		switch w {
-		case "the", "a", "an", "some", "his", "her", "their", "its", "my", "your", "our", "of":
+		case "the", "a", "an", "some", "his", "her", "their", "its", "my", "your", "our", "of",
+			"el", "la", "los", "las", "un", "una", "unos", "unas", "su", "sus", "de", "del":
 			continue
 		}
 		out = append(out, singular(w))
@@ -918,7 +935,9 @@ func stateLine(c TrackedChar, player string, full, pos, spots bool) string {
 		}
 		parts = append(parts, rel)
 	}
-	if c.Outfit != "" {
+	if t := clothesText(c.Garments); t != "" {
+		parts = append(parts, t)
+	} else if c.Outfit != "" {
 		parts = append(parts, "wearing: "+c.Outfit)
 	} else if full {
 		parts = append(parts, "wearing: unknown")

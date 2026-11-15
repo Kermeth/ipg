@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeDelta, parseItems } from './trackers.ts';
+import { describeDelta, parseItems, wornText, offText } from './trackers.ts';
 
 const t = (key: string, p?: Record<string, string | number>) =>
   key + (p ? ' ' + Object.values(p).join('|') : '');
@@ -53,4 +53,39 @@ test('describeDelta lists thread changes', () => {
 
 test('parseItems splits, trims and dedupes', () => {
   assert.deepEqual(parseItems('rope\n  iron   key, Rope\n\n'), ['rope', 'iron key']);
+});
+
+test('describeDelta lists garment changes', () => {
+  const lines = describeDelta(
+    {
+      minutes: 0,
+      characters: [{
+        name: 'Mira', gained: null, lost: null, mood: null, relation: null, closeness: 0,
+        clothes: [
+          { item: 'shirt', state: 'off', where: 'on the floor' },
+          { item: 'skirt', state: 'open' },
+          { item: 'robe', state: 'worn' },
+          { item: 'boots', state: 'off' },
+        ],
+      }],
+      arrived: null,
+      left: null,
+    },
+    t,
+    (m) => `${m}m`,
+  );
+  assert.deepEqual(lines, [
+    'Mira: trackers.garmentOffWhere shirt|on the floor; trackers.garmentOpened skirt; trackers.garmentOn robe; trackers.garmentOff boots',
+  ]);
+});
+
+test('wornText and offText split what is on from what came off', () => {
+  const gs = [
+    { item: 'shirt', state: 'open' },
+    { item: 'skirt', state: 'worn' },
+    { item: 'boots', state: 'off', where: 'by the door' },
+  ];
+  assert.equal(wornText(gs, t), 'trackers.garmentOpen shirt, skirt');
+  assert.equal(offText(gs, t), 'trackers.garmentWhere boots|by the door');
+  assert.equal(offText([], t), '');
 });

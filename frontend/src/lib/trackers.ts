@@ -20,7 +20,8 @@ export interface CharChange {
   name: string;
   spot?: string | null;
   position?: string | null;
-  outfit: string | null;
+  outfit?: string | null;
+  clothes?: GarmentLike[] | null;
   gained: string[] | null;
   lost: string[] | null;
   mood: string | null;
@@ -42,6 +43,7 @@ export function describeDelta(d: Delta, t: T, duration: (m: number) => string): 
     if (c.relation) parts.push(t('trackers.relationNow', { relation: c.relation }));
     if (c.closeness) parts.push(t('trackers.closenessChange', { n: c.closeness > 0 ? `+${c.closeness}` : String(c.closeness) }));
     if (c.outfit) parts.push(t('trackers.wearingNow', { outfit: c.outfit }));
+    for (const g of c.clothes ?? []) parts.push(garmentChange(g, t));
     if (c.gained?.length) parts.push(t('trackers.gained', { items: c.gained.join(', ') }));
     if (c.lost?.length) parts.push(t('trackers.lost', { items: c.lost.join(', ') }));
     if (parts.length) out.push(`${c.name}: ${parts.join('; ')}`);
@@ -72,4 +74,42 @@ export function parseItems(text: string): string[] {
     }
   }
   return out;
+}
+
+// Garments as the screen shows them: what is on (open ones marked) and what came off, where.
+
+export interface GarmentLike {
+  item: string;
+  state: string;
+  where?: string;
+}
+
+export const GARMENT_STATES = ['worn', 'open', 'off'] as const;
+
+/** What is still on, open garments marked, joined; '' for none. */
+export function wornText(gs: GarmentLike[], t: T): string {
+  return gs
+    .filter((g) => g.state !== 'off')
+    .map((g) => (g.state === 'open' ? t('trackers.garmentOpen', { item: g.item }) : g.item))
+    .join(', ');
+}
+
+/** What came off in this scene, with where it is; '' for none. */
+export function offText(gs: GarmentLike[], t: T): string {
+  return gs
+    .filter((g) => g.state === 'off')
+    .map((g) => (g.where ? t('trackers.garmentWhere', { item: g.item, where: g.where }) : g.item))
+    .join(', ');
+}
+
+/** One change a tracker pass made to a garment, for the pass summary. */
+export function garmentChange(g: GarmentLike, t: T): string {
+  switch (g.state) {
+    case 'open':
+      return t('trackers.garmentOpened', { item: g.item });
+    case 'off':
+      return g.where ? t('trackers.garmentOffWhere', { item: g.item, where: g.where }) : t('trackers.garmentOff', { item: g.item });
+    default:
+      return t('trackers.garmentOn', { item: g.item });
+  }
 }
