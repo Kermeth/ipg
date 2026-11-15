@@ -62,6 +62,10 @@ type TrackerInput struct {
 	// parts so far.
 	Place string
 	Spots []string
+	// Shape adds the answer's exact shape to the prompt, for servers that do not enforce the
+	// grammar (anything but KoboldCpp): there the keys are known only from the prompt, and a
+	// hosted model left to guess wrote each person's changes without their name.
+	Shape bool
 }
 
 // spotsOn reports whether the pass keeps spots: positions are on and the scene has a place.
@@ -195,6 +199,9 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 		nothing = `{"minutes":0,"arrived":[],"left":[],"characters":[],"threads":{"opened":[],"advanced":[],"closed":[],"heard":[]}}`
 	}
 	rules = append(rules, "Report only what the new lines show. Do not invent changes. If nothing changed, answer "+nothing+".")
+	if in.Shape {
+		rules = append(rules, trackerShape(in))
+	}
 
 	var u strings.Builder
 	if in.Now != "" {
@@ -222,6 +229,44 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 		{Role: llm.RoleSystem, Content: strings.Join(rules, "\n")},
 		{Role: llm.RoleUser, Content: u.String()},
 	}, trackerGrammar(in)
+}
+
+// trackerShape spells out what the grammar enforces, with this pass's own names and ids:
+// every key, in order, and which list takes what. The example values are placeholders, and
+// the rule says so, or a model copies them.
+func trackerShape(in TrackerInput) string {
+	name := in.PlayerName
+	for _, c := range in.Present {
+		if !c.IsPlayer {
+			name = c.Name
+			break
+		}
+	}
+	var names []string
+	for _, c := range in.Present {
+		names = append(names, c.Name)
+	}
+	if in.Kinds.Presence {
+		names = append(names, in.Absent...)
+	}
+	char := `{"name": "` + jsonEscape(name) + `", "spot": null, "position": null, "outfit": null, "gained": [], "lost": [], "mood": null, "relation": null, "closeness": 0}`
+	shape := `{"minutes": 0, "arrived": [], "left": [], "characters": [` + char + `]`
+	if in.Kinds.Threads {
+		shape += `, "threads": {"opened": [{"text": "...", "place": ""}], "advanced": [{"id": "T1", "note": "..."}], ` +
+			`"closed": [{"id": "T1", "outcome": "resolved"}], "heard": [{"id": "S1", "note": "..."}]}`
+	}
+	shape += `}`
+	lines := []string{
+		"Answer with one JSON object of exactly this shape, the same keys in the same order (the values here are only placeholders):",
+		shape,
+		"- Every entry in characters starts with \"name\", one of: " + strings.Join(names, ", ") + ". An entry without a name is thrown away.",
+		"- arrived and left are lists of names. minutes and closeness are plain whole numbers (no quotes, no plus sign). Unchanged text fields are null.",
+	}
+	if in.Kinds.Threads {
+		lines = append(lines, "- threads: ids are the ones listed (T for open threads, S for rumours). "+
+			"A listed rumour that comes up goes in heard by its id, never in opened. opened has text and place only, no id.")
+	}
+	return strings.Join(lines, "\n")
 }
 
 func writeLines(b *strings.Builder, lines []Line) {

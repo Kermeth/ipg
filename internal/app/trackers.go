@@ -517,6 +517,10 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 	if client == nil {
 		return apperr.New(apperr.CodeNoModel, "no endpoint configured")
 	}
+	// Only KoboldCpp enforces the grammar; anywhere else the prompt must state the shape.
+	if info, _ := s.settings.serverInfo(ctx); !info.Kobold {
+		in.Shape = true
+	}
 	s.queue.stage(worldID, StageTracking)
 	msgs, grammar := prompt.BuildTracker(in)
 	t := 0.2
