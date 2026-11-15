@@ -8,6 +8,7 @@ export type {
     CharacterState,
     Connection,
     Expression,
+    Garment,
     Location,
     LocationPoint,
     LoreEntry,
