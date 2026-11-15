@@ -1,15 +1,15 @@
 {
 	"fixed": {
-		"file_version": "0.0.1"
+		"file_version": "0.1.0"
 	},
 	"info": {
 		"0000": {
-			"ProductVersion": "0.0.1",
+			"ProductVersion": "0.1.0",
 			"CompanyName": "Kermeth",
-			"FileDescription": "An agentic TTRPG that runs entirely on a local model",
+			"FileDescription": "Long-form roleplay with a language model that remembers",
 			"LegalCopyright": "(c) 2026 Marc",
 			"ProductName": "ipg",
-			"Comments": "Offline single-player tabletop RPG driven by KoboldCpp"
+			"Comments": "Local-first roleplay on any OpenAI-compatible server"
 		}
 	}
 }

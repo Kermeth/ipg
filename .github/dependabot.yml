@@ -1,0 +1,16 @@
+# Keeps the workflows' actions current (it would have caught the Node 20 deprecation).
+# Go and npm stay manual on purpose: Wails 3 is a beta that moves only when chosen, and
+# frontend/.npmrc wants releases a week old, which the cooldown matches here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: CI

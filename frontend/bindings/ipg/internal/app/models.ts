@@ -1372,6 +1372,17 @@ export interface Settings {
      * Profile is the connection profile in use: local, openrouter or custom.
      */
     "profile": string;
+
+    /**
+     * KeyLost: a key is stored but does not open for this Windows account (the database came
+     * from another account or machine), so it has to be entered again.
+     */
+    "keyLost": boolean;
+
+    /**
+     * Version is the app's version, with the commit when the build carries one.
+     */
+    "version": string;
 }
 
 /**

@@ -19,7 +19,7 @@ func openTest(t *testing.T) *Store {
 func TestMigrationsApplyTwice(t *testing.T) {
 	st := openTest(t)
 	// A second pass must see every version as applied and do nothing.
-	if err := st.migrate(); err != nil {
+	if err := st.migrate(":memory:"); err != nil {
 		t.Fatalf("re-migrate: %v", err)
 	}
 }

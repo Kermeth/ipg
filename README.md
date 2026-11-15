@@ -53,6 +53,19 @@ lorebooks and chat-completion presets. On import, one model call sorts a card's 
 app's fields, moves its world information into a lorebook and turns its backstory into memory
 events. The original card text is kept and can be restored.
 
+## Installing
+
+ipg runs on Windows 10 and 11. Download `ipg-amd64-installer.exe` from the
+[Releases](https://github.com/Kermeth/ipg/releases) page and run it. It installs for your
+account only, with no administrator prompt, and fetches Microsoft's WebView2 runtime if
+Windows lacks it. `ipg.exe` on the same page runs without installing.
+
+The builds are not code-signed yet, so Windows SmartScreen may say "Windows protected your PC".
+Choose **More info**, then **Run anyway**. Each release lists the SHA-256 of its files in
+`SHA256SUMS.txt`, so you can check your download first.
+
+Other systems are not supported yet. The code is cross-platform, but nobody has tested it there.
+
 ## Requirements
 
 - An OpenAI-compatible chat server with an instruct model. The default is KoboldCpp at
@@ -87,7 +100,15 @@ characters. Create your own character in **Cast**, then choose **Begin the story
 already holds a suggested opening.
 
 Your data lives in `%APPDATA%\ipg\ipg-rp.db`. To move a world between machines or keep a
-backup, export it from the world list as a single JSON file.
+backup, export it from the world list as a single JSON file. When an update changes the
+database's layout, the app first copies the whole database to `%APPDATA%\ipgackups\`, and
+keeps the last three of these copies. To go back, close the app and copy one over
+`ipg-rp.db`.
+
+An API key for a hosted server is stored encrypted with Windows' DPAPI, so only your Windows
+account on this computer can read it. A database copied to another account or computer
+keeps everything except the key: Settings asks you to enter it again. World exports never
+include keys or settings.
 
 ## Building
 

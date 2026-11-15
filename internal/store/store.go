@@ -62,6 +62,9 @@ func Open(path string) (*Store, error) {
 		// The standard pairing for WAL: fsync at checkpoints rather than on every commit. It
 		// risks the LAST transaction on a power loss, never a corrupt database.
 		`PRAGMA synchronous = NORMAL`,
+		// Deleted and overwritten content is zeroed where that costs no extra I/O, so a value
+		// replaced in place (a key sealed over its plain text) does not linger in the page.
+		`PRAGMA secure_delete = FAST`,
 	} {
 		if _, err := db.Exec(pragma); err != nil {
 			db.Close()
@@ -70,7 +73,7 @@ func Open(path string) (*Store, error) {
 	}
 
 	s := &Store{db: db}
-	if err := s.migrate(); err != nil {
+	if err := s.migrate(path); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -82,7 +85,11 @@ func Open(path string) (*Store, error) {
 // Numbered files rather than one re-applied schema, because CREATE TABLE IF NOT EXISTS
 // cannot alter a table that already exists: without this, any change to an existing table
 // would silently skip every database that already had it.
-func (s *Store) migrate() error {
+//
+// Before applying any to a database that already has some (an update, not a first run), it
+// copies the database to backups/ beside it (backupBefore): a migration that goes wrong, or a
+// bug in the new version, must not cost anyone their stories.
+func (s *Store) migrate(path string) error {
 	if _, err := s.db.Exec(
 		`CREATE TABLE IF NOT EXISTS schema_migrations (
 		     version    INTEGER PRIMARY KEY,
@@ -113,6 +120,16 @@ func (s *Store) migrate() error {
 	if err != nil {
 		return err
 	}
+	if len(applied) > 0 {
+		for _, m := range pending {
+			if !applied[m.version] {
+				if err := s.backupBefore(path, m.version); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
 	for _, m := range pending {
 		if applied[m.version] {
 			continue
@@ -125,6 +142,60 @@ func (s *Store) migrate() error {
 		}
 	}
 	return nil
+}
+
+// keepBackups is how many pre-migration copies are kept; older ones are deleted.
+const keepBackups = 3
+
+// BackupDir is where pre-migration copies of the database at path go.
+func BackupDir(path string) string { return filepath.Join(filepath.Dir(path), "backups") }
+
+// backupBefore copies the database to backups/<name>-before-<version>.db, a consistent
+// snapshot (VACUUM INTO, which reads through the WAL) taken before migration version runs.
+// A copy already there is kept: it is from an earlier attempt that failed, and the database
+// has not changed since. An in-memory database has nothing to keep.
+func (s *Store) backupBefore(path string, version int) error {
+	if path == "" || path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return nil
+	}
+	dir := BackupDir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("creating %s: %w", dir, err)
+	}
+	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	dst := filepath.Join(dir, fmt.Sprintf("%s-before-%03d.db", stem, version))
+	if _, err := os.Stat(dst); err == nil {
+		return nil
+	}
+	end := trace.Span(trace.OpBackup, trace.N("version", version))
+	_, err := s.db.Exec(`VACUUM INTO ?`, dst)
+	end(err)
+	if err != nil {
+		os.Remove(dst)
+		return fmt.Errorf("backing up before migration %d: %w", version, err)
+	}
+	pruneBackups(dir, stem)
+	return nil
+}
+
+// pruneBackups keeps the newest keepBackups copies of stem. Names sort by version, since the
+// version is zero-padded.
+func pruneBackups(dir, stem string) {
+	matches, err := filepath.Glob(filepath.Join(dir, stem+"-before-*.db"))
+	if err != nil || len(matches) <= keepBackups {
+		return
+	}
+	sort.Strings(matches)
+	for _, m := range matches[:len(matches)-keepBackups] {
+		os.Remove(m)
+	}
+}
+
+// Checkpoint moves the WAL into the database file and empties it, so nothing overwritten
+// lingers in the log.
+func (s *Store) Checkpoint(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
 }
 
 // apply runs one migration in its own transaction and records it.

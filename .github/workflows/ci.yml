@@ -1,0 +1,62 @@
+# Tests on pull requests and on main. Windows, because the app ships for Windows and the key
+# sealing (internal/secret) is DPAPI there. Live model tests skip: IPG_LLM_URL is unset, so
+# prompt quality is checked locally (live suite, replay bench), never here.
+#
+# Windows minutes bill double on a private repo, so it runs only where it gates something: a
+# PR, and main after a merge. "Run workflow" in the Actions tab tests any branch by hand.
+# Changes to docs alone skip it.
+name: CI
+
+on:
+  pull_request:
+    paths-ignore: ['**.md', 'LICENSE']
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'LICENSE']
+  workflow_dispatch:
+
+# A new push to the same PR or branch cancels the run it makes stale.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Never ./... : build/ios is stock scaffolding that does not build here.
+      - name: Go tests
+        run: go test ./internal/...
+
+      - name: Go formatting
+        shell: bash
+        run: |
+          out=$(gofmt -l main.go window.go devtools_dev.go devtools_release.go internal/)
+          if [ -n "$out" ]; then echo "Not gofmt'd:"; echo "$out"; exit 1; fi
+
+      - name: Frontend install
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend check
+        working-directory: frontend
+        run: npm run check
+
+      - name: Frontend tests
+        working-directory: frontend
+        run: npm run test

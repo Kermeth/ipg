@@ -8,10 +8,10 @@ info:
   companyName: "Kermeth" # The name of the company
   productName: "ipg" # The name of the application
   productIdentifier: "io.github.kermeth.ipg" # The unique product identifier
-  description: "An agentic TTRPG that runs entirely on a local model" # The application description
+  description: "Long-form roleplay with a language model that remembers" # The application description
   copyright: "(c) 2026 Marc" # Copyright text
-  comments: "Offline single-player tabletop RPG driven by KoboldCpp" # Comments
-  version: "0.0.1" # The application version
+  comments: "Local-first roleplay on any OpenAI-compatible server" # Comments
+  version: "0.1.0" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
   #                               # If not set and Assets.car exists, defaults to "appicon"
@@ -24,7 +24,7 @@ info:
 #   # The display name shown under the app icon (CFBundleDisplayName/CFBundleName)
 #   displayName: "My Product"
 #   # The app version to embed in Info.plist (CFBundleShortVersionString/CFBundleVersion)
-#   version: "0.0.1"
+#   version: "0.1.0"
 #   # The company/organisation name for templates and project settings
 #   company: "My Company"
 #   # Additional comments to embed in Info.plist metadata

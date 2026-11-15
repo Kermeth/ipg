@@ -13,6 +13,9 @@
   // Write-only: the saved key never comes back from Go, only whether one exists.
   let apiKey = $state('');
   let hasApiKey = $state(false);
+  // A key is stored but does not open for this Windows account: it has to be entered again.
+  let keyLost = $state(false);
+  let version = $state('');
   let chatModel = $state('');
   let embedModel = $state('');
 
@@ -38,6 +41,8 @@
     profile = s.profile as Profile;
     baseUrl = s.baseUrl;
     hasApiKey = s.hasApiKey;
+    keyLost = s.keyLost;
+    version = s.version;
     chatModel = s.chatModel;
     embedModel = s.embedModel;
     apiKey = '';
@@ -88,6 +93,7 @@
       const s = await SettingsService.GetSettings();
       baseUrl = s.baseUrl;
       hasApiKey = s.hasApiKey;
+      keyLost = s.keyLost;
       apiKey = '';
     } finally {
       checking = false;
@@ -140,7 +146,10 @@
 </script>
 
 <section class="panel">
-  <h2>{t('settings.title')}</h2>
+  <div class="heading">
+    <h2>{t('settings.title')}</h2>
+    {#if version}<span class="hint">{t('settings.version', { version })}</span>{/if}
+  </div>
 
   <label class="field">
     <span class="label">{t('settings.language')}</span>
@@ -202,6 +211,7 @@
           </button>
         {/if}
       </div>
+      {#if keyLost}<span class="bad-text">{t('settings.apiKey.lost')}</span>{/if}
       <span class="hint">{t('settings.apiKey.hint')}</span>
     </label>
 
@@ -319,6 +329,13 @@
     flex-direction: column;
     gap: 1.5rem;
     max-inline-size: 44rem;
+  }
+
+  .heading {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    flex-wrap: wrap;
   }
 
   h2 {
