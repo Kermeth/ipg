@@ -23,6 +23,12 @@ export interface Info {
     "vision": boolean;
 
     /**
+     * EmbedModels are the embedding models listed apart from Models (OpenRouter's
+     * /v1/embeddings/models); empty when the server has no such list.
+     */
+    "embedModels": string[] | null;
+
+    /**
      * Embeddings is known only from an actual embed call: see Embed.
      */
     "embeddings": boolean;

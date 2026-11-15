@@ -742,7 +742,8 @@ internal/app       bound services: thin adapters, one package (unexported helper
                    debug query, suggestions; the work lives on ChatService).
 internal/store     SQLite (modernc.org/sqlite, pure Go, FTS5 included); migrations/*.sql
                    embedded and applied in order. Never edit a migration a DB has run.
-internal/llm       OpenAI-compatible client: Chat, ChatStream, Embed, Models, Probe,
+internal/llm       OpenAI-compatible client: Chat, ChatStream, Embed, Models, EmbedModels
+                   (OpenRouter lists embedders apart, in /v1/embeddings/models), Probe,
                    TokenCount/Estimate, CloseJSON. Base URL accepted with or without /v1.
                    KoboldCpp extras (version, true context, tokeniser, GBNF) light up when
                    /api/extra/version answers; nothing else assumes KoboldCpp.

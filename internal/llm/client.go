@@ -100,6 +100,25 @@ func (c *Client) Models(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
+// EmbedModels lists the embedding models a server offers apart from its chat models.
+// OpenRouter keeps them out of /v1/models, in /v1/embeddings/models; most servers have no
+// such route, which is an error here and an empty list on Info.
+func (c *Client) EmbedModels(ctx context.Context) ([]string, error) {
+	var out struct {
+		Data []listedModel `json:"data"`
+	}
+	if err := c.getJSON(ctx, c.v1+"/embeddings/models", &out); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(out.Data))
+	for _, m := range out.Data {
+		if m.ID != "" {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids, nil
+}
+
 // listedModel is one entry of /v1/models. Architecture is OpenRouter's: it lists what each
 // model takes in ("text", "image", ...). Other servers leave it out.
 type listedModel struct {
@@ -259,6 +278,9 @@ type Info struct {
 	// input modalities (OpenRouter). Servers that do not say read as false: images are never
 	// sent on a guess.
 	Vision bool `json:"vision"`
+	// EmbedModels are the embedding models listed apart from Models (OpenRouter's
+	// /v1/embeddings/models); empty when the server has no such list.
+	EmbedModels []string `json:"embedModels"`
 	// Embeddings is known only from an actual embed call: see Embed.
 	Embeddings     bool   `json:"embeddings"`
 	EmbedDims      int    `json:"embedDims"`
@@ -297,6 +319,9 @@ func (c *Client) Probe(ctx context.Context) (Info, error) {
 		}
 	} else {
 		info.Vision = c.visionIn(listed)
+		if ids, err := c.EmbedModels(ctx); err == nil {
+			info.EmbedModels = ids
+		}
 	}
 
 	emb, err := c.Embed(ctx, []string{"ping"})

@@ -17,6 +17,9 @@
   let checking = $state(false);
 
   const models = $derived(status?.server.models ?? []);
+  // Servers that list embedding models apart (OpenRouter) get them in their own field;
+  // elsewhere the embeddings model is one of the models listed.
+  const embedModels = $derived(status?.server.embedModels?.length ? status.server.embedModels : models);
 
   // Load persisted settings, then probe once so the screen opens with a real state
   // rather than an optimistic one.
@@ -169,7 +172,7 @@
         <span class="label">{t('settings.embedModel')}</span>
         <input
           bind:value={embedModel}
-          list="ipg-models"
+          list="ipg-embed-models"
           placeholder={t('settings.model.default')}
           spellcheck="false"
           autocomplete="off"
@@ -178,6 +181,9 @@
     </div>
     <datalist id="ipg-models">
       {#each models as m (m)}<option value={m}></option>{/each}
+    </datalist>
+    <datalist id="ipg-embed-models">
+      {#each embedModels as m (m)}<option value={m}></option>{/each}
     </datalist>
     <span class="hint">{t('settings.model.hint')}</span>
 

@@ -16,16 +16,17 @@ import (
 
 // fake is a minimal OpenAI-compatible server. Each test sets only the handlers it needs.
 type fake struct {
-	models    func(w http.ResponseWriter, r *http.Request)
-	chat      func(w http.ResponseWriter, r *http.Request, body map[string]any)
-	embed     func(w http.ResponseWriter, r *http.Request, body map[string]any)
-	version   string // non-empty makes it look like KoboldCpp
-	vision    bool
-	maxCtx    int
-	tokens    int
-	lastAuth  string
-	lastBody  map[string]any
-	lastPaths []string
+	models      func(w http.ResponseWriter, r *http.Request)
+	chat        func(w http.ResponseWriter, r *http.Request, body map[string]any)
+	embed       func(w http.ResponseWriter, r *http.Request, body map[string]any)
+	version     string // non-empty makes it look like KoboldCpp
+	embedModels string // the /v1/embeddings/models answer; empty is 404
+	vision      bool
+	maxCtx      int
+	tokens      int
+	lastAuth    string
+	lastBody    map[string]any
+	lastPaths   []string
 }
 
 func (f *fake) start(t *testing.T) *httptest.Server {
@@ -60,6 +61,12 @@ func (f *fake) start(t *testing.T) *httptest.Server {
 				return
 			}
 			f.embed(w, r, body)
+		case "/v1/embeddings/models":
+			if f.embedModels == "" {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprint(w, f.embedModels)
 		case "/api/extra/version":
 			if f.version == "" {
 				http.NotFound(w, r)
@@ -541,6 +548,23 @@ func TestListedVisionIsCachedButNotFailures(t *testing.T) {
 	}
 	if reads != 2 {
 		t.Errorf("model list read %d times, want 2", reads)
+	}
+}
+
+// OpenRouter lists embedding models apart from chat models; other servers have no such list.
+func TestProbeListsEmbeddingModels(t *testing.T) {
+	f := &fake{models: openRouterModels,
+		embedModels: `{"data":[{"id":"qwen/qwen3-embedding-8b"},{"id":""},{"id":"baai/bge-m3"}]}`}
+	info, err := client(t, f.start(t), Config{}).Probe(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(info.EmbedModels, ",") != "qwen/qwen3-embedding-8b,baai/bge-m3" {
+		t.Errorf("embed models = %v", info.EmbedModels)
+	}
+	info, err = client(t, (&fake{}).start(t), Config{}).Probe(context.Background())
+	if err != nil || len(info.EmbedModels) != 0 {
+		t.Errorf("plain server: %v %v", info.EmbedModels, err)
 	}
 }
 
