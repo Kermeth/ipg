@@ -55,7 +55,7 @@ const (
 func BuildSummary(in SummaryInput) ([]llm.Message, string) {
 	system := strings.Join([]string{
 		"You keep the long-term memory of a roleplay. Below are the events of one finished scene, in order. " +
-			"Summarise the scene as JSON.",
+			"Summarise the scene as JSON, in the language the events are written in (summary and keywords alike; names stay exactly as written).",
 		"- summary: 2 to 4 sentences, past tense, third person, with names (write " + in.PlayerName + ", never \"you\"). " +
 			"Say what changed: decisions, revelations, promises, bargains, injuries, and how people now stand with each other. " +
 			"Do not retell every step, and add nothing the events do not say.",

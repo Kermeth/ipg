@@ -132,7 +132,7 @@ func BuildExtract(in ExtractInput) ([]llm.Message, string) {
 		"You keep the long-term memory of a roleplay. Read the NEW lines and write down what happened in them as events, as JSON.",
 		"An event is one concrete thing worth remembering later: an action and its result, a promise, a secret told, a decision, " +
 			"a discovery, a fight, an injury, a gift, a change between people. Skip small talk and description that changes nothing.",
-		"Write 1 to 6 events, in order. For each:",
+		"Write 1 to 6 events, in order, in the language the new lines are written in (text, keywords and notes alike; names stay exactly as written; kind stays one of the words below). For each:",
 		"- text: one or two sentences, past tense, third person, with names (write " + in.PlayerName + ", never \"you\"). " +
 			"Keep specifics that matter later: names, places, numbers, exact promises.",
 		"- kind: one of " + strings.Join(EventKinds, ", ") + ".",
