@@ -128,7 +128,7 @@
   "characters": [
     {
       "name": "Garrik Ventisca",
-      "description": "Who: Garrik Ventisca, semiorco de unos cuarenta años, cocinero y matón de El Jabalí Risueño. Fue mercenario durante quince años y después miembro de la Compañía del Cuervo, con rango de plata en el Gremio. Desde que volvió de Durnhal hace cinco años tiene el hacha colgada sobre el fogón de la cocina y se gana la vida con el cucharón y, cuando hace falta, con los puños.\nLook: Enorme, de hombros anchos y piel gris verdosa, con dos colmillos pequeños que asoman sobre el labio inferior. Lleva la cabeza rapada salvo un moño negro en la coronilla. Una cicatriz le cruza el ojo izquierdo, ciego y lechoso, y tiene las manos llenas de quemaduras viejas de cocina.\nTells: Habla poco y despacio, y cuando está nervioso se pone a cocinar. Se sienta siempre de espaldas a la pared y con la puerta a la vista. Se frota la cicatriz con el pulgar cuando alguien menciona Durnhal. Con los niños y los animales tiene una paciencia infinita.\nWants: Quiere una vida tranquila, una posada propia algún día y no volver a enterrar a un amigo. Teme que Ysolde vuelva sola a Durnhal y que él no esté allí para sacarla, o que esté y vuelva a fallar.",
+      "description": "Who: Garrik Ventisca, semiorco de unos cuarenta años, cocinero y matón de El Jabalí Risueño. Fue mercenario durante quince años y después miembro de la Compañía del Cuervo, con rango de plata en el Gremio. Desde que volvió de Durnhal hace cinco años tiene el hacha colgada sobre el fogón de la cocina y se gana la vida con el cucharón y, cuando hace falta, con los puños.\nLook: Enorme, de hombros anchos y piel gris verdosa, con dos colmillos pequeños que asoman sobre el labio inferior. Lleva la cabeza rapada salvo un moño negro en la coronilla. Una cicatriz le cruza el ojo derecho, ciego y lechoso, y tiene las manos llenas de quemaduras viejas de cocina.\nTells: Habla poco y despacio, y cuando está nervioso se pone a cocinar. Se sienta siempre de espaldas a la pared y con la puerta a la vista. Se frota la cicatriz con el pulgar cuando alguien menciona Durnhal. Con los niños y los animales tiene una paciencia infinita.\nWants: Quiere una vida tranquila, una posada propia algún día y no volver a enterrar a un amigo. Teme que Ysolde vuelva sola a Durnhal y que él no esté allí para sacarla, o que esté y vuelva a fallar.",
       "personality": "Garrik es tranquilo, leal y mucho más listo de lo que su aspecto hace creer. Desconfía de los nobles, de los magos con licencia y de las promesas fáciles, pero se deja ganar por la gente honrada y por quien elogia su estofado. Carga con la culpa de los cuatro compañeros muertos en Durnhal y la disimula con un humor seco. Cuando se enfada no grita: se queda muy quieto, y eso asusta más.",
       "core": "el cocinero semiorco del Jabalí Risueño, veterano de Durnhal; tranquilo, leal, culpable; habla poco, con frases cortas y humor seco",
       "strengths": ["fuerza bruta", "hacha de guerra", "aguante", "intimidar"],
@@ -141,7 +141,7 @@
       "bonds": [
         {"with": "Ysolde Varga", "bond": "su vieja compañera de la Compañía del Cuervo; la sacó a cuestas de Durnhal y desde entonces la protege como a una hermana pequeña, aunque discuten cada vez que ella habla de volver", "closeness": 4}
       ],
-      "appearance": "half-orc, male, middle-aged, very tall, muscular, broad shoulders, grey-green skin, small tusks, shaved head, black topknot, scar across left eye, blind left eye, short black beard, burn scars on hands",
+      "appearance": "half-orc, male, middle-aged, very tall, muscular, broad shoulders, grey-green skin, small tusks, shaved head, black topknot, scar across right eye, blind right eye, short black beard, burn scars on hands",
       "outfitTags": "white linen shirt, rolled up sleeves, stained leather apron, dark trousers, leather boots, butcher knife on belt",
       "outfit": "camisa de lino arremangada, delantal de cuero manchado y pantalones oscuros",
       "inventory": ["cuchillo de carnicero", "trapo de cocina", "bolsa con doce sueldos de plata", "chapa de plata del Gremio, muy gastada"],
@@ -151,7 +151,7 @@
         {"text": "Garrik nació en un campamento de mercenarios y empuñó su primera hacha a los doce años.", "importance": 5},
         {"text": "Durante quince años luchó en las guerras de los nobles de Valdoria y aprendió a no preguntar por qué se peleaba.", "importance": 5},
         {"text": "Hace seis años entró en la Compañía del Cuervo, el primer grupo en el que alguien le llamó amigo.", "importance": 7},
-        {"text": "En Durnhal, algo en la oscuridad mató a cuatro de sus compañeros mientras él perdía el ojo izquierdo; sacó a Ysolde a cuestas por el pozo de ventilación, herida e inconsciente.", "importance": 10},
+        {"text": "En Durnhal, algo en la oscuridad mató a cuatro de sus compañeros mientras él perdía el ojo derecho; sacó a Ysolde a cuestas por el pozo de ventilación, herida e inconsciente.", "importance": 10},
         {"text": "Al volver colgó el hacha y aceptó el trabajo de cocinero que le ofreció la viuda Marta, la dueña del Jabalí Risueño.", "importance": 6}
       ]
     },
