@@ -37,6 +37,8 @@ type Settings struct {
 	ChatModel  string `json:"chatModel"`
 	EmbedModel string `json:"embedModel"`
 	UILang     string `json:"uiLang"`
+	// Profile is the connection profile in use: local, openrouter or custom.
+	Profile string `json:"profile"`
 }
 
 // ConnectionInput is what the settings screen saves. An empty APIKey keeps the stored one,
@@ -47,6 +49,9 @@ type ConnectionInput struct {
 	ClearAPIKey bool   `json:"clearApiKey"`
 	ChatModel   string `json:"chatModel"`
 	EmbedModel  string `json:"embedModel"`
+	// Profile is the profile saved to; empty means the one in use. OpenRouter's address is
+	// fixed, so BaseURL is ignored for it.
+	Profile string `json:"profile"`
 }
 
 // ConnectionStatus reports whether the endpoint is reachable and what it serves.
@@ -231,7 +236,12 @@ func (s *SettingsService) GetSettings(ctx context.Context) (Settings, error) {
 	if err != nil {
 		return Settings{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
+	profile, err := s.activeProfile(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
 	return Settings{
+		Profile:    profile,
 		BaseURL:    cfg.BaseURL,
 		HasAPIKey:  cfg.APIKey != "",
 		ChatModel:  cfg.ChatModel,
@@ -256,7 +266,18 @@ func (s *SettingsService) SetUILanguage(ctx context.Context, lang string) error 
 // Saved even when unreachable, so the app can be configured before the server is started. An
 // invalid URL is not saved: it is reported on the status and the previous settings stand.
 func (s *SettingsService) SaveConnection(ctx context.Context, in ConnectionInput) (ConnectionStatus, error) {
-	stored, err := s.loadConfig(ctx)
+	id := in.Profile
+	if id == "" {
+		active, err := s.activeProfile(ctx)
+		if err != nil {
+			return ConnectionStatus{}, err
+		}
+		id = active
+	}
+	if !validProfile(id) {
+		return ConnectionStatus{}, apperr.New(apperr.CodeInvalidInput, "unknown profile")
+	}
+	stored, err := s.profileConfig(ctx, id)
 	if err != nil {
 		return ConnectionStatus{}, err
 	}
@@ -266,6 +287,9 @@ func (s *SettingsService) SaveConnection(ctx context.Context, in ConnectionInput
 		ChatModel:  in.ChatModel,
 		EmbedModel: in.EmbedModel,
 	}
+	if id == ProfileOpenRouter {
+		cfg.BaseURL = openRouterURL
+	}
 	switch {
 	case in.ClearAPIKey:
 		cfg.APIKey = ""
@@ -273,26 +297,10 @@ func (s *SettingsService) SaveConnection(ctx context.Context, in ConnectionInput
 		cfg.APIKey = in.APIKey
 	}
 
-	c, err := llm.New(cfg)
-	if err != nil {
+	if _, err := llm.New(cfg); err != nil {
 		return ConnectionStatus{BaseURL: in.BaseURL, ErrorCode: apperr.CodeOf(err)}, nil
 	}
-	saved := c.Config()
-	for key, value := range map[string]string{
-		keyBaseURL:    saved.BaseURL,
-		keyAPIKey:     saved.APIKey,
-		keyChatModel:  saved.ChatModel,
-		keyEmbedModel: saved.EmbedModel,
-	} {
-		if err := s.st.SetSetting(ctx, key, value); err != nil {
-			return ConnectionStatus{}, apperr.Wrap(apperr.CodeStorage, err)
-		}
-	}
-
-	s.mu.Lock()
-	s.client = c
-	s.mu.Unlock()
-	return s.probe(ctx, c), nil
+	return s.useConfig(ctx, id, cfg)
 }
 
 // CheckConnection probes the configured server, bypassing the cache.

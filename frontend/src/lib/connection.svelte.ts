@@ -3,16 +3,37 @@
 import { SettingsService } from '../../bindings/ipg/internal/app';
 import type { ConnectionStatus } from '../../bindings/ipg/internal/app/models';
 
-export const connection = $state<{ status: ConnectionStatus | null; checking: boolean }>({
+export const PROFILES = ['local', 'openrouter', 'custom'] as const;
+export type Profile = (typeof PROFILES)[number];
+
+export const connection = $state<{ status: ConnectionStatus | null; checking: boolean; profile: Profile | '' }>({
   status: null,
   checking: false,
+  profile: '',
 });
+
+/** Switches the live connection to another profile (each keeps its own address, key and
+ * models) and reports whether its server answers. */
+export async function switchProfile(id: Profile): Promise<ConnectionStatus | null> {
+  connection.checking = true;
+  try {
+    connection.status = await SettingsService.SwitchProfile(id);
+    connection.profile = id;
+  } catch {
+    connection.status = null;
+  } finally {
+    connection.checking = false;
+  }
+  return connection.status;
+}
 
 export async function recheck(): Promise<void> {
   if (connection.checking) return;
   connection.checking = true;
   try {
-    connection.status = await SettingsService.CheckConnection();
+    const [status, settings] = await Promise.all([SettingsService.CheckConnection(), SettingsService.GetSettings()]);
+    connection.status = status;
+    connection.profile = settings.profile as Profile;
   } catch {
     connection.status = null;
   } finally {

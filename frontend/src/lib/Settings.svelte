@@ -2,10 +2,13 @@
   import { SettingsService } from '../../bindings/ipg/internal/app';
   import type { CaptureStatus, ConnectionStatus, TraceStatus } from '../../bindings/ipg/internal/app/models';
   import { setCapturing } from './capture.svelte';
+  import { connection, PROFILES, switchProfile, type Profile } from './connection.svelte';
   import { codeOf } from './errors';
   import { LOCALES, t, tError, locale, setLocale, isLocale } from './i18n/index.svelte';
   import Palettes from './Palettes.svelte';
 
+  // Local, OpenRouter or custom: each keeps its own address, key and models in Go.
+  let profile = $state<Profile>('local');
   let baseUrl = $state('');
   // Write-only: the saved key never comes back from Go, only whether one exists.
   let apiKey = $state('');
@@ -25,15 +28,41 @@
   // rather than an optimistic one.
   $effect(() => {
     void (async () => {
-      const s = await SettingsService.GetSettings();
-      baseUrl = s.baseUrl;
-      hasApiKey = s.hasApiKey;
-      chatModel = s.chatModel;
-      embedModel = s.embedModel;
-      setLocale(s.uiLang);
+      setLocale((await load()).uiLang);
       await check();
     })();
   });
+
+  async function load() {
+    const s = await SettingsService.GetSettings();
+    profile = s.profile as Profile;
+    baseUrl = s.baseUrl;
+    hasApiKey = s.hasApiKey;
+    chatModel = s.chatModel;
+    embedModel = s.embedModel;
+    apiKey = '';
+    return s;
+  }
+
+  // The header's switch changes the profile under an open Settings: follow it.
+  $effect(() => {
+    const p = connection.profile;
+    if (p && p !== profile && !checking) {
+      void load().then(() => (status = connection.status));
+    }
+  });
+
+  async function changeProfile(e: Event) {
+    const next = (e.currentTarget as HTMLSelectElement).value as Profile;
+    checking = true;
+    try {
+      profile = next;
+      status = await switchProfile(next);
+      await load();
+    } finally {
+      checking = false;
+    }
+  }
 
   async function check() {
     checking = true;
@@ -48,12 +77,14 @@
     checking = true;
     try {
       status = await SettingsService.SaveConnection({
+        profile,
         baseUrl,
         apiKey,
         clearApiKey,
         chatModel,
         embedModel,
       });
+      connection.status = status;
       const s = await SettingsService.GetSettings();
       baseUrl = s.baseUrl;
       hasApiKey = s.hasApiKey;
@@ -127,16 +158,33 @@
     <h3>{t('settings.connection')}</h3>
 
     <label class="field">
-      <span class="label">{t('settings.baseUrl')}</span>
-      <input
-        type="url"
-        bind:value={baseUrl}
-        placeholder="http://localhost:5001"
-        spellcheck="false"
-        autocomplete="off"
-      />
-      <span class="hint">{t('settings.baseUrl.hint')}</span>
+      <span class="label">{t('settings.profile')}</span>
+      <select value={profile} onchange={changeProfile} disabled={checking}>
+        {#each PROFILES as p (p)}
+          <option value={p}>{t(`settings.profile.${p}`)}</option>
+        {/each}
+      </select>
+      <span class="hint">{t('settings.profile.hint')}</span>
     </label>
+
+    {#if profile === 'openrouter'}
+      <div class="field">
+        <span class="label">{t('settings.baseUrl')}</span>
+        <code class="dir">{baseUrl}</code>
+      </div>
+    {:else}
+      <label class="field">
+        <span class="label">{t('settings.baseUrl')}</span>
+        <input
+          type="url"
+          bind:value={baseUrl}
+          placeholder={profile === 'local' ? 'http://localhost:5001' : 'https://…/v1'}
+          spellcheck="false"
+          autocomplete="off"
+        />
+        <span class="hint">{t(profile === 'local' ? 'settings.baseUrl.hint' : 'settings.baseUrl.customHint')}</span>
+      </label>
+    {/if}
 
     <label class="field">
       <span class="label">{t('settings.apiKey')}</span>

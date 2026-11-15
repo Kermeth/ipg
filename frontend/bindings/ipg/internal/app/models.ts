@@ -481,6 +481,12 @@ export interface ConnectionInput {
     "clearApiKey": boolean;
     "chatModel": string;
     "embedModel": string;
+
+    /**
+     * Profile is the profile saved to; empty means the one in use. OpenRouter's address is
+     * fixed, so BaseURL is ignored for it.
+     */
+    "profile": string;
 }
 
 /**
@@ -1341,6 +1347,11 @@ export interface Settings {
     "chatModel": string;
     "embedModel": string;
     "uiLang": string;
+
+    /**
+     * Profile is the connection profile in use: local, openrouter or custom.
+     */
+    "profile": string;
 }
 
 /**

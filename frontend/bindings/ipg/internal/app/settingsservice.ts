@@ -104,6 +104,14 @@ export function SetUILanguage(lang: string): $CancellablePromise<void> {
 }
 
 /**
+ * SwitchProfile makes a profile the live connection, with what it last saved, and reports
+ * whether its server answers.
+ */
+export function SwitchProfile(id: string): $CancellablePromise<$models.ConnectionStatus> {
+    return $Call.ByID(238323626, id);
+}
+
+/**
  * TraceClientError records an error the screen hit that reached no handler: where, and the
  * app's code if it carried one. Never the message or the stack, which can quote the page.
  */

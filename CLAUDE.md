@@ -94,6 +94,13 @@ recent events ~700, lore ~600, history ~9k.
 - **The API key is write-only from the UI.** `GetSettings` returns `hasApiKey`, never the key,
   and a blank field on save keeps the stored one. It is stored in plain text in the local
   SQLite settings table.
+- **Connection profiles are a quick switch** (`app/profiles.go`): `local`, `openrouter`
+  (address fixed) and `custom`, each with its own address, key and models in
+  `llm.profile.<id>`. The `llm.*` keys stay the live connection that everything reads;
+  `SaveConnection` writes both, `SwitchProfile` copies a slot back (an empty custom one
+  leaves no client, as a bad address at startup does). A connection saved before profiles
+  belongs to the profile its host names (`profileOf`). Settings and the header chip both
+  switch (`connection.svelte.ts`).
 - **Background work gives way; it is never refused and never waited on.**
   `modelQueue.runBackground` starts a job only when the queue is free and nothing foreground is
   on its way in. Every foreground `run` and every transcript write (`queue.clear`, behind
