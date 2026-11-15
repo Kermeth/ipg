@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"ipg/internal/llm"
 )
@@ -176,13 +178,23 @@ func eventPeople(in SummaryInput) []string {
 }
 
 // nameRegexp matches a person by their full name or, for a name of several words, the first
-// (as people are called in prose), as whole words.
+// (as people are called in prose), as whole words, with namedIn's rule for case: a name
+// written with a capital needs one ("mira", the verb, is not Mira).
 func nameRegexp(name string) *regexp.Regexp {
-	alts := []string{regexp.QuoteMeta(strings.TrimSpace(name))}
+	alts := []string{properName(strings.TrimSpace(name))}
 	if f := strings.Fields(name); len(f) > 1 && len([]rune(f[0])) >= 3 {
-		alts = append(alts, regexp.QuoteMeta(f[0]))
+		alts = append(alts, properName(f[0]))
 	}
-	return regexp.MustCompile(`(?i)(^|[^\pL\pN])(` + strings.Join(alts, "|") + `)($|[^\pL\pN])`)
+	return regexp.MustCompile(`(^|[^\pL\pN])(` + strings.Join(alts, "|") + `)($|[^\pL\pN])`)
+}
+
+// properName is a pattern for a name: its capital as written, the rest in any case.
+func properName(name string) string {
+	first, size := utf8.DecodeRuneInString(name)
+	if size == 0 || !unicode.IsUpper(first) {
+		return "(?i:" + regexp.QuoteMeta(name) + ")"
+	}
+	return regexp.QuoteMeta(name[:size]) + "(?i:" + regexp.QuoteMeta(name[size:]) + ")"
 }
 
 func splitSentences(text string) []string {

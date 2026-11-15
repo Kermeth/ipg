@@ -697,7 +697,7 @@ func departureShown(lines []Line, name string, cast []string) bool {
 					continue
 				}
 				for _, cue := range exitCues {
-					if namedIn(s, cue) {
+					if wordIn(s, cue) {
 						return true
 					}
 				}

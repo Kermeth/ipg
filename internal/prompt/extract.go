@@ -439,26 +439,41 @@ func newMentions(in []Mention, known []string) []Mention {
 	return out
 }
 
-// namedIn reports whether name appears in text as a whole name, ignoring case ("Mira's"
-// names Mira; "Odorous" does not name Odo).
-func namedIn(text, name string) bool {
-	lt, ln := strings.ToLower(text), strings.ToLower(strings.TrimSpace(name))
-	if ln == "" {
+// namedIn reports whether name appears in text as a whole name ("Mira's" names Mira;
+// "Odorous" does not name Odo). Case is ignored past the first letter, but a name written with
+// a capital needs one where it appears: names are capitalised in prose, and a name can be a
+// common word too ("Odo mira a Aria", where "mira" is "looks at", does not name Mira).
+func namedIn(text, name string) bool { return findWord(text, name, true) }
+
+// NamedIn is namedIn for the app.
+func NamedIn(text, name string) bool { return namedIn(text, name) }
+
+// wordIn reports whether word (a cue, a phrase) appears in text as whole words, ignoring case.
+func wordIn(text, word string) bool { return findWord(text, word, false) }
+
+func findWord(text, word string, proper bool) bool {
+	word = strings.TrimSpace(word)
+	if word == "" {
 		return false
 	}
-	for i := 0; i < len(lt); {
-		j := strings.Index(lt[i:], ln)
-		if j < 0 {
-			return false
+	first, _ := utf8.DecodeRuneInString(word)
+	capital := proper && unicode.IsUpper(first)
+	n := utf8.RuneCountInString(word)
+	for i := 0; i < len(text); {
+		r, size := utf8.DecodeRuneInString(text[i:])
+		end := i
+		for k := 0; k < n && end < len(text); k++ {
+			_, sz := utf8.DecodeRuneInString(text[end:])
+			end += sz
 		}
-		j += i
-		end := j + len(ln)
-		r0, _ := utf8.DecodeLastRuneInString(lt[:j])
-		r1, _ := utf8.DecodeRuneInString(lt[end:])
-		if (j == 0 || !wordRune(r0)) && (end == len(lt) || !wordRune(r1)) {
-			return true
+		if strings.EqualFold(text[i:end], word) && (!capital || unicode.IsUpper(r)) {
+			r0, _ := utf8.DecodeLastRuneInString(text[:i])
+			r1, _ := utf8.DecodeRuneInString(text[end:])
+			if (i == 0 || !wordRune(r0)) && (end == len(text) || !wordRune(r1)) {
+				return true
+			}
 		}
-		i = j + 1
+		i += size
 	}
 	return false
 }

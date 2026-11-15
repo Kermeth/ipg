@@ -67,3 +67,10 @@ test('a spanish tag puts its verb first', () => {
   assert.deepEqual(speech('*Mira espera.*\n\n—¡Fuera de aquí! —*grita el estibador.*'), ['']);
   assert.deepEqual(speech('*Mira waits.* "Halt!" *said the guard.*'), ['']);
 });
+
+test('a name that is also a word counts only with its capital', () => {
+  // "mira" is Spanish for "looks at": Rin speaks here, not Mira.
+  assert.deepEqual(speech('*Rin mira hacia la puerta.* "¿Quién anda ahí?"'), ['#ff5555']);
+  assert.deepEqual(speech('*Rin se gira y Mira mira hacia la puerta.* "¿Quién anda ahí?"'), ['#ff5555']);
+  assert.deepEqual(speech('*Mira mira hacia la puerta.* "¿Quién anda ahí?"'), ['#55aaff']);
+});

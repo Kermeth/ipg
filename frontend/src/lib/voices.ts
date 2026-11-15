@@ -33,10 +33,14 @@ function mentions(text: string, voices: Voice[]): Mention[] {
     for (const form of forms) {
       if (!form) continue;
       const re = new RegExp(escape(form), 'giu');
+      // A name written with a capital needs one where it appears, as Go's namedIn: "Odo mira
+      // a Aria" ("looks at") does not name Mira.
+      const capital = form[0] !== form[0].toLowerCase();
       for (const m of text.matchAll(re)) {
         const before = text[m.index - 1] ?? '';
         const after = text[m.index + m[0].length] ?? '';
         if (LETTER.test(before) || LETTER.test(after)) continue;
+        if (capital && m[0][0] === m[0][0].toLowerCase()) continue;
         out.push({ at: m.index, colour: v.colour });
       }
     }

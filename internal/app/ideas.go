@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -101,7 +100,7 @@ func namesAnyone(text string, cast []store.Character) bool {
 		if c.IsPlayer || len(first) == 0 {
 			continue
 		}
-		if regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(first[0]) + `\b`).MatchString(text) {
+		if prompt.NamedIn(text, first[0]) {
 			return true
 		}
 	}

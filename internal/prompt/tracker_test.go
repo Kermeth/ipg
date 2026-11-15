@@ -191,6 +191,7 @@ func TestDepartureShownFollowsTheLastNamed(t *testing.T) {
 		"Mira se aleja de la barra y se sienta junto al fuego.":      true, // whole words only: a known misfire, as "walks away"
 		"Mira mira hacia la ventana.":                                false,
 		"—Ya me voy —dice Mira, y sale de la taberna.":               true,
+		"Odo mira a Aria y sale por la puerta.":                      false, // "mira", the verb, is not Mira
 	} {
 		lines := []Line{{Name: "Narrator", Role: LineNarrator, Content: text}}
 		if got := departureShown(lines, "Mira", cast); got != want {
