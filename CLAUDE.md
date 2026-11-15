@@ -113,6 +113,10 @@ recent events ~700, lore ~600, history ~9k.
   not passes and are never undone. A pre-empted pass applies nothing and the next one rereads
   what it missed. The prompt gets the state through the `trackers` marker under
   `prompt.StoryStateHeader`.
+  **Off KoboldCpp the grammar binds nothing**, and a hosted model (Gemma 4 on OpenRouter)
+  wrote every person's changes without `"name"`, so all were dropped. When the server is not
+  KoboldCpp, `TrackerInput.Shape` adds the exact answer shape with the pass's own names and
+  ids (`trackerShape`); KoboldCpp's prompt is unchanged. Other structured calls lack this yet.
 - **Open threads are story hooks the player knows of, kept by the tracker pass** (`threads`
   table, `app/threads.go`, `prompt/threads.go`). They are rumours, promises, mysteries and threats, not
   quests. The tracker pass (kind `Threads`) sees open ones as `T1..` and unheard seeds as
