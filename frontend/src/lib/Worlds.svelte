@@ -2,12 +2,14 @@
   import { ask } from './asking.svelte';
   import { WorldService } from '../../bindings/ipg/internal/app';
   import type { World } from '../../bindings/ipg/internal/store/models';
+  import type { ExampleWorld } from '../../bindings/ipg/internal/app/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
   let { onOpen }: { onOpen: (id: string) => void } = $props();
 
   let worlds = $state<World[]>([]);
+  let examples = $state<ExampleWorld[]>([]);
   let name = $state('');
   let description = $state('');
   let errorCode = $state('');
@@ -20,6 +22,7 @@
   async function refresh() {
     try {
       worlds = (await WorldService.List()) ?? [];
+      examples = (await WorldService.Examples()) ?? [];
     } catch (e) {
       errorCode = codeOf(e);
     }
@@ -75,6 +78,22 @@
     }
   }
 
+  // A ready-made world is built as a new world of the user's, and opened.
+  async function addExample(ex: ExampleWorld) {
+    errorCode = '';
+    notice = '';
+    busy = true;
+    try {
+      const w = await WorldService.AddExample(ex.id);
+      await refresh();
+      onOpen(w.id);
+    } catch (err) {
+      errorCode = codeOf(err);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function remove(w: World) {
     if (!(await ask(t('worlds.confirmDelete', { name: w.name }), { ok: t('confirm.delete'), danger: true }))) return;
     try {
@@ -115,6 +134,25 @@
     <input type="file" accept=".json,application/json" hidden bind:this={fileInput} onchange={importWorld} />
     {#if notice}<span class="notice">{notice}</span>{/if}
   </div>
+
+  {#if examples.length > 0}
+    <div class="examples">
+      <h3>{t('worlds.examples')}</h3>
+      <ul class="list">
+        {#each examples as ex (ex.id)}
+          <li>
+            <div class="example">
+              <span class="name">{ex.name} <span class="lang">{t(`worlds.lang.${ex.language}`)}</span></span>
+              <span class="desc">{ex.blurb}</span>
+            </div>
+            <button class="ghost" disabled={busy} onclick={() => addExample(ex)} title={t('worlds.addExampleHint')}>
+              {t('worlds.addExample')}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
 
   <form class="create" onsubmit={create}>
     <h3>{t('worlds.new')}</h3>
@@ -171,6 +209,28 @@
   .desc { color: var(--fg-muted); font-size: 0.9rem; }
 
   .create { display: flex; flex-direction: column; gap: 0.6rem; }
+
+  .examples { display: flex; flex-direction: column; gap: 0.6rem; }
+
+  .example {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.8rem 1rem;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+  }
+
+  .lang {
+    margin-inline-start: 0.4rem;
+    padding: 0.05rem 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--fg-muted);
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
 
   input,
   textarea {

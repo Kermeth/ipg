@@ -621,6 +621,16 @@
 
   // The user's wish for the story's opening, if they have one.
   let openingHint = $state('');
+  // The hint a world keeps for its opening (an example world ships one) fills the box once,
+  // while the user has written nothing of their own.
+  let hintOffered = '';
+  $effect(() => {
+    const kept = view?.openingHint ?? '';
+    if (kept && kept !== hintOffered && !openingHint.trim()) {
+      hintOffered = kept;
+      openingHint = kept;
+    }
+  });
 
   async function togglePresent(c: CastEntry) {
     await act(() => ChatService.SetPresent(worldId, c.id, !c.present));

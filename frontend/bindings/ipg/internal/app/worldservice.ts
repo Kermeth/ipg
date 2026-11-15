@@ -14,6 +14,18 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
+/**
+ * AddExample builds a shipped world as a new world of the user's, and returns it. Adding it
+ * twice makes two worlds. A failure part way removes what was built.
+ */
+export function AddExample(id: string): $CancellablePromise<store$0.World> {
+    return $Call.ByID(57949721, id);
+}
+
 /**
  * Create makes a world. A blank name is refused as input, not as a storage failure.
  */
@@ -26,6 +38,13 @@ export function Create(name: string, description: string): $CancellablePromise<s
  */
 export function Delete(id: string): $CancellablePromise<void> {
     return $Call.ByID(469853513, id);
+}
+
+/**
+ * Examples lists the worlds that ship with the app.
+ */
+export function Examples(): $CancellablePromise<$models.ExampleWorld[] | null> {
+    return $Call.ByID(1986367049);
 }
 
 /**

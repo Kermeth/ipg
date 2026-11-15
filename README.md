@@ -81,6 +81,11 @@ From then on, write what you do or say. Click a character, or start a message wi
 to choose who answers. Otherwise the app decides. **Let them talk** lets the characters who are
 present answer each other for a few replies.
 
+To try the app without writing a world first, add one from **Ready-made worlds** in the world
+list. *Las Marcas de Valdoria* is a classic fantasy world in Spanish, with a map, lore and two
+characters. Create your own character in **Cast**, then choose **Begin the story**: the box
+already holds a suggested opening.
+
 Your data lives in `%APPDATA%\ipg\ipg-rp.db`. To move a world between machines or keep a
 backup, export it from the world list as a single JSON file.
 

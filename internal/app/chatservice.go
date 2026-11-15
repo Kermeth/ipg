@@ -59,6 +59,9 @@ type ChatView struct {
 	// Started says the world's transcript has anything in it, in any scene: an open scene
 	// with no messages yet is not a story waiting to begin.
 	Started bool `json:"started"`
+	// OpeningHint is the wish for the opening kept for a story not yet begun (an example
+	// world ships one), for the Begin panel to offer; empty once it has begun.
+	OpeningHint string `json:"openingHint"`
 	// Previous is the scene before the open one, for the screen's "Previously" card, or null.
 	Previous *PreviousScene `json:"previous"`
 	// Pending is the roll the last reply is waiting on, or null.
@@ -126,6 +129,11 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 	for i := range locs {
 		if locs[i].ID == sc.LocationID {
 			v.Location = &locs[i]
+		}
+	}
+	if !started {
+		if v.OpeningHint, err = s.st.Setting(ctx, openingHintKey(worldID), ""); err != nil {
+			return ChatView{}, codedStorageErr(err)
 		}
 	}
 	if started {

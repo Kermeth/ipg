@@ -455,6 +455,16 @@ recent events ~700, lore ~600, history ~9k.
   it, else the last person named; the player is never a candidate). It
   reaches style attributes, so like palette colours it is `theme.NormalizeColor` on the way in
   and again on the way out of storage (an archive could carry anything).
+- **Example worlds ship as specs, built on request** (`app/examples.go`,
+  `internal/app/examples/<id>.json`, optional portraits in `examples/<id>/`). Not exported
+  archives: a spec stays easy to edit and cannot drift with the schema. `WorldService.Examples`
+  lists them and `AddExample` builds one as a new world with the store calls a tidied import
+  makes: cards in the tidied shape (labels in English, "Look:" included), outfit and inventory
+  as tracked state, the past as `origin = card` events only they hold, places with spots and
+  ways, one lorebook, an unheard rumour, the start hour, and an opening wish under
+  `opening.hint.<world>`, which `ChatView.OpeningHint` offers in the Begin panel until the
+  story begins. The player is left to the user. A missing portrait file is skipped.
+  `TestExamplesBuild` checks every spec; `TestLiveExampleWorld` plays the Spanish one.
 - **A story opens with "Begin the story", never with a card greeting** (`ChatService.Begin`,
   `app/opening.go`, `prompt.OpeningNudge`). **Place and company are app state, decided before
   the narrator writes**: one grammar-constrained setup call (`prompt.BuildSetup`/`ParseSetup`)

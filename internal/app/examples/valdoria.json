@@ -1,0 +1,192 @@
+{
+  "id": "valdoria",
+  "language": "es",
+  "name": "Las Marcas de Valdoria",
+  "blurb": "Fantasía clásica en español: una villa de frontera, un gremio de aventureros, trasgos en el camino y una ciudadela enana sellada. Con dos personajes listos para jugar.",
+  "opening": "Al caer la tarde, en El Jabalí Risueño, que está lleno de leñadores y mercaderes. Garrik sirve estofado detrás de la barra mientras Ysolde, con un mapa enrollado bajo el brazo, intenta convencerle en voz baja de volver a Durnhal. Alguien nuevo acaba de cruzar la puerta buscando trabajo.",
+  "startHour": 19,
+  "description": "Las Marcas de Valdoria son la frontera salvaje del reino: colinas, robledales y viejos caminos entre el Bosque Umbrío y los Montes de Hierro. Villaroble, la última villa amurallada antes de lo desconocido, vive de la madera, del comercio y de los aventureros que llegan atraídos por las recompensas del Gremio y por el oro perdido de Durnhal, la ciudadela enana que cayó hace dos siglos. Es un mundo de fantasía clásica: espadas y hechizos, dioses que a veces responden, trasgos en los caminos y cosas peores en la oscuridad. La historia se narra en español.",
+  "lore": {
+    "name": "Saber de las Marcas",
+    "entries": [
+      {
+        "title": "El reino de Valdoria",
+        "keys": ["Valdoria", "reino", "rey", "Aldric", "Altamira", "capital"],
+        "content": "Valdoria es un reino humano viejo y cansado. El rey Aldric III, enfermo y sin heredero claro, gobierna desde la capital, Altamira, a diez días de camino al sur, y los grandes nobles ya afilan los cuchillos para la sucesión. A las Marcas apenas llegan sus soldados, pero sí sus recaudadores."
+      },
+      {
+        "title": "El barón Ulrich",
+        "keys": ["barón", "Ulrich", "alguacil", "Bertrán", "guardias del barón"],
+        "content": "El barón Ulrich de Villaroble es un hombre de cincuenta años, fanfarrón y endeudado, que heredó las Marcas y no las quiere. Paga mal a sus pocos guardias, que llevan capas pardas con un roble bordado, y prefiere que el Gremio resuelva los problemas de la frontera. Su alguacil, Bertrán el Cojo, es honrado pero lento."
+      },
+      {
+        "title": "El Gremio de Aventureros",
+        "keys": ["Gremio", "aventurero", "aventureros", "aventurera", "contrato", "contratos", "recompensa", "recompensas", "Corvin"],
+        "content": "El Gremio de Aventureros registra a quien quiera arriesgar el pellejo a cambio de dinero. Sus miembros llevan una chapa con su rango (cobre, plata u oro) y cobran las recompensas del tablón tras demostrar el trabajo hecho. En Villaroble lo dirige Maese Corvin, un antiguo explorador manco, astuto y desconfiado, que paga puntual y no perdona una mentira."
+      },
+      {
+        "title": "Los dioses",
+        "keys": ["Solenne", "Morvak", "Dama Gris", "dios", "dioses", "diosa", "rezar", "reza", "plegaria", "sacerdotisa"],
+        "content": "En Valdoria se reza a tres dioses. Solenne, la Llama Serena, protege el hogar, la curación y la luz, y sus sacerdotisas visten de blanco. Morvak, el Señor de la Tormenta, es el dios de la guerra y del valor, y lo invocan soldados y marineros. La Dama Gris guía a los muertos y a los viajeros, y nadie pronuncia su nombre en vano. A veces, muy pocas, los dioses responden."
+      },
+      {
+        "title": "La magia",
+        "keys": ["magia", "mago", "maga", "magos", "hechizo", "hechizos", "conjuro", "brujo", "bruja", "Colegio", "licencia"],
+        "content": "La magia arcana existe y se teme. Solo los magos con licencia del Colegio de Altamira pueden practicarla abiertamente; a los demás la ley los llama brujos, y un brujo descubierto acaba en la hoguera o al servicio forzoso de la Corona. Los hechizos agotan a quien los lanza y dejan en el aire un olor a ozono y ceniza."
+      },
+      {
+        "title": "Durnhal y los enanos",
+        "keys": ["Durnhal", "enano", "enanos", "enana", "ciudadela", "runa", "runas", "puerta sellada"],
+        "content": "Durnhal fue la ciudadela de los enanos de los Montes de Hierro hasta que, hace doscientos años, sus habitantes sellaron la gran puerta de bronce desde dentro y no volvieron a salir. Las canciones hablan de tesoros, de forjas que aún arden y de algo que cavaron demasiado hondo. Los pocos enanos que quedan en el mundo no hablan de Durnhal con extraños."
+      },
+      {
+        "title": "La Compañía del Cuervo",
+        "keys": ["Compañía del Cuervo", "Cuervo", "Compañía"],
+        "content": "La Compañía del Cuervo fue un grupo de seis aventureros de rango plata que hace cinco años entró en las ruinas de Durnhal por un pozo de ventilación. Volvieron dos: la semielfa Ysolde Varga y el semiorco Garrik Ventisca. En Villaroble todos conocen la historia y nadie sabe qué pasó dentro; ellos no lo cuentan."
+      },
+      {
+        "title": "Los trasgos",
+        "keys": ["trasgo", "trasgos", "goblin", "goblins", "Colmillo Roto"],
+        "content": "Los trasgos son criaturas pequeñas, grises y crueles, de ojos amarillos, que viven en tribus en el Bosque Umbrío. La tribu del Colmillo Roto asalta caravanas en el camino del este y paga tributo a un caudillo que nadie ha visto. Son cobardes de uno en uno y peligrosos en manada."
+      },
+      {
+        "title": "Los elfos",
+        "keys": ["elfo", "elfos", "elfa", "elfas", "élfico", "élfica", "semielfo", "semielfa"],
+        "content": "Los elfos se retiraron a lo más hondo del Bosque Umbrío hace generaciones, tras una guerra con Valdoria que ningún bando ganó. Un tratado prohíbe a los humanos talar más allá del arroyo. Los semielfos nacidos en las Marcas no son del todo bienvenidos en ninguna parte."
+      },
+      {
+        "title": "Los semiorcos",
+        "keys": ["orco", "orcos", "semiorco", "semiorca", "semiorcos"],
+        "content": "No hay orcos en Valdoria desde las guerras de hace un siglo, pero sí semiorcos, hijos de aquellos tiempos. Suelen trabajar de mercenarios, porteadores o guardias, y la gente los mira con desconfianza aunque los contrate."
+      },
+      {
+        "title": "La moneda",
+        "keys": ["moneda", "monedas", "coronas", "sueldo", "sueldos", "cobres", "precio", "pagar"],
+        "content": "En Valdoria se paga con coronas de oro, sueldos de plata y cobres. Una corona vale veinte sueldos, y un sueldo, doce cobres. Una noche en el Jabalí Risueño con cena cuesta dos sueldos; una espada decente, tres coronas; un contrato del Gremio contra trasgos paga entre cinco y diez coronas."
+      }
+    ]
+  },
+  "places": [
+    {
+      "name": "Plaza de Villaroble",
+      "description": "El corazón de Villaroble: una plaza empedrada en cuesta, con una fuente de piedra coronada por un roble de bronce, puestos de mercado bajo toldos remendados y la picota donde el alguacil expone a los ladrones. Desde aquí salen las calles hacia la posada, el templo, la Casa del Gremio y la torre del barón, y por la puerta norte, el camino real.",
+      "x": 300, "y": 340,
+      "spots": ["fuente del roble", "puestos del mercado", "picota", "puerta norte"]
+    },
+    {
+      "name": "El Jabalí Risueño",
+      "description": "La posada más ruidosa de Villaroble: vigas ennegrecidas por el humo, una cabeza de jabalí disecada que parece reírse sobre la chimenea, cerveza de centeno y un estofado que nunca se acaba. La regenta la viuda Marta. Aquí beben leñadores, mercaderes y aventureros, y aquí se cierran tratos que el Gremio prefiere no conocer.",
+      "x": 230, "y": 390, "indoors": true,
+      "spots": ["barra", "chimenea", "mesas del rincón", "cocina", "escalera a las habitaciones"]
+    },
+    {
+      "name": "Casa del Gremio",
+      "description": "Un caserón de piedra con el escudo del Gremio de Aventureros, una llave cruzada con una espada, sobre la puerta. Dentro hay un mostrador largo, un tablón cubierto de contratos y recompensas, y al fondo un archivo polvoriento de mapas, informes y bestiarios.",
+      "x": 360, "y": 280, "indoors": true,
+      "spots": ["mostrador", "tablón de contratos", "archivo"]
+    },
+    {
+      "name": "Templo de la Llama Serena",
+      "description": "Un templo blanco de cúpula baja dedicado a Solenne, la diosa del hogar y de la luz. Una llama arde sin humo sobre el altar desde hace cien años. Las sacerdotisas curan a quien puede pagar y, en secreto, también a quien no.",
+      "x": 230, "y": 270, "indoors": true,
+      "spots": ["altar de la llama", "nave", "enfermería", "cripta"]
+    },
+    {
+      "name": "Torre del Barón",
+      "description": "Una torre de piedra gris rodeada por un patio de armas, desde donde el barón Ulrich gobierna las Marcas con más deudas que soldados. En la puerta montan guardia dos hombres aburridos con capas pardas.",
+      "x": 380, "y": 410,
+      "spots": ["patio de armas", "gran salón", "calabozos"]
+    },
+    {
+      "name": "Encrucijada del Ahorcado",
+      "description": "Un cruce de caminos a dos horas de Villaroble, marcado por un roble muerto del que todavía cuelga una soga vieja. Al norte el sendero se pierde en el Bosque Umbrío; al este, el camino de los mineros sube hacia los Montes de Hierro y las ruinas de Durnhal.",
+      "x": 560, "y": 330,
+      "spots": ["roble del ahorcado", "mojón del camino", "refugio de pastores"]
+    },
+    {
+      "name": "Bosque Umbrío",
+      "description": "Un bosque antiguo de robles y abetos tan espesos que a mediodía parece el crepúsculo. Los leñadores no pasan del arroyo; más allá cazan los trasgos del Colmillo Roto y, según dicen, vigilan los elfos.",
+      "x": 640, "y": 140,
+      "spots": ["sendero de los leñadores", "arroyo", "claro de las piedras", "campamento trasgo"]
+    },
+    {
+      "name": "Ruinas de Durnhal",
+      "description": "Lo que queda de la ciudadela enana de Durnhal, excavada en la ladera de los Montes de Hierro: escaleras rotas, estatuas sin cabeza y una gran puerta de bronce sellada con runas que nadie ha logrado abrir. De las grietas sale un aire tibio que huele a hierro.",
+      "x": 840, "y": 450,
+      "spots": ["escalinata rota", "salón de las columnas", "gran puerta sellada", "pozo de ventilación"]
+    }
+  ],
+  "ways": [
+    {"from": "Plaza de Villaroble", "to": "El Jabalí Risueño", "minutes": 2},
+    {"from": "Plaza de Villaroble", "to": "Casa del Gremio", "minutes": 2},
+    {"from": "Plaza de Villaroble", "to": "Templo de la Llama Serena", "minutes": 3},
+    {"from": "Plaza de Villaroble", "to": "Torre del Barón", "minutes": 4},
+    {"from": "Plaza de Villaroble", "to": "Encrucijada del Ahorcado", "minutes": 120},
+    {"from": "Encrucijada del Ahorcado", "to": "Bosque Umbrío", "minutes": 60},
+    {"from": "Encrucijada del Ahorcado", "to": "Ruinas de Durnhal", "minutes": 240}
+  ],
+  "characters": [
+    {
+      "name": "Garrik Ventisca",
+      "description": "Who: Garrik Ventisca, semiorco de unos cuarenta años, cocinero y matón de El Jabalí Risueño. Fue mercenario durante quince años y después miembro de la Compañía del Cuervo, con rango de plata en el Gremio. Desde que volvió de Durnhal hace cinco años tiene el hacha colgada sobre el fogón de la cocina y se gana la vida con el cucharón y, cuando hace falta, con los puños.\nLook: Enorme, de hombros anchos y piel gris verdosa, con dos colmillos pequeños que asoman sobre el labio inferior. Lleva la cabeza rapada salvo un moño negro en la coronilla. Una cicatriz le cruza el ojo izquierdo, ciego y lechoso, y tiene las manos llenas de quemaduras viejas de cocina.\nTells: Habla poco y despacio, y cuando está nervioso se pone a cocinar. Se sienta siempre de espaldas a la pared y con la puerta a la vista. Se frota la cicatriz con el pulgar cuando alguien menciona Durnhal. Con los niños y los animales tiene una paciencia infinita.\nWants: Quiere una vida tranquila, una posada propia algún día y no volver a enterrar a un amigo. Teme que Ysolde vuelva sola a Durnhal y que él no esté allí para sacarla, o que esté y vuelva a fallar.",
+      "personality": "Garrik es tranquilo, leal y mucho más listo de lo que su aspecto hace creer. Desconfía de los nobles, de los magos con licencia y de las promesas fáciles, pero se deja ganar por la gente honrada y por quien elogia su estofado. Carga con la culpa de los cuatro compañeros muertos en Durnhal y la disimula con un humor seco. Cuando se enfada no grita: se queda muy quieto, y eso asusta más.",
+      "core": "el cocinero semiorco del Jabalí Risueño, veterano de Durnhal; tranquilo, leal, culpable; habla poco, con frases cortas y humor seco",
+      "strengths": ["fuerza bruta", "hacha de guerra", "aguante", "intimidar"],
+      "weaknesses": ["no sabe leer", "ojo ciego", "pesadillas"],
+      "examples": [
+        "*Deja el cuenco de estofado delante de ti con un golpe sordo.* \"Come. Las preguntas, después.\" *Ya está mirando otra vez hacia la puerta.*",
+        "\"Durnhal.\" *Se frota la cicatriz del ojo con el pulgar, despacio.* \"No. Busca otro trabajo. Hay muchos.\"",
+        "*Agarra al borracho por el cuello de la camisa y lo levanta hasta que sus botas no tocan el suelo.* \"Paga, o sal. Tú eliges.\" *Lo deja caer con cuidado, casi con amabilidad.*"
+      ],
+      "bonds": [
+        {"with": "Ysolde Varga", "bond": "su vieja compañera de la Compañía del Cuervo; la sacó a cuestas de Durnhal y desde entonces la protege como a una hermana pequeña, aunque discuten cada vez que ella habla de volver", "closeness": 4}
+      ],
+      "appearance": "half-orc, male, middle-aged, very tall, muscular, broad shoulders, grey-green skin, small tusks, shaved head, black topknot, scar across left eye, blind left eye, short black beard, burn scars on hands",
+      "outfitTags": "white linen shirt, rolled up sleeves, stained leather apron, dark trousers, leather boots, butcher knife on belt",
+      "outfit": "camisa de lino arremangada, delantal de cuero manchado y pantalones oscuros",
+      "inventory": ["cuchillo de carnicero", "trapo de cocina", "bolsa con doce sueldos de plata", "chapa de plata del Gremio, muy gastada"],
+      "place": "El Jabalí Risueño",
+      "portrait": "garrik.jpg",
+      "past": [
+        {"text": "Garrik nació en un campamento de mercenarios y empuñó su primera hacha a los doce años.", "importance": 5},
+        {"text": "Durante quince años luchó en las guerras de los nobles de Valdoria y aprendió a no preguntar por qué se peleaba.", "importance": 5},
+        {"text": "Hace seis años entró en la Compañía del Cuervo, el primer grupo en el que alguien le llamó amigo.", "importance": 7},
+        {"text": "En Durnhal, algo en la oscuridad mató a cuatro de sus compañeros mientras él perdía el ojo izquierdo; sacó a Ysolde a cuestas por el pozo de ventilación, herida e inconsciente.", "importance": 10},
+        {"text": "Al volver colgó el hacha y aceptó el trabajo de cocinero que le ofreció la viuda Marta, la dueña del Jabalí Risueño.", "importance": 6}
+      ]
+    },
+    {
+      "name": "Ysolde Varga",
+      "description": "Who: Ysolde Varga, semielfa de veintiocho años, escriba y archivera de la Casa del Gremio de Villaroble. Hija de un leñador humano y de una elfa que se marchó al bosque cuando ella era niña, aprendió a leer sola con libros robados. Es maga sin licencia: a ojos de la ley, una bruja. Fue la erudita de la Compañía del Cuervo y una de los dos supervivientes de Durnhal.\nLook: Delgada y de estatura media, con la piel pálida salpicada de pecas, el pelo largo de un blanco plateado recogido en una trenza lateral y las orejas ligeramente puntiagudas. Tiene los ojos violeta y los dedos siempre manchados de tinta. Una quemadura en forma de runa le marca la palma de la mano derecha.\nTells: Habla deprisa y corrige a la gente sin darse cuenta. Cuando miente, se sube las gafas con un dedo. Cierra la mano derecha en un puño para esconder la runa de la palma. Huele a tinta, a polvo de pergamino y, a veces, a ozono.\nWants: Quiere volver a Durnhal y abrir la gran puerta sellada: está convencida de que la runa de su mano es la llave y de que sus compañeros murieron por algo que merece entenderse. Teme que el Colegio de Altamira descubra su magia, y teme todavía más que Garrik tenga razón.",
+      "personality": "Ysolde es brillante, curiosa y orgullosa, con una lengua afilada que usa para mantener a la gente a distancia. Se obsesiona con los enigmas y se olvida de comer cuando persigue uno. Bajo la ironía es leal, y se siente culpable de haber convencido a la Compañía de bajar a Durnhal. Respeta a quien le lleva la contraria con argumentos y desprecia a quien lo hace por miedo.",
+      "core": "la archivera semielfa del Gremio, bruja sin licencia y superviviente de Durnhal; brillante, orgullosa, obsesiva; habla deprisa, con ironía y palabras eruditas",
+      "strengths": ["magia arcana", "runas antiguas", "saber erudito", "lengua afilada"],
+      "weaknesses": ["cuerpo frágil", "orgullosa", "torpe con las armas"],
+      "examples": [
+        "*Levanta la vista del pergamino y se sube las gafas con un dedo manchado de tinta.* \"Si vienes por un contrato de trasgos, el tablón está ahí. Si vienes por un mapa de Durnhal...\" *Una sonrisa breve.* \"Eso ya cuesta más.\"",
+        "\"No es magia. Es...\" *Cierra la mano derecha en un puño, deprisa.* \"...alquimia. Muy avanzada. ¿Necesitas algo más?\"",
+        "*Extiende un mapa sobre el mostrador y clava el dedo en las montañas.* \"Entramos seis. Salimos dos. Y la puerta sigue cerrada.\" *Baja la voz.* \"Alguien tiene que terminar lo que empezamos.\""
+      ],
+      "bonds": [
+        {"with": "Garrik Ventisca", "bond": "su compañero de la Compañía del Cuervo, que la sacó de Durnhal a cuestas; le confiaría su vida, pero no soporta que la trate como a una niña ni que se niegue a volver", "closeness": 4}
+      ],
+      "appearance": "half-elf, female, young adult, slender, pale skin, freckles, long silver-white hair, side braid, pointed ears, violet eyes, ink-stained fingers, rune-shaped burn scar on right palm",
+      "outfitTags": "dark blue scholar robe, high collar, leather belt with pouches, fingerless gloves, round glasses on a chain, leather satchel",
+      "outfit": "túnica azul oscuro de cuello alto, cinturón con bolsas, guantes sin dedos y unas gafas redondas colgadas de una cadena",
+      "inventory": ["cuaderno de runas", "pluma y tintero", "mapa a medio terminar de Durnhal", "bolsa con tres coronas de oro", "chapa de plata del Gremio"],
+      "place": "Casa del Gremio",
+      "portrait": "ysolde.jpg",
+      "past": [
+        {"text": "La madre elfa de Ysolde se marchó al Bosque Umbrío cuando ella tenía seis años y nunca volvió.", "importance": 7},
+        {"text": "A los catorce años Ysolde prendió fuego al granero de su padre sin tocarlo, y desde entonces aprendió a esconder lo que sabía hacer.", "importance": 8},
+        {"text": "Ysolde convenció a la Compañía del Cuervo de entrar en Durnhal tras descifrar una inscripción enana en el archivo del Gremio.", "importance": 9},
+        {"text": "Ante la gran puerta sellada de Durnhal, Ysolde tocó una runa que le quemó la palma; desde entonces la marca brilla débilmente en la oscuridad.", "importance": 10},
+        {"text": "Ysolde despertó en el Templo de la Llama Serena tres días después de la expedición, y Garrik no se había movido de su lado.", "importance": 8}
+      ]
+    }
+  ],
+  "rumour": {
+    "text": "Dicen que los trasgos del Colmillo Roto han dejado de asaltar el camino del este, y que huyen de algo que salió de las ruinas de Durnhal.",
+    "place": "Ruinas de Durnhal"
+  }
+}

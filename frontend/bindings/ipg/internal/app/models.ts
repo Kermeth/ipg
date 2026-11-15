@@ -399,6 +399,12 @@ export interface ChatView {
     "started": boolean;
 
     /**
+     * OpeningHint is the wish for the opening kept for a story not yet begun (an example
+     * world ships one), for the Begin panel to offer; empty once it has begun.
+     */
+    "openingHint": string;
+
+    /**
      * Previous is the scene before the open one, for the screen's "Previously" card, or null.
      */
     "previous": PreviousScene | null;
@@ -629,6 +635,20 @@ export interface EventView {
      * When is the story time it happened, or "".
      */
     "when": string;
+}
+
+/**
+ * ExampleWorld is a world that ships with the app, ready to add.
+ */
+export interface ExampleWorld {
+    "id": string;
+
+    /**
+     * Language is the story's language, as a locale code ("es").
+     */
+    "language": string;
+    "name": string;
+    "blurb": string;
 }
 
 /**
