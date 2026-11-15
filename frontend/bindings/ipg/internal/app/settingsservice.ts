@@ -81,6 +81,13 @@ export function SaveConnection($in: $models.ConnectionInput): $CancellablePromis
 }
 
 /**
+ * SaveSlopOptions stores them and returns them as kept (trimmed, without repeats).
+ */
+export function SaveSlopOptions(o: $models.SlopOptions): $CancellablePromise<$models.SlopOptions> {
+    return $Call.ByID(3697149710, o);
+}
+
+/**
  * SetCapture turns keeping model answers on or off. They are kept for debugging only, on
  * this machine.
  */
@@ -101,6 +108,20 @@ export function SetTraceDetailed(on: boolean): $CancellablePromise<$models.Trace
  */
 export function SetUILanguage(lang: string): $CancellablePromise<void> {
     return $Call.ByID(1971189327, lang);
+}
+
+/**
+ * SlopDefaults is the list the app starts with, for "Restore the defaults".
+ */
+export function SlopDefaults(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(3666984343);
+}
+
+/**
+ * SlopOptions returns which phrases story generations avoid.
+ */
+export function SlopOptions(): $CancellablePromise<$models.SlopOptions> {
+    return $Call.ByID(4035271141);
 }
 
 /**

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SettingsService } from '../../bindings/ipg/internal/app';
-  import type { CaptureStatus, ConnectionStatus, TraceStatus } from '../../bindings/ipg/internal/app/models';
+  import type { CaptureStatus, ConnectionStatus, SlopOptions, TraceStatus } from '../../bindings/ipg/internal/app/models';
   import { setCapturing } from './capture.svelte';
   import { connection, PROFILES, switchProfile, type Profile } from './connection.svelte';
   import { codeOf } from './errors';
@@ -137,6 +137,37 @@
     }
   }
 
+  // Overused phrases: KoboldCpp bans them, other servers get a note naming them.
+  let slop = $state<SlopOptions | null>(null);
+  let slopText = $state('');
+  let slopError = $state('');
+  $effect(() => {
+    void SettingsService.SlopOptions().then((o) => {
+      slop = o;
+      slopText = (o.phrases ?? []).join('\n');
+    }).catch(() => {});
+  });
+
+  async function saveSlop(patch: Partial<SlopOptions>) {
+    if (!slop) return;
+    slopError = '';
+    try {
+      const o = await SettingsService.SaveSlopOptions({ ...slop, ...patch });
+      slop = o;
+      slopText = (o.phrases ?? []).join('\n');
+    } catch (e) {
+      slopError = codeOf(e);
+    }
+  }
+
+  function slopLines(text: string): string[] {
+    return text.split('\n').map((l) => l.trim()).filter((l) => l !== '');
+  }
+
+  async function restoreSlop() {
+    await saveSlop({ phrases: await SettingsService.SlopDefaults() });
+  }
+
   async function changeLanguage(e: Event) {
     const next = (e.currentTarget as HTMLSelectElement).value;
     if (!isLocale(next)) return;
@@ -247,6 +278,32 @@
 
     <button type="submit" disabled={checking}>{t('settings.save')}</button>
   </form>
+
+  {#if slop}
+    <div class="capture">
+      <h3>{t('slop.title')}</h3>
+      <span class="hint">{t('slop.hint')}</span>
+      <label class="check">
+        <input type="checkbox" checked={slop.on} onchange={(e) => saveSlop({ on: e.currentTarget.checked })} />
+        <span>{t('slop.on')}</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" checked={slop.auto} disabled={!slop.on}
+          onchange={(e) => saveSlop({ auto: e.currentTarget.checked })} />
+        <span>{t('slop.auto')}</span>
+      </label>
+      <label class="field">
+        <span>{t('slop.phrases')}</span>
+        <textarea class="input" rows="6" disabled={!slop.on} bind:value={slopText}
+          onblur={() => saveSlop({ phrases: slopLines(slopText) })}></textarea>
+      </label>
+      <span class="hint">{t('slop.phrasesHint')}</span>
+      <div class="row">
+        <button type="button" class="ghost" disabled={!slop.on} onclick={restoreSlop}>{t('slop.restore')}</button>
+      </div>
+      {#if slopError}<p class="bad-text">{tError(slopError)}</p>{/if}
+    </div>
+  {/if}
 
   {#if capture?.available}
     <div class="capture">
@@ -479,6 +536,17 @@
   .check input {
     flex: none;
     padding: 0;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .field textarea {
+    resize: vertical;
+    font-size: 0.85rem;
   }
 
   .dir {

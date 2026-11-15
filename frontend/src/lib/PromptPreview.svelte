@@ -49,6 +49,13 @@
           </tbody>
         </table>
       {/if}
+      {#if preview.banned?.length}
+        <p class="banned">
+          <strong>{preview.banMode === 'ban' ? t('preview.banned') : t('preview.avoided')}</strong>
+          {#if preview.repeats}<span class="repeats">{t('preview.repeats', { n: preview.repeats })}</span>{/if}
+          {preview.banned.join(' · ')}
+        </p>
+      {/if}
       <p class="hint">{t('preview.hint')}</p>
       <div class="messages">
         {#each preview.messages ?? [] as m, i (i)}
@@ -112,6 +119,24 @@
     text-align: end;
     color: var(--fg-faint);
     font-variant-numeric: tabular-nums;
+  }
+
+  .banned {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--fg-muted);
+    max-block-size: 5.5rem;
+    overflow-y: auto;
+  }
+
+  .banned strong {
+    color: var(--fg);
+    margin-inline-end: 0.4rem;
+  }
+
+  .repeats {
+    margin-inline-end: 0.4rem;
+    color: var(--fg-faint);
   }
 
   .messages {

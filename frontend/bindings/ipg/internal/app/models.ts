@@ -1220,6 +1220,14 @@ export interface PromptPreview {
      */
     "ghosted": number;
     "blocks": prompt$0.BlockCost[] | null;
+
+    /**
+     * Banned are the phrases this generation avoids, the repeats found in the latest replies
+     * first (Repeats of them); BanMode says how: "ban" on KoboldCpp, "note" elsewhere.
+     */
+    "banned": string[] | null;
+    "repeats": number;
+    "banMode": string;
 }
 
 /**
@@ -1383,6 +1391,16 @@ export interface Settings {
      * Version is the app's version, with the commit when the build carries one.
      */
     "version": string;
+}
+
+/**
+ * SlopOptions say which phrases story generations avoid: the user's list, and, with Auto, the
+ * phrases the latest replies keep repeating (slop.Repeats). App-wide.
+ */
+export interface SlopOptions {
+    "on": boolean;
+    "auto": boolean;
+    "phrases": string[] | null;
 }
 
 /**

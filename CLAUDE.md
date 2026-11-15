@@ -46,7 +46,9 @@ M13 character arcs (**done**; plan in `C:\Users\denze\.claude\plans\character-ar
 M14 scene trail (**done**; plan in `C:\Users\denze\.claude\plans\scene-trail.md`),
 M15 map from an image (**done**), M16 vision extras (**done**; both planned in
 `C:\Users\denze\.claude\plans\vision.md`), M17 trace log (**done**; plan in
-`C:\Users\denze\.claude\plans\trace-log.md`).
+`C:\Users\denze\.claude\plans\trace-log.md`),
+M18a anti-slop (**in progress**), M18b garments (planned; both in
+`C:\Users\denze\.claude\plans\anti-slop-and-garments.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -571,6 +573,21 @@ recent events ~700, lore ~600, history ~9k.
   goes through `FormatProse`; the stored card stays SillyTavern-shaped. The tidy and the card
   drafter ask for examples that pair speech with the character's own body language
   (`exampleRule`), and keep their quotes.
+- **Overused phrases are avoided per story generation, and nothing is stored for it**
+  (`internal/slop`, `app/slop.go`, `slop.options`). `buildPlan` takes the user's list plus,
+  with `Auto`, `slop.Repeats` over the latest `slop.Window` model replies (3-6 word phrases
+  in two or more different replies; never one holding a cast, place, spot or way name or a
+  capitalised word inside a sentence; one long repeated sentence gives one phrase).
+  Recomputed every time from the history, so a ban decays as the repeats scroll out, and
+  regenerate/edit/undo need no bookkeeping. **On KoboldCpp it is a real ban**:
+  `ChatRequest.Extra["banned_tokens"]` (KoboldCpp reads it on `/v1/chat/completions` too,
+  capped at 768, and matched ignoring case, measured on 1.124.2, so each phrase goes once).
+  No note goes there, since naming a phrase can prime it.
+  **Elsewhere** no ban field is sent (OpenAI-style servers may reject it); `Input.Avoid`
+  (at most `maxAvoidNote`) rides with the anchor at depth 0, or in the trackers block with
+  the anchor off. Structured calls never get a ban (it could break their JSON). The preview
+  lists what is avoided; the trace records counts only. `llm.TestLiveBannedPhrases` checks
+  the ban on a live KoboldCpp.
 - **Reasoning is never story.** `<think>`-style blocks (and `reasoning_content` deltas) are split
   off while streaming (`prompt.ThinkFilter`, `SplitThink`), stored in `messages.reasoning`,
   shown collapsed, and never sent back to the model.
@@ -810,6 +827,7 @@ internal/lore      world-info activation and SillyTavern World Info / character_
 internal/dice      2d6 bands, (seed, idx, ordinal) rolls, modifiers from difficulty and
                    capped strengths/weaknesses, odds, the roll marker and roll lines. Pure.
 internal/inspire   the inspiration tables for a new character, rolled with no model. Pure.
+internal/slop      repeated-phrase detection and the default list of stock phrases. Pure.
 internal/session   the single work queue
 internal/capture   kept model answers for the replay bench: records, the background writer,
                    pruning, flagging.

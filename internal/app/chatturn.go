@@ -467,6 +467,8 @@ type genPlan struct {
 	// formats says the preset asks for the *narration* / "dialogue" convention, so the
 	// finished reply is normalised to it.
 	formats bool
+	// bans is what the generation avoids (see planBans).
+	bans banPlan
 }
 
 // buildPlan assembles the prompt and request. The preview uses exactly this, so what it shows
@@ -593,6 +595,10 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	} else {
 		in.Speaker = look.dress(toPromptChar(*req.sp.char), *req.sp.char)
 	}
+	// Story generations avoid overused phrases: KoboldCpp bans them outright, elsewhere a note
+	// names them. Structured calls never get a ban (it could break their JSON).
+	bans := planBans(loadSlopOptions(ctx, s.st), req.sc, history, info.Kobold)
+	in.Avoid = bans.note
 	out := prompt.Build(in)
 
 	// OpenAI caps stop lists at four; KoboldCpp takes sixteen. "]]" ends a roll marker, so a
@@ -619,7 +625,9 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 			MaxTokens: maxTokens,
 			Samplers:  samplersOf(ps.Samplers),
 			Stop:      stop,
+			Extra:     banExtra(bans),
 		},
+		bans:        bans,
 		contextSize: ctxSize,
 		maxTokens:   maxTokens,
 		writer:      writer,
@@ -765,6 +773,7 @@ func traceTurn(req genRequest, plan genPlan, build time.Duration) {
 		trace.N("recallHits", len(plan.memory.hits)), trace.B("dense", plan.memory.dense),
 		trace.N("recallChars", len(plan.memory.recall)), trace.N("recentChars", len(plan.memory.recent)),
 		trace.N("stops", len(plan.chat.Stop)), trace.B("noRoll", req.noRoll),
+		trace.N("banned", len(plan.bans.all())), trace.N("bannedAuto", len(plan.bans.auto)),
 	}
 	sums := map[string]int{}
 	for _, b := range plan.out.Blocks {
@@ -963,6 +972,11 @@ type PromptPreview struct {
 	// Ghosted counts older messages left out because memory covers them.
 	Ghosted int                `json:"ghosted"`
 	Blocks  []prompt.BlockCost `json:"blocks"`
+	// Banned are the phrases this generation avoids, the repeats found in the latest replies
+	// first (Repeats of them); BanMode says how: "ban" on KoboldCpp, "note" elsewhere.
+	Banned  []string `json:"banned"`
+	Repeats int      `json:"repeats"`
+	BanMode string   `json:"banMode"`
 }
 
 // Preview builds the prompt the next reply would use, without calling the model. addressee
@@ -999,5 +1013,8 @@ func (s *ChatService) Preview(ctx context.Context, worldID, addressee string) (P
 		HistoryDropped: plan.out.HistoryDropped,
 		Ghosted:        plan.ghosted,
 		Blocks:         plan.out.Blocks,
+		Banned:         plan.bans.all(),
+		Repeats:        len(plan.bans.auto),
+		BanMode:        plan.bans.mode(),
 	}, nil
 }
