@@ -103,6 +103,7 @@ export type {
     SceneRequest,
     SceneStarted,
     Settings,
+    SlopOptions,
     Spark,
     StateInput,
     ThreadInput,

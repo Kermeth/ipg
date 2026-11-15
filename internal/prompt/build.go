@@ -93,6 +93,23 @@ func (in Input) positionsBlock() string {
 	return PositionsHeader + "\n" + strings.Join(lines, "\n") + "]"
 }
 
+// AvoidHeader opens the note naming overused phrases.
+const AvoidHeader = "[Phrases the story has used too often; write around them with fresh words:"
+
+// avoidBlock names the phrases to avoid, or "" for none.
+func (in Input) avoidBlock() string {
+	var quoted []string
+	for _, p := range in.Avoid {
+		if p = strings.TrimSpace(p); p != "" {
+			quoted = append(quoted, `"`+p+`"`)
+		}
+	}
+	if len(quoted) == 0 {
+		return ""
+	}
+	return AvoidHeader + " " + strings.Join(quoted, ", ") + "]"
+}
+
 // anchorOn reports whether the active preset sends the character anchor.
 func (in Input) anchorOn() bool {
 	p := in.Preset.Find(preset.MarkerCharAnchor)
@@ -156,6 +173,9 @@ type Input struct {
 	// nearly every reply, so they ride with the character anchor at depth 0, or in the
 	// trackers block when the preset has the anchor off.
 	Positions []Position
+	// Avoid names phrases the story has overused, for servers that cannot ban them; it rides
+	// with the anchor at depth 0 like the positions, or in the trackers block without it.
+	Avoid []string
 
 	// Nudge, when set, is a final instruction after everything else: the preset's continue
 	// nudge, or its impersonation prompt.
@@ -505,6 +525,9 @@ func (in Input) trackerBlock() string {
 		if p := in.positionsBlock(); p != "" {
 			lines = append(lines, p)
 		}
+		if a := in.avoidBlock(); a != "" {
+			lines = append(lines, a)
+		}
 	}
 	if len(lines) == 0 {
 		return ""
@@ -828,12 +851,13 @@ func CoreOf(c Character, ex func(string) string) string {
 // the card is not 9k tokens behind the model when it writes and earlier replies that wandered
 // do not become the character. Small models follow the end of the prompt best.
 func (in Input) anchor(ex func(string) string) string {
-	who := in.whoAnchor(ex)
-	pos := in.positionsBlock()
-	if who != "" && pos != "" {
-		return who + "\n" + pos
+	var parts []string
+	for _, p := range []string{in.whoAnchor(ex), in.positionsBlock(), in.avoidBlock()} {
+		if p != "" {
+			parts = append(parts, p)
+		}
 	}
-	return who + pos
+	return strings.Join(parts, "\n")
 }
 
 // whoAnchor restates who the speaker and the others are.
