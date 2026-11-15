@@ -1,0 +1,49 @@
+# Tests on every push and pull request. Windows, because the app ships for Windows and the
+# key sealing (internal/secret) is DPAPI there. Live model tests skip: IPG_LLM_URL is unset.
+name: CI
+
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Never ./... : build/ios is stock scaffolding that does not build here.
+      - name: Go tests
+        run: go test ./internal/...
+
+      - name: Go formatting
+        shell: bash
+        run: |
+          out=$(gofmt -l main.go window.go devtools_dev.go devtools_release.go internal/)
+          if [ -n "$out" ]; then echo "Not gofmt'd:"; echo "$out"; exit 1; fi
+
+      - name: Frontend install
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend check
+        working-directory: frontend
+        run: npm run check
+
+      - name: Frontend tests
+        working-directory: frontend
+        run: npm run test

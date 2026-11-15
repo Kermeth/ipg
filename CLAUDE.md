@@ -92,8 +92,13 @@ recent events ~700, lore ~600, history ~9k.
   default". A preset's unknown samplers go through `ChatRequest.Extra`, and the configured model
   always wins over an `Extra["model"]`.
 - **The API key is write-only from the UI.** `GetSettings` returns `hasApiKey`, never the key,
-  and a blank field on save keeps the stored one. It is stored in plain text in the local
-  SQLite settings table.
+  and a blank field on save keeps the stored one. **It is sealed before it is stored**
+  (`internal/secret`: DPAPI for the Windows account, with app entropy, prefixed `dpapi:v1:`),
+  in `llm.apiKey` and in every profile slot (`app/keys.go`: `openKey`, `secret.Seal` in
+  `useConfig`). Startup reseals plain keys from older builds and checkpoints the WAL; the
+  store runs with `secure_delete = FAST`, so the plain text does not linger in the file. A key
+  that does not open (a database from another account) reads as none and
+  `Settings.KeyLost` asks for it again. Never log, capture or export a key.
 - **Connection profiles are a quick switch** (`app/profiles.go`): `local`, `openrouter`
   (address fixed) and `custom`, each with its own address, key and models in
   `llm.profile.<id>`. The `llm.*` keys stay the live connection that everything reads;
@@ -590,8 +595,8 @@ recent events ~700, lore ~600, history ~9k.
   is committed. **Release builds never capture**: `-tags production` makes `captureBuild`
   false (`capture_release.go`), so `SetCaptureDir` keeps no folder and the Settings section
   and flag buttons never show. `wails3 dev` and `DEV=true` builds have it, stamped with the
-  commit through `-X ipg/internal/capture.Commit` (the Windows Taskfile; Go's own VCS stamp is
-  off there).
+  commit through `-X ipg/internal/buildinfo.Commit` (the Windows Taskfile; Go's own VCS stamp
+  is off there).
 - **Image prompts are copied, never generated, and copying calls no model** (`internal/imgprompt`,
   `app/images.go`, `ImagePrompts.svelte`). The user makes images in
   InvokeAI on the same GPU once KoboldCpp is unloaded, so a prompt must be ready with no model
@@ -756,6 +761,15 @@ recent events ~700, lore ~600, history ~9k.
   and panics (stack and the value's type only; `repanic` in queue jobs). **Wails' own logger
   never goes to the file**: at Debug it writes every bound call's arguments and result. New
   traced work adds an `Op` constant and uses the constructors.
+- **The version lives in `internal/buildinfo`** (`Version`, bumped with `build/config.yml`
+  and the Windows assets; `TestBuildAssetsMatch` checks them). `Commit` is stamped by the
+  Windows Taskfile in release and debug builds; `capture.AppVersion` reads it. Settings shows
+  `buildinfo.String()`. A tag `v<Version>` runs `.github/workflows/release.yml`: tests, the
+  per-user NSIS installer and a draft release whose notes are that version's section of
+  `CHANGELOG.md`. `ci.yml` runs the Go and frontend tests on Windows.
+- **An update backs the database up before migrating** (`store.backupBefore`: `VACUUM INTO`
+  `backups/<name>-before-<NNN>.db` beside it, only when the database already has migrations,
+  newest `keepBackups` kept). A failed backup stops startup rather than migrate unprotected.
 - **Go returns error codes, never prose.** See `internal/apperr`; the frontend translates. Every
   code needs an `err.<CODE>` key in every catalog, and `internal/i18n` enforces it.
 
@@ -808,6 +822,8 @@ internal/imgprompt image prompts for the user to copy (Anima's conventions), exp
                    reading a label back from a finished image's prompt. Pure.
 internal/trace     the story-free trace log: field constructors, the rotating file sink
 internal/apperr    stable error codes
+internal/secret    sealing API keys (DPAPI on Windows; plain elsewhere, unsupported)
+internal/buildinfo the release version and the stamped commit
 internal/i18n      only the test guarding the frontend catalogs
 ```
 
