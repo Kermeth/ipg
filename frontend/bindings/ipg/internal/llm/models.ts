@@ -15,8 +15,10 @@ export interface Info {
     "maxContext": number;
 
     /**
-     * Vision is true only when KoboldCpp says a vision projector is loaded. Other servers
-     * do not say, so it stays false there: images are never sent on a guess.
+     * Vision is true only when the server says the model reads images: KoboldCpp with a
+     * vision projector loaded, or a model list that declares "image" among the model's
+     * input modalities (OpenRouter). Servers that do not say read as false: images are never
+     * sent on a guess.
      */
     "vision": boolean;
 
