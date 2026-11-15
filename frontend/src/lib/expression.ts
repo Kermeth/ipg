@@ -45,6 +45,51 @@ const WORDS: Record<string, string[]> = {
   surprise: ['surprised', 'shocked', 'astonished', 'startled', 'stunned', 'amazed', 'speechless', 'taken'],
 };
 
+// Spanish words, accents optional (they are folded away before matching). An adjective is
+// written once, in the masculine: -o gives -a, -or gives -ora, -on gives -ona.
+const PALABRAS: Record<string, string[]> = {
+  admiration: ['admirado', 'impresionado', 'respetuoso', 'reverente', 'maravillado', 'embelesado', 'admiracion'],
+  amusement: ['divertido', 'jugueton', 'burlon', 'travieso', 'risueno', 'picaro', 'socarron', 'bromista', 'diversion'],
+  anger: ['enfadado', 'enojado', 'furioso', 'colerico', 'iracundo', 'rabioso', 'hostil', 'airado', 'indignado', 'agresivo', 'feroz', 'vengativo', 'desafiante', 'rabia', 'ira', 'furia'],
+  annoyance: ['molesto', 'irritado', 'irritable', 'exasperado', 'impaciente', 'frustrado', 'grunon', 'malhumorado', 'fastidiado', 'amargado', 'hosco', 'mosqueado', 'harto', 'fastidio'],
+  approval: ['satisfecho', 'complacido', 'conforme', 'aprobador'],
+  caring: ['tierno', 'protector', 'compasivo', 'amable', 'bondadoso', 'maternal', 'comprensivo', 'atento', 'dulce', 'carinoso'],
+  confusion: ['confundido', 'confuso', 'perplejo', 'desconcertado', 'desorientado', 'aturdido', 'dudoso', 'perdido', 'confusion'],
+  curiosity: ['curioso', 'intrigado', 'interesado', 'fascinado', 'inquisitivo', 'curiosidad'],
+  desire: ['deseo', 'lujurioso', 'excitado', 'coqueto', 'seductor', 'sensual', 'anhelante', 'cachondo', 'provocativo', 'deseoso'],
+  disappointment: ['decepcionado', 'desilusionado', 'desanimado', 'chafado', 'decepcion'],
+  disapproval: ['desaprobador', 'severo', 'desdenoso', 'despectivo', 'cinico', 'esceptico', 'frio', 'distante', 'critico', 'desconfiado', 'seco', 'gelido', 'altanero'],
+  disgust: ['asqueado', 'repugnado', 'asco', 'repugnancia'],
+  embarrassment: ['avergonzado', 'ruborizado', 'sonrojado', 'timido', 'cohibido', 'azorado', 'abochornado', 'apurado', 'incomodo', 'verguenza'],
+  excitement: ['emocionado', 'entusiasmado', 'euforico', 'exaltado', 'animado', 'ilusionado', 'entusiasmo', 'emocion'],
+  fear: ['asustado', 'aterrado', 'aterrorizado', 'temeroso', 'atemorizado', 'espantado', 'desesperado', 'horrorizado', 'alarmado', 'tembloroso', 'acorralado', 'miedo', 'panico', 'terror'],
+  gratitude: ['agradecido', 'gratitud'],
+  grief: ['afligido', 'desconsolado', 'destrozado', 'devastado', 'desolado', 'angustiado', 'roto', 'duelo', 'desesperanzado'],
+  joy: ['feliz', 'alegre', 'contento', 'encantado', 'jubiloso', 'radiante', 'sonriente', 'calido', 'despreocupado', 'dichoso', 'alegria', 'felicidad'],
+  love: ['enamorado', 'afectuoso', 'devoto', 'amoroso', 'apasionado', 'amor'],
+  nervousness: ['nervioso', 'ansioso', 'tenso', 'inquieto', 'preocupado', 'receloso', 'cauteloso', 'suspicaz', 'intranquilo', 'asustadizo', 'inseguro', 'alerta', 'vigilante', 'defensivo', 'nervios', 'ansiedad'],
+  neutral: ['tranquilo', 'sereno', 'calmado', 'impasible', 'indiferente', 'estoico', 'concentrado', 'relajado', 'cansado', 'aburrido', 'somnoliento', 'agotado', 'exhausto', 'serio', 'profesional', 'callado', 'ocupado', 'pensativo'],
+  optimism: ['optimista', 'esperanzado', 'positivo', 'esperanza'],
+  pride: ['orgulloso', 'engreido', 'confiado', 'seguro', 'triunfante', 'altivo', 'arrogante', 'digno', 'decidido', 'resuelto', 'victorioso', 'chulo', 'regio', 'orgullo'],
+  realization: ['comprendiendo', 'iluminado', 'revelacion'],
+  relief: ['aliviado', 'tranquilizado', 'reconfortado', 'alivio'],
+  remorse: ['arrepentido', 'culpable', 'apenado', 'contrito', 'compungido', 'culpa', 'remordimiento'],
+  sadness: ['triste', 'infeliz', 'melancolico', 'deprimido', 'apesadumbrado', 'sombrio', 'dolido', 'herido', 'nostalgico', 'lloroso', 'llorando', 'miserable', 'desdichado', 'abatido', 'tristeza'],
+  surprise: ['sorprendido', 'asombrado', 'atonito', 'estupefacto', 'pasmado', 'boquiabierto', 'sobresaltado', 'sorpresa'],
+};
+
+/** A Spanish adjective's feminine, or '' when it has none of its own. */
+function feminine(w: string): string {
+  if (w.endsWith('o')) return w.slice(0, -1) + 'a';
+  if (w.endsWith('or') || w.endsWith('on')) return w + 'a';
+  return '';
+}
+
+/** Lower case with accents folded away: "Enfadada", "tímido" and "timido" compare alike. */
+function fold(s: string): string {
+  return s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+}
+
 // What to show when a character lacks the expression a mood means, nearest first.
 const NEAR: Record<string, string[]> = {
   admiration: ['love', 'joy'],
@@ -82,8 +127,13 @@ for (const [label, words] of Object.entries(WORDS)) {
   BY_WORD.set(label, label);
   for (const w of words) if (!BY_WORD.has(w)) BY_WORD.set(w, label);
 }
+for (const [label, words] of Object.entries(PALABRAS)) {
+  for (const w of words) {
+    for (const f of [w, feminine(w)]) if (f && !BY_WORD.has(f)) BY_WORD.set(f, label);
+  }
+}
 
-const NEGATIONS = new Set(['not', 'no', 'never', 'hardly', 'less']);
+const NEGATIONS = new Set(['not', 'no', 'never', 'hardly', 'less', 'sin', 'nada', 'nunca', 'poco', 'ni']);
 
 /**
  * The expression a mood shows, among the labels a character has, or '' for their main
@@ -94,16 +144,19 @@ const NEGATIONS = new Set(['not', 'no', 'never', 'hardly', 'less']);
  */
 export function faceFor(mood: string, labels: readonly string[]): string {
   if (!mood || labels.length === 0) return '';
-  const have = new Set(labels);
-  const words = mood.toLowerCase().match(/[a-z]+(?:-[a-z]+)*/g) ?? [];
+  // A label by its folded spelling, so "alegría.png" answers "alegria" and "Alegría".
+  const have = new Map(labels.map((l) => [fold(l), l]));
+  const words = fold(mood).match(/\p{L}+(?:-\p{L}+)*/gu) ?? [];
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
     if (i > 0 && NEGATIONS.has(words[i - 1])) continue;
-    if (have.has(w)) return w;
+    const own = have.get(w);
+    if (own) return own;
     const meant = BY_WORD.get(w);
     if (!meant) continue;
     for (const l of [meant, ...(NEAR[meant] ?? [])]) {
-      if (have.has(l)) return l;
+      const got = have.get(l);
+      if (got) return got;
     }
   }
   return '';

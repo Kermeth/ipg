@@ -123,11 +123,18 @@ const (
 	TrackerNewLines = 8
 )
 
+// languageRule keeps the tracker's words in the story's own language. Names are left as the
+// story spells them, so Go can still match them.
+const languageRule = "Write every text value (moods, regard, outfits, positions, spots, items, threads) in the language the new lines are written in. Names stay exactly as written."
+
 // BuildTracker assembles the tracker call: messages and a GBNF grammar that pins names to the
 // people who can actually appear in each list.
 func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	var rules []string
-	rules = append(rules, "You keep the state tables of a roleplay. Read the NEW lines and report only what changed in them, as JSON.")
+	rules = append(rules, "You keep the state tables of a roleplay. Read the NEW lines and report only what changed in them, as JSON.",
+		// The values ride back into every story prompt and onto the screen: an English mood
+		// in a Spanish story pulls the replies toward English.
+		languageRule)
 	if in.Kinds.Time {
 		rules = append(rules, "- minutes: story time that passed during the new lines. A few lines of talk are 1 to 5 minutes; "+
 			"an action takes as long as it would; a stated skip (\"an hour later\", \"the next morning\") counts in full. 0 if nothing suggests time passed.")
@@ -734,7 +741,7 @@ func clip(p *string, n int) *string {
 	}
 	s := strings.Join(strings.Fields(*p), " ")
 	switch strings.ToLower(strings.Trim(s, ".")) {
-	case "", "null", "none", "unchanged", "same", "n/a":
+	case "", "null", "none", "unchanged", "same", "n/a", "ninguno", "ninguna", "nada", "igual", "sin cambios", "sin cambio":
 		return nil
 	}
 	if r := []rune(s); len(r) > n {
