@@ -141,6 +141,13 @@ export interface CharacterState {
      * Spot is which named part of the place they are in ("bar"), under the position's stamp.
      */
     "spot": string;
+
+    /**
+     * Garments are what they wear piece by piece; GarmentsScene is the scene they were last
+     * written in, where the garments that came off show. Outfit is then derived from them.
+     */
+    "garments": Garment[] | null;
+    "garmentsScene": string;
 }
 
 /**
@@ -164,6 +171,16 @@ export interface Expression {
      * Sprite says the whole picture is kept for the stage, not only the avatar crop.
      */
     "sprite": boolean;
+}
+
+/**
+ * Garment is one piece of clothing: state is worn, open or off; where says where an "off"
+ * garment is.
+ */
+export interface Garment {
+    "item": string;
+    "state": string;
+    "where"?: string;
 }
 
 /**

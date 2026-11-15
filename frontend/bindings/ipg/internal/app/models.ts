@@ -1421,6 +1421,11 @@ export interface Spark {
  * StateInput is a hand edit of one character's trackers.
  */
 export interface StateInput {
+    /**
+     * Garments, when any are given, are what they wear and make the outfit; otherwise Outfit
+     * is taken as a phrase and split into garments when they are next read.
+     */
+    "garments": store$0.Garment[] | null;
     "outfit": string;
     "inventory": string[] | null;
     "mood": string;

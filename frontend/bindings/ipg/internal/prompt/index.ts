@@ -5,6 +5,8 @@ export type {
     BackdropReading,
     BlockCost,
     CharDelta,
+    Clothes,
+    Garment,
     NewPlace,
     NewThread,
     Newcomer,

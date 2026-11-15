@@ -47,7 +47,7 @@ M14 scene trail (**done**; plan in `C:\Users\denze\.claude\plans\scene-trail.md`
 M15 map from an image (**done**), M16 vision extras (**done**; both planned in
 `C:\Users\denze\.claude\plans\vision.md`), M17 trace log (**done**; plan in
 `C:\Users\denze\.claude\plans\trace-log.md`),
-M18a anti-slop (**in progress**), M18b garments (planned; both in
+M18a anti-slop (**done**), M18b garments (**done**; both in
 `C:\Users\denze\.claude\plans\anti-slop-and-garments.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
@@ -141,6 +141,26 @@ recent events ~700, lore ~600, history ~9k.
   `Past` read both. Measured fine with no change: summaries, the speaker pick, opening setup,
   scene ideas and wish, split, places, sparks, draft, rework, lore match. The vision calls
   are not measured off KoboldCpp.
+- **Clothes are tracked garment by garment, and the outfit phrase is derived from them**
+  (M18b; `prompt/garments.go`, `app/garments.go`, `character_state.garments` and
+  `garments_scene`). Each garment is `{item, state, where}` with state `worn`, `open` (on but
+  undone, pushed aside) or `off` (where it is now). The tracker pass (kind `Wardrobe`) reports
+  `clothes`, only the garments that changed (a grammar enum for the state; `prompt.Clothes`
+  decodes leniently, so one wrong entry or a sentence never loses the answer, and a shape
+  placeholder "..." is dropped); `ApplyClothes` matches names loosely (`garmentIndex`: "shirt"
+  is the "linen shirt"), adds unknown ones, and `withGarments` writes the list, its scene and
+  `Outfit = OutfitPhrase` (what is still on), so image prompts and seeding keep reading
+  `outfit`. An older answer's whole `outfit` is still applied, split by `SplitOutfit`.
+  **An "off" garment holds for the scene it came off in** (`garments_scene`, remapped by the
+  archive; `VisibleGarments`): a later scene forgets the shirt on the floor without a write,
+  like positions. A state with no garments yet (a card's outfit, an older world) is split from
+  the phrase when read (`promptGarments`), so nothing is migrated. Undo needs nothing new (the
+  snapshot holds the whole state). **The prompt carries every garment** (the user's decision):
+  in the trackers block ("wearing: …; taken off: shirt (on the floor)"), but while anyone's
+  clothes are changing (`DressLines`: something open or off) the block moves to depth 0 with
+  the positions (`DressHeader`) and the trackers block leaves clothes out. Hand edits
+  (`StateInput.Garments`, the Trackers tab's garment rows) are not passes. `TestLiveGarments`
+  measures the pass (grammar and shape).
 - **Open threads are story hooks the player knows of, kept by the tracker pass** (`threads`
   table, `app/threads.go`, `prompt/threads.go`). They are rumours, promises, mysteries and threats, not
   quests. The tracker pass (kind `Threads`) sees open ones as `T1..` and unheard seeds as

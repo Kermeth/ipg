@@ -502,7 +502,20 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	for _, c := range req.sc.present {
 		tracked = append(tracked, trackedChar(c, req.sc))
 	}
-	in.Trackers = prompt.TrackerBlock(tracked, req.sc.player.Name)
+	// While clothes are changing (something open or off), what everyone wears rides at depth
+	// 0 with the positions, where small models follow it, and the trackers block leaves it out.
+	var dress []prompt.Dress
+	for _, t := range tracked {
+		dress = append(dress, prompt.Dress{Name: t.Name, Garments: t.Garments})
+	}
+	stateLines := tracked
+	if in.Dress = prompt.DressLines(dress); in.Dress != nil {
+		stateLines = slices.Clone(tracked)
+		for i := range stateLines {
+			stateLines[i].Outfit, stateLines[i].Garments = "", nil
+		}
+	}
+	in.Trackers = prompt.TrackerBlock(stateLines, req.sc.player.Name)
 	in.NotHere = s.notHere(ctx, req.sc)
 	if loadTrackerOptions(ctx, s.st).Positions {
 		for _, t := range tracked {

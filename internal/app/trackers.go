@@ -122,8 +122,10 @@ func (s *ChatService) Trackers(ctx context.Context, worldID string) (TrackerView
 	var player, present, rest []TrackedCharacter
 	for _, c := range cast {
 		tc := TrackedCharacter{CastEntry: c, State: stateOf(sc.states, c.ID)}
-		// The panel shows (and edits) only a position that still holds.
+		// The panel shows (and edits) only a position that still holds, and the garments that
+		// show in this scene (an outfit never split yet shows split, as the prompt sees it).
 		tc.State.Position, tc.State.Spot = c.Position, c.Spot
+		tc.State.Garments = storeGarmentsOf(visibleGarments(tc.State, sc.sceneID))
 		switch {
 		case c.IsPlayer:
 			player = append(player, tc)
@@ -243,13 +245,16 @@ func (s *ChatService) SetTrackerOptions(ctx context.Context, worldID string, o T
 
 // StateInput is a hand edit of one character's trackers.
 type StateInput struct {
-	Outfit    string   `json:"outfit"`
-	Inventory []string `json:"inventory"`
-	Mood      string   `json:"mood"`
-	Relation  string   `json:"relation"`
-	Closeness int      `json:"closeness"`
-	Position  string   `json:"position"`
-	Spot      string   `json:"spot"`
+	// Garments, when any are given, are what they wear and make the outfit; otherwise Outfit
+	// is taken as a phrase and split into garments when they are next read.
+	Garments  []store.Garment `json:"garments"`
+	Outfit    string          `json:"outfit"`
+	Inventory []string        `json:"inventory"`
+	Mood      string          `json:"mood"`
+	Relation  string          `json:"relation"`
+	Closeness int             `json:"closeness"`
+	Position  string          `json:"position"`
+	Spot      string          `json:"spot"`
 }
 
 // SaveState sets a character's trackers by hand. Hand edits are not tracker passes: they are
@@ -313,6 +318,9 @@ func (s *ChatService) SaveState(ctx context.Context, worldID, characterID string
 		if _, err := addSpots(ctx, s.st, sc.location, spot); err != nil {
 			return TrackerView{}, codedStorageErr(err)
 		}
+	}
+	if gs := cleanGarments(in.Garments); len(gs) > 0 {
+		st = withGarments(st, gs, sc.sceneID)
 	}
 	if err := s.st.SetState(ctx, st); err != nil {
 		return TrackerView{}, codedStorageErr(err)
@@ -601,8 +609,12 @@ func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerD
 			next.PositionScene, next.PositionIdx = sc.sceneID, counter
 		}
 		spotNow[c.ID] = visibleSpot(next, sc.sceneID, sc.joined)
-		if cd.Outfit != nil {
-			next.Outfit = *cd.Outfit
+		switch {
+		case len(cd.Clothes) > 0:
+			next = withGarments(next, prompt.ApplyClothes(promptGarments(cur), cd.Clothes, sc.sceneID), sc.sceneID)
+		case cd.Outfit != nil:
+			// A whole outfit, from an older answer: everything in it worn.
+			next = withGarments(next, prompt.SplitOutfit(*cd.Outfit), sc.sceneID)
 		}
 		if cd.Mood != nil {
 			next.Mood = *cd.Mood
@@ -725,6 +737,7 @@ func trackedChar(c store.Character, sc scene) prompt.TrackedChar {
 		Name:      c.Name,
 		IsPlayer:  c.IsPlayer,
 		Outfit:    st.Outfit,
+		Garments:  visibleGarments(st, sc.sceneID),
 		Inventory: st.Inventory,
 		Mood:      st.Mood,
 		Relation:  st.Relation,

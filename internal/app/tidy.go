@@ -343,7 +343,7 @@ func (s *ChatService) seedCardState(ctx context.Context, c store.Character, outf
 		st = store.CharacterState{CharacterID: c.ID}
 	}
 	changed := false
-	if st.Outfit == "" && len(st.Inventory) == 0 && (outfit != "" || len(inventory) > 0) {
+	if st.Outfit == "" && len(st.Garments) == 0 && len(st.Inventory) == 0 && (outfit != "" || len(inventory) > 0) {
 		st.Outfit, st.Inventory = outfit, inventory
 		changed = true
 	}

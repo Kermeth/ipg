@@ -2,11 +2,11 @@
   import { Events } from '@wailsio/runtime';
   import { ChatService } from '../../bindings/ipg/internal/app';
   import type { TrackerView, TrackedCharacter, TrackerOptions } from '../../bindings/ipg/internal/app/models';
-  import type { Thread } from '../../bindings/ipg/internal/store/models';
+  import type { Garment, Thread } from '../../bindings/ipg/internal/store/models';
   import Avatar from './Avatar.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
-  import { describeDelta, parseItems } from './trackers';
+  import { describeDelta, parseItems, wornText, offText, GARMENT_STATES } from './trackers';
   import { shortDuration } from './clock';
 
   // The app's own story state: what everyone wears, carries and feels, and how they regard the
@@ -31,7 +31,7 @@
   let editing = $state('');
   let position = $state('');
   let spot = $state('');
-  let outfit = $state('');
+  let garments = $state<Garment[]>([]);
   let items = $state('');
   let mood = $state('');
   let relation = $state('');
@@ -125,7 +125,7 @@
     editing = c.id;
     position = c.state.position;
     spot = c.state.spot ?? '';
-    outfit = c.state.outfit;
+    garments = (c.state.garments ?? []).map((g) => ({ ...g }));
     items = (c.state.inventory ?? []).join('\n');
     mood = c.state.mood;
     relation = c.state.relation;
@@ -134,7 +134,8 @@
 
   async function save(c: TrackedCharacter) {
     await act(() => ChatService.SaveState(worldId, c.id, {
-      position, spot, outfit, inventory: parseItems(items), mood, relation, closeness: Math.round(closeness),
+      position, spot, outfit: '', garments: garments.filter((g) => g.item.trim() !== ''),
+      inventory: parseItems(items), mood, relation, closeness: Math.round(closeness),
     }));
     if (!errorCode) editing = '';
   }
@@ -224,10 +225,23 @@
         <span class="label">{t('trackers.mood')}</span>
         <input class="input" bind:value={mood} />
       </label>
-      <label class="field">
-        <span class="label">{t('trackers.outfit')}</span>
-        <input class="input" bind:value={outfit} />
-      </label>
+      <div class="field">
+        <span class="label">{t('trackers.garments')}</span>
+        {#each garments as g, i (i)}
+          <div class="garment">
+            <input class="input" bind:value={g.item} maxlength="50" placeholder={t('trackers.garmentItem')} aria-label={t('trackers.garmentItem')} />
+            <select class="input" bind:value={g.state} aria-label={t('trackers.garmentState')}>
+              {#each GARMENT_STATES as s (s)}<option value={s}>{t(`trackers.garmentState.${s}`)}</option>{/each}
+            </select>
+            {#if g.state === 'off'}
+              <input class="input where" bind:value={g.where} maxlength="40" placeholder={t('trackers.garmentWhereHint')} aria-label={t('trackers.garmentWhereHint')} />
+            {/if}
+            <button class="icon-btn" title={t('trackers.garmentRemove')} aria-label={t('trackers.garmentRemove')}
+              onclick={() => (garments = garments.filter((_, j) => j !== i))}>×</button>
+          </div>
+        {/each}
+        <button class="link" onclick={() => (garments = [...garments, { item: '', state: 'worn', where: '' }])}>{t('trackers.garmentAdd')}</button>
+      </div>
       <label class="field">
         <span class="label">{t('trackers.inventory')}</span>
         <textarea class="input" rows="3" bind:value={items} placeholder={t('trackers.inventoryHint')}></textarea>
@@ -260,13 +274,15 @@
             </span>
           </dd>
         {/if}
-        {#if c.state.outfit}<dt>{t('trackers.outfit')}</dt><dd>{c.state.outfit}</dd>{/if}
+        {#if wornText(c.state.garments ?? [], t)}<dt>{t('trackers.outfit')}</dt><dd>{wornText(c.state.garments ?? [], t)}</dd>
+        {:else if c.state.outfit}<dt>{t('trackers.outfit')}</dt><dd>{c.state.outfit}</dd>{/if}
+        {#if offText(c.state.garments ?? [], t)}<dt>{t('trackers.takenOff')}</dt><dd>{offText(c.state.garments ?? [], t)}</dd>{/if}
         {#if c.state.inventory?.length}
           <dt>{t('trackers.inventory')}</dt>
           <dd class="chips">{#each c.state.inventory as it}<span class="chip">{it}</span>{/each}</dd>
         {/if}
       </dl>
-      {#if !c.state.spot && !c.state.position && !c.state.mood && !c.state.outfit && !c.state.inventory?.length && !c.state.relation && !c.state.closeness}
+      {#if !c.state.spot && !c.state.position && !c.state.mood && !c.state.outfit && !c.state.garments?.length && !c.state.inventory?.length && !c.state.relation && !c.state.closeness}
         <p class="sub">{t('trackers.nothingYet')}</p>
       {/if}
     {/if}
@@ -551,6 +567,27 @@
     display: flex;
     align-items: center;
     gap: 0.75rem;
+  }
+
+  .garment {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .garment input {
+    flex: 1 1 7rem;
+    min-inline-size: 0;
+  }
+
+  .garment select {
+    flex: none;
+    inline-size: auto;
+  }
+
+  .garment .where {
+    flex-basis: 100%;
   }
 
   .link {

@@ -176,6 +176,10 @@ type Input struct {
 	// Avoid names phrases the story has overused, for servers that cannot ban them; it rides
 	// with the anchor at depth 0 like the positions, or in the trackers block without it.
 	Avoid []string
+	// Dress is what everyone present wears, garment by garment, sent at depth 0 with the
+	// positions while clothes are changing (see DressLines); the trackers block then leaves
+	// clothes out.
+	Dress []Dress
 
 	// Nudge, when set, is a final instruction after everything else: the preset's continue
 	// nudge, or its impersonation prompt.
@@ -525,6 +529,9 @@ func (in Input) trackerBlock() string {
 		if p := in.positionsBlock(); p != "" {
 			lines = append(lines, p)
 		}
+		if d := in.dressBlock(); d != "" {
+			lines = append(lines, d)
+		}
 		if a := in.avoidBlock(); a != "" {
 			lines = append(lines, a)
 		}
@@ -852,7 +859,7 @@ func CoreOf(c Character, ex func(string) string) string {
 // do not become the character. Small models follow the end of the prompt best.
 func (in Input) anchor(ex func(string) string) string {
 	var parts []string
-	for _, p := range []string{in.whoAnchor(ex), in.positionsBlock(), in.avoidBlock()} {
+	for _, p := range []string{in.whoAnchor(ex), in.positionsBlock(), in.dressBlock(), in.avoidBlock()} {
 		if p != "" {
 			parts = append(parts, p)
 		}

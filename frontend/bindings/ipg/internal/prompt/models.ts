@@ -26,7 +26,13 @@ export interface CharDelta {
     "name": string;
     "spot": string | null;
     "position": string | null;
-    "outfit": string | null;
+
+    /**
+     * Outfit is a whole new outfit in a phrase, read from older answers; the pass now asks
+     * for Clothes, the garments that changed.
+     */
+    "outfit"?: string | null;
+    "clothes": Clothes;
     "gained": string[] | null;
     "lost": string[] | null;
     "mood": string | null;
@@ -36,6 +42,23 @@ export interface CharDelta {
      * Closeness is a change, -2 to 2.
      */
     "closeness": number;
+}
+
+/**
+ * Clothes is a pass's garment changes, decoded leniently: one entry of the wrong shape is
+ * skipped rather than losing the whole answer, and {"shirt": "off"} is read too.
+ */
+export type Clothes = Garment[] | null;
+
+/**
+ * Garment is one piece of clothing. Scene stamps an "off" garment with the scene it came off
+ * in: it shows only there, so a shirt on the floor is forgotten once the story moves on.
+ */
+export interface Garment {
+    "item": string;
+    "state": string;
+    "where"?: string;
+    "scene"?: string;
 }
 
 /**
