@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"ipg/internal/prompt"
 	"ipg/internal/store"
 )
 
@@ -339,5 +340,77 @@ func TestLiveSpanishMeanwhile(t *testing.T) {
 	for _, th := range threads {
 		a, b := langWords(th.Text)
 		t.Logf("thread %s (es %d, en %d): %s", th.Status, a, b, th.Text)
+	}
+}
+
+// TestLiveSpanishIdeas runs the calls that write what the player reads outside the story
+// (scene ideas, a scene wish, character sparks, conceive, the card tidy) on a Spanish world,
+// and logs every text with how Spanish it reads. It fails only on errors and on a tidied
+// description that lost its English labels, which Go reads.
+func TestLiveSpanishIdeas(t *testing.T) {
+	r := spanishRig(t, TrackerOptions{})
+	ctx, w := r.ctx, r.w.ID
+	r.say(t, store.RolePlayer, "Aria", r.aria.ID, "*Me acerco a la mesa de Mira y me siento sin pedir permiso.* —¿Tú eres la que sabe cosas del puerto?")
+	r.say(t, store.RoleCharacter, "Mira", r.mira.ID, "*Mira levanta la vista despacio.* \"Depende de quién pregunte y de cuánto pague. La caravana del capitán Brannoc sale mañana, y no lleva solo especias.\"")
+	r.say(t, store.RolePlayer, "Aria", r.aria.ID, "*Dejo tres monedas de plata sobre la mesa.* —Pago bien. ¿Qué lleva?")
+	r.say(t, store.RoleCharacter, "Mira", r.mira.ID, "*Mira cubre las monedas con la mano y baja la voz.* \"La Piedra Solar, robada del templo. Y Odo lo sabe, aunque se haga el tonto.\"")
+	report := func(what, text string) {
+		es, en := langWords(text)
+		t.Logf("%s [es %d / en %d]: %s", what, es, en, text)
+	}
+	cards, err := r.chat.SuggestScenes(ctx, w, SceneRequest{})
+	if err != nil {
+		t.Fatalf("scene ideas: %v", err)
+	}
+	for _, c := range cards {
+		report("scene "+c.Direction, c.Title+" — "+c.Pitch)
+	}
+	sc, err := r.chat.load(ctx, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wish, err := r.chat.readWish(ctx, r.settings.llmClient(), sc, SceneChoice{ReadWish: true,
+		Pitch: "Aria sigue a Odo hasta el almacén del puerto, donde se reúne con un contrabandista."})
+	if err != nil {
+		t.Logf("wish: %v", err)
+	} else {
+		about := ""
+		if wish.NewPlace != nil {
+			about = wish.NewPlace.Name + ": " + wish.NewPlace.About
+		}
+		for _, n := range wish.Newcomers {
+			about += " | " + n.Name + ": " + n.Idea
+		}
+		report("wish", about)
+	}
+	sparks, err := r.chat.SuggestCharacters(ctx, w, "", nil)
+	if err != nil {
+		t.Fatalf("sparks: %v", err)
+	}
+	for _, s := range sparks {
+		report("spark "+s.Direction, s.Name+" — "+s.Pitch+" ("+s.Bond+")")
+	}
+	born, err := r.chat.Conceive(ctx, w, ConceiveRequest{Idea: "un herrero retirado que forjó la espada de Aria"})
+	if err != nil {
+		t.Fatalf("conceive: %v", err)
+	}
+	report("conceive "+born.Fields.Name, born.Fields.Description)
+	report("conceive core", born.Fields.Core+" / "+born.Outfit)
+	for _, p := range born.Backstory {
+		report("conceive past", p.Text)
+	}
+	card, _ := r.st.CreateCharacter(ctx, w, store.CharacterFields{Name: "Selene",
+		Description: "Selene es la sacerdotisa del Templo de Varra. Tiene cuarenta años, el pelo plateado recogido en una trenza y una " +
+			"cicatriz en la mano izquierda. Es severa con los novicios pero tierna con los huérfanos que acoge. Guarda un secreto: " +
+			"fue ella quien dejó entrar a los ladrones que robaron la Piedra Solar, porque la amenazaron con matar a su hermano.",
+		Personality: "seria, protectora, culpable, orgullosa"}, "")
+	tidied, err := r.chat.TidyCard(ctx, w, card.ID)
+	if err != nil {
+		t.Fatalf("tidy: %v", err)
+	}
+	report("tidy", tidied.Character.Description)
+	report("tidy core", tidied.Character.Core)
+	if prompt.LookOf(tidied.Character.Description) == "" {
+		t.Errorf("the tidied description has no Look: paragraph Go can find")
 	}
 }

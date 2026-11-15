@@ -187,6 +187,9 @@ func BuildConceive(in ConceiveInput) ([]llm.Message, string) {
 		}
 		u.WriteString(line + " (one of the bonds)\n")
 	}
+	lang := conceiveLanguage(in)
+	system += "\n" + cardLanguageRule(lang, "in the language of the idea and the world")
+	u.WriteString(strings.TrimSpace(cardLanguageReminder(lang)))
 	if in.Shape {
 		system += "\n" + cardShapeRule(`"name": "...", `, false)
 	}

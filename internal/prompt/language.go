@@ -75,3 +75,47 @@ func lineTexts(lines []Line) []string {
 	}
 	return out
 }
+
+// cardLanguageRule is the language rule of the calls that write a character card (tidy,
+// conceive): the text in the story's language, the paragraph labels in English, since Go finds
+// the "Look:" paragraph by its label.
+func cardLanguageRule(lang, fallback string) string {
+	return "Write every text value " + inLanguage(lang, fallback) + ", but keep the paragraph labels " +
+		"(Who:, Look:, Tells:, Wants:, Intimacy:) in English exactly as given; names stay exactly as written."
+}
+
+// cardLanguageReminder is languageReminder for a card, with the labels' exception.
+func cardLanguageReminder(lang string) string {
+	if r := languageReminder(lang); r != "" {
+		return strings.TrimSuffix(r, ".") + ", keeping the labels Who:, Look:, Tells:, Wants: in English."
+	}
+	return ""
+}
+
+// sceneLanguage reads the language of what the scene calls send: the end of the scene, the
+// story so far, the wish, the cast's notes and the briefs' facts.
+func sceneLanguage(in SceneCardsInput, bs []SceneHook) string {
+	texts := append(append([]string{in.Hint}, in.Recent...), in.StorySoFar...)
+	texts = append(texts, in.Threads...)
+	for _, c := range in.Cast {
+		texts = append(texts, c.Core, c.Note)
+	}
+	for _, b := range bs {
+		texts = append(texts, b.Facts...)
+	}
+	return storyLanguage(texts...)
+}
+
+// conceiveLanguage reads the language of the idea, the world, its lore and any card being
+// fleshed out.
+func conceiveLanguage(in ConceiveInput) string {
+	// Not the rolled traits: Go writes them in English whatever the story's language.
+	texts := []string{in.Idea, in.WorldDescription, in.Lore, in.Bond}
+	for _, c := range in.Cast {
+		texts = append(texts, c.Core)
+	}
+	if e := in.Existing; e != nil {
+		texts = append(texts, e.Core, e.Description, e.Personality, e.Examples)
+	}
+	return storyLanguage(texts...)
+}

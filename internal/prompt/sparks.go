@@ -97,6 +97,14 @@ func sparkPlaces(in SparksInput) []SparkPlace {
 
 // BuildSparks assembles the call that proposes three people.
 func BuildSparks(in SparksInput) ([]llm.Message, string) {
+	texts := []string{in.WorldDescription, in.Hint, in.LoreText}
+	for _, l := range in.Lore {
+		texts = append(texts, l.Gist)
+	}
+	for _, c := range in.Cast {
+		texts = append(texts, c.Core)
+	}
+	lang := storyLanguage(append(texts, in.Threads...)...)
 	system := "You help a player add people to their roleplay world. Propose three new characters, one per " +
 		"direction, in this order:\n" +
 		"1. belongs: someone who lives or works at one of the places, best one where nobody lives yet, and gives it life.\n" +
@@ -108,6 +116,8 @@ func BuildSparks(in SparksInput) ([]llm.Message, string) {
 		"place (one of the places exactly as written, or \"\"), with (a cast name exactly as written, {{user}}, or \"\") " +
 		"and bond (who they are to that person, a few words, or \"\"). Make the three truly different people. Follow the " +
 		"player's wish when there is one, each card in its own direction; work the given traits into one of them. " +
+		"Write the pitches and bonds " + inLanguage(lang, "in the language the world is written in") +
+		"; names and places stay exactly as written. " +
 		`Answer with JSON only: {"cards": [{"emoji": "", "name": "", "pitch": "", "place": "", "with": "", "bond": ""}, ...three]}`
 	var u strings.Builder
 	world := strings.TrimSpace(in.WorldName)
@@ -159,6 +169,7 @@ func BuildSparks(in SparksInput) ([]llm.Message, string) {
 	if h := strings.TrimSpace(in.Hint); h != "" {
 		u.WriteString("\nThe player's wish: " + h + "\n")
 	}
+	u.WriteString(strings.TrimSpace(languageReminder(lang)))
 	return []llm.Message{
 		{Role: llm.RoleSystem, Content: system},
 		{Role: llm.RoleUser, Content: u.String()},

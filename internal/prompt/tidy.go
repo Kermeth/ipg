@@ -186,6 +186,8 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 			system += " Answer lore with an empty list: the world lore is taken from this card once, elsewhere."
 		}
 	}
+	lang := storyLanguage(in.Description, in.Personality, in.Scenario)
+	system += "\n" + cardLanguageRule(lang, "in the language the card is written in")
 	if in.Shape {
 		system += "\n" + cardShapeRule("", true)
 	}
@@ -200,6 +202,7 @@ func BuildTidy(in TidyInput) ([]llm.Message, string) {
 	if s := strings.TrimSpace(in.Scenario); s != "" {
 		u.WriteString("\nScenario:\n" + s + "\n")
 	}
+	u.WriteString(strings.TrimSpace(cardLanguageReminder(lang)))
 	return []llm.Message{
 		{Role: llm.RoleSystem, Content: system},
 		{Role: llm.RoleUser, Content: u.String()},

@@ -204,6 +204,7 @@ func BuildSceneCards(in SceneCardsInput) ([]llm.Message, string) {
 	places := sceneplaces(in)
 	bs := briefs(in)
 	n := strconv.Itoa(len(bs))
+	lang := sceneLanguage(in, bs)
 	system := "You are the story's director, pitching the next scene of a roleplay to its player, who plays " + p + ". " +
 		"The current scene has ended. Write " + n + " pitches, one for each brief at the end, in order.\n\n" +
 		"A good pitch:\n" +
@@ -229,10 +230,12 @@ func BuildSceneCards(in SceneCardsInput) ([]llm.Message, string) {
 		"sentence of who they are). Do that only when the brief or the player's wish asks for it, or the story truly " +
 		"needs it; otherwise newPlace is null and newcomers is []. Somebody the story has mentioned who has no card yet " +
 		"comes as a newcomer under that name.\n" +
+		"Write titles, pitches and sentences " + inLanguage(lang, "in the language the story is written in") +
+		"; names and places stay exactly as written.\n" +
 		`Answer with JSON only: {"cards": [{"emoji": "", "title": "", "pitch": "", "place": "", "newPlace": null, "hours": 0, "with": [], "newcomers": []}, ...` + n + `]}`
 	return []llm.Message{
 		{Role: llm.RoleSystem, Content: system},
-		{Role: llm.RoleUser, Content: sceneFacts(in, places) + briefText(bs, p)},
+		{Role: llm.RoleUser, Content: sceneFacts(in, places) + briefText(bs, p) + strings.TrimSpace(languageReminder(lang))},
 	}, sceneGrammar(places, in.Cast, len(bs))
 }
 
@@ -635,7 +638,8 @@ func BuildSceneWish(in SceneCardsInput) ([]llm.Message, string) {
 		"- newcomers: people the wish asks for who are not in the cast (at most " + strconv.Itoa(MaxWishNewcomers) + "): " +
 		"a name (the wish's own, else one that fits the world) and a sentence of who they are, from the wish. " +
 		"Somebody mentioned in the story with no card yet keeps that name. Otherwise [].\n" +
-		"Never decide anything for " + p + " beyond what the wish says. " +
+		"Never decide anything for " + p + " beyond what the wish says. Write about and the newcomers' sentences " +
+		inLanguage(sceneLanguage(in, nil), "in the language of the wish") + ". " +
 		`Answer with JSON only: {"where": "", "about": "", "near": "", "dir": "", "minutes": 0, "with": [], "newcomers": []}`
 	// The model copies where from the wish and Go decides whether it is on the map: asked to pick
 	// a listed place before saying whether one is new, a small model picks here and writes null.

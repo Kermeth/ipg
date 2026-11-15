@@ -30,3 +30,23 @@ func TestBackgroundCallsNameTheLanguage(t *testing.T) {
 		t.Errorf("an English window is told otherwise:\n%s", msgs[1].Content)
 	}
 }
+
+// A Spanish card is tidied in Spanish with its labels in English, since Go finds the "Look:"
+// paragraph by its label; an English card hears nothing of either.
+func TestCardCallsNameTheLanguage(t *testing.T) {
+	es := TidyInput{Name: "Mira", Description: "Mira es una contrabandista del puerto que no confía en nadie. Tiene una cicatriz en la mejilla y siempre lleva un puñal en la bota."}
+	msgs, _ := BuildTidy(es)
+	if !strings.Contains(msgs[0].Content, "Write every text value in Spanish") || !strings.Contains(msgs[0].Content, "Look:, Tells:") ||
+		!strings.Contains(msgs[1].Content, "keeping the labels") {
+		t.Errorf("a Spanish card is not tidied in Spanish:\n%s\n%s", msgs[0].Content, msgs[1].Content)
+	}
+	msgs, _ = BuildTidy(TidyInput{Name: "Mira", Description: "Mira is a smuggler of the harbour who trusts no one. She has a scar on her cheek and keeps a knife in her boot."})
+	if strings.Contains(msgs[1].Content, "keeping the labels") || !strings.Contains(msgs[0].Content, "in English") {
+		t.Errorf("an English card is told otherwise:\n%s", msgs[1].Content)
+	}
+	msgs, _ = BuildConceive(ConceiveInput{PlayerName: "Aria", Idea: "un herrero retirado que vive en el puerto y que no habla con nadie desde la guerra",
+		Traits: []string{"wants: to be forgiven by the one he wronged"}})
+	if !strings.Contains(msgs[0].Content, "in Spanish") {
+		t.Errorf("a Spanish idea is not conceived in Spanish:\n%s", msgs[0].Content)
+	}
+}
