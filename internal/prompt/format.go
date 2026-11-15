@@ -17,6 +17,10 @@ import (
 // what it leaves as action or speech renders as action or speech. A line opening with "["
 // (a roll line, an out-of-character note) is left alone, and so is anything with no letter or
 // digit in it (the comma between two quotes). Formatting formatted text changes nothing.
+//
+// Spanish dialogue written with dashes is speech too (see dialogueLine): "—Hola —dijo
+// Juan—. ¿Vienes?" keeps both spoken parts as speech and becomes "—Hola —*dijo Juan*—.
+// ¿Vienes?", the dashes staying where Spanish puts them.
 func FormatProse(text string) string {
 	items := lexProse([]rune(text))
 	// Two actions separated only by spaces on one line become one span.
@@ -69,7 +73,7 @@ var speechClose = map[rune][]rune{
 // narration on either side becomes its own action.
 func lexProse(s []rune) []proseItem {
 	var l lexer
-	l.scan(s, true)
+	l.scan(s, true, true)
 	l.flush()
 	return l.items
 }
@@ -87,16 +91,26 @@ func (l *lexer) flush() {
 }
 
 // scan reads s into runs. markers is false inside an action span, where an asterisk cannot
-// occur and only quotes are looked for.
-func (l *lexer) scan(s []rune, markers bool) {
+// occur and only quotes are looked for. top is true for the whole reply only: a line opening
+// with a dash is dialogue there, never inside a span or an aside.
+func (l *lexer) scan(s []rune, markers, top bool) {
 	i := 0
 	for i < len(s) {
 		ch := s[i]
+		if top && isDash(ch) && lineStart(s, i) {
+			end := i
+			for end < len(s) && s[end] != '\n' {
+				end++
+			}
+			l.dialogueLine(s[i:end])
+			i = end
+			continue
+		}
 		if markers && ch == '*' {
 			openEnd := runEnd(s, i, '*')
 			if c := asteriskClose(s, openEnd); c >= 0 {
 				l.flush()
-				l.scan(s[openEnd:c], false)
+				l.scan(s[openEnd:c], false, false)
 				l.flush()
 				i = runEnd(s, c, '*')
 				continue
@@ -115,6 +129,101 @@ func (l *lexer) scan(s []rune, markers bool) {
 		}
 		l.plain = append(l.plain, ch)
 		i++
+	}
+}
+
+// isDash reports whether r opens dialogue in Spanish prose: the raya, the horizontal bar, or
+// the en dash some models write for it.
+func isDash(r rune) bool { return r == '—' || r == '―' || r == '–' }
+
+// lineStart reports whether only spaces or tabs stand between the start of s's line and i.
+func lineStart(s []rune, i int) bool {
+	for j := i - 1; j >= 0; j-- {
+		switch s[j] {
+		case '\n':
+			return true
+		case ' ', '\t':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// asideOpen reports whether the dash at i opens a narrator's aside inside dialogue: a space
+// before it and a word (or a marker) right after, as in "—Hola —dijo Juan". In a line written
+// with spaced dashes ("– Vete – gruñe Odo –, ahora."), one space may stand between.
+func asideOpen(s []rune, i int, spaced bool) bool {
+	if !isDash(s[i]) || i == 0 || !unicode.IsSpace(s[i-1]) {
+		return false
+	}
+	j := i + 1
+	if spaced && j < len(s) && s[j] == ' ' {
+		j++
+	}
+	return j < len(s) && (unicode.IsLetter(s[j]) || s[j] == '*')
+}
+
+// dialogueLine reads one line that opens with a dash, the way Spanish writes dialogue: speech
+// runs from the dash to an aside ("—dijo Juan", a dash after a space), the aside is narration
+// up to the next dash or the line's end, and whatever follows the closing dash and its
+// punctuation is the same speaker talking again. An asterisk span inside the speech is an
+// aside too. The dashes stay plain, outside the asterisks the aside gets.
+func (l *lexer) dialogueLine(s []rune) {
+	spaced := len(s) > 1 && s[1] == ' '
+	i := 0
+	for i < len(s) {
+		j := i
+		for j < len(s) {
+			if j > i && asideOpen(s, j, spaced) {
+				break
+			}
+			if s[j] == '*' && asteriskClose(s, runEnd(s, j, '*')) >= 0 {
+				break
+			}
+			j++
+		}
+		k := j
+		for k > i && unicode.IsSpace(s[k-1]) {
+			k--
+		}
+		if hasWord(string(s[i:k])) {
+			l.flush()
+			l.items = append(l.items, proseItem{runSpeech, string(s[i:k])})
+		} else {
+			l.plain = append(l.plain, s[i:k]...)
+		}
+		l.plain = append(l.plain, s[k:j]...)
+		if j >= len(s) {
+			return
+		}
+		if s[j] == '*' {
+			openEnd := runEnd(s, j, '*')
+			c := asteriskClose(s, openEnd)
+			l.flush()
+			l.scan(s[openEnd:c], false, false)
+			l.flush()
+			i = runEnd(s, c, '*')
+		} else {
+			l.plain = append(l.plain, s[j])
+			l.flush()
+			end := j + 1
+			for end < len(s) && !isDash(s[end]) {
+				end++
+			}
+			l.scan(s[j+1:end], true, false)
+			l.flush()
+			i = end
+			if i < len(s) {
+				i++ // the closing dash
+			}
+			l.plain = append(l.plain, s[end:i]...)
+		}
+		// The aside's closing punctuation and the space before the speech goes on.
+		for i < len(s) && (unicode.IsSpace(s[i]) || strings.ContainsRune(".,;:", s[i])) {
+			l.plain = append(l.plain, s[i])
+			i++
+		}
 	}
 }
 

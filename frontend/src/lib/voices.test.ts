@@ -61,3 +61,9 @@ test('a tag leading into the quote decides', () => {
   assert.deepEqual(speech('*Rin waits.*\n\n*Mira snaps,* "Halt!"'), ['#55aaff']);
   assert.deepEqual(speech('*Mira waits.* "Fine," *Rin says.*'), ['#ff5555']);
 });
+
+test('a spanish tag puts its verb first', () => {
+  assert.deepEqual(speech('*Rin se cruza de brazos.*\n\n—Ni hablar —*dice Mira*—. Me quedo.'), ['#55aaff', '#55aaff']);
+  assert.deepEqual(speech('*Mira espera.*\n\n—¡Fuera de aquí! —*grita el estibador.*'), ['']);
+  assert.deepEqual(speech('*Mira waits.* "Halt!" *said the guard.*'), ['']);
+});

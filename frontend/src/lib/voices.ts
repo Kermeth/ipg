@@ -44,8 +44,19 @@ function mentions(text: string, voices: Voice[]): Mention[] {
   return out.sort((a, b) => a.at - b.at);
 }
 
-// A tag or sentence opening with a speaker who has no name: an uncarded extra.
-const NAMELESS = /^[\s*,;:—–-]*(the|a|an|another|one of|someone|somebody|a voice)\b/i;
+// A tag or sentence opening with a speaker who has no name: an uncarded extra. A tag may open
+// with its verb, lowercase ("said the dockworker"), as a Spanish tag always does ("—gritó el
+// estibador"), so Spanish articles and pronouns count too.
+const ARTICLE =
+  /^(the|a|an|another|one of|someone|somebody|a voice|el|la|los|las|un|una|unos|unas|otro|otra|alguien|una voz)(?![\p{L}\p{N}])/iu;
+const VERB = /^\p{Ll}+\s+/u;
+const NAMELESS = {
+  test(s: string): boolean {
+    const rest = s.replace(/^[\s*,;:—–-]*/, '');
+    const verb = VERB.exec(rest);
+    return ARTICLE.test(rest) || (verb !== null && ARTICLE.test(rest.slice(verb[0].length)));
+  },
+};
 
 // Where the sentence ending at position p starts, never before from. The sentence's own end
 // (its stop and the space after it) is stepped over first.
@@ -83,7 +94,9 @@ export function voiceColours(runs: Run[], voices: Voice[]): string[] {
     // A speech tag right after it: the first words after the quote, in its paragraph.
     const tail = text.slice(end, paraEnd);
     const firstWord = end + tail.length - tail.replace(/^[\s*,;:—–-]*/, '').length;
-    const tag = found.find((m) => m.at === firstWord);
+    // Or the word after a lowercase verb: "says Rin", "dijo Juan".
+    const verb = VERB.exec(text.slice(firstWord, paraEnd));
+    const tag = found.find((m) => m.at === firstWord || (verb !== null && m.at === firstWord + verb[0].length));
     if (tag) return tag.colour;
     if (NAMELESS.test(tail)) return '';
     // A tag leading into it: the sentence the quote finishes (no stop before the quote).

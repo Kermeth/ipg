@@ -186,6 +186,11 @@ func TestDepartureShownFollowsTheLastNamed(t *testing.T) {
 		"\"Go back to the bar and talk to Odo.\" Mira sips her tea.": false,
 		"Odo passes Mira a cup and she makes her way to the door.":   true, // she: the last named is Mira
 		"Mira glances at Odo Brannick. He heads out into the rain.":  false,
+		"Mira se despide con un gesto y se aleja por el callejón.":   true,
+		"Mira deja la copa. Luego salen juntos a la calle.":          true, // salen: Mira, the last named
+		"Mira se aleja de la barra y se sienta junto al fuego.":      true, // whole words only: a known misfire, as "walks away"
+		"Mira mira hacia la ventana.":                                false,
+		"—Ya me voy —dice Mira, y sale de la taberna.":               true,
 	} {
 		lines := []Line{{Name: "Narrator", Role: LineNarrator, Content: text}}
 		if got := departureShown(lines, "Mira", cast); got != want {

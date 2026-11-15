@@ -652,7 +652,18 @@ var exitCues = []string{
 	"for the door", "toward the door", "towards the door", "out of the room", "out of sight",
 	"down the corridor", "down the hall", "into the corridor", "into the hall",
 	"goes home", "went home", "heads home", "headed home", "retreats", "retreated",
-	"sale", "salió", "se va", "se marcha", "se marchó", "se fue", "por la puerta", "afuera",
+	// Spanish, the app's other language. Whole words, so "sale" is not "salen" and each form
+	// is listed; "parte" and "deja" are left out (a part of, puts down).
+	"sale", "salen", "salió", "salieron", "saliendo", "salir", "se va", "se van", "se fue",
+	"se fueron", "se ha ido", "se marcha", "se marchan", "se marchó", "se marcharon",
+	"se aleja", "se alejan", "se alejó", "se alejaron", "alejándose", "se retira", "se retiran",
+	"se retiró", "se retiraron", "se despide", "se despidió", "abandona", "abandonó",
+	"desaparece", "desaparecen", "desapareció", "se escabulle", "se escabulló", "se esfuma",
+	"se esfumó", "huye", "huyó", "se larga", "se largó", "se dirige a la salida",
+	"por la puerta", "hacia la puerta", "hacia la salida", "afuera", "fuera de la",
+	"fuera del", "escaleras arriba", "escaleras abajo", "sube las escaleras",
+	"subió las escaleras", "baja las escaleras", "bajó las escaleras", "vuelve a casa",
+	"volvió a casa", "se pierde de vista", "se perdió de vista",
 }
 
 // departureShown reports whether the lines show someone going: a sentence about them with an

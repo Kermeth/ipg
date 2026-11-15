@@ -181,3 +181,44 @@ test('a reply arriving one chunk at a time never renders a marker as content', (
     }
   }
 });
+
+// Spanish dialogue opens a line with a dash. Read as the Go formatter reads it, so a formatted
+// reply ("—Hola —*dijo Juan*—. ¿Vienes?") renders its spoken parts as speech.
+test('a line opening with a dash is spanish dialogue', () => {
+  const input = '—Hola —*dijo Juan*—. ¿Vienes?';
+  const runs = parseProse(input);
+  assert.deepEqual(kinds(runs), ['speech:—Hola', 'plain: —', 'action:dijo Juan', 'plain:—. ', 'speech:¿Vienes?']);
+  assertLossless(input, runs);
+});
+
+test('an unformatted aside is plain, and runs to the end of the line', () => {
+  const input = 'La puerta cruje.\n\n—¿Quién anda ahí? —pregunta Odo, despacio.\n\nNadie responde.';
+  const runs = parseProse(input);
+  assert.deepEqual(kinds(runs), [
+    'plain:La puerta cruje.\n\n',
+    'speech:—¿Quién anda ahí?',
+    'plain: —pregunta Odo, despacio.\n\nNadie responde.',
+  ]);
+  assertLossless(input, runs);
+});
+
+test('spanish dialogue in spaced en dashes, and an aside the model wrapped whole', () => {
+  assert.deepEqual(kinds(parseProse('– Vete – *gruñe Odo* –, ahora.')), [
+    'speech:– Vete',
+    'plain: – ',
+    'action:gruñe Odo',
+    'plain: –, ',
+    'speech:ahora.',
+  ]);
+  assert.deepEqual(kinds(parseProse('—Hola *—dijo Juan—.* ¿Vienes?')), [
+    'speech:—Hola',
+    'plain: ',
+    'action:—dijo Juan—.',
+    'plain: ',
+    'speech:¿Vienes?',
+  ]);
+});
+
+test('a dash inside narration is not dialogue', () => {
+  assert.deepEqual(kinds(parseProse('*He paused —then left.*')), ['action:He paused —then left.']);
+});
