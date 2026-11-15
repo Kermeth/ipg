@@ -1,0 +1,73 @@
+{
+  "v": 1,
+  "purpose": "meanwhile",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Varra",
+    "WorldDescription": "A trade kingdom of caravans, lakes and old relics.",
+    "PlayerName": "Aria",
+    "PlayerWhere": "Gilded Eel",
+    "Now": "Day 3, 08:00",
+    "Elapsed": "about half a day",
+    "Characters": [
+      {
+        "Name": "Odo",
+        "Description": "The barkeep of the Gilded Eel: friendly, nosy, round-faced.",
+        "Where": "Harbour",
+        "Recent": [
+          "Odo told Aria that the keeper's logbook is hidden under his cellar floor and swore her to secrecy.",
+          "A woman named Selka from the Tidewardens paid Odo in gold, asking about the keeper's logbook."
+        ]
+      },
+      {
+        "Name": "Mira",
+        "Description": "A hooded informant with sharp eyes and many secrets.",
+        "Where": "Temple Quarter",
+        "Recent": [
+          "Mira told Aria the caravan to Port Hollow leaves at dawn.",
+          "Mira carried a message from the temple to Aria."
+        ]
+      }
+    ],
+    "Places": [
+      "Harbour",
+      "Temple Quarter",
+      "Old Lighthouse",
+      "Market"
+    ],
+    "Rumour": true,
+    "Threads": [
+      "The temple wants a word with Aria about quiet work"
+    ],
+    "RumourPlaces": [
+      "Gilded Eel",
+      "Harbour",
+      "Temple Quarter",
+      "Old Lighthouse",
+      "Market"
+    ],
+    "Shape": false
+  },
+  "raw": "```json\n{\n  \"events\": [\n    {\n      \"text\": \"Odo spent the morning nervously scrubbing the cellar floor and checking the loose boards where the logbook is hidden.\",\n      \"characters\": [\"Odo\"],\n      \"witnesses\": [\"Odo\"],\n      \"importance\": 4,\n      \"persist\": true\n    },\n    {\n      \"text\": \"Mira met with a contact from the temple to discuss the reliability of the message she delivered.\",\n      \"characters\": [\"Mira\"],\n      \"witnesses\": [\"Mira\"],\n      \"importance\": 3,\n      \"persist\": false\n    }\n  ],\n  \"moves\": {\n    \"Odo\": \"Harbour\",\n    \"Mira\": \"Market\"\n  },\n  \"rumour\": {\n    \"text\": \"Rumour: The Tidewardens are conducting an aggressive search of the harbour for a missing relic.\",\n    \"place\": \"Harbour\"\n  }\n}\n```",
+  "flag": {
+    "note": "Gemma 4 on OpenRouter, no grammar: moves as an object keyed by name; a strict decode lost the whole pass",
+    "at": 0
+  },
+  "want": {
+    "moves": [
+      {
+        "name": "Odo",
+        "to": "Harbour"
+      },
+      {
+        "name": "Mira",
+        "to": "Market"
+      }
+    ],
+    "rumour": {
+      "place": "Harbour"
+    }
+  }
+}

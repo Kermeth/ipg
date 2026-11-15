@@ -116,6 +116,10 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 	if client == nil {
 		return false, apperr.New(apperr.CodeNoModel, "no endpoint configured")
 	}
+	// Only KoboldCpp enforces the grammar; anywhere else the prompt must state the shape.
+	if info, _ := s.settings.serverInfo(ctx); !info.Kobold {
+		in.Shape = true
+	}
 	s.queue.stage(worldID, StageMeanwhile)
 	msgs, grammar := prompt.BuildMeanwhile(in)
 	t := 0.8

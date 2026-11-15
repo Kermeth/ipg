@@ -116,7 +116,10 @@ recent events ~700, lore ~600, history ~9k.
   **Off KoboldCpp the grammar binds nothing**, and a hosted model (Gemma 4 on OpenRouter)
   wrote every person's changes without `"name"`, so all were dropped. When the server is not
   KoboldCpp, `TrackerInput.Shape` adds the exact answer shape with the pass's own names and
-  ids (`trackerShape`); KoboldCpp's prompt is unchanged. Extraction does the same; the other structured calls do not yet.
+  ids (`trackerShape`); KoboldCpp's prompt is unchanged. Extraction and meanwhile do the
+  same, and parse leniently (`prompt/loose.go`; meanwhile once got moves as
+  `{"Odo": "Harbour"}`). Summaries needed neither (measured); arcs, the speaker pick and the
+  rest are not yet measured off KoboldCpp.
 - **Open threads are story hooks the player knows of, kept by the tracker pass** (`threads`
   table, `app/threads.go`, `prompt/threads.go`). They are rumours, promises, mysteries and threats, not
   quests. The tracker pass (kind `Threads`) sees open ones as `T1..` and unheard seeds as

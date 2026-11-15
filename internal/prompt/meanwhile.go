@@ -37,6 +37,9 @@ type MeanwhileInput struct {
 	Rumour       bool
 	Threads      []string
 	RumourPlaces []string
+	// Shape adds the answer's exact shape to the prompt, for servers that do not enforce the
+	// grammar (anything but KoboldCpp; see TrackerInput.Shape).
+	Shape bool
 }
 
 // MeanwhileEvent is something that happened off-screen.
@@ -92,6 +95,9 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 	} else {
 		rules = append(rules, "If too little time passed for anything to happen, answer {\"events\":[],\"moves\":[]}.")
 	}
+	if in.Shape {
+		rules = append(rules, meanwhileShape(in))
+	}
 	system := strings.Join(rules, "\n")
 
 	var u strings.Builder
@@ -145,6 +151,27 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 		{Role: llm.RoleSystem, Content: system},
 		{Role: llm.RoleUser, Content: u.String()},
 	}, meanwhileGrammar(in)
+}
+
+// meanwhileShape spells out what the grammar enforces, for servers that do not enforce it
+// (see MeanwhileInput.Shape), with a listed name and place as placeholders.
+func meanwhileShape(in MeanwhileInput) string {
+	name := "..."
+	if len(in.Characters) > 0 {
+		name = jsonEscape(in.Characters[0].Name)
+	}
+	move := ""
+	if len(in.Places) > 0 && len(in.Characters) > 0 {
+		move = `{"name": "` + name + `", "to": "` + jsonEscape(in.Places[0]) + `"}`
+	}
+	shape := `{"events": [{"text": "...", "characters": ["` + name + `"], "witnesses": ["` + name + `"], "importance": 5, "persist": false}], "moves": [` + move + `]`
+	if in.Rumour {
+		shape += `, "rumour": {"text": "...", "place": ""}`
+	}
+	shape += `}`
+	return "Answer with one JSON object of exactly this shape, the same keys in the same order (the values here are only placeholders):\n" +
+		shape + "\n- moves is a list of objects, one per person who moved, never an object keyed by name. " +
+		"importance is a plain whole number; persist is true or false without quotes."
 }
 
 func meanwhileGrammar(in MeanwhileInput) string {
@@ -210,7 +237,13 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 		return Meanwhile{}, ErrNoTrackerAnswer
 	}
 	s = s[i:]
-	var raw Meanwhile
+	// Lenient types (see loose.go): off KoboldCpp, Gemma 4 wrote moves as {"Odo": "Harbour"}
+	// and a strict decode lost every event with them. Each event decodes on its own.
+	var raw struct {
+		Events []json.RawMessage `json:"events"`
+		Moves  looseMoves        `json:"moves"`
+		Rumour looseThread       `json:"rumour"`
+	}
 	if err := json.Unmarshal([]byte(s), &raw); err != nil {
 		if j := strings.LastIndex(s, "}"); j >= 0 && json.Unmarshal([]byte(s[:j+1]), &raw) == nil {
 			err = nil
@@ -230,15 +263,25 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 		places[strings.ToLower(p)] = p
 	}
 	var out Meanwhile
-	for _, e := range raw.Events {
-		text := strings.Join(strings.Fields(e.Text), " ")
+	for _, item := range raw.Events {
+		var e struct {
+			Text       looseText    `json:"text"`
+			Characters looseStrings `json:"characters"`
+			Witnesses  looseStrings `json:"witnesses"`
+			Importance looseInt     `json:"importance"`
+			Persist    looseBool    `json:"persist"`
+		}
+		if json.Unmarshal(item, &e) != nil {
+			continue
+		}
+		text := strings.Join(strings.Fields(string(e.Text)), " ")
 		if text == "" {
 			continue
 		}
 		if r := []rune(text); len(r) > MaxEventText {
 			text = string(r[:MaxEventText])
 		}
-		ev := MeanwhileEvent{Text: text, Characters: cleanList(e.Characters, 8, MaxItem), Importance: min(max(e.Importance, 1), 10), Persist: e.Persist}
+		ev := MeanwhileEvent{Text: text, Characters: cleanList(e.Characters, 8, MaxItem), Importance: min(max(int(e.Importance), 1), 10), Persist: bool(e.Persist)}
 		pick := func(names []string) {
 			for _, n := range names {
 				if name, ok := chars[strings.ToLower(strings.TrimSpace(n))]; ok && !containsFold(ev.Witnesses, name) {
@@ -275,7 +318,7 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 			break
 		}
 	}
-	if in.Rumour && raw.Rumour != nil {
+	if in.Rumour && raw.Rumour.Set {
 		if text := clip(&raw.Rumour.Text, MaxThreadText); text != nil && !SimilarThread(*text, in.Threads) {
 			out.Rumour = &NewThread{Text: *text, Place: pickPlace(raw.Rumour.Place, in.RumourPlaces)}
 		}

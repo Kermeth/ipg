@@ -108,6 +108,70 @@ func (l *looseMentions) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// looseMoves reads moves as a list of {name, to} objects, or as an object mapping each name
+// to a place (Gemma 4 wrote {"Odo": "Harbour"} when the prompt did not spell the shape out).
+type looseMoves []Move
+
+func (l *looseMoves) UnmarshalJSON(b []byte) error {
+	*l = nil
+	var items []json.RawMessage
+	if json.Unmarshal(b, &items) == nil {
+		for _, it := range items {
+			var m struct {
+				Name looseText `json:"name"`
+				To   looseText `json:"to"`
+			}
+			if json.Unmarshal(it, &m) == nil {
+				*l = append(*l, Move{Name: string(m.Name), To: string(m.To)})
+			}
+		}
+		return nil
+	}
+	// An object keeps no order through a map, so walk its keys with a decoder.
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return nil
+		}
+		var to looseText
+		if dec.Decode(&to) != nil {
+			return nil
+		}
+		if name, ok := key.(string); ok {
+			*l = append(*l, Move{Name: name, To: string(to)})
+		}
+	}
+	return nil
+}
+
+// looseThread reads a {text, place} object, or a bare string as its text.
+type looseThread struct {
+	Text  string
+	Place string
+	Set   bool
+}
+
+func (t *looseThread) UnmarshalJSON(b []byte) error {
+	*t = looseThread{}
+	var o struct {
+		Text  looseText `json:"text"`
+		Place looseText `json:"place"`
+	}
+	if json.Unmarshal(b, &o) == nil {
+		*t = looseThread{Text: string(o.Text), Place: string(o.Place), Set: o.Text != ""}
+		return nil
+	}
+	var s string
+	if json.Unmarshal(b, &s) == nil && s != "" {
+		*t = looseThread{Text: s, Set: true}
+	}
+	return nil
+}
+
 // looseText reads a string, or a number or bool as its text; anything else is "".
 type looseText string
 
