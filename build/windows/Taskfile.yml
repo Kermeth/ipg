@@ -59,11 +59,12 @@ tasks:
       - cmd: rm -f *.syso
         platforms: [linux, darwin]
     vars:
-      # The commit the build was made from (go's own VCS stamp is off: -buildvcs=false):
+      # The commit the build was made from, never a tag name (go's own VCS stamp is off:
+      # -buildvcs=false):
       # Settings shows it beside the version, and a debug build stamps it on the model answers
       # it keeps for the replay bench.
       GIT_COMMIT:
-        sh: git describe --always --dirty --abbrev=7 2>/dev/null || echo dev
+        sh: git describe --always --dirty --abbrev=7 --exclude='*' 2>/dev/null || echo dev
       BUILD_FLAGS: '{{if eq .DEV "true"}}{{if or .EXTRA_TAGS (eq .OBFUSCATED "true")}}-tags {{if eq .OBFUSCATED "true"}}wails_obfuscated{{if .EXTRA_TAGS}},{{end}}{{end}}{{.EXTRA_TAGS}} {{end}}-buildvcs=false -gcflags=all="-l" -ldflags="-X ipg/internal/buildinfo.Commit={{.GIT_COMMIT}}"{{else}}-tags production{{if eq .OBFUSCATED "true"}},wails_obfuscated{{end}}{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui -X ipg/internal/buildinfo.Commit={{.GIT_COMMIT}}"{{end}}'
     env:
       GOOS: windows
