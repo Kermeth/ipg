@@ -343,11 +343,17 @@ func SimilarThread(text string, others []string) bool {
 }
 
 // threadWords are the significant words of a thread: four letters or more, lower-cased, with
-// a few framing words ("rumour", "promised") left out since every thread starts with one.
+// a few framing words ("rumour", "promised"; "rumor", "promesa") left out since every thread
+// starts with one.
 func threadWords(s string) map[string]bool {
 	skip := map[string]bool{"rumour": true, "rumor": true, "rumours": true, "rumors": true, "says": true, "that": true,
 		"there": true, "news": true, "promised": true, "promise": true, "with": true, "from": true, "about": true,
-		"near": true, "this": true, "they": true, "their": true, "have": true, "been": true, "will": true}
+		"near": true, "this": true, "they": true, "their": true, "have": true, "been": true, "will": true,
+		// Spanish, the app's other language.
+		"rumores": true, "dicen": true, "dice": true, "noticia": true, "noticias": true, "promesa": true,
+		"prometió": true, "promete": true, "prometido": true, "sobre": true, "cerca": true, "desde": true,
+		"este": true, "esta": true, "para": true, "ellos": true, "ellas": true, "será": true, "está": true,
+		"hace": true, "tiene": true, "donde": true, "cuando": true}
 	out := map[string]bool{}
 	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 		if len([]rune(w)) >= 4 && !skip[w] {

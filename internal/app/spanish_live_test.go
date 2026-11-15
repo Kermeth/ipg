@@ -233,3 +233,111 @@ func itoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
 }
+
+// TestLiveSpanishArc plays TestLiveArcPass's betrayal scene in Spanish, then runs the arc pass
+// and logs every line it wrote, with how Spanish each reads. It fails only on errors and on
+// growth given to the player.
+func TestLiveSpanishArc(t *testing.T) {
+	r := spanishRig(t, TrackerOptions{})
+	if err := r.st.SetSetting(r.ctx, mapGrowKey, "0"); err != nil {
+		t.Fatal(err)
+	}
+	w := r.w.ID
+	send := func(to, text string) {
+		v, err := r.chat.Send(r.ctx, w, text, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s: %.160q", lastMsg(v).SpeakerName, lastMsg(v).Content)
+	}
+	send(r.mira.ID, "*Me siento frente a la mujer encapuchada.* —Mira. Dicen que no te fías de nadie. Necesito un nombre: ¿quién falsificó el registro del puerto?")
+	send(r.mira.ID, "—No soy de la Guardia. Solo quiero al falsificador. —*Deslizo cinco monedas de plata hacia ella.*")
+	send(r.odo.ID, "*Levanto la vista hacia la barra.* —Odo, ¿acabas de hacer una seña a esos guardias de la puerta?")
+	r.say(t, store.RoleNarrator, "Narrator", "", "*Dos guardias entran a empujones y Odo señala directamente a Mira.* —Es ella. La informante.")
+	send(r.mira.ID, "*Me levanto y me pongo entre Mira y los guardias, con la mano en la espada.* —Viene conmigo. Atrás.")
+	r.say(t, store.RoleSystem, "", "", "[🎲 Aria — plantar cara a los guardias (normal): 5 + 6 = 11, success]")
+	r.say(t, store.RoleNarrator, "Narrator", "", "*Los guardias dudan ante el acero de la mercenaria y salen de nuevo a la lluvia. Mira mira fijamente a Aria, y luego a Odo.*")
+	send(r.mira.ID, "*Vuelvo a sentarme, respirando con fuerza.* —Odo te ha vendido. No me debes nada, pero ahora me vendría bien ese nombre.")
+
+	if _, err := NewMemoryService(r.chat).ExtractNow(r.ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.StartScene(r.ctx, w, r.tavern.ID); err != nil {
+		t.Fatal(err)
+	}
+	evs, _ := r.st.Events(r.ctx, w)
+	for _, e := range evs {
+		t.Logf("  - (%d) %s", e.Importance, e.Text)
+	}
+	did, err := r.chat.arcNext(r.ctx, w, false)
+	if err != nil || !did {
+		t.Fatalf("arc: did %v, %v", did, err)
+	}
+	var es, en int
+	arcs := NewArcService(r.chat)
+	for _, c := range []store.Character{r.mira, r.odo, r.aria} {
+		v, err := arcs.View(r.ctx, w, c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		log := func(kind, text string) {
+			a, b := langWords(text)
+			es, en = es+a, en+b
+			t.Logf("%s %s: %s  (es %d, en %d)", c.Name, kind, text, a, b)
+		}
+		for _, e := range v.Live {
+			log(e.Kind, e.Text)
+		}
+		for _, x := range v.Reflections {
+			log("reflection", x.Text)
+		}
+		for _, o := range v.Offers {
+			log("offered "+o.Kind, o.Text)
+		}
+		if c.ID == r.aria.ID && (len(v.Live) > 0 || len(v.Reflections) > 0) {
+			t.Errorf("the player was given growth: %+v %+v", v.Live, v.Reflections)
+		}
+	}
+	t.Logf("ARC: %d Spanish function words, %d English", es, en)
+}
+
+// TestLiveSpanishMeanwhile runs the meanwhile pass after a journey, with Spanish memories for
+// the two people left behind, and logs what they did and the rumour, with how Spanish each
+// reads.
+func TestLiveSpanishMeanwhile(t *testing.T) {
+	r := spanishRig(t, TrackerOptions{Seeds: true})
+	ctx, st, w := r.ctx, r.st, r.w.ID
+	temple, _ := st.CreateLocation(ctx, w, "Templo", "El Templo de Varra.", 0, 0)
+	road, _ := st.CreateLocation(ctx, w, "Camino del Norte", "El camino de las caravanas.", 0, 0)
+	st.Connect(ctx, w, r.tavern.ID, temple.ID, 15)
+	st.Connect(ctx, w, r.tavern.ID, road.ID, 240)
+	leaveScene(ctx, st, w, r.scene, r.mira.ID)
+	st.SetCharacterLocation(ctx, r.mira.ID, temple.ID)
+	r.say(t, store.RolePlayer, "Aria", r.aria.ID, "*Me marcho con la caravana.*")
+	st.AddEvent(ctx, w, store.NewEvent{Text: "Mira le contó a Aria que la caravana lleva la Piedra Solar robada de Varra.", Importance: 8, Witnesses: []string{r.aria.ID, r.mira.ID}, Clock: 480})
+	st.AddEvent(ctx, w, store.NewEvent{Text: "Odo mandó a Aria a ver al capitán Brannoc para trabajar en la caravana.", Importance: 4, Witnesses: []string{r.aria.ID, r.odo.ID}, Clock: 480})
+	st.SetMeanwhileMark(ctx, w, r.scene.ID, 480)
+	next, _ := st.StartScene(ctx, w, road.ID)
+	st.SetCharacterLocation(ctx, r.aria.ID, road.ID)
+	leaveScene(ctx, st, w, r.scene, r.odo.ID)
+	st.SetCharacterLocation(ctx, r.odo.ID, r.tavern.ID)
+	st.AdvanceClock(ctx, w, 240)
+	st.AppendMessage(ctx, store.NewMessage{WorldID: w, SceneID: next.ID, Role: store.RoleSystem, Swipes: []string{"Aria viajó al Camino del Norte en 4 horas."}})
+
+	ran, err := r.chat.meanwhile(ctx, w)
+	if err != nil || !ran {
+		t.Fatalf("meanwhile: ran=%v err=%v", ran, err)
+	}
+	evs, _ := st.Events(ctx, w)
+	for _, e := range evs {
+		if e.Origin == store.OriginMeanwhile {
+			a, b := langWords(e.Text)
+			t.Logf("meanwhile (es %d, en %d): %s", a, b, e.Text)
+		}
+	}
+	threads, _ := st.Threads(ctx, w)
+	for _, th := range threads {
+		a, b := langWords(th.Text)
+		t.Logf("thread %s (es %d, en %d): %s", th.Status, a, b, th.Text)
+	}
+}

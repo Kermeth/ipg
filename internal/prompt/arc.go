@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -208,6 +209,11 @@ func ArcMaxTokens(in ArcInput) int {
 
 // BuildArc assembles the call and its grammar.
 func BuildArc(in ArcInput) ([]llm.Message, string) {
+	var texts []string
+	for _, e := range in.Events {
+		texts = append(texts, e.Text)
+	}
+	lang := storyLanguage(texts...)
 	rules := []string{
 		"You keep the long-term memory of a roleplay and follow how its characters grow. Below is one finished " +
 			"scene: its events, and the people in it with what each of them saw. Decide, for each person, whether " +
@@ -215,6 +221,8 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 		"Quiet scenes of talk and errands change nobody. But a rescue, a betrayal, a revelation, a promise, a loss " +
 			"or a hard choice usually changes the people it happens to: write that down. Never invent: everything " +
 			"comes from the events that person saw, and every item cites them by id (E1, E2, ...).",
+		"Write every text (impact, toward_player, change, reflection, opinions, tag, want) " +
+			inLanguage(lang, "in the language the events are written in") + ". Names stay exactly as written; ids stay as given.",
 		"For each person, in this order:",
 		"- impact: first think, in one plain sentence, what this scene did to them, or \"nothing much\". Whenever " +
 			"it is more than nothing much, the fields after it must keep what lasts of it: toward_player, change or opinions.",
@@ -327,7 +335,7 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 			u.WriteString("Rolls this scene: " + strings.Join(rs, "; ") + "\n")
 		}
 	}
-	u.WriteString("\nAnswer with the JSON object only, one entry per person in the order listed.")
+	u.WriteString("\nAnswer with the JSON object only, one entry per person in the order listed." + languageReminder(lang))
 
 	return []llm.Message{
 		{Role: llm.RoleSystem, Content: strings.Join(rules, "\n")},
@@ -674,12 +682,13 @@ func (in ArcInput) towardFromImpact(impact string, per ArcPerson) *rawArcCited {
 	t := strings.Join(strings.Fields(impact), " ")
 	low := strings.ToLower(t)
 	re := nameRegexp(in.PlayerName)
-	if t == "" || strings.HasPrefix(low, "nothing") || strings.HasPrefix(low, "none") || !re.MatchString(t) {
+	if t == "" || !re.MatchString(t) || slices.ContainsFunc([]string{"nothing", "none", "nada", "ninguno", "ninguna", "poco"},
+		func(p string) bool { return strings.HasPrefix(low, p) }) {
 		return nil
 	}
 	if f := strings.Fields(t); len(f) > 1 {
 		switch strings.ToLower(f[0]) {
-		case "she", "he":
+		case "she", "he", "ella", "él":
 			t = strings.Join(f[1:], " ")
 		default:
 			if SameName(f[0], per.Name) {

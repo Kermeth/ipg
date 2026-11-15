@@ -204,3 +204,16 @@ func TestArcTowardFallsBackOnTheImpact(t *testing.T) {
 		t.Errorf("written toward = %+v", tw)
 	}
 }
+
+func TestTowardFromImpactInSpanish(t *testing.T) {
+	in := arcFixture()
+	aria := in.People[0]
+	if c := in.towardFromImpact("Ella siente un respeto a regañadientes por Bob.", aria); c == nil || c.Text != "Siente un respeto a regañadientes por Bob." {
+		t.Errorf("view = %+v", c)
+	}
+	for _, impact := range []string{"Nada importante; Bob apenas le habló.", "Poco: vio a Bob de lejos."} {
+		if c := in.towardFromImpact(impact, aria); c != nil {
+			t.Errorf("%q gave a view: %+v", impact, c)
+		}
+	}
+}

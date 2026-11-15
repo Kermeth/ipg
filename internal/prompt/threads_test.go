@@ -201,3 +201,13 @@ func TestMeanwhileRumour(t *testing.T) {
 		t.Errorf("no-one-away call: %s\n%s", msgs[0].Content, grammar)
 	}
 }
+
+func TestSimilarThreadInSpanish(t *testing.T) {
+	known := []string{"Rumor: dicen que un monstruo acecha la orilla del lago"}
+	if !SimilarThread("Se ha visto un monstruo acechando la orilla del lago", known) {
+		t.Error("the same rumour in other words is not similar")
+	}
+	if SimilarThread("Rumor: dicen que el molino ardió esta noche", known) {
+		t.Error("another rumour is similar through its framing words")
+	}
+}

@@ -74,6 +74,12 @@ const (
 
 // BuildMeanwhile assembles the call and its grammar.
 func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
+	var texts []string
+	for _, c := range in.Characters {
+		texts = append(texts, c.Description)
+		texts = append(texts, c.Recent...)
+	}
+	lang := storyLanguage(append(texts, in.WorldDescription)...)
 	rules := []string{
 		"You run the world off-screen in a roleplay while " + in.PlayerName + " is elsewhere. Say what the characters below did in the meantime, as JSON.",
 		"Keep it small and plausible: errands, work, conversations among themselves, plans moving forward, consequences of what they recently saw. " +
@@ -81,6 +87,8 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 		"- events: 0 to 4. text: one or two sentences, past tense, third person, with names. characters: who is involved. " +
 			"witnesses: which of the listed characters saw it happen (at least the ones who did it). importance: 1 to 10. persist: true if it will matter for a long time.",
 		"- moves: characters who went somewhere else, to one of the listed places. Empty if nobody moved.",
+		"Write the events and the rumour " + inLanguage(lang, "in the language their recent events are written in") +
+			". Names and places stay exactly as written.",
 	}
 	if len(in.Characters) == 0 {
 		rules[0] = "You run the world off-screen in a roleplay while " + in.PlayerName + " is elsewhere. Nobody from the cast is away, so events and moves stay empty."
@@ -146,7 +154,7 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 			}
 		}
 	}
-	u.WriteString("\nAnswer with the JSON object only.")
+	u.WriteString("\nAnswer with the JSON object only." + languageReminder(lang))
 	return []llm.Message{
 		{Role: llm.RoleSystem, Content: system},
 		{Role: llm.RoleUser, Content: u.String()},

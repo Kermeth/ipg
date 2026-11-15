@@ -53,9 +53,15 @@ const (
 
 // BuildSummary assembles the call and its grammar.
 func BuildSummary(in SummaryInput) ([]llm.Message, string) {
+	var texts []string
+	for _, e := range in.Events {
+		texts = append(texts, e.Text)
+	}
+	lang := storyLanguage(texts...)
 	system := strings.Join([]string{
 		"You keep the long-term memory of a roleplay. Below are the events of one finished scene, in order. " +
-			"Summarise the scene as JSON, in the language the events are written in (summary and keywords alike; names stay exactly as written).",
+			"Summarise the scene as JSON, " + inLanguage(lang, "in the language the events are written in") +
+			" (summary and keywords alike; names stay exactly as written).",
 		"- summary: 2 to 4 sentences, past tense, third person, with names (write " + in.PlayerName + ", never \"you\"). " +
 			"Say what changed: decisions, revelations, promises, bargains, injuries, and how people now stand with each other. " +
 			"Do not retell every step, and add nothing the events do not say.",
@@ -75,7 +81,7 @@ func BuildSummary(in SummaryInput) ([]llm.Message, string) {
 	for _, e := range in.Events {
 		u.WriteString("- " + e.Text + "\n")
 	}
-	u.WriteString("\nAnswer with the JSON object only.")
+	u.WriteString("\nAnswer with the JSON object only." + languageReminder(lang))
 	grammar := strings.Join([]string{
 		`root ::= "{" ws "\"summary\":" ws str "," ws "\"keywords\":" ws strs ws "}"`,
 		`strs ::= "[" ws ( str ( "," ws str )* )? ws "]"`,
