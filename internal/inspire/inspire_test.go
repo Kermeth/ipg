@@ -74,6 +74,10 @@ func TestGuessReadsTheSetting(t *testing.T) {
 		"A mining colony on the far side of the galaxy, run by androids and a megacorp.": SciFi,
 		"A drowned port.":       "",
 		"A city with a castle.": "",
+		"Un reino de caravanas, lagos y reliquias antiguas, donde la magia se paga cara.":               Fantasy,
+		"Neo-Tokio, una ciudad empapada de lluvia, de corporaciones, policía corrupta y móviles.":       Modern,
+		"Una colonia minera al otro lado de la galaxia, gobernada por androides y una megacorporación.": SciFi,
+		"Un puerto ahogado.": "",
 	}
 	for text, want := range cases {
 		if got := Guess(text); got != want {

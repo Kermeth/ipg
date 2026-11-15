@@ -1,7 +1,7 @@
 <script lang="ts">
   import Avatar from './Avatar.svelte';
   import Prose from './Prose.svelte';
-  import { splitRolls, bandOf } from './dice';
+  import { splitRolls, bandOf, rollText } from './dice';
   import { t } from './i18n/index.svelte';
   import type { Voice } from './voices';
   import FlagCapture from './FlagCapture.svelte';
@@ -139,7 +139,7 @@
       {/if}
       {#each splitRolls(content) as seg, i (i)}
         {#if seg.kind === 'roll'}
-          <div class="roll {bandOf(seg.text)}">🎲 {seg.text}</div>
+          <div class="roll {bandOf(seg.text)}">🎲 {rollText(seg.text, t)}</div>
         {:else}
           <Prose text={seg.text} {live} voice={narrator ? '' : colour} voices={narrator ? voices : []} />
         {/if}

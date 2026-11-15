@@ -112,6 +112,8 @@
   "dice.diff.easy": "fácil",
   "dice.diff.hard": "difícil",
   "dice.diff.normal": "normal",
+  "dice.line": "{who} — {action} ({diff}): {dice} = {total}, {band}",
+  "dice.lineOff": "{who} se echa atrás: {action}",
   "dice.manualHint": "Tira 2d6 tú: 10+ éxito, 7–9 éxito con coste, 6− fallo. También /roll <acción>.",
   "dice.modifier": "modificador {n}",
   "dice.oddsHint": "Probabilidades de éxito, éxito con coste y fallo en 2d6",

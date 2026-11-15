@@ -34,6 +34,30 @@ export function bandOf(rollText: string): 'hit' | 'partial' | 'miss' | 'off' {
   return 'off';
 }
 
+/** Go's roll line, "Aria — pick the lock (hard): 4 + 3 (−1) = 6, failure" (dice.Result.Line),
+ *  and its backed-off form, "Aria backs off from: pick the lock" (dice.BackOffLine). Go keeps
+ *  them in English whatever the story's language, since it reads them back. */
+const ROLL_LINE = /^(.+?) — (.+) \(([a-z ]+)\): (\d+ \+ \d+(?: \([+−]\d+\))?) = (-?\d+), (.+)$/;
+const OFF_LINE = /^(.+?) backs off from: (.+)$/;
+const DIFFS = ['easy', 'normal', 'hard'];
+
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/** A roll line in the screen's language. Who and action are the story's own words and stay;
+ *  a line it cannot read is shown as written. */
+export function rollText(text: string, t: Translate): string {
+  const off = text.match(OFF_LINE);
+  if (off) return t('dice.lineOff', { who: off[1], action: off[2] });
+  const m = text.match(ROLL_LINE);
+  const band = bandOf(text);
+  if (!m || band === 'off') return text;
+  const diff = DIFFS.includes(m[3]) ? t(`dice.diff.${m[3]}`) : m[3];
+  return t('dice.line', {
+    who: m[1], action: m[2], diff, dice: m[4], total: m[5],
+    band: t(`dice.band.${band}`).toLocaleLowerCase(),
+  });
+}
+
 /** A reply streaming in may end inside a roll marker; hide it until the stream settles. */
 export function hidePartialMarker(text: string): string {
   return text.replace(/\[\[[\s\S]*$/, '').trimEnd();

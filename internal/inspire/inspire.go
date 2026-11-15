@@ -296,20 +296,32 @@ func Resolve(rows map[string]int) []Trait {
 // ValidSetting says s is one of Settings, or "" for none.
 func ValidSetting(s string) bool { return s == "" || slices.Contains(Settings, s) }
 
-// cues are words that give a world's setting away.
+// cues are words that give a world's setting away, in the app's two languages. Spanish words
+// that are as common in any setting ("señor", "espacio", "estación", "futuro") are left out.
 var cues = map[string][]string{
 	Fantasy: {"kingdom", "kingdoms", "magic", "magical", "sword", "swords", "dragon", "dragons", "elf", "elves", "elven",
 		"dwarf", "dwarves", "castle", "castles", "knight", "knights", "wizard", "wizards", "witch", "witches", "sorcery",
 		"tavern", "realm", "realms", "orc", "orcs", "spell", "spells", "lord", "lords", "noble", "nobles", "medieval",
-		"guild", "guilds", "temple", "gods", "duke", "baron", "peasants", "village"},
+		"guild", "guilds", "temple", "gods", "duke", "baron", "peasants", "village",
+		"reino", "reinos", "magia", "mágico", "mágica", "espada", "espadas", "dragón", "dragones", "elfo", "elfos",
+		"élfico", "élfica", "enano", "enanos", "castillo", "castillos", "caballero", "caballeros", "mago", "magos",
+		"bruja", "brujas", "hechicería", "taberna", "orco", "orcos", "hechizo", "hechizos", "nobleza", "medieval",
+		"gremio", "gremios", "templo", "dioses", "duque", "barón", "campesinos", "aldea", "aldeas"},
 	Modern: {"city", "phone", "phones", "smartphone", "car", "cars", "office", "apartment", "apartments", "police",
 		"internet", "college", "university", "school", "highway", "subway", "corporation", "company", "startup",
 		"modern", "contemporary", "downtown", "suburb", "suburbs", "hospital", "tokyo", "york", "london", "bar",
-		"club", "nightclub", "mall", "taxi", "detective", "cop", "cops", "social", "media"},
+		"club", "nightclub", "mall", "taxi", "detective", "cop", "cops", "social", "media",
+		"ciudad", "teléfono", "móvil", "móviles", "coche", "coches", "oficina", "apartamento", "policía", "universidad",
+		"instituto", "autopista", "metro", "empresa", "corporación", "corporaciones", "moderno", "moderna",
+		"contemporáneo", "contemporánea", "barrio", "hospital", "discoteca", "redes", "sociales"},
 	SciFi: {"space", "starship", "starships", "spaceship", "planet", "planets", "galaxy", "galactic", "android",
 		"androids", "cyborg", "cyborgs", "laser", "lasers", "colony", "colonies", "orbital", "station", "alien",
 		"aliens", "cyberpunk", "megacorp", "megacorps", "implant", "implants", "ai", "robot", "robots", "hyperspace",
-		"fleet", "sci-fi", "future", "futuristic", "mars", "asteroid", "neon"},
+		"fleet", "sci-fi", "future", "futuristic", "mars", "asteroid", "neon",
+		"espacial", "nave", "naves", "planeta", "planetas", "galaxia", "galáctico", "galáctica", "androide",
+		"androides", "cíborg", "cíborgs", "láser", "colonia", "colonias", "alienígena", "alienígenas", "ciberpunk",
+		"megacorporación", "implante", "implantes", "ia", "robots", "hiperespacio", "flota", "futurista", "marte",
+		"asteroide", "neón"},
 }
 
 // Guess reads a setting from a world's name and description: the one whose cue words come up

@@ -24,7 +24,7 @@
   import type { TrackerView } from '../../bindings/ipg/internal/app/models';
   import { describeDelta } from './trackers';
   import { shortDuration } from './clock';
-  import { ROLL_PREFIX, bandOf, hidePartialMarker, rollCommand } from './dice';
+  import { ROLL_PREFIX, bandOf, hidePartialMarker, rollCommand, rollText } from './dice';
   import { t, tError, locale } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { colourOf } from './colours.svelte';
@@ -713,7 +713,7 @@
       {#each shown as m, i (m.id)}
         {#if m.role === 'system' && m.content.startsWith(ROLL_PREFIX)}
           <div class="roll-line">
-            <span class="roll {bandOf(m.content.slice(ROLL_PREFIX.length, -1))}">🎲 {m.content.slice(ROLL_PREFIX.length, -1)}</span>
+            <span class="roll {bandOf(m.content.slice(ROLL_PREFIX.length, -1))}">🎲 {rollText(m.content.slice(ROLL_PREFIX.length, -1), t)}</span>
             {#if !reading}
               <button class="icon-btn" disabled={busy} onclick={() => act(() => ChatService.Delete(worldId, m.id))}
                 aria-label={t('chat.delete')}>×</button>

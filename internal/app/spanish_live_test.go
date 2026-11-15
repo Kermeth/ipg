@@ -383,14 +383,14 @@ func TestLiveSpanishIdeas(t *testing.T) {
 		}
 		report("wish", about)
 	}
-	sparks, err := r.chat.SuggestCharacters(ctx, w, "", nil)
+	sparks, err := r.chat.SuggestCharacters(ctx, w, "", map[string]int{"secret": 2, "quirk": 3})
 	if err != nil {
 		t.Fatalf("sparks: %v", err)
 	}
 	for _, s := range sparks {
 		report("spark "+s.Direction, s.Name+" — "+s.Pitch+" ("+s.Bond+")")
 	}
-	born, err := r.chat.Conceive(ctx, w, ConceiveRequest{Idea: "un herrero retirado que forjó la espada de Aria"})
+	born, err := r.chat.Conceive(ctx, w, ConceiveRequest{Idea: "un herrero retirado que forjó la espada de Aria", Traits: map[string]int{"want": 1, "flaw": 2}})
 	if err != nil {
 		t.Fatalf("conceive: %v", err)
 	}

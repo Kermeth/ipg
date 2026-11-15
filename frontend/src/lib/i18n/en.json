@@ -112,6 +112,8 @@
   "dice.diff.easy": "easy",
   "dice.diff.hard": "hard",
   "dice.diff.normal": "normal",
+  "dice.line": "{who} — {action} ({diff}): {dice} = {total}, {band}",
+  "dice.lineOff": "{who} backs off from: {action}",
   "dice.manualHint": "Roll 2d6 yourself: 10+ success, 7–9 success at a cost, 6− failure. Also /roll <action>.",
   "dice.modifier": "modifier {n}",
   "dice.oddsHint": "Chances of success, success at a cost, and failure on 2d6",
