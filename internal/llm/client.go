@@ -44,6 +44,14 @@ type Client struct {
 	// kilobytes, so it is read once per client. Failed listings are not cached.
 	seesMu sync.Mutex
 	sees   map[string]bool
+
+	// openRouter is set for openrouter.ai, where a thinking model's reasoning counts against
+	// max_tokens: GLM 5.3 spent a whole 700-token reply thinking and wrote no content
+	// ("length", empty). So every call asks for no reasoning (see thinkOff), except for
+	// models that reject that (mandatory reasoning), which are remembered in mustThink.
+	openRouter  bool
+	mustThinkMu sync.Mutex
+	mustThink   map[string]bool
 }
 
 // New validates the base URL and builds a client. The URL may be given with or without a
@@ -57,10 +65,15 @@ func New(cfg Config) (*Client, error) {
 	cfg.APIKey = strings.TrimSpace(cfg.APIKey)
 	cfg.ChatModel = strings.TrimSpace(cfg.ChatModel)
 	cfg.EmbedModel = strings.TrimSpace(cfg.EmbedModel)
+	host := ""
+	if u, err := url.Parse(root); err == nil {
+		host = strings.ToLower(u.Hostname())
+	}
 	return &Client{
-		cfg:  cfg,
-		v1:   root + "/v1",
-		root: root,
+		cfg:        cfg,
+		v1:         root + "/v1",
+		root:       root,
+		openRouter: host == "openrouter.ai" || strings.HasSuffix(host, ".openrouter.ai"),
 		// No global timeout: a generation legitimately runs for minutes on local hardware.
 		// Cancellation is the caller's ctx.
 		http: &http.Client{},

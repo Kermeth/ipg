@@ -98,9 +98,62 @@ type ChatRequest struct {
 	OnReasoning func(string)
 }
 
-// body assembles the JSON payload for one call.
-func (c *Client) body(req ChatRequest, stream bool) ([]byte, error) {
+// thinkOff reports whether a call asks the server for no reasoning: only on OpenRouter, only
+// when the request does not set reasoning itself (a preset's Extra wins), and never for a
+// model that rejected it before.
+func (c *Client) thinkOff(req ChatRequest) bool {
+	if !c.openRouter {
+		return false
+	}
+	if _, set := req.Extra["reasoning"]; set {
+		return false
+	}
+	c.mustThinkMu.Lock()
+	defer c.mustThinkMu.Unlock()
+	return !c.mustThink[c.cfg.ChatModel]
+}
+
+// postChat sends one chat completion and returns the open response. When it asked for no
+// reasoning and the server refused the request (a model whose reasoning is mandatory answers
+// 400), the model is remembered and the call is sent once more without asking.
+func (c *Client) postChat(ctx context.Context, req ChatRequest, stream bool) (*http.Response, error) {
+	off := c.thinkOff(req)
+	resp, err := c.postChatOnce(ctx, req, stream, off)
+	if err != nil && off && apperr.CodeOf(err) == apperr.CodeLLMBadStatus && ctx.Err() == nil &&
+		strings.Contains(err.Error(), " 400 ") {
+		c.mustThinkMu.Lock()
+		if c.mustThink == nil {
+			c.mustThink = map[string]bool{}
+		}
+		c.mustThink[c.cfg.ChatModel] = true
+		c.mustThinkMu.Unlock()
+		resp, err = c.postChatOnce(ctx, req, stream, false)
+	}
+	return resp, err
+}
+
+func (c *Client) postChatOnce(ctx context.Context, req ChatRequest, stream, thinkOff bool) (*http.Response, error) {
+	body, err := c.body(req, stream, thinkOff)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.CodeInternal, err)
+	}
+	httpReq, err := c.newRequest(ctx, http.MethodPost, c.v1+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if stream {
+		httpReq.Header.Set("Accept", "text/event-stream")
+	}
+	return c.send(httpReq)
+}
+
+// body assembles the JSON payload for one call. thinkOff asks OpenRouter for no reasoning
+// (`effort: "none"`, its documented switch), so the whole max_tokens goes to the answer.
+func (c *Client) body(req ChatRequest, stream, thinkOff bool) ([]byte, error) {
 	m := map[string]any{}
+	if thinkOff {
+		m["reasoning"] = map[string]any{"effort": "none"}
+	}
 	for k, v := range req.Extra {
 		m[k] = v
 	}
@@ -156,14 +209,11 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (Result, error) {
 }
 
 func (c *Client) chat(ctx context.Context, req ChatRequest) (Result, error) {
-	body, err := c.body(req, false)
-	if err != nil {
-		return Result{}, apperr.Wrap(apperr.CodeInternal, err)
-	}
-	httpReq, err := c.newRequest(ctx, http.MethodPost, c.v1+"/chat/completions", bytes.NewReader(body))
+	resp, err := c.postChat(ctx, req, false)
 	if err != nil {
 		return Result{}, err
 	}
+	defer resp.Body.Close()
 	var out struct {
 		Choices []struct {
 			Message      Message `json:"message"`
@@ -171,8 +221,8 @@ func (c *Client) chat(ctx context.Context, req ChatRequest) (Result, error) {
 			FinishReason string  `json:"finish_reason"`
 		} `json:"choices"`
 	}
-	if err := c.do(httpReq, &out); err != nil {
-		return Result{}, err
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return Result{}, apperr.New(apperr.CodeLLMBadResponse, "decoding /chat/completions: %v", err)
 	}
 	if len(out.Choices) == 0 {
 		return Result{}, apperr.New(apperr.CodeLLMBadResponse, "no choices in response")
@@ -230,17 +280,7 @@ func traceCall(op trace.Op, req ChatRequest) func(error, ...trace.Field) {
 }
 
 func (c *Client) chatStream(ctx context.Context, req ChatRequest, onChunk func(string) error) (Result, error) {
-	body, err := c.body(req, true)
-	if err != nil {
-		return Result{}, apperr.Wrap(apperr.CodeInternal, err)
-	}
-	httpReq, err := c.newRequest(ctx, http.MethodPost, c.v1+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return Result{}, err
-	}
-	httpReq.Header.Set("Accept", "text/event-stream")
-
-	resp, err := c.send(httpReq)
+	resp, err := c.postChat(ctx, req, true)
 	if err != nil {
 		return Result{}, err
 	}
