@@ -295,10 +295,21 @@ func (s *ChatService) extractNext(ctx context.Context, worldID string, flush boo
 		return false, nil
 	}
 	sceneID := pending[0].SceneID
+	// A window never spans a change of who is present: its witnesses default to everyone
+	// there for any of its messages, so someone arriving late in it would "witness" what was
+	// said before they came. A window cut short by a change is complete.
+	changes, err := s.st.PresenceChanges(ctx, sceneID)
+	if err != nil {
+		return false, codedStorageErr(err)
+	}
 	var win []store.Message
-	lines := 0
+	lines, cut := 0, false
 	for _, m := range pending {
 		if m.SceneID != sceneID || lines == windowSize {
+			break
+		}
+		if len(win) > 0 && changedBetween(changes, win[0].Idx, m.Idx) {
+			cut = true
 			break
 		}
 		win = append(win, m)
@@ -308,15 +319,26 @@ func (s *ChatService) extractNext(ctx context.Context, worldID string, flush boo
 	}
 	ended := sceneID != sc.sceneID || len(win) < len(pending) && pending[len(win)].SceneID != sceneID
 	if lines == 0 {
-		if ended || flush {
+		if ended || flush || cut {
 			return true, codedStorageErr(s.st.SkipTo(ctx, worldID, win[len(win)-1].Idx))
 		}
 		return false, nil
 	}
-	if lines < windowSize && !ended && !flush {
+	if lines < windowSize && !ended && !flush && !cut {
 		return false, nil
 	}
 	return true, s.extractWindow(ctx, sc, "", sceneID, win)
+}
+
+// changedBetween says whether presence changed after message from and by message to: a
+// change at counter c lies before message c.
+func changedBetween(changes []int, from, to int) bool {
+	for _, c := range changes {
+		if c > from && c <= to {
+			return true
+		}
+	}
+	return false
 }
 
 // whereWas reads which parts of the place each person present stood in during a window, from

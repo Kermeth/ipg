@@ -279,8 +279,7 @@
      "want": ["pell", "drown"], "note": "Crossing the ford: Tess's brother drowned here (told in s2). Nobody asks."},
     {"id": "witness-brannoc-warning", "at": "c2", "speaker": "Brannoc", "kind": "witness",
      "query": "Who told you there would be bandits at the Blackthorn cut?",
-     "absent": ["mira", "hobb", "sunstone"], "note": "Brannoc slept through Mira's visit.",
-     "known": "window witnesses: Brannoc left and Mira came within one window (s3), so he witnesses her visit"},
+     "absent": ["mira", "hobb", "sunstone"], "note": "Brannoc slept through Mira's visit."},
     {"id": "implicit-ambush", "at": "c3", "speaker": "narrator", "kind": "implicit",
      "want": ["selwyn"], "note": "Entering the cut: Mira warned Selwyn would strike here; Brannoc named Selwyn's bandit ties."},
     {"id": "distractor-orrin", "at": "c3", "speaker": "narrator", "kind": "distractor",
@@ -302,8 +301,7 @@
      "absent": ["sunstone", "garrow", "hobb"], "note": "Tess never heard of the relic or the mill."},
     {"id": "witness-brannoc", "at": "c5", "speaker": "Brannoc", "kind": "witness",
      "query": "What's in my red wagon that the temple's grey-robes want so badly?",
-     "absent": ["sunstone", "mira", "hobb", "garrow"], "note": "Brannoc never heard Mira.",
-     "known": "window witnesses: Brannoc left and Mira came within one window (s3), so he witnesses her visit"},
+     "absent": ["sunstone", "mira", "hobb", "garrow"], "note": "Brannoc never heard Mira."},
     {"id": "distractor-selwyn", "at": "c5", "speaker": "Brannoc", "kind": "distractor",
      "query": "Whose riders hit us at the cut, and whose crest was on that ring?",
      "want": ["selwyn"]},
@@ -326,7 +324,6 @@
      "want": ["pell", "drown"]},
     {"id": "witness-odo", "at": "c8", "speaker": "Odo", "kind": "witness",
      "query": "What was really in Brannoc's wagon?",
-     "absent": ["sunstone", "mira", "hobb", "garrow"], "note": "Odo was in the cellar.",
-     "known": "window witnesses: Odo came back within the window where Mira gave her name (s1)"}
+     "absent": ["sunstone", "mira", "hobb", "garrow"], "note": "Odo was in the cellar."}
   ]
 }

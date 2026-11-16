@@ -216,9 +216,12 @@ recent events ~700, lore ~600, history ~9k.
 - **Memory is windows of events, witness-scoped.** The background run after a reply (tracker
   pass, then up to `windowsPerRun` extractions, then embedding) extracts a window once a scene
   has `windowSize` (8) story messages past `worlds.extracted_idx`; an ended scene, or "Remember
-  now" (`flush`), extracts whatever is left. Windows never cross scenes. Event witnesses default
-  to everyone present for any message of the window (`WitnessesInRange`, from
-  `scene_presence`) plus the player; the extractor may only narrow them. `retrack` marks
+  now" (`flush`), extracts whatever is left. Windows never cross scenes, **nor a change of
+  presence** (`PresenceChanges`, `changedBetween`; a window cut short by one is complete):
+  event witnesses default to everyone present for any message of the window
+  (`WitnessesInRange`, from `scene_presence`) plus the player, so a window spanning an arrival
+  made the newcomer witness what was said before they came (the recall bench caught it). The
+  extractor may only narrow witnesses. `retrack` marks
   windows holding a changed message dirty, and dirty windows are re-extracted first, in place.
   An unparseable extraction saves an **empty** window rather than blocking every later one.
   So `ParseExtract` decodes leniently (`prompt/loose.go`: quoted numbers, "yes", a string for
