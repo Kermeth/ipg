@@ -49,7 +49,9 @@ M15 map from an image (**done**), M16 vision extras (**done**; both planned in
 `C:\Users\denze\.claude\plans\trace-log.md`),
 M18a anti-slop (**done**), M18b garments (**done**; both in
 `C:\Users\denze\.claude\plans\anti-slop-and-garments.md`),
-M19 recall bench (**done**; plan in `C:\Users\denze\.claude\plans\recall-eval.md`).
+M19 recall bench (**done**; plan in `C:\Users\denze\.claude\plans\recall-eval.md`),
+M20 fresh-context scene starts (**done**, off by default; plan in
+`C:\Users\denze\.claude\plans\fresh-scenes.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -254,7 +256,23 @@ recent events ~700, lore ~600, history ~9k.
   time (`MemoryOptions.weights` and `queryLines` are unexported overrides for it).
   `TestLiveRecallEval` extracts for real; `-recall.freeze` rewrites the frozen events. A
   case's `absent` facts are witness leaks and fail every mode, unless the case names the
-  cause as `known`.
+  cause as `known`; found in an earlier scene's verbatim history they fail only in fresh mode.
+  Every run measures both history modes (baseline lines `keyword` and `keyword:fresh`).
+  `@open` is a checkpoint at a scene's opening, before the background run; the bench also
+  catches up at each scene's end (the run after its last reply), and a scene's last short
+  window is only saved once it has ended. `bridge` cases pass when the last scene's end is
+  `visible`. `TestLiveFreshScene` opens the last scene in both modes for reading by eye.
+- **A scene can start fresh** (M20, `MemoryOptions.FreshScenes`, off by default, the user's
+  decision until play bears it out; `BridgeLines`, default 4). `memoryFor` then uses
+  `ghostFresh`: the open scene ghosts as `ghost` does, earlier scenes' messages leave as soon
+  as a clean window covers them whatever `KeepRecent` says, except the last `BridgeLines`
+  story messages of the scene just before. Uncovered messages always stay, which is what
+  keeps a scene's opening (written before the background run that flushes and summarises the
+  ended scene) reading how the last one ended. Earlier scenes then reach a speaker only
+  through witness-scoped memory, so nobody reads a scene they were not in. Measured: history
+  at scene starts ~550 tokens to ~100, found unchanged; bridge 0 or 2 lose cases; fresh mode
+  finds one more case with `ChapterBudget` 700. Repeated-phrase detection reads the unghosted
+  history in both modes.
 - **Each ended scene gets a summary, an event of origin `summary`, witness-scoped like the
   rest** (`app/summary.go`, `prompt/summary.go`). The background step (`KindSummary`, after
   extraction, before meanwhile, `summariesPerRun` a run) takes the oldest ended scene that is
@@ -382,7 +400,8 @@ recent events ~700, lore ~600, history ~9k.
   destination, moves the player and chosen companions, brings in whoever lives there, advances
   the clock by the shortest path (`world.Distance`; unreachable costs no time) and writes a
   `system` line. Travelling from a scene with no location only sets its location. **History
-  spans scenes** (`WorldMessages`), so a journey never wipes context; memory (M5) will thin it.
+  spans scenes** (`loadWindow`), so a journey never wipes context; ghosting thins it, and with
+  `FreshScenes` on earlier scenes leave once memory covers them.
   No card greeting is posted on arriving (the journey may still ask the narrator to describe it).
 - **The clock is app state.** `worlds.clock` is minutes since 00:00 on day 1 (new worlds start
   at 08:00), with an optional `calendar_start` date. `world.At` breaks it down; the frontend
@@ -578,8 +597,8 @@ recent events ~700, lore ~600, history ~9k.
   lists scenes with messages (`N`, title, place, start clock, summary and `SummaryState`:
   open, ready, pending, short, skipped), and `Older(world, scene, …)` pages one scene ("" is
   the open one) for the live transcript and the read-only reader alike. **This is
-  presentation only**: a turn's history still spans scenes (`loadWindow`), by the user's
-  decision for now; a fresh-context scene start may come later. `scenes.title` keeps the
+  presentation only**: a turn's history still spans scenes (`loadWindow`) unless
+  `FreshScenes` is on (see memory). `scenes.title` keeps the
   title card's title (`announceScene`). The reader shows no tools, hides the composer and
   stage, and blocks every shortcut but Esc, so nothing acts on the live scene unseen.
 - **A new scene gets a title card, which the prompts never see** (`app/titlecard.go`,

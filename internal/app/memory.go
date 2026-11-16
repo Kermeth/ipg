@@ -56,6 +56,11 @@ type MemoryOptions struct {
 	// (0 turns scene summaries off).
 	ChapterBudget int `json:"chapterBudget"`
 	TopK          int `json:"topK"`
+	// FreshScenes lets a scene start from memory: earlier scenes leave the history as soon as
+	// windows cover them, whatever KeepRecent says, but for BridgeLines story messages of the
+	// scene just before.
+	FreshScenes bool `json:"freshScenes"`
+	BridgeLines int  `json:"bridgeLines"`
 
 	// weights and queryLines override the ranking weights and how many latest lines recall
 	// searches with. Never stored or shown: the recall bench sweeps them (0 or nil is the
@@ -81,7 +86,7 @@ func (o MemoryOptions) lines() int {
 }
 
 func defaultMemoryOptions() MemoryOptions {
-	return MemoryOptions{Auto: true, Meanwhile: true, KeepRecent: 30, RecallBudget: 1200, RecentBudget: 700, ChapterBudget: 300, TopK: 8}
+	return MemoryOptions{Auto: true, Meanwhile: true, KeepRecent: 30, RecallBudget: 1200, RecentBudget: 700, ChapterBudget: 300, TopK: 8, BridgeLines: 4}
 }
 
 func loadMemoryOptions(ctx context.Context, st *store.Store) MemoryOptions {
@@ -98,6 +103,7 @@ func (o MemoryOptions) clamped() MemoryOptions {
 	o.RecentBudget = min(max(o.RecentBudget, 0), 4000)
 	o.ChapterBudget = min(max(o.ChapterBudget, 0), 1500)
 	o.TopK = min(max(o.TopK, 1), 30)
+	o.BridgeLines = min(max(o.BridgeLines, 0), 12)
 	return o
 }
 
@@ -569,6 +575,45 @@ func (s *ChatService) embedMissing(ctx context.Context, worldID string) error {
 	return failed
 }
 
+// ghostFresh is ghost for a scene that starts from memory: the open scene's messages ghost as
+// ghost does, and earlier scenes' messages leave as soon as they are covered, whatever keep
+// says, except the last bridge story messages of the scene just before the open one.
+// Uncovered messages always stay, so a scene's opening, written before the background run
+// remembers the scene that ended, still reads how it ended.
+func ghostFresh(history []store.Message, covered func(int) bool, keep int, openScene string, bridge int) ([]store.Message, int) {
+	cut := len(history) - keep
+	// The bridge: the last story messages of the latest earlier scene.
+	kept := map[int]bool{}
+	prev := ""
+	for i := len(history) - 1; i >= 0 && bridge > 0; i-- {
+		m := history[i]
+		if m.SceneID == openScene {
+			continue
+		}
+		if prev == "" {
+			prev = m.SceneID
+		}
+		if m.SceneID != prev {
+			break
+		}
+		if remembered(m) {
+			kept[m.Idx] = true
+			bridge--
+		}
+	}
+	out := make([]store.Message, 0, len(history))
+	dropped := 0
+	for i, m := range history {
+		earlier := m.SceneID != openScene
+		if covered(m.Idx) && (earlier && !kept[m.Idx] || !earlier && i < cut) {
+			dropped++
+			continue
+		}
+		out = append(out, m)
+	}
+	return out, dropped
+}
+
 // covered reports, for a world's windows, whether a message index has been remembered by a
 // clean window.
 func coveredBy(windows []store.Window) func(int) bool {
@@ -635,7 +680,11 @@ type memoryPlan struct {
 // The recall bench calls it too, so it measures what a turn sends.
 func (s *ChatService) memoryFor(ctx context.Context, sc scene, scope recallScope, history []store.Message, query string, embed func() ([]float32, string), o MemoryOptions) memoryPlan {
 	var p memoryPlan
-	p.history, p.ghosted = ghost(history, coveredBy(sc.windows), o.KeepRecent)
+	if o.FreshScenes {
+		p.history, p.ghosted = ghostFresh(history, coveredBy(sc.windows), o.KeepRecent, sc.sceneID, o.BridgeLines)
+	} else {
+		p.history, p.ghosted = ghost(history, coveredBy(sc.windows), o.KeepRecent)
+	}
 	firstVisible := int(^uint(0) >> 1)
 	if len(p.history) > 0 {
 		firstVisible = p.history[0].Idx

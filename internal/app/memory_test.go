@@ -130,6 +130,64 @@ func TestWindowsSplitAtPresenceChanges(t *testing.T) {
 	}
 }
 
+func TestGhostFresh(t *testing.T) {
+	// Scene a: 0-9, scene b: 10-15, open scene c: 16-21. Message 9 is a system line.
+	var history []store.Message
+	for i := range 22 {
+		m := store.Message{Idx: i, SceneID: "a", Role: store.RoleNarrator}
+		switch {
+		case i >= 16:
+			m.SceneID = "c"
+		case i >= 10:
+			m.SceneID = "b"
+		}
+		if i == 15 {
+			m.Role = store.RoleSystem
+		}
+		history = append(history, m)
+	}
+	idxs := func(ms []store.Message) string {
+		var out []string
+		for _, m := range ms {
+			out = append(out, fmt.Sprint(m.Idx))
+		}
+		return strings.Join(out, ",")
+	}
+	upTo := func(n int) func(int) bool { return func(i int) bool { return i <= n } }
+
+	cases := []struct {
+		name    string
+		covered func(int) bool
+		keep    int
+		bridge  int
+		want    string
+	}{
+		// Everything covered: earlier scenes leave but the bridge (the last story lines of b,
+		// past the system line); the open scene keeps its latest keep.
+		{"covered", upTo(21), 4, 2, "13,14,18,19,20,21"},
+		// The ended scene is not remembered yet (a scene's opening, before the background run):
+		// its uncovered messages stay, whatever the bridge.
+		{"b not yet remembered", upTo(9), 4, 2, "10,11,12,13,14,15,16,17,18,19,20,21"},
+		// No bridge at all.
+		{"no bridge", upTo(21), 4, 0, "18,19,20,21"},
+		// keep reaches back past the open scene: earlier scenes still leave.
+		{"keep spans scenes", upTo(21), 10, 1, "14,16,17,18,19,20,21"},
+	}
+	for _, c := range cases {
+		got, dropped := ghostFresh(history, c.covered, c.keep, "c", c.bridge)
+		if idxs(got) != c.want || dropped != len(history)-len(got) {
+			t.Errorf("%s: kept %s (dropped %d), want %s", c.name, idxs(got), dropped, c.want)
+		}
+	}
+	// With no earlier scene it is ghost.
+	open := history[16:]
+	a, _ := ghostFresh(open, upTo(21), 2, "c", 4)
+	b, _ := ghost(open, upTo(21), 2)
+	if idxs(a) != idxs(b) {
+		t.Errorf("one scene: %s, ghost gives %s", idxs(a), idxs(b))
+	}
+}
+
 func containsID(ids []string, id string) bool {
 	for _, x := range ids {
 		if x == id {

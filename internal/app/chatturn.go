@@ -606,7 +606,9 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	}
 	// Story generations avoid overused phrases: KoboldCpp bans them outright, elsewhere a note
 	// names them. Structured calls never get a ban (it could break their JSON).
-	bans := planBans(loadSlopOptions(ctx, s.st), req.sc, history, info.Kobold)
+	// Repeats are read over the whole loaded history, not what ghosting left: a scene that
+	// starts fresh would otherwise forget the phrases the last one wore out.
+	bans := planBans(loadSlopOptions(ctx, s.st), req.sc, req.history, info.Kobold)
 	in.Avoid = bans.note
 	out := prompt.Build(in)
 

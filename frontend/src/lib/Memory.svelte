@@ -147,7 +147,7 @@
     await act(() => MemoryService.SaveOptions(worldId, { ...view!.options, [key]: value }));
   }
 
-  function numberOption(key: 'keepRecent' | 'recallBudget' | 'recentBudget' | 'chapterBudget' | 'topK', raw: string) {
+  function numberOption(key: 'keepRecent' | 'recallBudget' | 'recentBudget' | 'chapterBudget' | 'topK' | 'bridgeLines', raw: string) {
     const n = parseInt(raw, 10);
     if (!Number.isNaN(n)) void setOption(key, n);
   }
@@ -362,6 +362,15 @@
           <input class="input" type="number" min="4" max="200" value={view.options.keepRecent}
             onchange={(e) => numberOption('keepRecent', e.currentTarget.value)} /></label>
         <p class="hint">{t('memory.keepRecentHint')}</p>
+        <label><input type="checkbox" checked={view.options.freshScenes}
+          onchange={(e) => setOption('freshScenes', e.currentTarget.checked)} /> {t('memory.freshScenes')}</label>
+        <p class="hint">{t('memory.freshScenesHint')}</p>
+        {#if view.options.freshScenes}
+          <label class="num">{t('memory.bridgeLines')}
+            <input class="input" type="number" min="0" max="12" value={view.options.bridgeLines}
+              onchange={(e) => numberOption('bridgeLines', e.currentTarget.value)} /></label>
+          <p class="hint">{t('memory.bridgeLinesHint')}</p>
+        {/if}
         <label class="num">{t('memory.recallBudget')}
           <input class="input" type="number" min="0" max="4000" step="100" value={view.options.recallBudget}
             onchange={(e) => numberOption('recallBudget', e.currentTarget.value)} /></label>

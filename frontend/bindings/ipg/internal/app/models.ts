@@ -1044,6 +1044,14 @@ export interface MemoryOptions {
      */
     "chapterBudget": number;
     "topK": number;
+
+    /**
+     * FreshScenes lets a scene start from memory: earlier scenes leave the history as soon as
+     * windows cover them, whatever KeepRecent says, but for BridgeLines story messages of the
+     * scene just before.
+     */
+    "freshScenes": boolean;
+    "bridgeLines": number;
 }
 
 /**

@@ -67,8 +67,9 @@ type recallScene struct {
 	Advance int      `json:"advance"`
 	Present []string `json:"present"`
 	// Lines are "Name: text" messages ("Narrator: ..." for the narrator) and directives:
-	// "@join Name", "@leave Name", "@advance minutes", "@check id" and
-	// "@offstage Name|importance|text" (an off-screen event only Name witnessed).
+	// "@join Name", "@leave Name", "@advance minutes", "@check id", "@open id" (a checkpoint
+	// as at a scene's opening: before the background run that remembers the scene that ended)
+	// and "@offstage Name|importance|text" (an off-screen event only Name witnessed).
 	Lines []string `json:"lines"`
 }
 
@@ -212,6 +213,11 @@ func (rw *recallWorld) id(name string) string {
 func (rw *recallWorld) play(catchUp func(), onCheck func(id string)) {
 	t, ctx, st := rw.t, rw.ctx, rw.st
 	for si, s := range rw.fx.Scenes {
+		if si > 0 {
+			// The background run after the scene's last reply: the scene is still open, so
+			// its last, short window waits for the run after the scene changes.
+			catchUp()
+		}
 		if s.Advance > 0 {
 			must(t, st.AdvanceClock(ctx, rw.world.ID, s.Advance))
 		}
@@ -244,6 +250,8 @@ func (rw *recallWorld) line(line string, catchUp func(), onCheck func(id string)
 			must(t, st.AdvanceClock(ctx, rw.world.ID, n))
 		case "check":
 			catchUp()
+			onCheck(arg)
+		case "open":
 			onCheck(arg)
 		case "offstage":
 			parts := strings.SplitN(arg, "|", 3)
@@ -294,9 +302,18 @@ func must(t *testing.T, err error) {
 // scenes already over, as the background run would have saved them by now.
 func (rw *recallWorld) frozenCatchUp(fz *frozenMemory) func() {
 	nextWin, done := 0, map[int]bool{}
+	lastOf := map[string]int{}
+	for i, w := range fz.Windows {
+		lastOf[w.Scene] = i
+	}
 	return func() {
 		for nextWin < len(fz.Windows) && fz.Windows[nextWin].To <= rw.last {
 			w := fz.Windows[nextWin]
+			// A scene's last window, when it is short, was flushed by the run after the scene
+			// ended; until then its messages are unread.
+			if lastOf[w.Scene] == nextWin && !rw.isEnded(w.Scene) && rw.storyLines(w.From, w.To) < windowSize {
+				break
+			}
 			sceneID := rw.scenes[w.Scene]
 			if sceneID == "" {
 				rw.t.Fatalf("frozen window in unknown scene %q", w.Scene)
@@ -327,6 +344,19 @@ func (rw *recallWorld) frozenCatchUp(fz *frozenMemory) func() {
 		}
 		rw.chat.mem.invalidate(rw.world.ID)
 	}
+}
+
+// storyLines counts the messages extraction reads between two indexes.
+func (rw *recallWorld) storyLines(from, to int) int {
+	msgs, err := rw.st.MessagesBetween(rw.ctx, rw.world.ID, from, to)
+	must(rw.t, err)
+	n := 0
+	for _, m := range msgs {
+		if remembered(m) {
+			n++
+		}
+	}
+	return n
 }
 
 func (rw *recallWorld) isEnded(key string) bool {
@@ -445,19 +475,44 @@ type caseResult struct {
 	known  string
 	rank   int // position among the ranked events (recall then unused), 0 if not ranked
 	leaks  []string
+	// seen are absent facts the speaker reads in the verbatim history: a scene they were not
+	// in. Spanning history has always shown it; a fresh scene start must not.
+	seen   []string
+	fresh  bool
 	stale  bool
-	tokens int
+	tokens int // the memory blocks
+	hist   int // the history left after ghosting
 }
 
 func (r caseResult) found() bool {
 	switch r.status {
 	case "chapter", "recent", "pinned", "recall", "text":
 		return true
+	case "visible":
+		// A bridge case asks that the last scene's end be in reach, verbatim or not.
+		return r.kind == "bridge"
 	}
 	return false
 }
 
-func (r caseResult) valid() bool { return r.status != "visible" && r.status != "leak-only" }
+func (r caseResult) valid() bool {
+	return r.status != "leak-only" && (r.status != "visible" || r.kind == "bridge")
+}
+
+// failedLeaks are the leaks that fail the run: in the blocks always (unless known), and in the
+// history when the scene started fresh.
+func (r caseResult) failedLeaks() []string {
+	var out []string
+	if r.known == "" {
+		out = append(out, r.leaks...)
+	}
+	if r.fresh {
+		for _, s := range r.seen {
+			out = append(out, s+" (in the history)")
+		}
+	}
+	return out
+}
 
 // runCase runs recall for a case as the next generation would, and scores it.
 func (rw *recallWorld) runCase(c recallCase, o MemoryOptions, embed func(string) func() ([]float32, string)) caseResult {
@@ -521,7 +576,22 @@ func (rw *recallWorld) runCase(c recallCase, o MemoryOptions, embed func(string)
 		}
 	}
 
-	r := caseResult{id: c.ID, kind: c.Kind, known: c.Known, tokens: llm.Estimate(res.recent) + llm.Estimate(res.recall)}
+	r := caseResult{id: c.ID, kind: c.Kind, known: c.Known, fresh: o.FreshScenes,
+		tokens: llm.Estimate(res.recent) + llm.Estimate(res.recall), hist: llm.Estimate(visible.String())}
+	// Only earlier scenes count: the open scene's own transcript is the scene the speaker is
+	// in, and neither mode scopes it by who heard what.
+	var earlier strings.Builder
+	for _, m := range mp.history {
+		if m.SceneID != sc.sceneID {
+			earlier.WriteString(m.Content)
+			earlier.WriteByte('\n')
+		}
+	}
+	for _, p := range c.Absent {
+		if patternIn(earlier.String(), p) {
+			r.seen = append(r.seen, p)
+		}
+	}
 	for _, p := range c.Absent {
 		if patternIn(blocks, p) {
 			r.leaks = append(r.leaks, p+" (in the blocks)")
@@ -594,8 +664,8 @@ type recallRun struct {
 
 func (run recallRun) summary() (found, valid int, mrr float64, tokens int, leaks int) {
 	for _, r := range run.results {
-		tokens += r.tokens
-		leaks += len(r.leaks)
+		tokens += r.tokens + r.hist
+		leaks += len(r.failedLeaks())
 		if !r.valid() {
 			continue
 		}
@@ -635,6 +705,10 @@ func (run recallRun) report(t *testing.T) {
 				line += " (known: " + r.known + ")"
 			}
 		}
+		if len(r.seen) > 0 {
+			line += "  IN HISTORY: " + strings.Join(r.seen, ", ")
+		}
+		line += fmt.Sprintf("  [%d+%d]", r.tokens, r.hist)
 		t.Log(line)
 	}
 	found, valid, mrr, tokens, leaks := run.summary()
@@ -654,7 +728,7 @@ func (run recallRun) report(t *testing.T) {
 		kinds = append(kinds, fmt.Sprintf("%s %d/%d", k, v[0], v[1]))
 	}
 	sort.Strings(kinds)
-	t.Logf("  found %d/%d  mrr %.2f  ~%d tokens a case  leaks %d  [%s]", found, valid, mrr, tokens, leaks, strings.Join(kinds, ", "))
+	t.Logf("  found %d/%d  mrr %.2f  ~%d tokens a case (memory + history)  leaks %d  [%s]", found, valid, mrr, tokens, leaks, strings.Join(kinds, ", "))
 }
 
 // recallEmbedder embeds through the live client, with vectors cached on disk by model and
@@ -827,7 +901,22 @@ func sweepVariants() []recallVariant {
 	for _, v := range []int{1, 5} {
 		with(fmt.Sprintf("queryLines %d", v), func(o *MemoryOptions) { o.queryLines = v })
 	}
+	with("fresh", func(o *MemoryOptions) { o.FreshScenes = true })
+	for _, v := range []int{0, 2, 8} {
+		with(fmt.Sprintf("fresh, bridge %d", v), func(o *MemoryOptions) { o.FreshScenes, o.BridgeLines = true, v })
+	}
+	for _, v := range []int{500, 700} {
+		with(fmt.Sprintf("fresh, chapterBudget %d", v), func(o *MemoryOptions) { o.FreshScenes, o.ChapterBudget = true, v })
+	}
 	return vs
+}
+
+// baseVariants are what every run measures: history spanning scenes (the defaults) and a
+// fresh scene start.
+func baseVariants() []recallVariant {
+	fresh := benchOptions()
+	fresh.FreshScenes = true
+	return []recallVariant{{"defaults", benchOptions()}, {"fresh", fresh}}
 }
 
 // benchChat is a chat service over a fresh store, connected when url is set.
@@ -859,6 +948,9 @@ func casesAt(t *testing.T, fx recallFixture) map[string][]recallCase {
 			if id, ok := strings.CutPrefix(l, "@check "); ok {
 				checks[id] = true
 			}
+			if id, ok := strings.CutPrefix(l, "@open "); ok {
+				checks[id] = true
+			}
 		}
 	}
 	for _, c := range fx.Cases {
@@ -887,7 +979,7 @@ func TestRecallEval(t *testing.T) {
 			t.Log("the server has no embeddings model: keyword only")
 		}
 	}
-	variants := []recallVariant{{"defaults", benchOptions()}}
+	variants := baseVariants()
 	if *recallSweep {
 		variants = sweepVariants()
 	}
@@ -941,10 +1033,13 @@ func TestRecallEval(t *testing.T) {
 	for _, k := range order {
 		run := runs[k]
 		run.report(t)
-		modeName, _, _ := strings.Cut(k, " / ")
+		modeName, variant, _ := strings.Cut(k, " / ")
+		if variant != "defaults" {
+			modeName += ":" + variant
+		}
 		for _, r := range run.results {
-			if len(r.leaks) > 0 && r.known == "" {
-				t.Errorf("%s (%s): witness leak: %s", r.id, modeName, strings.Join(r.leaks, ", "))
+			if l := r.failedLeaks(); len(l) > 0 {
+				t.Errorf("%s (%s): witness leak: %s", r.id, modeName, strings.Join(l, ", "))
 			}
 			lines = append(lines, fmt.Sprintf("%s %s %s", r.id, modeName, r.status))
 		}
@@ -956,7 +1051,13 @@ func TestRecallEval(t *testing.T) {
 	}
 	ran := map[string]bool{}
 	for _, m := range modes {
-		ran[m.name] = true
+		for _, v := range variants {
+			if v.name == "defaults" {
+				ran[m.name] = true
+			} else {
+				ran[m.name+":"+v.name] = true
+			}
+		}
 	}
 	compareRecallBaseline(t, lines, ran)
 }
@@ -1025,8 +1126,12 @@ func TestLiveRecallEval(t *testing.T) {
 	info, _ := settings.serverInfo(ctx)
 	emb := newRecallEmbedder(t, ctx, settings)
 	at := casesAt(t, fx)
-	keyword := &recallRun{variant: recallVariant{"live keyword", benchOptions()}}
-	hybrid := &recallRun{variant: recallVariant{"live hybrid", benchOptions()}}
+	var runs []*recallRun
+	for _, mode := range []string{"keyword", "hybrid"} {
+		for _, v := range baseVariants() {
+			runs = append(runs, &recallRun{variant: recallVariant{"live " + mode + " / " + v.name, v.o}})
+		}
+	}
 	rw := newRecallWorld(t, ctx, chat, fx)
 	catch := rw.liveCatchUp()
 	start := time.Now()
@@ -1039,20 +1144,26 @@ func TestLiveRecallEval(t *testing.T) {
 	}, func(id string) {
 		t.Logf("checkpoint %s at message %d (%s)", id, rw.last, time.Since(start).Round(time.Second))
 		for _, c := range at[id] {
-			keyword.results = append(keyword.results, rw.runCase(c, benchOptions(), noEmbed))
-			if emb != nil {
-				hybrid.results = append(hybrid.results, rw.runCase(c, benchOptions(), emb.query(ctx)))
+			for _, run := range runs {
+				embed := noEmbed
+				if strings.Contains(run.variant.name, "hybrid") {
+					if emb == nil {
+						continue
+					}
+					embed = emb.query(ctx)
+				}
+				run.results = append(run.results, rw.runCase(c, run.variant.o, embed))
 			}
 		}
 	})
-	keyword.report(t)
-	if emb != nil {
-		hybrid.report(t)
-	}
-	for _, run := range []*recallRun{keyword, hybrid} {
+	for _, run := range runs {
+		if len(run.results) == 0 {
+			continue
+		}
+		run.report(t)
 		for _, r := range run.results {
-			if len(r.leaks) > 0 && r.known == "" {
-				t.Errorf("%s (%s): witness leak: %s", r.id, run.variant.name, strings.Join(r.leaks, ", "))
+			if l := r.failedLeaks(); len(l) > 0 {
+				t.Errorf("%s (%s): witness leak: %s", r.id, run.variant.name, strings.Join(l, ", "))
 			}
 		}
 	}
@@ -1072,5 +1183,72 @@ func TestLiveRecallEval(t *testing.T) {
 		path := filepath.Join(recallDir, *recallStory+".frozen.json")
 		must(t, os.WriteFile(path, append(raw, '\n'), 0o644))
 		t.Logf("frozen events written: %s", path)
+	}
+}
+
+// TestLiveFreshScene opens the caravan's last scene (Hobb's Mill) through NewScene in both
+// modes, history spanning scenes and a fresh start, then asks Mira one question, and logs
+// the prompts' sizes and the replies for reading side by side. It judges nothing: it is for
+// reading before the default is ever flipped. Needs IPG_LLM_URL and the frozen events.
+func TestLiveFreshScene(t *testing.T) {
+	url := os.Getenv("IPG_LLM_URL")
+	if url == "" {
+		t.Skip("IPG_LLM_URL not set")
+	}
+	fx, fz := loadRecallFixture(t)
+	if fz == nil {
+		t.Skip("no frozen events")
+	}
+	// Everything before the mill; cases are not run.
+	fx.Scenes = fx.Scenes[:len(fx.Scenes)-1]
+	ctx := context.Background()
+	for _, fresh := range []bool{false, true} {
+		name := "spanning"
+		if fresh {
+			name = "fresh"
+		}
+		chat, settings := benchChat(t, ctx, url)
+		o := benchOptions()
+		o.FreshScenes = fresh
+		must(t, saveMemoryOptions(ctx, chat.st, o))
+		emb := newRecallEmbedder(t, ctx, settings)
+		rw := newRecallWorld(t, ctx, chat, fx)
+		catch := rw.frozenCatchUp(fz)
+		catchUp := func() {
+			catch()
+			if emb != nil {
+				emb.embedEvents(t, ctx, rw.st, rw.world.ID)
+				chat.mem.invalidate(rw.world.ID)
+			}
+		}
+		rw.play(catchUp, func(string) {})
+
+		cv, err := chat.NewScene(ctx, rw.world.ID, SceneChoice{Title: "Moonrise at the mill",
+			Pitch: "Aria slips away from the drovers' inn at moonrise and goes alone to the old mill, where someone is waiting.",
+			Place: "Hobb's Mill", Hours: 1})
+		if err != nil {
+			t.Fatalf("%s: new scene: %v", name, err)
+		}
+		chat.queue.idle()
+		opening := cv.Messages[len(cv.Messages)-1]
+		p, err := chat.Preview(ctx, rw.world.ID, rw.id("Mira"))
+		must(t, err)
+		t.Logf("===== %s: Mira's next prompt %d tokens, %d messages ghosted, history %d", name, p.Tokens, p.Ghosted, p.HistoryUsed)
+		for _, b := range p.Blocks {
+			t.Logf("  block %-20s %5d", b.Name, b.Tokens)
+		}
+		for _, m := range p.Messages {
+			if i := strings.Index(m.Content, "What Mira saw"); i >= 0 {
+				t.Logf("--- Mira's memory:\n%s", m.Content[i:min(len(m.Content), i+2500)])
+			}
+		}
+		t.Logf("--- opening:\n%s", opening.Content)
+		line := "Mira. The bridge was watched, you said. So, what was in the wagon all along, and what happens to it now?"
+		cv, err = chat.Send(ctx, rw.world.ID, line, rw.id("Mira"))
+		if err != nil {
+			t.Fatalf("%s: send: %v", name, err)
+		}
+		last := cv.Messages[len(cv.Messages)-1]
+		t.Logf("--- Aria: %s\n--- %s: %s", line, last.SpeakerName, last.Content)
 	}
 }
