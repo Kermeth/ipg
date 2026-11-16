@@ -574,14 +574,10 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	// Messages that memory covers leave the history (beyond the latest few); the memory
 	// blocks speak for them instead.
 	mopts := loadMemoryOptions(ctx, s.st)
-	history, ghosted := ghost(history, coveredBy(req.sc.windows), mopts.KeepRecent)
-	firstVisible := int(^uint(0) >> 1)
-	if len(history) > 0 {
-		firstVisible = history[0].Idx
-	}
-	query := queryText(lookup)
+	query := queryTextN(lookup, mopts.lines())
 	embed := s.lazyEmbed(ctx, query)
-	mem := s.recallBlocks(ctx, req.sc, scopeFor(req.sc, req.sp, req.mode), query, embed, firstVisible, mopts)
+	mp := s.memoryFor(ctx, req.sc, scopeFor(req.sc, req.sp, req.mode), history, query, embed, mopts)
+	history, ghosted, mem := mp.history, mp.ghosted, mp.res
 	in.MemoryRecall, in.MemoryRecent = mem.recall, mem.recent
 	skip := ""
 	if req.sc.location != nil {
