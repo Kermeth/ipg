@@ -1,8 +1,9 @@
 <script lang="ts">
   import { ask, askCheck } from './asking.svelte';
   import { untrack } from 'svelte';
-  import { CharacterService, ChatService, LoreService, SettingsService } from '../../bindings/ipg/internal/app';
-  import type { Conceived } from '../../bindings/ipg/internal/app/models';
+  import { ArcService, CharacterService, ChatService, LoreService, SettingsService } from '../../bindings/ipg/internal/app';
+  import { Events } from '@wailsio/runtime';
+  import type { BondOpinion, Conceived } from '../../bindings/ipg/internal/app/models';
   import ConceivedReview from './ConceivedReview.svelte';
   import type { Character, CharacterFields } from '../../bindings/ipg/internal/store/models';
   import PortraitPicker from './PortraitPicker.svelte';
@@ -77,6 +78,38 @@
     draft.bonds = (draft.bonds ?? []).filter((_, j) => j !== i);
   }
   const closenessSteps = [5, 4, 3, 2, 1, 0, -1, -2, -3, -4, -5];
+  const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+
+  // What the story has made of each bond: the live opinions (arc rows, kept beside the card and
+  // never written into it), each under the bond with that person. Go matches them to the stored
+  // bonds; a bond typed but not saved yet matches by the person's exact name.
+  let opinions = $state<BondOpinion[]>([]);
+  async function loadOpinions(id = character.id) {
+    try {
+      opinions = (await ArcService.BondOpinions(worldId, id)) ?? [];
+    } catch {
+      opinions = [];
+    }
+  }
+  $effect(() => {
+    const id = character.id;
+    void loadOpinions(id);
+    return Events.On('arc.updated', (e: any) => {
+      if (e.data?.worldId === worldId) void loadOpinions(id);
+    });
+  });
+  function opinionOf(with_: string): BondOpinion | undefined {
+    const w = with_.trim();
+    if (!w) return undefined;
+    return opinions.find((o) => (o.with !== '' && o.with === w) || o.about.toLowerCase() === w.toLowerCase());
+  }
+  /** Opinions keep {{user}}; show the player's name. */
+  const shown = (s: string) => (playerName ? s.replaceAll('{{user}}', playerName) : s);
+  const unbonded = $derived(opinions.filter((o) => !(draft.bonds ?? []).some((b) => opinionOf(b.with) === o)));
+  /** A hand edit, like any bond typed in: it is the card's from now on and the story never undoes it. */
+  function makeBond(o: BondOpinion) {
+    draft.bonds = [...(draft.bonds ?? []), { with: o.about, bond: o.text, closeness: o.closeness }];
+  }
 
   let draft = $state<CharacterFields>(untrack(() => fieldsOf(character)));
   let saved = $state(untrack(() => JSON.stringify(fieldsOf(character))));
@@ -107,6 +140,7 @@
       const next = await CharacterService.Update(character.id, draft);
       saved = JSON.stringify(fieldsOf(next));
       onsaved(next);
+      void loadOpinions();
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
@@ -433,7 +467,26 @@
         </select>
         <button class="icon-btn" onclick={() => removeBond(i)} aria-label={t('cast.bonds.remove')} title={t('cast.bonds.remove')}>×</button>
       </div>
+      {@const op = opinionOf(b.with)}
+      {#if op}
+        <p class="opinion" title={t('cast.bonds.storyHint')}>
+          <span class="now">{t('cast.bonds.now', { n: signed(op.closeness) })}</span>
+          {shown(op.text)}
+        </p>
+      {/if}
     {/each}
+    {#if unbonded.length > 0}
+      <p class="hint">{t('cast.bonds.storyOnly')}</p>
+      {#each unbonded as o (o.id)}
+        <div class="opinion story">
+          <span class="who">{o.about}</span>
+          <span class="now">{signed(o.closeness)}</span>
+          <span class="grow">{shown(o.text)}</span>
+          <button class="btn small ghost" onclick={() => makeBond(o)} disabled={(draft.bonds?.length ?? 0) >= 8}
+            title={t('cast.bonds.makeHint')}>{t('cast.bonds.make')}</button>
+        </div>
+      {/each}
+    {/if}
     <datalist id="bond-names">
       {#if !character.isPlayer}<option value={PLAYER}>{t('cast.bonds.player')}</option>{/if}
       {#each others as n (n)}<option value={n}></option>{/each}
@@ -458,7 +511,7 @@
     </div>
   </div>
 
-  <ArcPanel {character} {worldId} {playerName} />
+  <ArcPanel {character} {worldId} {playerName} onchange={() => void loadOpinions()} />
 
   {#if character.hasCharacterBook}
     <div class="panel row">
@@ -697,6 +750,35 @@
     grid-template-columns: minmax(7rem, 1fr) 3fr auto auto;
     gap: 0.5rem;
     align-items: center;
+  }
+
+  .opinion {
+    margin: -0.2rem 0 0.2rem;
+    padding-inline-start: 0.6rem;
+    border-inline-start: 2px solid var(--border);
+    font-size: 0.85rem;
+    color: var(--fg-muted);
+  }
+
+  .opinion.story {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0;
+  }
+
+  .opinion .who {
+    color: var(--fg);
+  }
+
+  .opinion .now {
+    font-variant-numeric: tabular-nums;
+    margin-inline-end: 0.3rem;
+  }
+
+  .opinion .grow {
+    flex: 1;
+    min-inline-size: 0;
   }
 
   .close {

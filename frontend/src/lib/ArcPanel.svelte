@@ -8,7 +8,18 @@
 
   // How the story has changed a character, kept beside the card (which it never touches):
   // lasting changes, opinions, earned knacks and scars, a want, and their own reflections.
-  let { character, worldId, playerName = '' }: { character: Character; worldId: string; playerName?: string } = $props();
+  let {
+    character,
+    worldId,
+    playerName = '',
+    onchange,
+  }: {
+    character: Character;
+    worldId: string;
+    playerName?: string;
+    /** Told after a hand edit, so the Bonds panel can show the opinion as it now is. */
+    onchange?: () => void;
+  } = $props();
 
   let view = $state<ArcView | null>(null);
   let errorCode = $state('');
@@ -43,6 +54,7 @@
     errorCode = '';
     try {
       view = await fn();
+      onchange?.();
     } catch (e) {
       errorCode = codeOf(e);
     }

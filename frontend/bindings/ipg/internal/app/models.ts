@@ -170,6 +170,18 @@ export interface ArcView {
 }
 
 /**
+ * BondOpinion is a live opinion as the Bonds panel shows it: beside the card bond it is about
+ * (With is that bond's own "with", "" when the card has none), never written into the card.
+ */
+export interface BondOpinion {
+    "id": string;
+    "about": string;
+    "closeness": number;
+    "text": string;
+    "with": string;
+}
+
+/**
  * CaptureStatus is the replay bench's state for the settings screen.
  */
 export interface CaptureStatus {

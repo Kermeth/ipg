@@ -31,6 +31,15 @@ export function Add(worldID: string, characterID: string, $in: $models.ArcRowInp
 }
 
 /**
+ * BondOpinions lists a character's live opinions, each matched to the card bond with the same
+ * person (prompt.SameName, as the prompt matches bonds). Opinions stay arc rows: a scene that is
+ * read again brings back what they replaced, which a value copied into the card would lose.
+ */
+export function BondOpinions(worldID: string, characterID: string): $CancellablePromise<$models.BondOpinion[] | null> {
+    return $Call.ByID(3686836272, worldID, characterID);
+}
+
+/**
  * Decline turns an offered tag down. It is kept, so the same tag is not offered again.
  */
 export function Decline(worldID: string, id: string): $CancellablePromise<$models.ArcEntry[] | null> {

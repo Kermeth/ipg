@@ -39,6 +39,7 @@ export type {
     ArcReflection,
     ArcRowInput,
     ArcView,
+    BondOpinion,
     CaptureStatus,
     CardExpressions,
     CardTidy,

@@ -209,3 +209,46 @@ func joinMessages(msgs []llm.Message) string {
 	}
 	return strings.Join(out, "\n")
 }
+
+func TestBondOpinionsSitBesideTheirBonds(t *testing.T) {
+	f := newChatFixture(t)
+	_, mira, odo, lark, _ := arcWorld(t, f)
+	c, err := f.st.Character(f.ctx, mira)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := store.CharacterFields{Name: c.Name, Description: c.Description,
+		Bonds: []store.Bond{{With: "{{user}}", Bond: "old friend", Closeness: 3}, {With: "Odo Brannoc", Bond: "her cousin", Closeness: 2}}}
+	if _, err := f.st.UpdateCharacter(f.ctx, mira, fields); err != nil {
+		t.Fatal(err)
+	}
+	arcs := NewArcService(f.chat)
+	add := func(about string, close int, text string) {
+		if _, err := arcs.Add(f.ctx, f.world.ID, mira, ArcRowInput{Kind: store.ArcOpinion, AboutID: about, Closeness: close, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(odo, -1, "suspects he is protecting someone")
+	add(lark, 2, "owes her for the warning")
+	ops, err := arcs.BondOpinions(f.ctx, f.world.ID, mira)
+	if err != nil || len(ops) != 2 {
+		t.Fatalf("opinions = %+v %v", ops, err)
+	}
+	by := map[string]BondOpinion{}
+	for _, o := range ops {
+		by[o.About] = o
+	}
+	if o := by["Odo"]; o.With != "Odo Brannoc" || o.Closeness != -1 {
+		t.Errorf("Odo's opinion is not beside his bond: %+v", o)
+	}
+	if o := by["Lark"]; o.With != "" || o.Closeness != 2 {
+		t.Errorf("Lark has no bond, yet: %+v", o)
+	}
+	// The card is never written: Odo's bond keeps its own closeness.
+	if c, _ := f.st.Character(f.ctx, mira); c.Bonds[1].Closeness != 2 || len(c.Bonds) != 2 {
+		t.Errorf("bonds changed: %+v", c.Bonds)
+	}
+	if _, err := arcs.BondOpinions(f.ctx, "wld_other", mira); err == nil {
+		t.Error("a character of another world was read")
+	}
+}

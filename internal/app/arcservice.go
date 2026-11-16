@@ -128,6 +128,53 @@ func (s *ArcService) View(ctx context.Context, worldID, characterID string) (Arc
 	return v, nil
 }
 
+// BondOpinion is a live opinion as the Bonds panel shows it: beside the card bond it is about
+// (With is that bond's own "with", "" when the card has none), never written into the card.
+type BondOpinion struct {
+	ID        string `json:"id"`
+	About     string `json:"about"`
+	Closeness int    `json:"closeness"`
+	Text      string `json:"text"`
+	With      string `json:"with"`
+}
+
+// BondOpinions lists a character's live opinions, each matched to the card bond with the same
+// person (prompt.SameName, as the prompt matches bonds). Opinions stay arc rows: a scene that is
+// read again brings back what they replaced, which a value copied into the card would lose.
+func (s *ArcService) BondOpinions(ctx context.Context, worldID, characterID string) ([]BondOpinion, error) {
+	out := []BondOpinion{}
+	c, err := s.chat.st.Character(ctx, characterID)
+	if err != nil || c.WorldID != worldID {
+		return out, apperr.New(apperr.CodeNotFound, "no such character")
+	}
+	rows, err := s.chat.st.ArcRows(ctx, worldID)
+	if err != nil {
+		return out, codedStorageErr(err)
+	}
+	cast, err := s.chat.st.Characters(ctx, worldID)
+	if err != nil {
+		return out, codedStorageErr(err)
+	}
+	names := map[string]string{}
+	for _, o := range cast {
+		names[o.ID] = o.Name
+	}
+	for _, r := range rows {
+		if r.CharacterID != characterID || r.Kind != store.ArcOpinion || !r.Live() || names[r.AboutID] == "" {
+			continue
+		}
+		op := BondOpinion{ID: r.ID, About: names[r.AboutID], Closeness: r.Closeness, Text: r.Text}
+		for _, b := range c.Bonds {
+			if !prompt.BondIsPlayer(b.With) && prompt.SameName(b.With, op.About) {
+				op.With = b.With
+				break
+			}
+		}
+		out = append(out, op)
+	}
+	return out, nil
+}
+
 // Add writes a row by hand for a character.
 func (s *ArcService) Add(ctx context.Context, worldID, characterID string, in ArcRowInput) (ArcView, error) {
 	in, err := in.normalise()
