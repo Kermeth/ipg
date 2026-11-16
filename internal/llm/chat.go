@@ -98,42 +98,23 @@ type ChatRequest struct {
 	OnReasoning func(string)
 }
 
-// thinkOff reports whether a call asks the server for no reasoning: only on OpenRouter, only
-// when the request does not set reasoning itself (a preset's Extra wins), and never for a
-// model that rejected it before.
-func (c *Client) thinkOff(req ChatRequest) bool {
-	if !c.openRouter {
-		return false
-	}
-	if _, set := req.Extra["reasoning"]; set {
-		return false
-	}
-	c.mustThinkMu.Lock()
-	defer c.mustThinkMu.Unlock()
-	return !c.mustThink[c.cfg.ChatModel]
-}
-
-// postChat sends one chat completion and returns the open response. When it asked for no
-// reasoning and the server refused the request (a model whose reasoning is mandatory answers
-// 400), the model is remembered and the call is sent once more without asking.
+// postChat sends one chat completion and returns the open response. When it sent a reasoning
+// setting and the server refused the request (400), the call is sent once more with none,
+// keeping the headroom, and the model is not sent one again.
 func (c *Client) postChat(ctx context.Context, req ChatRequest, stream bool) (*http.Response, error) {
-	off := c.thinkOff(req)
-	resp, err := c.postChatOnce(ctx, req, stream, off)
-	if err != nil && off && apperr.CodeOf(err) == apperr.CodeLLMBadStatus && ctx.Err() == nil &&
+	plan := c.thinkingFor(ctx, req)
+	resp, err := c.postChatOnce(ctx, req, stream, plan)
+	if err != nil && plan.field != nil && apperr.CodeOf(err) == apperr.CodeLLMBadStatus && ctx.Err() == nil &&
 		strings.Contains(err.Error(), " 400 ") {
-		c.mustThinkMu.Lock()
-		if c.mustThink == nil {
-			c.mustThink = map[string]bool{}
-		}
-		c.mustThink[c.cfg.ChatModel] = true
-		c.mustThinkMu.Unlock()
-		resp, err = c.postChatOnce(ctx, req, stream, false)
+		plan.field = nil
+		c.setThinking(plan)
+		resp, err = c.postChatOnce(ctx, req, stream, plan)
 	}
 	return resp, err
 }
 
-func (c *Client) postChatOnce(ctx context.Context, req ChatRequest, stream, thinkOff bool) (*http.Response, error) {
-	body, err := c.body(req, stream, thinkOff)
+func (c *Client) postChatOnce(ctx context.Context, req ChatRequest, stream bool, plan thinkPlan) (*http.Response, error) {
+	body, err := c.body(req, stream, plan)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.CodeInternal, err)
 	}
@@ -147,12 +128,12 @@ func (c *Client) postChatOnce(ctx context.Context, req ChatRequest, stream, thin
 	return c.send(httpReq)
 }
 
-// body assembles the JSON payload for one call. thinkOff asks OpenRouter for no reasoning
-// (`effort: "none"`, its documented switch), so the whole max_tokens goes to the answer.
-func (c *Client) body(req ChatRequest, stream, thinkOff bool) ([]byte, error) {
+// body assembles the JSON payload for one call. plan is the call's reasoning setting and the
+// headroom added to max_tokens for a model whose thinking shares that budget.
+func (c *Client) body(req ChatRequest, stream bool, plan thinkPlan) ([]byte, error) {
 	m := map[string]any{}
-	if thinkOff {
-		m["reasoning"] = map[string]any{"effort": "none"}
+	if plan.field != nil {
+		m["reasoning"] = plan.field
 	}
 	for k, v := range req.Extra {
 		m[k] = v
@@ -175,7 +156,7 @@ func (c *Client) body(req ChatRequest, stream, thinkOff bool) ([]byte, error) {
 		m["model"] = c.cfg.ChatModel
 	}
 	if req.MaxTokens > 0 {
-		m["max_tokens"] = req.MaxTokens
+		m["max_tokens"] = req.MaxTokens + plan.headroom
 	}
 	if len(req.Stop) > 0 {
 		m["stop"] = req.Stop

@@ -46,12 +46,11 @@ type Client struct {
 	sees   map[string]bool
 
 	// openRouter is set for openrouter.ai, where a thinking model's reasoning counts against
-	// max_tokens: GLM 5.3 spent a whole 700-token reply thinking and wrote no content
-	// ("length", empty). So every call asks for no reasoning (see thinkOff), except for
-	// models that reject that (mandatory reasoning), which are remembered in mustThink.
-	openRouter  bool
-	mustThinkMu sync.Mutex
-	mustThink   map[string]bool
+	// max_tokens: GLM 5.3 flash spent a whole 700-token reply thinking and wrote no content
+	// ("length", empty). Each model's thinking is planned from the model list (thinkingFor).
+	openRouter bool
+	thinkMu    sync.Mutex
+	thinks     map[string]thinkPlan
 }
 
 // New validates the base URL and builds a client. The URL may be given with or without a
@@ -139,6 +138,12 @@ type listedModel struct {
 	Architecture struct {
 		InputModalities []string `json:"input_modalities"`
 	} `json:"architecture"`
+	// Reasoning is OpenRouter's: whether the model thinks, whether it must, and the efforts it
+	// takes. A model listed without it does not reason.
+	Reasoning *struct {
+		Mandatory        bool     `json:"mandatory"`
+		SupportedEfforts []string `json:"supported_efforts"`
+	} `json:"reasoning"`
 }
 
 func (c *Client) listModels(ctx context.Context) ([]listedModel, error) {
@@ -203,6 +208,7 @@ func (c *Client) listedVision(ctx context.Context) bool {
 	}
 	c.sees[key] = sees
 	c.seesMu.Unlock()
+	c.learnThinking(listed)
 	return sees
 }
 
