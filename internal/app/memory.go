@@ -56,6 +56,28 @@ type MemoryOptions struct {
 	// (0 turns scene summaries off).
 	ChapterBudget int `json:"chapterBudget"`
 	TopK          int `json:"topK"`
+
+	// weights and queryLines override the ranking weights and how many latest lines recall
+	// searches with. Never stored or shown: the recall bench sweeps them (0 or nil is the
+	// default).
+	weights    *memory.Weights
+	queryLines int
+}
+
+// rankWeights is what recall ranks with.
+func (o MemoryOptions) rankWeights() memory.Weights {
+	if o.weights != nil {
+		return *o.weights
+	}
+	return memory.DefaultWeights()
+}
+
+// lines is how many latest lines recall searches with.
+func (o MemoryOptions) lines() int {
+	if o.queryLines > 0 {
+		return o.queryLines
+	}
+	return defaultQueryLines
 }
 
 func defaultMemoryOptions() MemoryOptions {
@@ -273,10 +295,21 @@ func (s *ChatService) extractNext(ctx context.Context, worldID string, flush boo
 		return false, nil
 	}
 	sceneID := pending[0].SceneID
+	// A window never spans a change of who is present: its witnesses default to everyone
+	// there for any of its messages, so someone arriving late in it would "witness" what was
+	// said before they came. A window cut short by a change is complete.
+	changes, err := s.st.PresenceChanges(ctx, sceneID)
+	if err != nil {
+		return false, codedStorageErr(err)
+	}
 	var win []store.Message
-	lines := 0
+	lines, cut := 0, false
 	for _, m := range pending {
 		if m.SceneID != sceneID || lines == windowSize {
+			break
+		}
+		if len(win) > 0 && changedBetween(changes, win[0].Idx, m.Idx) {
+			cut = true
 			break
 		}
 		win = append(win, m)
@@ -286,15 +319,26 @@ func (s *ChatService) extractNext(ctx context.Context, worldID string, flush boo
 	}
 	ended := sceneID != sc.sceneID || len(win) < len(pending) && pending[len(win)].SceneID != sceneID
 	if lines == 0 {
-		if ended || flush {
+		if ended || flush || cut {
 			return true, codedStorageErr(s.st.SkipTo(ctx, worldID, win[len(win)-1].Idx))
 		}
 		return false, nil
 	}
-	if lines < windowSize && !ended && !flush {
+	if lines < windowSize && !ended && !flush && !cut {
 		return false, nil
 	}
 	return true, s.extractWindow(ctx, sc, "", sceneID, win)
+}
+
+// changedBetween says whether presence changed after message from and by message to: a
+// change at counter c lies before message c.
+func changedBetween(changes []int, from, to int) bool {
+	for _, c := range changes {
+		if c > from && c <= to {
+			return true
+		}
+	}
+	return false
 }
 
 // whereWas reads which parts of the place each person present stood in during a window, from
@@ -579,6 +623,27 @@ type recallResult struct {
 	hits           []RecallHit
 }
 
+// memoryPlan is what memory does to one generation: the history left after ghosting and
+// the memory blocks that speak for the rest.
+type memoryPlan struct {
+	history []store.Message
+	ghosted int
+	res     recallResult
+}
+
+// memoryFor ghosts history and recalls for scope over query, as every generation does.
+// The recall bench calls it too, so it measures what a turn sends.
+func (s *ChatService) memoryFor(ctx context.Context, sc scene, scope recallScope, history []store.Message, query string, embed func() ([]float32, string), o MemoryOptions) memoryPlan {
+	var p memoryPlan
+	p.history, p.ghosted = ghost(history, coveredBy(sc.windows), o.KeepRecent)
+	firstVisible := int(^uint(0) >> 1)
+	if len(p.history) > 0 {
+		firstVisible = p.history[0].Idx
+	}
+	p.res = s.recallBlocks(ctx, sc, scope, query, embed, firstVisible, o)
+	return p
+}
+
 // recallBlocks searches a scope's memories for what is relevant to query and renders the
 // recall and recent blocks. firstVisible is the oldest message index still in the prompt
 // verbatim: events entirely after it are already there to read.
@@ -729,7 +794,7 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 			res.dense = len(vecs) > 0
 		}
 	}
-	ranked := memory.Rank(cands, dense, sparse, now, memory.DefaultWeights())
+	ranked := memory.Rank(cands, dense, sparse, now, o.rankWeights())
 	top := 0
 	for _, r := range ranked {
 		if top < o.TopK {
@@ -789,10 +854,16 @@ func (s *ChatService) lazyEmbed(ctx context.Context, query string) func() ([]flo
 	}
 }
 
+// defaultQueryLines is how many latest lines recall and lore search with.
+const defaultQueryLines = 3
+
 // queryText is what recall searches with: the last few lines of the conversation.
-func queryText(history []store.Message) string {
+func queryText(history []store.Message) string { return queryTextN(history, defaultQueryLines) }
+
+// queryTextN is queryText over the latest n lines.
+func queryTextN(history []store.Message, n int) string {
 	var parts []string
-	for i := len(history) - 1; i >= 0 && len(parts) < 3; i-- {
+	for i := len(history) - 1; i >= 0 && len(parts) < n; i-- {
 		if remembered(history[i]) {
 			parts = append(parts, history[i].Content)
 		}

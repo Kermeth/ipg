@@ -162,6 +162,28 @@ func (s *Store) PresentIDs(ctx context.Context, sceneID string) ([]string, error
 	return out, rows.Err()
 }
 
+// PresenceChanges lists the message counters at which anyone joined or left a scene, in
+// order: each is the index of the first message written after the change.
+func (s *Store) PresenceChanges(ctx context.Context, sceneID string) ([]int, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT joined_idx FROM scene_presence WHERE scene_id = ?
+		 UNION SELECT left_idx FROM scene_presence WHERE scene_id = ? AND left_idx IS NOT NULL
+		 ORDER BY 1`, sceneID, sceneID)
+	if err != nil {
+		return nil, fmt.Errorf("listing presence changes: %w", err)
+	}
+	defer rows.Close()
+	var out []int
+	for rows.Next() {
+		var idx int
+		if err := rows.Scan(&idx); err != nil {
+			return nil, err
+		}
+		out = append(out, idx)
+	}
+	return out, rows.Err()
+}
+
 // Joined maps everyone currently present in a scene to the message counter they joined at.
 func (s *Store) Joined(ctx context.Context, sceneID string) (map[string]int, error) {
 	rows, err := s.db.QueryContext(ctx,

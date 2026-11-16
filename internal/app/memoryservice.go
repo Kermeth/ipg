@@ -345,15 +345,10 @@ func (s *MemoryService) Debug(ctx context.Context, worldID, speakerID, query str
 		mode = genImpersonate
 	}
 	o := loadMemoryOptions(ctx, c.st)
-	history, _ := ghost(sc.msgs, coveredBy(sc.windows), o.KeepRecent)
-	first := int(^uint(0) >> 1)
-	if len(history) > 0 {
-		first = history[0].Idx
-	}
 	if strings.TrimSpace(query) == "" {
-		query = queryText(sc.msgs)
+		query = queryTextN(sc.msgs, o.lines())
 	}
-	res := c.recallBlocks(ctx, sc, scopeFor(sc, sp, mode), query, c.lazyEmbed(ctx, query), first, o)
+	res := c.memoryFor(ctx, sc, scopeFor(sc, sp, mode), sc.msgs, query, c.lazyEmbed(ctx, query), o).res
 
 	evs, err := c.st.Events(ctx, worldID)
 	if err != nil {

@@ -9,16 +9,16 @@ import (
 	"ipg/internal/store"
 )
 
-// fourExchanges sends four player lines with narrator replies: messages 0-7. Mira joins
-// before the third, so she is present for messages 4-7 only.
+// fourExchanges sends four player lines with narrator replies: messages 0-7, one window.
+// Mira is present throughout; Odo never is.
 func fourExchanges(t *testing.T, f *chatFixture) (mira, odo string) {
 	t.Helper()
 	m := f.npc(t, "Mira", "")
 	o := f.npc(t, "Odo", "")
 	f.model.replies = []string{"The rain falls.", "A bell rings.", "Mira leans close.", "She slips away."}
+	f.chat.SetPresent(f.ctx, f.world.ID, m.ID, true)
 	f.chat.Send(f.ctx, f.world.ID, "I wait at the chapel.", NarratorID)
 	f.chat.Send(f.ctx, f.world.ID, "I listen.", NarratorID)
-	f.chat.SetPresent(f.ctx, f.world.ID, m.ID, true)
 	f.chat.Send(f.ctx, f.world.ID, "Hello Mira.", NarratorID)
 	f.chat.Send(f.ctx, f.world.ID, "Tell me.", NarratorID)
 	return m.ID, o.ID
@@ -49,7 +49,7 @@ func TestExtractionRecordsWitnessesAndSuggestions(t *testing.T) {
 	if len(v.Events) != 2 || v.Status.Unread != 0 {
 		t.Fatalf("events = %d unread = %d", len(v.Events), v.Status.Unread)
 	}
-	// Newest first; both span the window 0-7, so Mira (there for 4-7) witnessed both.
+	// Newest first; both span the window 0-7, so Mira (there throughout) witnessed both.
 	tunnel := v.Events[0]
 	if !strings.Contains(tunnel.Text, "tunnel") || tunnel.FromIdx != 0 || tunnel.ToIdx != 7 || !tunnel.Persist {
 		t.Errorf("tunnel event = %+v", tunnel.Event)
@@ -70,6 +70,63 @@ func TestExtractionRecordsWitnessesAndSuggestions(t *testing.T) {
 	}
 	if err != nil || len(v.Suggestions) != 1 || v.Suggestions[0].Name != "Father Aldric" {
 		t.Errorf("after adding the place: %v %+v", err, v.Suggestions)
+	}
+}
+
+// A window never spans a change of presence: Mira, arriving after message 3, witnesses
+// nothing said before she came, and Odo, leaving after message 5, nothing said after.
+func TestWindowsSplitAtPresenceChanges(t *testing.T) {
+	f := newChatFixture(t)
+	mira := f.npc(t, "Mira", "")
+	odo := f.npc(t, "Odo", "")
+	ms := NewMemoryService(f.chat)
+	f.model.replies = []string{"The rain falls.", "A bell rings.", "Mira leans close.", "Odo goes.", "She whispers."}
+	f.chat.SetPresent(f.ctx, f.world.ID, odo.ID, true)
+	f.chat.Send(f.ctx, f.world.ID, "I wait at the chapel.", NarratorID) // 0-1
+	f.chat.Send(f.ctx, f.world.ID, "I listen.", NarratorID)             // 2-3
+	f.chat.SetPresent(f.ctx, f.world.ID, mira.ID, true)
+	f.chat.Send(f.ctx, f.world.ID, "Hello Mira.", NarratorID) // 4-5
+	f.chat.SetPresent(f.ctx, f.world.ID, odo.ID, false)
+	f.chat.Send(f.ctx, f.world.ID, "Tell me.", NarratorID) // 6-7
+
+	one := func(text string) string {
+		return `{"events": [{"text": "` + text + `", "kind": "other", "importance": 5, "persist": false,
+			"characters": [], "witnesses": [], "keywords": []}], "new_people": [], "new_places": []}`
+	}
+	// The first two windows are complete as soon as the next message is written; the last
+	// waits for more until flushed.
+	f.model.picks = []string{one("Rain at the chapel."), one("Mira arrives."), one("Mira whispers a secret.")}
+	if did, err := f.chat.extractNext(f.ctx, f.world.ID, false); !did || err != nil {
+		t.Fatalf("first window: %v %v", did, err)
+	}
+	if did, err := f.chat.extractNext(f.ctx, f.world.ID, false); !did || err != nil {
+		t.Fatalf("second window: %v %v", did, err)
+	}
+	if did, _ := f.chat.extractNext(f.ctx, f.world.ID, false); did {
+		t.Fatal("the open window was extracted before it was full")
+	}
+	v, err := ms.ExtractNow(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]struct {
+		from, to int
+		mira     bool
+		odo      bool
+	}{
+		"Rain at the chapel.":     {0, 3, false, true},
+		"Mira arrives.":           {4, 5, true, true},
+		"Mira whispers a secret.": {6, 7, true, false},
+	}
+	if len(v.Events) != len(want) {
+		t.Fatalf("events = %+v", v.Events)
+	}
+	for _, e := range v.Events {
+		w, ok := want[e.Text]
+		if !ok || e.FromIdx != w.from || e.ToIdx != w.to ||
+			containsID(e.Witnesses, mira.ID) != w.mira || containsID(e.Witnesses, odo.ID) != w.odo {
+			t.Errorf("%q: %d-%d witnesses %v", e.Text, e.FromIdx, e.ToIdx, e.WitnessNames)
+		}
 	}
 }
 

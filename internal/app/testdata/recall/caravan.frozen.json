@@ -1,0 +1,2112 @@
+{
+  "model": "koboldcpp/Wicked-Stuff-26B-A4B-Final.i1-Q4_K_M",
+  "at": "2026-11-16",
+  "windows": [
+    {
+      "scene": "s1",
+      "from": 0,
+      "to": 7,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 5,
+          "persist": true,
+          "text": "Odo offered Aria a guard job for a merchant caravan traveling to Ashford for forty silver.",
+          "characters": [
+            "Aria",
+            "Odo"
+          ],
+          "keywords": [
+            "job",
+            "caravan",
+            "Ashford",
+            "silver"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 6,
+          "persist": true,
+          "text": "Odo gave Aria a copper coin stamped with a leaping eel to identify her to Captain Brannoc.",
+          "characters": [
+            "Aria",
+            "Odo"
+          ],
+          "keywords": [
+            "eel coin",
+            "token",
+            "Brannoc"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 4,
+          "persist": true,
+          "text": "Odo revealed he owes Captain Brannoc thirty silver from a dice game and warned Aria not to mention it.",
+          "characters": [
+            "Odo",
+            "Brannoc"
+          ],
+          "keywords": [
+            "debt",
+            "dice",
+            "secret"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 2,
+          "text": "Odo promised Aria a free ale if she brings him gossip from Ashford.",
+          "characters": [
+            "Aria",
+            "Odo"
+          ],
+          "keywords": [
+            "gossip",
+            "ale",
+            "deal"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s1",
+      "from": 8,
+      "to": 14,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 5,
+          "persist": true,
+          "text": "Odo asked Aria to deliver a folded letter to his sister Wenna at the Crooked Loaf bakery in Ashford.",
+          "characters": [
+            "Aria",
+            "Odo"
+          ],
+          "keywords": [
+            "letter",
+            "Wenna",
+            "Crooked Loaf",
+            "delivery",
+            "favor"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 4,
+          "persist": true,
+          "text": "Aria accepted the task and tucked the letter into her jerkin.",
+          "characters": [
+            "Aria"
+          ],
+          "keywords": [
+            "promise",
+            "letter",
+            "task"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 3,
+          "persist": true,
+          "text": "Odo revealed that his ale is brewed by monks at Saint Kell's and warned Aria not to tell the guild.",
+          "characters": [
+            "Odo",
+            "Aria"
+          ],
+          "keywords": [
+            "secret",
+            "ale",
+            "Saint Kell's",
+            "guild"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s1",
+      "from": 15,
+      "to": 22,
+      "events": [
+        {
+          "kind": "revelation",
+          "importance": 8,
+          "persist": true,
+          "text": "Mira revealed to Aria that the middle wagon in Brannoc's caravan contains the stolen Sunstone of Varra from the temple vault.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "Sunstone of Varra",
+            "stolen relic",
+            "caravan",
+            "secret"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 6,
+          "persist": true,
+          "text": "Mira instructed Aria to meet her at the Ashford bridge at moonrise on the night of arrival.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "Ashford bridge",
+            "moonrise",
+            "meeting"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 5,
+          "text": "Mira offered Aria sixty silver from the temple in addition to Brannoc's forty silver for guarding the relic.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "silver",
+            "payment",
+            "bribe"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s1",
+      "from": 23,
+      "to": 27,
+      "events": [
+        {
+          "kind": "decision",
+          "importance": 5,
+          "persist": true,
+          "text": "Aria agreed to watch the cargo for Mira, though she clarified no further promises were made.",
+          "characters": [
+            "Aria",
+            "Mira"
+          ],
+          "keywords": [
+            "cargo",
+            "agreement",
+            "watch"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "relationship",
+          "importance": 4,
+          "persist": true,
+          "text": "Mira introduced herself to Aria but insisted they maintain secrecy regarding their meeting.",
+          "characters": [
+            "Aria",
+            "Mira"
+          ],
+          "keywords": [
+            "name",
+            "secrecy",
+            "introduction"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 1,
+          "text": "Odo returned to the Gilded Eel with a full keg after coming up from the cellar.",
+          "characters": [
+            "Odo"
+          ],
+          "keywords": [
+            "keg",
+            "Odo",
+            "cellar"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s1",
+      "from": 28,
+      "to": 35,
+      "events": [
+        {
+          "kind": "dialogue",
+          "importance": 3,
+          "persist": true,
+          "text": "Aria lied to Odo about talking to someone, claiming it was just a woman asking for directions.",
+          "characters": [
+            "Aria",
+            "Odo"
+          ],
+          "keywords": [
+            "lie",
+            "cover story",
+            "Mira"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 5,
+          "persist": true,
+          "text": "Aria rented a room from Odo at the Gilded Eel.",
+          "characters": [
+            "Aria",
+            "Odo"
+          ],
+          "keywords": [
+            "rent",
+            "room",
+            "Gilded Eel"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        },
+        {
+          "kind": "relationship",
+          "importance": 4,
+          "persist": true,
+          "text": "Odo told Aria to pay for the room with gossip instead of coins.",
+          "characters": [
+            "Aria",
+            "Odo"
+          ],
+          "keywords": [
+            "payment",
+            "gossip",
+            "deal"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s1",
+      "from": 36,
+      "to": 43,
+      "events": [
+        {
+          "kind": "decision",
+          "importance": 1,
+          "text": "Aria decides to leave the Gilded Eel for the night and heads upstairs.",
+          "characters": [
+            "Aria",
+            "Odo"
+          ],
+          "keywords": [
+            "leaving",
+            "sleep",
+            "inn"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        },
+        {
+          "kind": "other",
+          "importance": 2,
+          "persist": true,
+          "text": "Odo warns Aria that the second step of the stairs bites.",
+          "characters": [
+            "Odo",
+            "Aria"
+          ],
+          "keywords": [
+            "warning",
+            "stairs",
+            "trap"
+          ],
+          "witnesses": [
+            "Aria",
+            "Odo"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s2",
+      "from": 44,
+      "to": 51,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 2,
+          "text": "Aria approached Captain Brannoc at the North Gate to inquire about work.",
+          "characters": [
+            "Aria",
+            "Brannoc"
+          ],
+          "keywords": [
+            "hiring",
+            "swords",
+            "north gate"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 4,
+          "persist": true,
+          "text": "Aria used a copper coin from Odo at the Gilded Eel to vouch for herself to Brannoc.",
+          "characters": [
+            "Aria",
+            "Brannoc"
+          ],
+          "keywords": [
+            "Odo",
+            "Gilded Eel",
+            "coin",
+            "vouch"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 6,
+          "persist": true,
+          "text": "Brannoc hired Aria as rear guard for a caravan to Ashford for forty silver.",
+          "characters": [
+            "Aria",
+            "Brannoc"
+          ],
+          "keywords": [
+            "hired",
+            "rear guard",
+            "Ashford",
+            "silver"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 8,
+          "persist": true,
+          "text": "Brannoc strictly forbade anyone from opening the red-painted wagon.",
+          "characters": [
+            "Brannoc",
+            "Aria"
+          ],
+          "keywords": [
+            "red wagon",
+            "rule",
+            "secret"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s2",
+      "from": 52,
+      "to": 59,
+      "events": [
+        {
+          "kind": "revelation",
+          "importance": 4,
+          "persist": true,
+          "text": "Brannoc warned Aria that Captain Selwyn of Duskmere runs a rival outfit and some drivers associate with Blackthorn bandits.",
+          "characters": [
+            "Brannoc",
+            "Aria"
+          ],
+          "keywords": [
+            "Selwyn",
+            "Duskmere",
+            "Blackthorn",
+            "bandits",
+            "rivals"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 3,
+          "persist": true,
+          "text": "Brannoc instructed Aria to let him handle the city watch because he has an understanding with Captain Orrin.",
+          "characters": [
+            "Brannoc",
+            "Aria"
+          ],
+          "keywords": [
+            "Orrin",
+            "city watch",
+            "protocol"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "relationship",
+          "importance": 2,
+          "text": "Aria met Tess the cook and helped her carry a sack of onions onto the wagon.",
+          "characters": [
+            "Aria",
+            "Tess"
+          ],
+          "keywords": [
+            "Tess",
+            "cook",
+            "onions",
+            "meeting"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s2",
+      "from": 60,
+      "to": 67,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 2,
+          "text": "The wagons depart from North Gate heading south towards Kettle Ford.",
+          "characters": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ],
+          "keywords": [
+            "departure",
+            "wagons",
+            "travel"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 5,
+          "persist": true,
+          "text": "Tess revealed to Aria that her brother Pell drowned at Kettle Ford when she was twelve.",
+          "characters": [
+            "Tess",
+            "Aria"
+          ],
+          "keywords": [
+            "Pell",
+            "brother",
+            "drowning",
+            "Kettle Ford",
+            "trauma"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 4,
+          "persist": true,
+          "text": "Tess admitted she cannot look at water and must close her eyes while crossing rivers.",
+          "characters": [
+            "Tess",
+            "Aria"
+          ],
+          "keywords": [
+            "fear",
+            "water",
+            "phobia"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s2",
+      "from": 68,
+      "to": 75,
+      "events": [
+        {
+          "kind": "decision",
+          "importance": 3,
+          "persist": true,
+          "text": "Aria promised Tess she would tell her when they have crossed the water.",
+          "characters": [
+            "Aria",
+            "Tess"
+          ],
+          "keywords": [
+            "promise",
+            "water",
+            "safety"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 2,
+          "text": "Tess revealed she is saving a jar of plum preserve for a celebration.",
+          "characters": [
+            "Tess"
+          ],
+          "keywords": [
+            "plum preserve",
+            "food",
+            "celebration"
+          ],
+          "witnesses": [
+            "Aria",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 1,
+          "text": "Brannoc arrived on his grey horse to report as the rear guard.",
+          "characters": [
+            "Brannoc"
+          ],
+          "keywords": [
+            "rear guard",
+            "horse"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s2",
+      "from": 76,
+      "to": 83,
+      "events": [
+        {
+          "kind": "revelation",
+          "importance": 4,
+          "persist": true,
+          "text": "Tess revealed that Brannoc paid for her mother's funeral last year.",
+          "characters": [
+            "Tess",
+            "Brannoc"
+          ],
+          "keywords": [
+            "Brannoc",
+            "funeral",
+            "debt",
+            "Tess"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 2,
+          "text": "Tess shared bread stolen from a baker in Varra with Aria during their midday break.",
+          "characters": [
+            "Tess",
+            "Aria"
+          ],
+          "keywords": [
+            "bread",
+            "Varra",
+            "stolen"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s2",
+      "from": 84,
+      "to": 87,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 1,
+          "text": "Aria checks her sword straps while watching the hedgerows during the journey.",
+          "characters": [
+            "Aria",
+            "Tess"
+          ],
+          "keywords": [
+            "sword",
+            "guarding",
+            "watchful"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s3",
+      "from": 88,
+      "to": 92,
+      "events": [
+        {
+          "kind": "decision",
+          "importance": 3,
+          "text": "Brannoc ordered Tess to prepare food and take the first watch for the caravan camp at Kettle Ford.",
+          "characters": [
+            "Brannoc",
+            "Tess"
+          ],
+          "keywords": [
+            "watch",
+            "food",
+            "orders"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "conflict",
+          "importance": 4,
+          "persist": true,
+          "text": "Tess reacted defensively to the mention of the river while stirring the lentil pot.",
+          "characters": [
+            "Tess"
+          ],
+          "keywords": [
+            "river",
+            "tension",
+            "lentils"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s3",
+      "from": 93,
+      "to": 93,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 1,
+          "text": "Tess eats her meal and retires to the cook wagon for the night.",
+          "characters": [
+            "Tess"
+          ],
+          "keywords": [
+            "eating",
+            "sleeping",
+            "cook wagon"
+          ],
+          "witnesses": [
+            "Aria",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 1,
+          "text": "Brannoc sleeps under the red wagon with his sword nearby.",
+          "characters": [
+            "Brannoc"
+          ],
+          "keywords": [
+            "sleeping",
+            "sword",
+            "red wagon"
+          ],
+          "witnesses": [
+            "Aria",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s3",
+      "from": 94,
+      "to": 101,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 3,
+          "text": "Mira approached Aria by the fire after wading through the reeds.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "approach",
+            "night",
+            "reeds"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 8,
+          "persist": true,
+          "text": "Mira warned Aria that Selwyn's people are watching the Ashford bridge and planning an ambush at Blackthorn Cut with twenty riders.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "Selwyn",
+            "ambush",
+            "Blackthorn Cut",
+            "riders",
+            "warning"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 7,
+          "persist": true,
+          "text": "Mira instructed Aria to meet her alone at Hobb's Mill on the east bank at moonrise.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "meeting",
+            "Hobb's Mill",
+            "moonrise",
+            "secret"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s3",
+      "from": 102,
+      "to": 109,
+      "events": [
+        {
+          "kind": "decision",
+          "importance": 7,
+          "persist": true,
+          "text": "Mira instructed Aria to keep her identity a secret from Brannoc and to lie about her source regarding the bandit ambush.",
+          "characters": [
+            "Mira",
+            "Aria",
+            "Brannoc"
+          ],
+          "keywords": [
+            "secret",
+            "lie",
+            "Brannoc",
+            "bandits",
+            "identity"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 8,
+          "persist": true,
+          "text": "Mira revealed that the Sunstone relic is kept in an iron box under a false floor in the red wagon.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "Sunstone",
+            "relic",
+            "red wagon",
+            "iron box",
+            "danger"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 6,
+          "persist": true,
+          "text": "Mira warned Aria that the Sunstone burns anyone who is not anointed.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "Sunstone",
+            "burn",
+            "anointed",
+            "relic"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 4,
+          "text": "Mira reminded Aria about Hobb's Mill before disappearing into the reeds.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "Hobb's Mill",
+            "departure"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s3",
+      "from": 110,
+      "to": 111,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 1,
+          "text": "Aria feeds the fire with a stick while watching the darkness.",
+          "characters": [
+            "Aria"
+          ],
+          "keywords": [
+            "fire",
+            "night",
+            "watching"
+          ],
+          "witnesses": [
+            "Aria"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s3",
+      "from": 112,
+      "to": 118,
+      "events": [
+        {
+          "kind": "revelation",
+          "importance": 7,
+          "persist": true,
+          "text": "Aria told Brannoc that she suspects bandits are planning an ambush at Blackthorn Cut.",
+          "characters": [
+            "Aria",
+            "Brannoc"
+          ],
+          "keywords": [
+            "bandits",
+            "ambush",
+            "Blackthorn Cut",
+            "warning"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 6,
+          "persist": true,
+          "text": "Brannoc agreed to move through the cut quickly with the wagons close together to avoid trouble.",
+          "characters": [
+            "Brannoc",
+            "Aria"
+          ],
+          "keywords": [
+            "strategy",
+            "wagons",
+            "Blackthorn Cut"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s3",
+      "from": 119,
+      "to": 126,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 2,
+          "text": "Brannoc ordered the oxen hitched to begin crossing the river at Kettle Ford.",
+          "characters": [
+            "Brannoc"
+          ],
+          "keywords": [
+            "crossing",
+            "river",
+            "oxen",
+            "Kettle Ford"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "relationship",
+          "importance": 3,
+          "persist": true,
+          "text": "Tess showed visible distress and fear while the cook wagon crossed the stepping stones.",
+          "characters": [
+            "Tess",
+            "Aria"
+          ],
+          "keywords": [
+            "fear",
+            "Tess",
+            "crossing",
+            "anxiety"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s3",
+      "from": 127,
+      "to": 129,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 3,
+          "text": "Aria and Tess successfully cross the river at Kettle Ford.",
+          "characters": [
+            "Aria",
+            "Tess"
+          ],
+          "keywords": [
+            "crossing",
+            "river",
+            "Kettle Ford"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "relationship",
+          "importance": 5,
+          "persist": true,
+          "text": "Tess acknowledges that Aria kept her promise to her.",
+          "characters": [
+            "Aria",
+            "Tess"
+          ],
+          "keywords": [
+            "promise",
+            "trust",
+            "kept word"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 4,
+          "persist": true,
+          "text": "Brannoc orders the group to move toward Blackthorn Cut, noting they have two days of travel ahead.",
+          "characters": [
+            "Brannoc"
+          ],
+          "keywords": [
+            "travel",
+            "Blackthorn Cut",
+            "schedule"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s4",
+      "from": 130,
+      "to": 137,
+      "events": [
+        {
+          "kind": "other",
+          "importance": 2,
+          "text": "The caravan arrived at Blackthorn Cut after two days of travel.",
+          "characters": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ],
+          "keywords": [
+            "travel",
+            "arrival",
+            "Blackthorn Cut"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "conflict",
+          "importance": 7,
+          "persist": true,
+          "text": "A group of bandits wearing grey cloth ambushed the caravan from the blackthorn banks.",
+          "characters": [
+            "Brannoc",
+            "Aria",
+            "Tess"
+          ],
+          "keywords": [
+            "ambush",
+            "bandits",
+            "attack"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 6,
+          "persist": true,
+          "text": "Aria positioned herself between the red wagon and the riders to protect it.",
+          "characters": [
+            "Aria"
+          ],
+          "keywords": [
+            "protection",
+            "red wagon",
+            "defense"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "conflict",
+          "importance": 5,
+          "text": "Aria parried an axe strike from a bandit rider with her sword.",
+          "characters": [
+            "Aria"
+          ],
+          "keywords": [
+            "combat",
+            "sword",
+            "axe"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s4",
+      "from": 138,
+      "to": 145,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 3,
+          "text": "Aria cut the girth of a rider's horse, causing him to tumble into the dust.",
+          "characters": [
+            "Aria"
+          ],
+          "keywords": [
+            "combat",
+            "horse",
+            "tumble"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "conflict",
+          "importance": 5,
+          "text": "Tess and Brannoc fought off the bandits, resulting in four bandits falling before the rest fled into the thorns.",
+          "characters": [
+            "Tess",
+            "Brannoc"
+          ],
+          "keywords": [
+            "fight",
+            "bandits",
+            "defense"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "discovery",
+          "importance": 8,
+          "persist": true,
+          "text": "Aria discovered a silver ring set with a black heron on the finger of a fallen bandit.",
+          "characters": [
+            "Aria"
+          ],
+          "keywords": [
+            "ring",
+            "black heron",
+            "clue",
+            "silver"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s4",
+      "from": 146,
+      "to": 153,
+      "events": [
+        {
+          "kind": "revelation",
+          "importance": 7,
+          "persist": true,
+          "text": "Brannoc identified the black heron ring as the crest of Selwyn's house.",
+          "characters": [
+            "Brannoc",
+            "Aria"
+          ],
+          "keywords": [
+            "ring",
+            "black heron",
+            "Selwyn",
+            "crest"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 2,
+          "text": "Tess bound a scratch on Brannoc's forearm with a strip from her apron.",
+          "characters": [
+            "Brannoc",
+            "Tess"
+          ],
+          "keywords": [
+            "injury",
+            "bandage"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 5,
+          "persist": true,
+          "text": "Brannoc promised Aria ten extra silver at Ashford for calling the cut.",
+          "characters": [
+            "Brannoc",
+            "Aria"
+          ],
+          "keywords": [
+            "payment",
+            "silver",
+            "promise",
+            "Ashford"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "discovery",
+          "importance": 4,
+          "persist": true,
+          "text": "Brannoc confirmed the lock on the red wagon remained intact despite axe marks.",
+          "characters": [
+            "Brannoc"
+          ],
+          "keywords": [
+            "wagon",
+            "lock",
+            "red wagon"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s4",
+      "from": 154,
+      "to": 161,
+      "events": [
+        {
+          "kind": "decision",
+          "importance": 5,
+          "persist": true,
+          "text": "Aria took the heron ring and decided to keep it.",
+          "characters": [
+            "Aria"
+          ],
+          "keywords": [
+            "heron ring",
+            "keepsake",
+            "token"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "dialogue",
+          "importance": 4,
+          "persist": true,
+          "text": "Brannoc told Aria to keep the ring so they could use it to convince Orrin if needed.",
+          "characters": [
+            "Brannoc",
+            "Aria"
+          ],
+          "keywords": [
+            "Orrin",
+            "watch",
+            "proof"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "relationship",
+          "importance": 2,
+          "text": "Tess shared plum preserve with Aria by the fire to celebrate their survival.",
+          "characters": [
+            "Tess",
+            "Aria"
+          ],
+          "keywords": [
+            "plum preserve",
+            "celebration",
+            "food"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "conflict",
+          "importance": 3,
+          "text": "Tess criticized Aria for charging into twenty riders while noting Brannoc stayed behind the wagons.",
+          "characters": [
+            "Tess",
+            "Aria",
+            "Brannoc"
+          ],
+          "keywords": [
+            "bravery",
+            "caution",
+            "argument"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s4",
+      "from": 162,
+      "to": 164,
+      "events": [
+        {
+          "kind": "conflict",
+          "importance": 2,
+          "text": "Brannoc overheard Tess teasing him about staying behind the wagons.",
+          "characters": [
+            "Brannoc",
+            "Tess"
+          ],
+          "keywords": [
+            "overheard",
+            "teasing",
+            "wagons"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "other",
+          "importance": 3,
+          "persist": true,
+          "text": "The group is scheduled to arrive in Ashford tomorrow.",
+          "characters": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ],
+          "keywords": [
+            "Ashford",
+            "arrival",
+            "tomorrow"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s5",
+      "from": 165,
+      "to": 170,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 4,
+          "text": "Brannoc paid Aria thirty silver coins, twenty for her work and ten for the cut.",
+          "characters": [
+            "Brannoc",
+            "Aria"
+          ],
+          "keywords": [
+            "silver",
+            "payment",
+            "coins",
+            "reward"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 6,
+          "persist": true,
+          "text": "Brannoc offered Aria a position with his crew when they return north in three days.",
+          "characters": [
+            "Brannoc",
+            "Aria"
+          ],
+          "keywords": [
+            "job offer",
+            "north",
+            "crew",
+            "future"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "dialogue",
+          "importance": 3,
+          "persist": true,
+          "text": "Aria told Brannoc she would think about his offer.",
+          "characters": [
+            "Aria",
+            "Brannoc"
+          ],
+          "keywords": [
+            "offer",
+            "decision"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 1,
+          "text": "Tess left for the market to buy onions and warned Brannoc not to sell her pots.",
+          "characters": [
+            "Tess",
+            "Brannoc"
+          ],
+          "keywords": [
+            "market",
+            "pots"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s5",
+      "from": 171,
+      "to": 178,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 1,
+          "text": "Aria delivers a letter to Wenna at the bakery.",
+          "characters": [
+            "Aria",
+            "Wenna"
+          ],
+          "keywords": [
+            "letter",
+            "bakery",
+            "Wenna"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 2,
+          "text": "Wenna gives Aria a warm honey roll and shares gossip about her brother's debts to the bakers' guild.",
+          "characters": [
+            "Aria",
+            "Wenna"
+          ],
+          "keywords": [
+            "honey roll",
+            "gossip",
+            "bakers guild"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc"
+          ]
+        },
+        {
+          "kind": "dialogue",
+          "importance": 3,
+          "persist": true,
+          "text": "Brannoc notices Aria's expression and asks if she is planning something while he recovers with his arm in a sling.",
+          "characters": [
+            "Aria",
+            "Brannoc"
+          ],
+          "keywords": [
+            "Brannoc",
+            "sling",
+            "planning"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s5",
+      "from": 179,
+      "to": 182,
+      "events": [
+        {
+          "kind": "revelation",
+          "importance": 4,
+          "persist": true,
+          "text": "Brannoc warns Aria to stay away from his wagon because temple grey-robes were investigating the yard that morning.",
+          "characters": [
+            "Aria",
+            "Brannoc"
+          ],
+          "keywords": [
+            "grey-robes",
+            "temple",
+            "wagon",
+            "warning"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 3,
+          "text": "Aria agrees to keep clear of the grey-robes.",
+          "characters": [
+            "Aria"
+          ],
+          "keywords": [
+            "avoidance",
+            "safety"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s5",
+      "from": 183,
+      "to": 190,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 3,
+          "text": "Brannoc laughs but winces while holding his arm, suggesting an injury.",
+          "characters": [
+            "Brannoc"
+          ],
+          "keywords": [
+            "Brannoc",
+            "arm",
+            "injury",
+            "laugh"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "dialogue",
+          "importance": 4,
+          "persist": true,
+          "text": "Tess warns Brannoc to sit still so his wound does not reopen.",
+          "characters": [
+            "Tess",
+            "Brannoc"
+          ],
+          "keywords": [
+            "wound",
+            "Tess",
+            "Brannoc",
+            "medical"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 2,
+          "text": "Aria buckles on her sword and decides to go for a walk.",
+          "characters": [
+            "Aria"
+          ],
+          "keywords": [
+            "Aria",
+            "sword",
+            "walk"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        },
+        {
+          "kind": "dialogue",
+          "importance": 3,
+          "persist": true,
+          "text": "Tess warns Aria that Ashford is not as sleepy as it appears.",
+          "characters": [
+            "Tess",
+            "Aria"
+          ],
+          "keywords": [
+            "Ashford",
+            "warning",
+            "Tess"
+          ],
+          "witnesses": [
+            "Aria",
+            "Brannoc",
+            "Tess"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s6",
+      "from": 191,
+      "to": 192,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 1,
+          "text": "Aria entered the old water mill on the east bank of the river.",
+          "characters": [
+            "Aria"
+          ],
+          "keywords": [
+            "water mill",
+            "east bank",
+            "searching"
+          ],
+          "witnesses": [
+            "Aria"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s6",
+      "from": 193,
+      "to": 200,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 2,
+          "text": "Aria met Mira at Hobb's Mill after finding the front entrance locked.",
+          "characters": [
+            "Aria",
+            "Mira"
+          ],
+          "keywords": [
+            "meeting",
+            "Hobb's Mill"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 7,
+          "persist": true,
+          "text": "Aria showed Mira the heron ring taken from someone at Blackthorn Cut.",
+          "characters": [
+            "Aria",
+            "Mira"
+          ],
+          "keywords": [
+            "heron ring",
+            "Blackthorn Cut",
+            "evidence"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "discovery",
+          "importance": 8,
+          "persist": true,
+          "text": "Mira identified the ring as Selwyn's heron and deduced that Selwyn wants the stone for himself.",
+          "characters": [
+            "Mira"
+          ],
+          "keywords": [
+            "Selwyn",
+            "heron ring",
+            "motive",
+            "the stone"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s6",
+      "from": 201,
+      "to": 208,
+      "events": [
+        {
+          "kind": "revelation",
+          "importance": 7,
+          "persist": true,
+          "text": "Mira tells Aria that temple men will arrive at the drovers' inn tomorrow night and instructs her to be elsewhere.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "temple men",
+            "drovers' inn",
+            "warning"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 5,
+          "persist": true,
+          "text": "Mira gives Aria a ring to use as a bribe for the watch captain.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "ring",
+            "watch captain",
+            "bribe"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 4,
+          "text": "Mira pays Aria sixty silver as promised.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "sixty silver",
+            "payment"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 8,
+          "persist": true,
+          "text": "Mira warns Aria to ensure the man who provided the token for Brannoc's caravan never discovers what was in the wagon.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "secret",
+            "wagon",
+            "token"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 8,
+          "persist": true,
+          "text": "Aria promises not to let the man learn the secret of the wagon.",
+          "characters": [
+            "Aria"
+          ],
+          "keywords": [
+            "promise",
+            "silence"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "s6",
+      "from": 209,
+      "to": 209,
+      "events": [
+        {
+          "kind": "action",
+          "importance": 2,
+          "text": "Mira retreated into the darkness behind the millstones after Aria promised not to reveal the contents of the wagon.",
+          "characters": [
+            "Mira",
+            "Aria"
+          ],
+          "keywords": [
+            "hiding",
+            "millstones",
+            "darkness"
+          ],
+          "witnesses": [
+            "Aria",
+            "Mira"
+          ]
+        }
+      ]
+    }
+  ],
+  "summaries": [
+    {
+      "scene": "s1",
+      "to": 43,
+      "kind": "other",
+      "importance": 8,
+      "persist": true,
+      "text": "Odo offered Aria a guard job for a merchant caravan traveling to Ashford and gave her a copper coin to identify herself to Captain Brannoc. Mira revealed that the caravan carries the stolen Sunstone of Varra and bribed Aria with sixty silver to watch the cargo and meet her at the Ashford bridge at moonrise. Aria accepted both the job and the secret mission, then rented a room at the Gilded Eel by promising Odo gossip instead of coin.",
+      "characters": [
+        "Aria",
+        "Odo",
+        "Brannoc",
+        "Mira"
+      ],
+      "witnesses": [
+        "Aria"
+      ]
+    },
+    {
+      "scene": "s2",
+      "from": 44,
+      "to": 87,
+      "kind": "other",
+      "importance": 8,
+      "persist": true,
+      "text": "Aria secured a job as rear guard for a caravan heading to Ashford after using a copper coin from Odo to vouch for herself to Captain Brannoc. Brannoc warned her about rival outfits and bandits while strictly forbidding anyone from opening the red-painted wagon. During the journey, Aria bonded with Tess the cook, learning about Tess's trauma regarding water and her gratitude toward Brannoc for paying her mother's funeral costs.",
+      "characters": [
+        "Aria",
+        "Brannoc",
+        "Tess"
+      ],
+      "witnesses": [
+        "Aria",
+        "Tess"
+      ]
+    },
+    {
+      "scene": "s3",
+      "from": 88,
+      "to": 129,
+      "kind": "other",
+      "importance": 8,
+      "persist": true,
+      "text": "Mira approached Aria by the fire to reveal that Selwyn's people are planning an ambush at Blackthorn Cut with twenty riders. Mira instructed Aria to meet her alone at Hobb's Mill at moonrise and warned her that the Sunstone relic is hidden under a false floor in the red wagon. Aria lied to Brannoc about her source regarding the bandits, and after crossing the river at Kettle Ford, the caravan began moving toward Blackthorn Cut.",
+      "characters": [
+        "Brannoc",
+        "Tess",
+        "Mira",
+        "Aria"
+      ],
+      "witnesses": [
+        "Aria"
+      ]
+    },
+    {
+      "scene": "s4",
+      "from": 130,
+      "to": 164,
+      "kind": "other",
+      "importance": 8,
+      "persist": true,
+      "text": "A bandit ambush at Blackthorn Cut forced Aria to defend the red wagon against several riders. After Tess and Brannoc defeated the attackers, Aria discovered a silver ring bearing the black heron crest of Selwyn's house and decided to keep it. Brannoc promised Aria ten extra silver for her role in the skirmish and noted the wagon's lock remained secure. The group shared plum preserve to celebrate their survival before preparing for their arrival in Ashford tomorrow.",
+      "characters": [
+        "Aria",
+        "Brannoc",
+        "Tess"
+      ],
+      "witnesses": [
+        "Aria",
+        "Brannoc",
+        "Tess"
+      ]
+    },
+    {
+      "scene": "s5",
+      "from": 165,
+      "to": 190,
+      "kind": "other",
+      "importance": 6,
+      "persist": true,
+      "text": "Brannoc paid Aria thirty silver coins for her work and offered her a position in his crew upon their return north. Aria delivered a letter to Wenna at the bakery before returning to find Brannoc recovering with an injured arm. Brannoc warned Aria to avoid his wagon due to investigations by temple grey-robes, and Aria agreed to stay clear before heading out for a walk.",
+      "characters": [
+        "Brannoc",
+        "Aria",
+        "Tess",
+        "Wenna"
+      ],
+      "witnesses": [
+        "Aria",
+        "Brannoc"
+      ]
+    }
+  ]
+}

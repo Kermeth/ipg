@@ -48,7 +48,8 @@ M15 map from an image (**done**), M16 vision extras (**done**; both planned in
 `C:\Users\denze\.claude\plans\vision.md`), M17 trace log (**done**; plan in
 `C:\Users\denze\.claude\plans\trace-log.md`),
 M18a anti-slop (**done**), M18b garments (**done**; both in
-`C:\Users\denze\.claude\plans\anti-slop-and-garments.md`).
+`C:\Users\denze\.claude\plans\anti-slop-and-garments.md`),
+M19 recall bench (**done**; plan in `C:\Users\denze\.claude\plans\recall-eval.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -215,9 +216,12 @@ recent events ~700, lore ~600, history ~9k.
 - **Memory is windows of events, witness-scoped.** The background run after a reply (tracker
   pass, then up to `windowsPerRun` extractions, then embedding) extracts a window once a scene
   has `windowSize` (8) story messages past `worlds.extracted_idx`; an ended scene, or "Remember
-  now" (`flush`), extracts whatever is left. Windows never cross scenes. Event witnesses default
-  to everyone present for any message of the window (`WitnessesInRange`, from
-  `scene_presence`) plus the player; the extractor may only narrow them. `retrack` marks
+  now" (`flush`), extracts whatever is left. Windows never cross scenes, **nor a change of
+  presence** (`PresenceChanges`, `changedBetween`; a window cut short by one is complete):
+  event witnesses default to everyone present for any message of the window
+  (`WitnessesInRange`, from `scene_presence`) plus the player, so a window spanning an arrival
+  made the newcomer witness what was said before they came (the recall bench caught it). The
+  extractor may only narrow witnesses. `retrack` marks
   windows holding a changed message dirty, and dirty windows are re-extracted first, in place.
   An unparseable extraction saves an **empty** window rather than blocking every later one.
   So `ParseExtract` decodes leniently (`prompt/loose.go`: quoted numbers, "yes", a string for
@@ -236,6 +240,21 @@ recent events ~700, lore ~600, history ~9k.
   (`embedBatchesPerRun` batches per run); "Embed missing now" / "Re-embed everything"
   (`MemoryService.Embed`) do it all at once with `embed.progress` events. Events and lore share
   `embedBatches`.
+- **Recall is measured by a bench; run it after any change to recall**
+  (`internal/app/recall_eval_test.go`, `testdata/recall/caravan.*`). A synthetic story is
+  played into a fresh world; at each `@check` its cases run recall through
+  `ChatService.memoryFor` (the same ghost-and-recall `buildPlan` and `MemoryService.Debug`
+  call) and look for each case's facts (word-start substrings) in the blocks, scoring where
+  they went: `visible` (the case tests nothing yet), `chapter`/`recent`/`pinned`/`recall`,
+  `unused` (ranked, then cut), `missed` (a candidate neither search found), `scope`, `lost`.
+  `TestRecallEval` replays the frozen events (`caravan.frozen.json`, from one live
+  extraction): keyword only in plain `go test`, hybrid too with `IPG_LLM_URL` (vectors cached
+  under the user cache dir). Results are compared with `caravan.baseline` as the replay bench
+  does (`-recall.update`, `-recall.strict`); `-recall.sweep` varies one memory setting at a
+  time (`MemoryOptions.weights` and `queryLines` are unexported overrides for it).
+  `TestLiveRecallEval` extracts for real; `-recall.freeze` rewrites the frozen events. A
+  case's `absent` facts are witness leaks and fail every mode, unless the case names the
+  cause as `known`.
 - **Each ended scene gets a summary, an event of origin `summary`, witness-scoped like the
   rest** (`app/summary.go`, `prompt/summary.go`). The background step (`KindSummary`, after
   extraction, before meanwhile, `summariesPerRun` a run) takes the oldest ended scene that is
