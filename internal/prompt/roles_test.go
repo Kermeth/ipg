@@ -61,6 +61,7 @@ func TestRoleHead(t *testing.T) {
 		"captain of the Grey Heron":     "captain",
 		"":                              "",
 		"posadera de la Gaviota":        "posadera",
+		"posadero · El Ancla Oxidada":   "posadero",
 	}
 	for in, want := range cases {
 		if got := RoleHead(in); got != want {
@@ -96,7 +97,7 @@ func TestExtractKnownRoles(t *testing.T) {
 	in := ExtractInput{PlayerName: "Aria", Present: []string{"Aria", "Bram"}, KnownPeople: []string{"Aria", "Bram"},
 		KnownRoles: []KnownRole{{Name: "Bram", Role: "innkeeper"}}, Window: []Line{{Name: "Bram", Role: "character", Content: "Ale?"}}}
 	msgs, grammar := BuildExtract(in)
-	if !strings.Contains(msgs[1].Content, "Known people: Aria, Bram (the innkeeper)") {
+	if !strings.Contains(msgs[1].Content, "Known people: Aria, Bram (innkeeper)") {
 		t.Errorf("known people line missing:\n%s", msgs[1].Content)
 	}
 	if !strings.Contains(grammar, `pkind ::=`) || !strings.Contains(grammar, `\"role\":`) {
@@ -112,9 +113,26 @@ func TestExtractKnownRoles(t *testing.T) {
 	}
 }
 
+func TestAlignRoles(t *testing.T) {
+	evs := []ExtractedEvent{
+		{Text: "El posadero sirve guiso.", Characters: []string{"Aria", "el posadero"}},
+		{Text: "Aria paga al posadero.", Characters: []string{"Aria", "el posadero", "el capitán"}},
+	}
+	got := alignRoles([]Mention{{Kind: MentionRole, Role: "dueño de el ancla oxidada"}, {Kind: MentionRole, Role: "capitán"}}, evs, nil)
+	if got[0].Role != "posadero" || got[1].Role != "capitán" {
+		t.Errorf("aligned = %+v", got)
+	}
+	// Two unknown roles in the events: nothing to go on.
+	evs[1].Characters = append(evs[1].Characters, "la cocinera")
+	got = alignRoles([]Mention{{Kind: MentionRole, Role: "dueño"}}, evs, nil)
+	if got[0].Role != "dueño" {
+		t.Errorf("guessed = %+v", got)
+	}
+}
+
 func TestTextNamesRole(t *testing.T) {
 	yes := []string{"The innkeeper informs Aria about bandits.", "Aria paid the innkeeper three copper.",
-		"The Anchor's innkeeper shrugged.", "Aria habló con el posadero."}
+		"The Anchor's innkeeper shrugged.", "Aria habló con el posadero.", "Aria pagó al posadero tres monedas.", "La sopa del posadero estaba caliente."}
 	no := []string{"Aria asked about innkeepers.", "An innkeeper's guild exists.", "Odo poured ale."}
 	for _, s := range yes {
 		role := "innkeeper at Rusty Anchor"

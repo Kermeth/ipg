@@ -831,11 +831,16 @@ recent events ~700, lore ~600, history ~9k.
   characters**, and re-listed him as new with the role "runs the rusty anchor"; so extraction
   is shown the roles suggested here as "the innkeeper (no name yet)" (`ExtractInput.Unnamed`),
   a role-only suggestion also counts when an event's text speaks of it
-  (`prompt.TextNamesRole`: the head word after an article or possessive), and a "role" that is
-  a clause is dropped (`verbPhrase`). Adopting one
+  (`prompt.TextNamesRole`: the head word after an article, a Spanish contraction or a
+  possessive), and a "role" that is a clause is dropped (`verbPhrase`). In Spanish
+  (`TestLiveNamedRolesSpanish`) the model described the job in `new_people` ("dueño de el
+  ancla oxidada") while every event said "el posadero", so `alignRoles` takes the events'
+  word when it is the only unaccounted role. **Roles carry no English**: `RoleLabel` has no
+  article, a role with its place is `prompt.RoleAt` ("posadero · El Ancla Oxidada"; `RoleHead`
+  cuts at " · "), and the draft prompt writes the card in the story's language. Adopting one
   (`ChatService.DraftSuggested`/`AdoptSuggested`) has the model invent a name
   (`DraftInput.Role`, `ParseDraftFor` refuses the role or a taken name), stores the role with
-  its place ("innkeeper at Rusty Anchor") and makes them a witness of the remembered chat
+  its place ("innkeeper · Rusty Anchor") and makes them a witness of the remembered chat
   events there that name the role (`rememberRole`; hand-edit-like, never undone). A scene
   card's newcomer that stands for a role is invented the same way (`roleNewcomer`).
   **`characters.role` is optional, empty by default, never the player's** (the editor hides it

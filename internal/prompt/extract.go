@@ -155,7 +155,7 @@ func BuildExtract(in ExtractInput) ([]llm.Message, string) {
 		"- kind: one of " + strings.Join(EventKinds, ", ") + ".",
 		"- importance: 1 (minor) to 10 (life-changing).",
 		"- persist: true if it will still matter many scenes from now (identities, secrets, promises, deaths, lasting bonds or grudges).",
-		"- characters: names of the people involved, including people without names given here; somebody known only by what they do is written as that, such as \"the innkeeper\".",
+		"- characters: names of the people involved, including people without names given here; somebody known only by what they do is written the way the story calls them (their job, with its article, in the story's language).",
 		"- witnesses: leave empty when everyone present perceived it. List names only when fewer did, as with a whisper, a note, or someone out of earshot.",
 		"- keywords: up to five words someone might later search for this by.",
 		earshotRule(in),
@@ -426,7 +426,7 @@ func ParseExtract(answer string, in ExtractInput) (Extraction, error) {
 	for _, u := range in.Unnamed {
 		roles = append(roles, KnownRole{Role: u})
 	}
-	out.NewPeople = newPeople(raw.NewPeople, append(append([]string{}, in.KnownPeople...), in.Present...), roles, said.String())
+	out.NewPeople = alignRoles(newPeople(raw.NewPeople, append(append([]string{}, in.KnownPeople...), in.Present...), roles, said.String()), out.Events, roles)
 	out.NewPlaces = newMentions(raw.NewPlaces, in.KnownPlaces)
 	return out, nil
 }

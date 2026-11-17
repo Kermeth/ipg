@@ -102,10 +102,10 @@ func TestRoleBecomesANamedCharacter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if draft.Name != "Bram Holt" || draft.Role != "innkeeper at Rusty Anchor" {
+	if draft.Name != "Bram Holt" || draft.Role != "innkeeper · Rusty Anchor" {
 		t.Fatalf("draft = %+v", draft)
 	}
-	if body := strings.ToLower(f.model.lastPrompt()); !strings.Contains(body, "the innkeeper at rusty anchor") ||
+	if body := strings.ToLower(f.model.lastPrompt()); !strings.Contains(body, `calls "innkeeper", at rusty anchor`) ||
 		!strings.Contains(body, "tax men") || strings.Contains(body, "shrugged") {
 		t.Errorf("draft prompt lacks the role, place or what the player saw:\n%s", f.model.lastPrompt())
 	}
@@ -114,7 +114,7 @@ func TestRoleBecomesANamedCharacter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bram.Role != "innkeeper at Rusty Anchor" || bram.LocationID != anchor.ID {
+	if bram.Role != "innkeeper · Rusty Anchor" || bram.LocationID != anchor.ID {
 		t.Errorf("adopted = %+v", bram)
 	}
 	evs, _ := f.st.Events(f.ctx, f.world.ID)

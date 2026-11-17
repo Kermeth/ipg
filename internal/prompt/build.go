@@ -852,7 +852,7 @@ func CoreOf(c Character, ex func(string) string) string {
 	}
 	// Known by a role, they are named with it, so "the innkeeper" in the story is them.
 	if h := RoleHead(c.Role); h != "" && !strings.Contains(strings.ToLower(s), h) {
-		s = strings.TrimSpace(RoleLabel(c.Role) + "; " + s)
+		s = strings.TrimSpace(c.Role + "; " + s)
 		s = strings.TrimSuffix(s, ";")
 	}
 	if r := []rune(s); len(r) > maxCore {

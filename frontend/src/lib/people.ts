@@ -9,7 +9,7 @@ export function personLabel(p: { name: string; role?: string; place?: string }):
 }
 
 const articles = ['the', 'a', 'an', 'el', 'la', 'los', 'las', 'un', 'una'];
-const cuts = [' of ', ' at ', ' from ', ' in ', ' de ', ' del ', ' en '];
+const cuts = [' · ', ' of ', ' at ', ' from ', ' in ', ' de ', ' del ', ' en '];
 
 /** The word a role is known by, as Go's prompt.RoleHead: "innkeeper at Rusty Anchor" is "innkeeper". */
 export function roleHead(role: string): string {

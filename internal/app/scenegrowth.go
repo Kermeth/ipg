@@ -88,7 +88,7 @@ func (s *ChatService) growScene(ctx context.Context, sc scene, choice SceneChoic
 		wished := name
 		if roleOK {
 			wished = ""
-			idea = "They are " + suggestionLabel(role, places) + "; the story has not named them yet, so give them a name of their own.\n" + idea
+			idea = "The story calls them \"" + suggestionLabel(role, places) + "\" and has not named them yet, so give them a name of their own.\n" + idea
 			known = s.knownAboutRole(ctx, sc.world.ID, sc.player.ID, role.Role, place{role.LocationID, places[role.LocationID]})
 		}
 		if len(known) > 0 {

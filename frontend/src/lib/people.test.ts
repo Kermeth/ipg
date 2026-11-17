@@ -11,6 +11,7 @@ test('a role-only person reads as role and place', () => {
 test('roles are matched by their head word', () => {
   assert.equal(roleHead('innkeeper at Rusty Anchor'), 'innkeeper');
   assert.equal(roleHead('the gate guard'), 'guard');
+  assert.equal(roleHead('posadero · El Ancla Oxidada'), 'posadero');
   assert.equal(roleHead("the Anchor's innkeeper"), 'innkeeper');
   const people = [
     { id: 'b', role: 'innkeeper at Rusty Anchor' },

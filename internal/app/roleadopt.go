@@ -46,14 +46,10 @@ func (s *ChatService) DraftSuggested(ctx context.Context, worldID, suggestionID 
 	return f, nil
 }
 
-// roleWithPlace is the role a role-only suggestion's card keeps: "innkeeper at Rusty Anchor",
+// roleWithPlace is the role a role-only suggestion's card keeps: "innkeeper · Rusty Anchor",
 // so it names its place and holds there while they are offstage (roleAt).
 func roleWithPlace(g store.Suggestion, places map[string]string) string {
-	p := places[g.LocationID]
-	if p == "" || strings.Contains(strings.ToLower(g.Role), strings.ToLower(p)) {
-		return g.Role
-	}
-	return g.Role + " at " + p
+	return prompt.RoleAt(g.Role, places[g.LocationID])
 }
 
 // rememberRole makes a new character a witness of the remembered events at the role's place

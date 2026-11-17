@@ -114,16 +114,12 @@ func worthOffering(g store.Suggestion) bool {
 }
 
 // suggestionLabel is how a person suggestion reads to the model: the name, or "the
-// innkeeper at Rusty Anchor".
+// innkeeper · Rusty Anchor".
 func suggestionLabel(g store.Suggestion, places map[string]string) string {
 	if g.Name != "" {
 		return g.Name
 	}
-	l := prompt.RoleLabel(g.Role)
-	if p := places[g.LocationID]; p != "" && !strings.Contains(strings.ToLower(g.Role), strings.ToLower(p)) {
-		l += " at " + p
-	}
-	return l
+	return prompt.RoleAt(prompt.RoleLabel(g.Role), places[g.LocationID])
 }
 
 // notePeople counts who a window brought up that has no card: the new people it lists

@@ -56,7 +56,7 @@ func RoleHead(role string) string {
 	if i := strings.LastIndex(s, "'s "); i >= 0 {
 		s = s[i+3:]
 	}
-	for _, sep := range []string{" of ", " at ", " from ", " in ", " de ", " del ", " en "} {
+	for _, sep := range []string{" · ", " of ", " at ", " from ", " in ", " de ", " del ", " en "} {
 		if i := strings.Index(s, sep); i >= 0 {
 			s = s[:i]
 		}
@@ -74,12 +74,20 @@ func SameRole(a, b string) bool {
 	return ha != "" && ha == hb
 }
 
-// RoleLabel is how a role reads after a name: "the innkeeper".
+// RoleLabel is how a role reads in a prompt: as written, with no article, since the story
+// may not be in English ("innkeeper", "posadero").
 func RoleLabel(role string) string {
-	if role = CleanRole(role); role == "" {
-		return ""
+	return CleanRole(role)
+}
+
+// RoleAt is a role with its place, in no language: "posadero · El Ancla Oxidada". A role that
+// already names the place stays as it is.
+func RoleAt(role, place string) string {
+	role = strings.Join(strings.Fields(role), " ")
+	if place == "" || strings.Contains(strings.ToLower(role), strings.ToLower(place)) {
+		return role
 	}
-	return "the " + role
+	return role + " · " + place
 }
 
 // hasUpper says a string holds an uppercase letter.
@@ -296,6 +304,39 @@ func afterArticle(s string, i int) bool {
 	return false
 }
 
+// alignRoles gives a role-only new person the word the events call them by. Asked for a role,
+// a model may describe the job ("dueño de el ancla oxidada", "runs the inn") while every
+// event says "el posadero": when a role matches no event's characters and the events name
+// exactly one other person by a role nobody accounts for, that is the one.
+func alignRoles(people []Mention, events []ExtractedEvent, known []KnownRole) []Mention {
+	var said []string
+	for _, e := range events {
+		for _, n := range e.Characters {
+			m := ClassifyName(n)
+			if m.Kind != MentionRole || m.Role == "" || slices.ContainsFunc(said, func(r string) bool { return SameRole(r, m.Role) }) {
+				continue
+			}
+			if slices.ContainsFunc(known, func(k KnownRole) bool { return SameRole(k.Role, m.Role) }) {
+				continue
+			}
+			said = append(said, m.Role)
+		}
+	}
+	free := slices.DeleteFunc(slices.Clone(said), func(r string) bool {
+		return slices.ContainsFunc(people, func(p Mention) bool { return p.Kind == MentionRole && SameRole(p.Role, r) })
+	})
+	var odd []int
+	for i, p := range people {
+		if p.Kind == MentionRole && !slices.ContainsFunc(said, func(r string) bool { return SameRole(r, p.Role) }) {
+			odd = append(odd, i)
+		}
+	}
+	if len(odd) == 1 && len(free) == 1 {
+		people[odd[0]].Role = free[0]
+	}
+	return people
+}
+
 // verbPhrase says a role is a clause the model wrote instead of a job ("runs the rusty
 // anchor", "works at the docks"): a first word ending in -s followed by an article or a
 // preposition.
@@ -327,7 +368,8 @@ func TextNamesRole(text, role string) bool {
 			continue
 		}
 		switch p := words[i-1]; {
-		case p == "the" || p == "el" || p == "la" || p == "this" || p == "that" || p == "his" || p == "her" || p == "their":
+		case p == "the" || p == "this" || p == "that" || p == "his" || p == "her" || p == "their" ||
+			p == "el" || p == "la" || p == "al" || p == "del" || p == "su" || p == "este" || p == "esta" || p == "ese" || p == "esa":
 			return true
 		case strings.HasSuffix(p, "'s"):
 			return true
