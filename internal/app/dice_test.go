@@ -171,9 +171,9 @@ func TestLetThemTalk(t *testing.T) {
 	f.model.replies = []string{"Odo: the temple is holy."}
 	f.chat.Send(f.ctx, f.world.ID, "Is the temple holy?", odo.ID)
 
-	// Mira is the only other speaker and the player did not speak last, so each step is a pick:
-	// Mira, then Odo, then the player (stop).
-	f.model.picks = []string{"Mira", "Odo", "You"}
+	// Mira is the only other speaker, and the first reply never stops the chain, so she
+	// speaks without a pick; then each step is a pick: Odo, then the player (stop).
+	f.model.picks = []string{"Odo", "You"}
 	f.model.replies = []string{"It is a den of thieves.", "How dare you!"}
 	v, err := f.chat.LetThemTalk(f.ctx, f.world.ID)
 	if err != nil {
@@ -198,6 +198,32 @@ func TestLetThemTalk(t *testing.T) {
 	msgs, _ := json.Marshal(f.model.lastRequest()["messages"])
 	if !strings.Contains(string(msgs), "you may describe what Odo and Mira do, briefly, but write no spoken lines for them") {
 		t.Errorf("no narrator rule: %s", msgs)
+	}
+
+	// After the narrator's line both may speak, and the first pick does not offer the player:
+	// offered them, a local model stopped at once and the button did nothing.
+	f.model.picks = []string{"Odo", "You"}
+	f.model.replies = []string{"Odo stokes the fire."}
+	f.model.mu.Lock()
+	before := len(f.model.requests)
+	f.model.mu.Unlock()
+	v, err = f.chat.LetThemTalk(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var grammars []string
+	f.model.mu.Lock()
+	for _, req := range f.model.requests[before:] {
+		if g, _ := req["grammar"].(string); strings.Contains(g, `"Odo"`) || strings.Contains(g, `"Mira"`) {
+			grammars = append(grammars, g)
+		}
+	}
+	f.model.mu.Unlock()
+	if last := v.Messages[len(v.Messages)-1]; last.SpeakerName != "Odo" {
+		t.Errorf("first talker = %q", last.SpeakerName)
+	}
+	if len(grammars) < 2 || strings.Contains(grammars[0], `"You"`) || !strings.Contains(grammars[1], `"You"`) {
+		t.Errorf("pick grammars = %q", grammars)
 	}
 }
 

@@ -2,7 +2,6 @@ package prompt
 
 import (
 	"encoding/json"
-	"regexp"
 	"strings"
 	"unicode"
 
@@ -199,9 +198,6 @@ func BuildConceive(in ConceiveInput) ([]llm.Message, string) {
 	}, conceiveGrammar
 }
 
-// importanceNote is the importance a model sometimes copies into the episode's text.
-var importanceNote = regexp.MustCompile(`(?i)\s*\(\s*importance\s*:?\s*\d+\s*\)\s*$`)
-
 // MaxConceiveBonds caps the bonds a new character keeps.
 const MaxConceiveBonds = 3
 
@@ -252,9 +248,6 @@ func ParseConceive(answer string, in ConceiveInput) (Conception, error) {
 		bonds = append(bonds, b)
 	}
 	t.Bonds = bonds
-	for i, p := range t.Backstory {
-		t.Backstory[i].Text = strings.TrimSpace(importanceNote.ReplaceAllString(p.Text, ""))
-	}
 	if e := in.Existing; e != nil && e.Player {
 		// The player's card is the description alone: how they are goes in it, and nothing
 		// is written in their voice. A bond with themselves is dropped.

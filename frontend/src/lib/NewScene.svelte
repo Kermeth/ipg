@@ -160,7 +160,12 @@
               </span>
             {:else if c.place && c.place !== here}<span class="fact">→ {c.place}</span>{:else if c.place}<span class="fact">{c.place}</span>{/if}
             <span class="fact">{when(c.hours)}</span>
-            <span class="fact">{c.with?.length || c.newcomers?.length ? (c.with ?? []).join(', ') : t('scene.end.alone')}</span>
+            <!-- Only newcomers along: their own pills say so, and an empty one would show. -->
+            {#if c.with?.length}
+              <span class="fact">{c.with.join(', ')}</span>
+            {:else if !c.newcomers?.length}
+              <span class="fact">{t('scene.end.alone')}</span>
+            {/if}
             {#each c.newcomers ?? [] as n (n.name)}
               <span class="fact new" title={n.idea}>
                 + {t('scene.end.newcomer', { name: n.name })}

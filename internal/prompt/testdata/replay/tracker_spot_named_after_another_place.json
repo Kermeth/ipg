@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "purpose": "tracker",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Wren",
+    "Present": [
+      {"Name": "Wren", "IsPlayer": true},
+      {"Name": "Mother Sedge"},
+      {"Name": "Tobin Gull", "Position": "behind the bar"}
+    ],
+    "New": [{"Name": "", "Role": "narrator", "Content": "*Mother Sedge grips her willow staff, the reeds of Hollin Marsh still clinging to her boots. Tobin steps closer to the edge of the boardwalk, peering into the murky depths.*"}],
+    "Kinds": {"presence": true, "positions": true},
+    "Place": "The Drowned Lantern",
+    "Spots": ["bar", "hearth", "back room", "gallery"],
+    "OtherPlaces": ["Castle Morrow", "Greywick Harbour", "Hollin Marsh", "Widow's Cove"]
+  },
+  "raw": "{\"characters\": [{\"name\": \"Mother Sedge\", \"spot\": \"hollin marsh\", \"position\": \"standing by a wooden post, gripping her staff\"}, {\"name\": \"Tobin Gull\", \"spot\": \"bar\", \"position\": \"at the edge of the bar\"}], \"arrived\": [], \"left\": []}",
+  "flag": {"note": "After travelling from Hollin Marsh to the tavern, the arrival was narrated as if still in the marsh and the pass made the marsh a part of the tavern", "at": 0},
+  "want": {"characters": [{"name": "Mother Sedge"}, {"name": "Tobin Gull", "spot": "bar"}]},
+  "absent": ["newSpots", "characters.0.spot"]
+}

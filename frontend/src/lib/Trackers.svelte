@@ -89,12 +89,17 @@
     const off = Events.On('trackers.updated', (e: any) => {
       if (e.data?.worldId === id) void refresh(id);
     });
+    // A new scene hides the last one's positions and spots without a tracker pass.
+    const offScene = Events.On('scene.started', (e: any) => {
+      if (e.data?.worldId === id) void refresh(id);
+    });
     const offState = Events.On('chat.state', (e: any) => {
       const d = e.data;
       if (d?.worldId === id && d.background && view) view.running = d.state !== 'idle';
     });
     return () => {
       off();
+      offScene();
       offState();
     };
   });

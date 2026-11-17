@@ -41,7 +41,7 @@ func (s *ChatService) LetThemTalk(ctx context.Context, worldID string) (ChatView
 				}
 				return nil
 			}
-			sp, ok := s.pickNext(ctx, sc)
+			sp, ok := s.pickNext(ctx, sc, i == 0)
 			if !ok {
 				return nil
 			}
@@ -59,9 +59,12 @@ func (s *ChatService) LetThemTalk(ctx context.Context, worldID string) (ChatView
 }
 
 // pickNext chooses who speaks next in a conversation among the characters present: anyone but
-// whoever spoke last, or the player (meaning stop) unless the player spoke last. It reports false
-// to stop, which is also the answer to any failure: an aborted chain costs nothing.
-func (s *ChatService) pickNext(ctx context.Context, sc scene) (speaker, bool) {
+// whoever spoke last, or the player (meaning stop) unless the player spoke last or this is the
+// chain's first reply. Pressing "Let them talk" asks for at least one: offered the player
+// after a narrator's line, a local model stopped at once and the button did nothing. It
+// reports false to stop, which is also the answer to any failure: an aborted chain costs
+// nothing.
+func (s *ChatService) pickNext(ctx context.Context, sc scene, first bool) (speaker, bool) {
 	lastSpeaker, playerLast := "", false
 	for i := len(sc.msgs) - 1; i >= 0; i-- {
 		if m := sc.msgs[i]; m.Role != store.RoleSystem {
@@ -78,7 +81,8 @@ func (s *ChatService) pickNext(ctx context.Context, sc scene) (speaker, bool) {
 	if len(cands) == 0 {
 		return speaker{}, false
 	}
-	if len(cands) == 1 && playerLast {
+	allowStop := !playerLast && !first
+	if len(cands) == 1 && !allowStop {
 		c := cands[0]
 		return speaker{char: &c}, true
 	}
@@ -86,7 +90,7 @@ func (s *ChatService) pickNext(ctx context.Context, sc scene) (speaker, bool) {
 	if client == nil {
 		return speaker{}, false
 	}
-	in := prompt.NextInput{PlayerName: sc.player.Name, AllowPlayer: !playerLast}
+	in := prompt.NextInput{PlayerName: sc.player.Name, AllowPlayer: allowStop}
 	for _, c := range cands {
 		in.Candidates = append(in.Candidates, toPromptChar(c))
 	}
