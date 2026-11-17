@@ -485,8 +485,9 @@ func (s *Store) WitnessesInRange(ctx context.Context, worldID string, from, to i
 
 // Suggestion is somebody or somewhere the story mentioned with no card or map entry.
 type Suggestion struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"` // person | place
+	ID string `json:"id"`
+	// Kind is person, place, or group or creature (suggested as lore, never as a character).
+	Kind string `json:"kind"`
 	// Name is empty for a person known only by Role ("innkeeper") at LocationID.
 	Name       string `json:"name"`
 	Role       string `json:"role"`
@@ -533,9 +534,11 @@ func addSuggestion(ctx context.Context, db execer, worldID, kind, name, role, lo
 }
 
 // PersonMention is one memory window bringing up somebody with no card: by Name, or, with no
-// name, by Role at LocationID.
+// name, by Role at LocationID; or, with Kind group or creature, a band or a kind of creature
+// by Name.
 type PersonMention struct {
 	WorldID    string
+	Kind       string // "" is person
 	Name       string
 	Role       string
 	LocationID string
@@ -557,7 +560,13 @@ type PersonMention struct {
 // left alone. It returns the suggestion as it now stands, or ErrNotFound when there is none.
 func (s *Store) MentionPerson(ctx context.Context, m PersonMention) (Suggestion, error) {
 	m.Name, m.Role = strings.TrimSpace(m.Name), strings.TrimSpace(m.Role)
-	if m.Name == "" && (m.Role == "" || m.LocationID == "") {
+	if m.Kind == "" {
+		m.Kind = "person"
+	}
+	if m.Kind != "person" {
+		m.Role, m.Takes = "", ""
+	}
+	if m.Name == "" && (m.Kind != "person" || m.Role == "" || m.LocationID == "") {
 		return Suggestion{}, ErrNotFound
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -568,7 +577,7 @@ func (s *Store) MentionPerson(ctx context.Context, m PersonMention) (Suggestion,
 	find := func() (Suggestion, error) {
 		if m.Name != "" {
 			return scanSuggestion(tx.QueryRowContext(ctx, `SELECT `+suggestionColumns+` FROM memory_suggestions
-				WHERE world_id = ? AND kind = 'person' AND lower(name) = lower(?)`, m.WorldID, m.Name))
+				WHERE world_id = ? AND kind = ? AND lower(name) = lower(?)`, m.WorldID, m.Kind, m.Name))
 		}
 		return scanSuggestion(tx.QueryRowContext(ctx, `SELECT `+suggestionColumns+` FROM memory_suggestions
 			WHERE world_id = ? AND kind = 'person' AND name = '' AND lower(role) = lower(?) AND location_id = ?`,
@@ -587,7 +596,7 @@ func (s *Store) MentionPerson(ctx context.Context, m PersonMention) (Suggestion,
 	}
 	switch {
 	case isNoRows(err) && m.Create:
-		if err := addSuggestion(ctx, tx, m.WorldID, "person", m.Name, m.Role, m.LocationID, m.Note, m.MessageID); err != nil {
+		if err := addSuggestion(ctx, tx, m.WorldID, m.Kind, m.Name, m.Role, m.LocationID, m.Note, m.MessageID); err != nil {
 			return Suggestion{}, err
 		}
 		if g, err = find(); err != nil {

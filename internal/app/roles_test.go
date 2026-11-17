@@ -78,8 +78,36 @@ func TestRoleBecomesANamedCharacter(t *testing.T) {
 		t.Fatalf("offers = %+v", offers)
 	}
 	sugg, _ := f.st.Suggestions(f.ctx, f.world.ID)
-	if len(sugg) != 2 {
-		t.Fatalf("suggestions (no bandits, two innkeepers) = %+v", sugg)
+	var bandits store.Suggestion
+	for _, g := range sugg {
+		if g.Kind == prompt.MentionGroup {
+			bandits = g
+		}
+	}
+	if len(sugg) != 3 || bandits.Name != "bandits" || bandits.Scenes != 2 {
+		t.Fatalf("suggestions (two innkeepers, the bandits as a group) = %+v", sugg)
+	}
+	// The Memory screen shows the bandits (two scenes) and the Anchor's innkeeper, not the
+	// Gull's (one scene); the bandits go into the lore, keyed in both numbers.
+	mem := NewMemoryService(f.chat)
+	mv, err := mem.View(f.ctx, f.world.ID)
+	if err != nil || len(mv.Suggestions) != 2 {
+		t.Fatalf("memory suggestions = %+v %v", mv.Suggestions, err)
+	}
+	if _, err := mem.AddSuggestedLore(f.ctx, f.world.ID, bandits.ID, "From the story"); err != nil {
+		t.Fatal(err)
+	}
+	lore, _ := f.st.WorldLore(f.ctx, f.world.ID)
+	if len(lore) != 1 || lore[0].Title != "Bandits" || strings.Join(lore[0].Keys, ",") != "bandits,bandit" || lore[0].Content != "on the road" {
+		t.Fatalf("lore = %+v", lore)
+	}
+	// Once in the lore, the bandit is never suggested again.
+	f.chat.notePeople(f.ctx, f.world.ID, prompt.Extraction{NewPeople: []prompt.Mention{{Kind: prompt.MentionGroup, Name: "the Bandit"}}},
+		cast, windowAt{SceneID: s2, Place: place{anchor.ID, anchor.Name}, MsgID: "m4b"})
+	for _, g := range mustSuggestions(t, f) {
+		if g.Kind == prompt.MentionGroup {
+			t.Errorf("suggested again: %+v", g)
+		}
 	}
 	ideas, _ = f.chars.Ideas(f.ctx, f.world.ID)
 	if len(ideas) == 0 || ideas[0].Kind != "person" || ideas[0].Role != "innkeeper" || ideas[0].Place != "Rusty Anchor" || ideas[0].Scenes != 2 {
@@ -182,5 +210,42 @@ func TestThePlayerHasNoRole(t *testing.T) {
 	got, err := f.chars.Update(f.ctx, p.ID, fields)
 	if err != nil || got.Role != "" {
 		t.Errorf("player = %+v %v", got, err)
+	}
+}
+
+func mustSuggestions(t *testing.T, f *chatFixture) []store.Suggestion {
+	t.Helper()
+	gs, err := f.st.Suggestions(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gs
+}
+
+// Who mattered comes first: a fence who betrayed the player once outranks a fisher who was
+// talked about all evening.
+func TestIdeasRankByImpact(t *testing.T) {
+	f := newChatFixture(t)
+	scene := f.sceneID(t)
+	player, _ := f.st.Player(f.ctx, f.world.ID)
+	for i, name := range []string{"Sal", "Sal", "Sal", "Vex"} {
+		if _, err := f.st.MentionPerson(f.ctx, store.PersonMention{WorldID: f.world.ID, Name: name, SceneID: scene,
+			MessageID: "m" + string(rune('0'+i)), Create: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.st.SaveWindow(f.ctx, f.world.ID, "", scene, 1, 8, []store.NewEvent{
+		{SceneID: scene, Text: "Sal mended a net.", Characters: []string{"Sal"}, Importance: 1, Origin: store.OriginChat, Witnesses: []string{player.ID}},
+		{SceneID: scene, Text: "Sal talked about the weather.", Characters: []string{"Sal"}, Importance: 1, Origin: store.OriginChat, Witnesses: []string{player.ID}},
+		{SceneID: scene, Text: "Vex sold Aria out to the watch.", Characters: []string{"Aria"}, Importance: 9, Origin: store.OriginChat, Witnesses: []string{player.ID}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ideas, err := f.chars.Ideas(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ideas) < 2 || ideas[0].Name != "Vex" || ideas[1].Name != "Sal" {
+		t.Errorf("ideas = %+v", ideas)
 	}
 }

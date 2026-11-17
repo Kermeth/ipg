@@ -1215,5 +1215,10 @@
   "cast.recurring.name": "¿Darle un nombre y una ficha?",
   "draft.roleHint": "La historia solo lo conoce por lo que hace: el borrador le da un nombre propio.",
   "memory.scenes": "{n} escenas",
-  "newchar.scenes": "en {n} escenas"
+  "newchar.scenes": "en {n} escenas",
+  "memory.group": "grupo",
+  "memory.creature": "criatura",
+  "memory.toLore": "Añadir al lore",
+  "memory.toLore.hint": "Lo escribe en el lore del mundo, en un libro de lo que ha traído la historia. Edítalo allí.",
+  "memory.storyBook": "De la historia"
 }

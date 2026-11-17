@@ -268,7 +268,8 @@ func (s *ChatService) sceneHookCands(ctx context.Context, sc scene, look arcLook
 	// People the story keeps mentioning who have no card yet.
 	var unknown []store.Suggestion
 	if gs, err := s.st.Suggestions(ctx, sc.world.ID); err == nil {
-		for _, g := range strangers(gs, sc.cast, locName) {
+		evs, _ := s.st.Events(ctx, sc.world.ID)
+		for _, g := range strangers(gs, sc.cast, locName, evs) {
 			unknown = append(unknown, g)
 			label := suggestionLabel(g, locName)
 			h := prompt.SceneHook{Key: "stranger:" + strings.ToLower(label), Kind: prompt.HookStranger, Label: label,
@@ -279,7 +280,9 @@ func (s *ChatService) sceneHookCands(ctx context.Context, sc scene, look arcLook
 			if g.Note != "" {
 				h.Facts = append(h.Facts, label+": "+g.Note+".")
 			}
-			out = append(out, hookCand{hook: h, score: 2 + 0.25*float64(min(g.Mentions, 4)) + 0.25*float64(min(g.Scenes, 4))})
+			// Who mattered (impactOf: summed importance) counts most; how often, a little.
+			impact := float64(min(impactOf(g, evs), 40)) / 40
+			out = append(out, hookCand{hook: h, score: 2 + impact + 0.25*float64(min(g.Scenes, 4)) + 0.1*float64(min(g.Mentions, 4))})
 		}
 	}
 

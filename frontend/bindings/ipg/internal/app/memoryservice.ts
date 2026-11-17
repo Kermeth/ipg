@@ -26,6 +26,15 @@ export function AddEvent(worldID: string, $in: $models.EventInput): $Cancellable
 }
 
 /**
+ * AddSuggestedLore writes a suggested band or creature into the world's lore: an entry
+ * titled with its name, keyed on it in both numbers, with the note as its text, in the book
+ * named book (the screen's words for "from the story"), made when the world has none.
+ */
+export function AddSuggestedLore(worldID: string, id: string, book: string): $CancellablePromise<$models.MemoryView> {
+    return $Call.ByID(1712638425, worldID, id, book);
+}
+
+/**
  * AddSuggestedPlace puts a suggested place on the map, unconnected, with its note as the
  * description.
  */

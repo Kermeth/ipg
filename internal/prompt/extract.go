@@ -159,10 +159,11 @@ func BuildExtract(in ExtractInput) ([]llm.Message, string) {
 		"- witnesses: leave empty when everyone present perceived it. List names only when fewer did, as with a whisper, a note, or someone out of earshot.",
 		"- keywords: up to five words someone might later search for this by.",
 		earshotRule(in),
-		"Also list new_people and new_places: people and places the story introduced that are not in the known lists, each with a short note. Empty lists if none.",
-		"For each new person give kind and role: kind \"person\" when the story gave their name (name as written, role what they do if known, else empty); " +
-			"kind \"role\" for one person known only by what they do (name empty, role such as \"innkeeper\" or \"gate guard\"); " +
-			"kind \"group\" for a band, a crowd or a faction, and \"creature\" for a kind of beast or monster (name as the story calls them).",
+		"Also list new_people, new_groups and new_places the story introduced that are not in the known lists, each with a short note. Empty lists if none.",
+		"- new_people: single persons. kind \"person\" when the story gave their name (name as written, role what they do if known, else empty); " +
+			"kind \"role\" for one person known only by what they do (name empty, role such as \"innkeeper\" or \"gate guard\").",
+		"- new_groups: bands, crowds and factions (kind \"group\": raiders on a road, a guild, the fishermen) and kinds of beast or monster " +
+			"(kind \"creature\": a siren in a legend), also when they are only talked about; name as the story calls them.",
 		extractShape(in),
 	}, func(r string) bool { return r == "" }), "\n")
 
@@ -191,6 +192,8 @@ func BuildExtract(in ExtractInput) ([]llm.Message, string) {
 	}
 	u.WriteString("\nNEW lines:\n")
 	writeLines(&u, in.Window)
+	// Without this a small model left new_groups empty however plainly a band was named.
+	u.WriteString("\nIf the NEW lines speak of a band, a crowd, a faction or a kind of creature, list it in new_groups.")
 	u.WriteString("\nAnswer with the JSON object only." + languageReminder(lang))
 	return []llm.Message{
 		{Role: llm.RoleSystem, Content: system},
@@ -211,9 +214,9 @@ func extractShape(in ExtractInput) string {
 	}
 	return "Answer with one JSON object of exactly this shape, the same keys in the same order (the values here are only placeholders):\n" +
 		`{"events": [{"text": "...", "kind": "action", "importance": 5, "persist": false, "characters": ["..."]` + ear +
-		`, "witnesses": [], "keywords": ["..."]}], "new_people": [{"kind": "person", "name": "...", "role": "...", "note": "..."}], "new_places": [{"name": "...", "note": "..."}]}` + "\n" +
+		`, "witnesses": [], "keywords": ["..."]}], "new_people": [{"kind": "person", "name": "...", "role": "...", "note": "..."}], "new_groups": [{"kind": "group", "name": "...", "note": "..."}], "new_places": [{"name": "...", "note": "..."}]}` + "\n" +
 		"- importance is a plain whole number; " + bools + " true or false without quotes; characters, witnesses and keywords are lists of strings; " +
-		"a new person's kind is one of " + strings.Join(MentionKinds, ", ") + "."
+		"a new person's kind is person or role, a new group's group or creature."
 }
 
 // awayFrom reports whether someone spent the whole window in other parts of the place than
@@ -269,10 +272,8 @@ func extractGrammar(in ExtractInput) string {
 	for i, k := range EventKinds {
 		kinds[i] = gbnfLiteral(`"` + k + `"`)
 	}
-	pkinds := make([]string, len(MentionKinds))
-	for i, k := range MentionKinds {
-		pkinds[i] = gbnfLiteral(`"` + k + `"`)
-	}
+	pkinds := []string{gbnfLiteral(`"` + MentionPerson + `"`), gbnfLiteral(`"` + MentionRole + `"`)}
+	gkinds := []string{gbnfLiteral(`"` + MentionGroup + `"`), gbnfLiteral(`"` + MentionCreature + `"`)}
 	// With people apart, each event also says whether it was quiet and where it happened.
 	ear, earRule := "", ""
 	if in.apart() {
@@ -292,7 +293,7 @@ func extractGrammar(in ExtractInput) string {
 		wit = `witnesses ::= "[" ws ( wname ( "," ws wname )* )? ws "]"` + "\n" + `wname ::= ` + strings.Join(names, " | ")
 	}
 	return strings.Join(slices.DeleteFunc([]string{
-		`root ::= "{" ws "\"events\":" ws events "," ws "\"new_people\":" ws people "," ws "\"new_places\":" ws mentions ws "}"`,
+		`root ::= "{" ws "\"events\":" ws events "," ws "\"new_people\":" ws people "," ws "\"new_groups\":" ws groups "," ws "\"new_places\":" ws mentions ws "}"`,
 		`events ::= "[" ws ( event ( "," ws event )* )? ws "]"`,
 		`event ::= "{" ws "\"text\":" ws str "," ws "\"kind\":" ws kind "," ws "\"importance\":" ws imp "," ws "\"persist\":" ws bool "," ws "\"characters\":" ws strs` + ear + ` "," ws "\"witnesses\":" ws witnesses "," ws "\"keywords\":" ws strs ws "}"`,
 		earRule,
@@ -301,6 +302,9 @@ func extractGrammar(in ExtractInput) string {
 		`people ::= "[" ws ( person ( "," ws person )* )? ws "]"`,
 		`person ::= "{" ws "\"kind\":" ws pkind "," ws "\"name\":" ws str "," ws "\"role\":" ws str "," ws "\"note\":" ws str ws "}"`,
 		`pkind ::= ` + strings.Join(pkinds, " | "),
+		`groups ::= "[" ws ( group ( "," ws group )* )? ws "]"`,
+		`group ::= "{" ws "\"kind\":" ws gkind "," ws "\"name\":" ws str "," ws "\"note\":" ws str ws "}"`,
+		`gkind ::= ` + strings.Join(gkinds, " | "),
 		`kind ::= ` + strings.Join(kinds, " | "),
 		wit,
 		`imp ::= "10" | [1-9]`,
@@ -330,6 +334,7 @@ func ParseExtract(answer string, in ExtractInput) (Extraction, error) {
 	var raw struct {
 		Events    []json.RawMessage `json:"events"`
 		NewPeople looseMentions     `json:"new_people"`
+		NewGroups looseMentions     `json:"new_groups"`
 		NewPlaces looseMentions     `json:"new_places"`
 	}
 	if err := json.Unmarshal([]byte(s), &raw); err != nil {
@@ -426,7 +431,23 @@ func ParseExtract(answer string, in ExtractInput) (Extraction, error) {
 	for _, u := range in.Unnamed {
 		roles = append(roles, KnownRole{Role: u})
 	}
-	out.NewPeople = alignRoles(newPeople(raw.NewPeople, append(append([]string{}, in.KnownPeople...), in.Present...), roles, said.String()), out.Events, roles)
+	known := append(append([]string{}, in.KnownPeople...), in.Present...)
+	out.NewPeople = alignRoles(newPeople(raw.NewPeople, known, roles, said.String()), out.Events, roles)
+	// Bands and creatures come in a list of their own (a small model never put them among
+	// the people), with their own cap; anything there that is not one is a group.
+	var groups []Mention
+	for _, g := range raw.NewGroups {
+		if k := strings.ToLower(strings.TrimSpace(g.Kind)); k != MentionCreature {
+			g.Kind = MentionGroup
+		}
+		g.Role = ""
+		groups = append(groups, g)
+	}
+	for _, g := range newPeople(groups, known, nil, "") {
+		if g.Kind == MentionGroup || g.Kind == MentionCreature {
+			out.NewPeople = append(out.NewPeople, g)
+		}
+	}
 	out.NewPlaces = newMentions(raw.NewPlaces, in.KnownPlaces)
 	return out, nil
 }

@@ -87,9 +87,11 @@ func (s *MemoryService) View(ctx context.Context, worldID string) (MemoryView, e
 	for i := len(evs) - 1; i >= 0; i-- {
 		v.Events = append(v.Events, eventView(evs[i], names, places, sc.world))
 	}
-	if v.Suggestions, err = c.st.Suggestions(ctx, worldID); err != nil {
+	gs, err := c.st.Suggestions(ctx, worldID)
+	if err != nil {
 		return MemoryView{}, codedStorageErr(err)
 	}
+	v.Suggestions = slices.DeleteFunc(gs, func(g store.Suggestion) bool { return !worthShowing(g) })
 
 	cursor, err := c.st.ExtractedIdx(ctx, worldID)
 	if err != nil {
@@ -378,6 +380,50 @@ func (s *MemoryService) DismissSuggestion(ctx context.Context, worldID, id strin
 
 // SuggestionAdded marks a person suggestion done once the user has added them to the cast.
 func (s *MemoryService) SuggestionAdded(ctx context.Context, worldID, id string) (MemoryView, error) {
+	return s.resolve(ctx, worldID, id, "added")
+}
+
+// AddSuggestedLore writes a suggested band or creature into the world's lore: an entry
+// titled with its name, keyed on it in both numbers, with the note as its text, in the book
+// named book (the screen's words for "from the story"), made when the world has none.
+func (s *MemoryService) AddSuggestedLore(ctx context.Context, worldID, id, book string) (MemoryView, error) {
+	g, w, err := s.chat.st.Suggestion(ctx, id)
+	if err != nil || w != worldID || (g.Kind != prompt.MentionGroup && g.Kind != prompt.MentionCreature) {
+		return MemoryView{}, apperr.New(apperr.CodeNotFound, "suggestion not in world")
+	}
+	book = strings.Join(strings.Fields(book), " ")
+	if book == "" {
+		return MemoryView{}, apperr.New(apperr.CodeInvalidInput, "book name is empty")
+	}
+	books, err := s.chat.st.Lorebooks(ctx, worldID)
+	if err != nil {
+		return MemoryView{}, codedStorageErr(err)
+	}
+	var into store.Lorebook
+	for _, b := range books {
+		if strings.EqualFold(b.Name, book) {
+			into = b
+		}
+	}
+	if into.ID == "" {
+		if into, err = s.chat.st.CreateLorebook(ctx, defaultBook(worldID, book)); err != nil {
+			return MemoryView{}, codedStorageErr(err)
+		}
+	}
+	title := strings.TrimSpace(g.Name)
+	if r := []rune(title); len(r) > 0 {
+		title = strings.ToUpper(string(r[0])) + string(r[1:])
+	}
+	content := strings.TrimSpace(g.Note)
+	if content == "" {
+		content = title + "."
+	}
+	if _, err := s.chat.st.SaveLoreEntry(ctx, store.LoreEntry{
+		LorebookID: into.ID, Title: title, Keys: prompt.LoreKeys(g.Name), Content: content, Enabled: true,
+		Position: "before", Logic: "and_any", WholeWords: true,
+	}); err != nil {
+		return MemoryView{}, codedStorageErr(err)
+	}
 	return s.resolve(ctx, worldID, id, "added")
 }
 

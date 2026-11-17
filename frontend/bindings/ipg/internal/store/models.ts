@@ -330,7 +330,7 @@ export interface Suggestion {
     "id": string;
 
     /**
-     * person | place
+     * Kind is person, place, or group or creature (suggested as lore, never as a character).
      */
     "kind": string;
 

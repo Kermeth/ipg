@@ -337,6 +337,57 @@ func alignRoles(people []Mention, events []ExtractedEvent, known []KnownRole) []
 	return people
 }
 
+// LoreKey is how a band or a kind of creature is matched: lowercase, no article, and a
+// final -s dropped from the last word, so "the Bandits", "bandit" and "bandidos"/"bandido"
+// are one.
+func LoreKey(name string) string {
+	s := strings.ToLower(stripArticle(strings.Join(strings.Fields(name), " ")))
+	if f := strings.Fields(s); len(f) > 0 {
+		w := f[len(f)-1]
+		if len([]rune(w)) > 3 && strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") {
+			f[len(f)-1] = strings.TrimSuffix(w, "s")
+		}
+		s = strings.Join(f, " ")
+	}
+	return s
+}
+
+// LoreKeys are the keys a lore entry for a band or a creature activates on: the name as the
+// story writes it, without its article, and its singular or plural.
+func LoreKeys(name string) []string {
+	base := strings.ToLower(stripArticle(strings.Join(strings.Fields(name), " ")))
+	if base == "" {
+		return nil
+	}
+	out := []string{base}
+	if k := LoreKey(base); k != base {
+		out = append(out, k)
+	} else if !strings.Contains(base, " ") {
+		out = append(out, base+"s")
+	}
+	return out
+}
+
+// TextMentions says a sentence speaks of a band or a creature by name, in either number.
+func TextMentions(text, name string) bool {
+	key := LoreKey(name)
+	if key == "" {
+		return false
+	}
+	low := " " + strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\''
+	}), " ") + " "
+	if strings.Contains(key, " ") {
+		return strings.Contains(low, " "+key+" ") || strings.Contains(low, " "+key+"s ")
+	}
+	for _, w := range strings.Fields(low) {
+		if LoreKey(w) == key {
+			return true
+		}
+	}
+	return false
+}
+
 // verbPhrase says a role is a clause the model wrote instead of a job ("runs the rusty
 // anchor", "works at the docks"): a first word ending in -s followed by an article or a
 // preposition.

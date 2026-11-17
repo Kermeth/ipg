@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"math/rand/v2"
 	"slices"
 	"strings"
 
@@ -121,6 +122,16 @@ func (s *ChatService) AdoptSuggested(ctx context.Context, worldID, suggestionID 
 		c = next
 	}
 	return c, nil
+}
+
+// nameInitials are the letters an invented name may start with: common at the start of given
+// names in English and Spanish alike.
+const nameInitials = "ABCDEFGHIJLMNOPRSTV"
+
+// nameInitial rolls the first letter of a name the model invents, so each draft (and each
+// "Again") brings a different one.
+func nameInitial() string {
+	return string(nameInitials[rand.IntN(len(nameInitials))])
 }
 
 // roleEvents are the remembered chat events at a place that name somebody by the role.
