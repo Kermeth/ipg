@@ -153,3 +153,19 @@ func TestTextNamesRole(t *testing.T) {
 		t.Error("verbPhrase")
 	}
 }
+
+func TestLoreKeys(t *testing.T) {
+	if LoreKey("the Bandits") != "bandit" || LoreKey("bandido") != "bandido" || LoreKey("Sirens of the Strait") != "sirens of the strait" {
+		t.Errorf("LoreKey: %q %q %q", LoreKey("the Bandits"), LoreKey("bandido"), LoreKey("Sirens of the Strait"))
+	}
+	if got := strings.Join(LoreKeys("the bandidos"), ","); got != "bandidos,bandido" {
+		t.Errorf("LoreKeys = %s", got)
+	}
+	if got := strings.Join(LoreKeys("Siren"), ","); got != "siren,sirens" {
+		t.Errorf("LoreKeys = %s", got)
+	}
+	if !TextMentions("A bandit stopped the cart.", "bandits") || !TextMentions("Los bandidos huyeron.", "bandido") ||
+		TextMentions("Aria laughed.", "bandits") {
+		t.Error("TextMentions")
+	}
+}

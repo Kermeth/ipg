@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"ipg/internal/prompt"
@@ -113,6 +114,19 @@ func worthOffering(g store.Suggestion) bool {
 	return g.Kind == "person" && (g.Name != "" || (g.Role != "" && g.Scenes >= PromoteScenes))
 }
 
+// worthShowing says a suggestion shows on the Memory screen: places and named people at once,
+// role-only people (worthOffering) and bands and creatures once they came up in PromoteScenes
+// scenes, since the story names a crowd in passing all the time.
+func worthShowing(g store.Suggestion) bool {
+	switch g.Kind {
+	case "person":
+		return worthOffering(g)
+	case prompt.MentionGroup, prompt.MentionCreature:
+		return g.Scenes >= PromoteScenes
+	}
+	return true
+}
+
 // suggestionLabel is how a person suggestion reads to the model: the name, or "the
 // innkeeper · Rusty Anchor".
 func suggestionLabel(g store.Suggestion, places map[string]string) string {
@@ -142,6 +156,22 @@ func (s *ChatService) notePeople(ctx context.Context, worldID string, x prompt.E
 			return store.Suggestion{}, false
 		}
 		return found[0], true
+	}
+	// Bands and creatures the world's lore already has are not suggested.
+	var lore []store.LoreEntry
+	loreRead := false
+	inLore := func(name string) bool {
+		if !loreRead {
+			lore, _ = s.st.WorldLore(ctx, worldID)
+			loreRead = true
+		}
+		k := prompt.LoreKey(name)
+		for _, e := range lore {
+			if prompt.LoreKey(e.Title) == k || slices.ContainsFunc(e.Keys, func(x string) bool { return prompt.LoreKey(x) == k }) {
+				return true
+			}
+		}
+		return false
 	}
 	seen := map[string]bool{}
 	note := func(m prompt.Mention, create bool) {
@@ -173,6 +203,18 @@ func (s *ChatService) notePeople(ctx context.Context, worldID string, x prompt.E
 				pm.Role = g.Role // counted under the role as first written
 			}
 			k = "r:" + prompt.RoleHead(m.Role)
+		case prompt.MentionGroup, prompt.MentionCreature:
+			if m.Name == "" || inLore(m.Name) {
+				return
+			}
+			pm.Kind, pm.Role = m.Kind, ""
+			// "the bandits" and "bandit" are one suggestion, under the name first written.
+			for _, g := range open {
+				if g.Kind == m.Kind && prompt.LoreKey(g.Name) == prompt.LoreKey(m.Name) {
+					pm.Name = g.Name
+				}
+			}
+			k = "l:" + prompt.LoreKey(m.Name)
 		default:
 			return
 		}
@@ -189,7 +231,7 @@ func (s *ChatService) notePeople(ctx context.Context, worldID string, x prompt.E
 					LocationID: at.Place.ID, SceneID: at.SceneID, MessageID: at.MsgID})
 			}
 		}
-		if err != nil || g.Status != "open" || g.Nudged || g.Scenes < PromoteScenes {
+		if err != nil || g.Kind != "person" || g.Status != "open" || g.Nudged || g.Scenes < PromoteScenes {
 			return
 		}
 		if s.st.SetSuggestionNudged(ctx, g.ID) == nil {
@@ -210,8 +252,18 @@ func (s *ChatService) notePeople(ctx context.Context, worldID string, x prompt.E
 		}
 	}
 	// Models write "the innkeeper" in an event's text far more often than in its list of
-	// characters: a role-only suggestion here that the events speak of counts too.
+	// characters: a role-only suggestion here that the events speak of counts too, and so does
+	// a band or a creature the events name.
 	for _, g := range open {
+		if (g.Kind == prompt.MentionGroup || g.Kind == prompt.MentionCreature) && g.Name != "" {
+			for _, e := range x.Events {
+				if prompt.TextMentions(e.Text, g.Name) {
+					note(prompt.Mention{Kind: g.Kind, Name: g.Name}, false)
+					break
+				}
+			}
+			continue
+		}
 		if !roleOnly(g) || at.Place.ID == "" || g.LocationID != at.Place.ID {
 			continue
 		}

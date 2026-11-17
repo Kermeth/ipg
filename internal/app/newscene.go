@@ -167,7 +167,8 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 	// may be one of them.
 	if gs, err := s.st.Suggestions(ctx, sc.world.ID); err == nil {
 		places := s.placeNames(ctx, sc.world.ID)
-		for _, g := range strangers(gs, sc.cast, places) {
+		evs, _ := s.st.Events(ctx, sc.world.ID)
+		for _, g := range strangers(gs, sc.cast, places, evs) {
 			in.Mentioned = append(in.Mentioned, prompt.OpeningChar{Name: suggestionLabel(g, places), Core: g.Note})
 		}
 	}

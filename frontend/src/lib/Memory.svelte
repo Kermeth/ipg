@@ -301,12 +301,15 @@
           <div class="suggestion">
             <div class="grow">
               <strong>{personLabel(g)}</strong>
-              <span class="tag">{g.kind === 'person' ? t('memory.person') : t('memory.place')}</span>
-              {#if g.kind === 'person' && g.scenes > 1}<span class="hint">{t('memory.scenes', { n: g.scenes })}</span>{/if}
+              <span class="tag">{t(`memory.${g.kind}`)}</span>
+              {#if g.kind !== 'place' && g.scenes > 1}<span class="hint">{t('memory.scenes', { n: g.scenes })}</span>{/if}
               {#if g.note}<p class="hint">{g.note}</p>{/if}
             </div>
             {#if g.kind === 'person'}
               <button class="btn small ghost" onclick={() => (drafting = g)}>{t('memory.toCast')}</button>
+            {:else if g.kind === 'group' || g.kind === 'creature'}
+              <button class="btn small ghost" title={t('memory.toLore.hint')}
+                onclick={() => act(() => MemoryService.AddSuggestedLore(worldId, g.id, t('memory.storyBook')))}>{t('memory.toLore')}</button>
             {:else}
               <button class="btn small ghost" onclick={() => act(() => MemoryService.AddSuggestedPlace(worldId, g.id))}>{t('memory.toMap')}</button>
             {/if}

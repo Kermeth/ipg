@@ -1215,5 +1215,10 @@
   "cast.recurring.name": "Give them a name and a card?",
   "draft.roleHint": "The story knows them only by what they do: the draft gives them a name of their own.",
   "memory.scenes": "{n} scenes",
-  "newchar.scenes": "in {n} scenes"
+  "newchar.scenes": "in {n} scenes",
+  "memory.group": "group",
+  "memory.creature": "creature",
+  "memory.toLore": "Add to lore",
+  "memory.toLore.hint": "Write it into the world's lore, in a book of what the story brought up. Edit it there.",
+  "memory.storyBook": "From the story"
 }

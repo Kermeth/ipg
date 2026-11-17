@@ -24,6 +24,9 @@ type DraftInput struct {
 	Role  string
 	Place string
 	Taken []string
+	// Initial is the letter Go rolled for the invented name's start: left to itself a model
+	// names every innkeeper Bram.
+	Initial string
 }
 
 // Draft is the model's proposal. Nothing is stored until the user saves it.
@@ -98,6 +101,9 @@ func BuildDraft(in DraftInput) ([]llm.Message, string) {
 			"not their role"
 		if len(in.Taken) > 0 {
 			user += ", and none of these: " + strings.Join(in.Taken, ", ")
+		}
+		if in.Initial != "" {
+			user += ". Their given name starts with the letter " + in.Initial
 		}
 		user += ". Their core starts with their role.\n"
 	} else {

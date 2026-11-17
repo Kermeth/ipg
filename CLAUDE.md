@@ -547,8 +547,9 @@ recent events ~700, lore ~600, history ~9k.
   memory recall look up `openingSeed` (world, place, player, present cores, the user's
   optional hint). The hint is kept
   under `opening.hint.<world>` so regenerating the opening (`isOpening`) keeps it, and the
-  preview of an empty world with nobody addressed shows the opening. Cards still import and
-  export `first_mes` and alternate greetings, but nothing uses them and the editor hides them.
+  preview of an empty world with nobody addressed shows the opening. Cards still import
+  `first_mes` and alternate greetings, but nothing uses them and the editor hides them. (There
+  is no card export: a character leaves the app only inside a world archive.)
 - **A scene can end without travel** (`app/newscene.go`, `prompt/scenes.go`, `NewScene.svelte`
   behind the scene bar's "End scene"). `SuggestScenes` makes one grammar-constrained call for
   one card per brief. **Go decides what each card is about; the model only dramatises it**
@@ -823,7 +824,17 @@ recent events ~700, lore ~600, history ~9k.
   **Each new person has a kind** (`prompt.MentionKinds`: person, role, group, creature) and a
   role; `classifyMention` settles it in Go (a lowercase or role-named "person" is a role, a
   plural one a group, and `commonNoun` demotes "Innkeeper" when the window and the events only
-  ever write "the innkeeper"). Groups and creatures are never suggested. **A role-only person
+  ever write "the innkeeper"). **Bands and creatures are suggested as lore, never as
+  characters**: extraction lists them in a list of their own, `new_groups` (asked inside
+  `new_people`, and even told to, the model never listed one; with its own slot it left it
+  empty until a closing line of the user message asked), merged into `NewPeople` with kind
+  `group`/`creature`; they are one suggestion per `prompt.LoreKey` (no article, either number),
+  counted also when an event's text names them (`TextMentions`), never suggested once the
+  lore has an entry by that title or key, and shown on the Memory screen from 2 scenes
+  (`worthShowing`, which also hides role-only people below it). "Add to lore"
+  (`MemoryService.AddSuggestedLore`) writes an entry (title, `LoreKeys` in both numbers, the
+  note as content) into the book the screen names ("From the story"), made if missing.
+  **A role-only person
   ("the innkeeper") is one suggestion per role and place** (no name; `location_id`), shown in
   Ideas and the scene hooks only from 2 scenes (`worthOffering`); a named mention with the
   same role at that place takes it over (`PersonMention.Takes`). **Measured on KoboldCpp
@@ -851,7 +862,12 @@ recent events ~700, lore ~600, history ~9k.
   "@innkeeper" addresses them (`people.ts`). `SameName` is unchanged. `DraftCharacter` also
   reads what the player witnessed of them from memory (`knownAbout`, shown to the model as
   "What the story has told of them before"). `CharacterService.Ideas` (no model call) lists
-  those people, places nobody lives at and open threads naming nobody of the cast.
+  those people, places nobody lives at and open threads naming nobody of the cast. **People
+  are ranked by impact** (`impactOf`: the summed importance of the chat events about them, by
+  name or, for a role, by role at their place), then scenes, then mentions, in Ideas, the
+  scene hooks and the new scene's mentioned list. **An invented name starts with a letter Go
+  rolls** (`nameInitial`, for drafts of a role and role newcomers): left alone the model named
+  every innkeeper Bram.
 - **The trace log records what the app did, never the story** (`internal/trace`,
   `app/trace.go`). JSON lines in `%APPDATA%/ipg/logs/ipg-YYYY-MM-DD.log` (a new part past
   `MaxFileBytes`, pruned past `KeepDays` and `MaxTotalBytes`), written by one goroutine that

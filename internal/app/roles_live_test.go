@@ -180,6 +180,20 @@ func playNamedRoles(t *testing.T, sc rolesScript) {
 	if g.Scenes != 2 || !g.Nudged {
 		t.Errorf("scene 2: %s not counted in two scenes and offered: %+v", sc.role, g)
 	}
+	// The bandits, talked of in both scenes, are a lore suggestion the Memory screen shows.
+	bandits := false
+	for _, s := range mustLiveSuggestions(t, r) {
+		if s.Kind == prompt.MentionGroup && strings.Contains(strings.ToLower(s.Name), sc.groups[0]) {
+			bandits = true
+			t.Logf("bandits as lore: %+v (shown: %v)", s, worthShowing(s))
+			if s.Scenes < 2 {
+				t.Errorf("scene 2: the bandits not counted in both scenes: %+v", s)
+			}
+		}
+	}
+	if !bandits {
+		t.Errorf("scene 2: the bandits are not a group suggestion")
+	}
 
 	start := time.Now()
 	draft, err := c.DraftSuggested(ctx, wid, g.ID)
@@ -233,4 +247,13 @@ func playNamedRoles(t *testing.T, sc rolesScript) {
 	if named == 0 {
 		t.Logf("  note: scene 3's events still call them the %s (recall bridges it through the role)", sc.role)
 	}
+}
+
+func mustLiveSuggestions(t *testing.T, r *liveRig) []store.Suggestion {
+	t.Helper()
+	gs, err := r.st.Suggestions(r.ctx, r.w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gs
 }

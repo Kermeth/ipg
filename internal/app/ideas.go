@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -54,7 +55,11 @@ func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, e
 		placeName[l.ID] = l.Name
 	}
 	var people []Idea
-	for _, g := range strangers(sugg, cast, placeName) {
+	evs, err := s.st.Events(ctx, worldID)
+	if err != nil {
+		return nil, codedStorageErr(err)
+	}
+	for _, g := range strangers(sugg, cast, placeName, evs) {
 		people = append(people, Idea{Kind: "person", Name: g.Name, Role: g.Role, Place: placeName[g.LocationID], Note: g.Note,
 			SuggestionID: g.ID, Mentions: g.Mentions, Scenes: g.Scenes, MessageID: g.MessageID})
 	}
@@ -89,9 +94,10 @@ func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, e
 }
 
 // strangers are the person suggestions worth offering (worthOffering) that no card holds yet,
-// by name or by role at their place: those seen in the most scenes first, then the most
-// mentioned.
-func strangers(sugg []store.Suggestion, cast []store.Character, placeName map[string]string) []store.Suggestion {
+// by name or by role at their place, those who mattered most first (impactOf), then those
+// seen in the most scenes, then the most mentioned. A fence who betrayed the player once
+// outranks the bandits who were talked about all evening.
+func strangers(sugg []store.Suggestion, cast []store.Character, placeName map[string]string, evs []store.Event) []store.Suggestion {
 	var out []store.Suggestion
 	for _, g := range sugg {
 		if !worthOffering(g) {
@@ -107,13 +113,44 @@ func strangers(sugg []store.Suggestion, cast []store.Character, placeName map[st
 		}
 		out = append(out, g)
 	}
+	impact := map[string]int{}
+	for _, g := range out {
+		impact[g.ID] = impactOf(g, evs)
+	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if a, b := impact[out[i].ID], impact[out[j].ID]; a != b {
+			return a > b
+		}
 		if out[i].Scenes != out[j].Scenes {
 			return out[i].Scenes > out[j].Scenes
 		}
 		return out[i].Mentions > out[j].Mentions
 	})
 	return out
+}
+
+// impactOf is how much a suggested person has mattered to the story: the importance of the
+// chat events about them, summed. A named person is in an event that lists or says their
+// name; a role-only one, in an event at their place that speaks of the role.
+func impactOf(g store.Suggestion, evs []store.Event) int {
+	n := 0
+	for _, e := range evs {
+		if e.Origin != store.OriginChat {
+			continue
+		}
+		var about bool
+		if g.Name != "" {
+			about = slices.ContainsFunc(e.Characters, func(c string) bool { return prompt.SameName(c, g.Name) }) ||
+				len(namesIn(e.Text, []string{g.Name})) > 0
+		} else if e.LocationID == g.LocationID {
+			about = slices.ContainsFunc(e.Characters, func(c string) bool { return namesRole(c, g.Role) }) ||
+				prompt.TextNamesRole(e.Text, g.Role)
+		}
+		if about {
+			n += e.Importance
+		}
+	}
+	return n
 }
 
 // inCast says somebody of that name has a card now (a suggestion made one before it was

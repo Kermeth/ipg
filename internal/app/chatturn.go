@@ -903,6 +903,7 @@ func (s *ChatService) draftCard(ctx context.Context, worldID, messageID, who, ro
 			}
 			din.Who = prompt.RoleLabel(role)
 			din.Known = s.knownAboutRole(ctx, worldID, sc.player.ID, role, place{placeID, din.Place})
+			din.Initial = nameInitial()
 			din.Taken = []string{sc.player.Name}
 			for _, c := range sc.cast {
 				din.Taken = append(din.Taken, c.Name)
