@@ -81,6 +81,9 @@ GPU settings suit your machine, then point ipg at it in **Settings**.
 
 ## Getting started
 
+The [usage guide](docs/guide.md) walks through every screen with screenshots and recordings.
+In short:
+
 1. Start your model server, then open **Settings**, enter the server address and choose
    **Save and connect**.
 2. Create a world. A line or two describing it is enough.
