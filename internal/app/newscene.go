@@ -400,6 +400,26 @@ func sceneLine(title, elapsed, place string, moved bool, here []string) string {
 	return s
 }
 
+// arrivalOf reports whether the open scene holds nothing yet but the line of the journey
+// that began it, with the pitch Travel kept for it: the narrator then writes its opening.
+func (s *ChatService) arrivalOf(ctx context.Context, sc scene) (scenePitch, bool) {
+	n := len(sc.msgs)
+	if n == 0 || sc.msgs[n-1].SceneID != sc.sceneID {
+		return scenePitch{}, false
+	}
+	for _, m := range sc.msgs {
+		if m.SceneID == sc.sceneID && m.Role != store.RoleSystem {
+			return scenePitch{}, false
+		}
+	}
+	raw, _ := s.st.Setting(ctx, scenePitchKey(sc.world.ID), "")
+	var p scenePitch
+	if json.Unmarshal([]byte(raw), &p) != nil || p.Scene != sc.sceneID {
+		return scenePitch{}, false
+	}
+	return p, true
+}
+
 // sceneOpeningOf reports whether the transcript ends on the narrator's opening of a scene that
 // NewScene began, with nothing after it but that opening, and the pitch it was written from.
 func (s *ChatService) sceneOpeningOf(ctx context.Context, sc scene) (scenePitch, bool) {

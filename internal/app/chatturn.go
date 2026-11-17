@@ -268,7 +268,12 @@ func (s *ChatService) reply(ctx context.Context, worldID string, sp speaker) err
 	if err != nil {
 		return err
 	}
-	res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs})
+	req := genRequest{sc: sc, sp: sp, history: sc.msgs}
+	if p, ok := s.arrivalOf(ctx, sc); ok && sp.char == nil {
+		// The narrator's first words in a scene Travel began open it at the new place.
+		req = genRequest{sc: sc, history: sc.msgs, mode: genSceneOpening, noRoll: true, hint: p.Pitch, elapsed: p.Elapsed}
+	}
+	res, err := s.generate(ctx, req)
 	if res.text == "" && res.roll == nil {
 		return err
 	}

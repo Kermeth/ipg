@@ -503,6 +503,17 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 	}
 	if sc.location != nil {
 		in.Place, in.Spots = sc.location.Name, prompt.PlaceSpots(sc.location.Name, sc.location.Spots)
+		if kinds.Positions {
+			locs, err := s.st.Locations(ctx, worldID)
+			if err != nil {
+				return codedStorageErr(err)
+			}
+			for _, l := range locs {
+				if l.ID != sc.location.ID {
+					in.OtherPlaces = append(in.OtherPlaces, l.Name)
+				}
+			}
+		}
 	}
 	for _, c := range people {
 		byName[c.Name] = c

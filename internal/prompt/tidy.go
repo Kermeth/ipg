@@ -3,6 +3,7 @@ package prompt
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 
 	"ipg/internal/llm"
@@ -77,6 +78,10 @@ type Past struct {
 	Text       string `json:"text"`
 	Importance int    `json:"importance"`
 }
+
+// importanceNote is the importance a model sometimes copies into an episode's text:
+// "(Importance: 8)", or a bare "(7)" (a local model wrote that into every invented past).
+var importanceNote = regexp.MustCompile(`(?i)\s*\(\s*(?:importance\s*:?\s*)?\d{1,2}\s*(?:/\s*10\s*)?\)\s*$`)
 
 // UnmarshalJSON reads the {text, importance} the grammar enforces, or what a model without
 // it writes: the text under another name (Gemma 4 on OpenRouter wrote "story", "event" and
@@ -264,7 +269,7 @@ func ParseTidy(answer string) (Tidy, error) {
 	t.Inventory = tidyList(t.Inventory, maxTidyItems, 80, `"`)
 	var past []Past
 	for _, p := range t.Backstory {
-		p.Text = strings.Join(strings.Fields(p.Text), " ")
+		p.Text = strings.TrimSpace(importanceNote.ReplaceAllString(strings.Join(strings.Fields(p.Text), " "), ""))
 		if p.Text == "" || len(past) == MaxTidyPast {
 			continue
 		}

@@ -50,7 +50,7 @@ M15 map from an image (**done**), M16 vision extras (**done**; both planned in
 M18a anti-slop (**done**), M18b garments (**done**; both in
 `C:\Users\denze\.claude\plans\anti-slop-and-garments.md`),
 M19 recall bench (**done**; plan in `C:\Users\denze\.claude\plans\recall-eval.md`),
-M20 fresh-context scene starts (**done**, off by default; plan in
+M20 fresh-context scene starts (**done**, on by default; plan in
 `C:\Users\denze\.claude\plans\fresh-scenes.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
@@ -200,7 +200,7 @@ recent events ~700, lore ~600, history ~9k.
   `locations.spots`, `character_state.spot`, `messages.spots`). With positions on and a place
   on the scene, the pass writes a `spot` per person before the position phrase; `spotOf` maps
   it to the place's own spelling (`SpotKey`) or adds it as new (at most `MaxNewSpots` a pass,
-  `MaxSpots` in all). A spot shares the position's stamp (`positionHolds`), so it hides with
+  `MaxSpots` in all; never another place on the map, `TrackerInput.OtherPlaces`). A spot shares the position's stamp (`positionHolds`), so it hides with
   it, and a new stamp starts from what still holds. `applySpots` adds new spots to the place
   and records on the message the pass read where everyone stood (names, JSON); both are in
   the snapshot and undone with the pass. The prompt gets "Parts of this place" in the location
@@ -257,13 +257,14 @@ recent events ~700, lore ~600, history ~9k.
   `TestLiveRecallEval` extracts for real; `-recall.freeze` rewrites the frozen events. A
   case's `absent` facts are witness leaks and fail every mode, unless the case names the
   cause as `known`; found in an earlier scene's verbatim history they fail only in fresh mode.
-  Every run measures both history modes (baseline lines `keyword` and `keyword:fresh`).
+  Every run measures both history modes (baseline lines `keyword` for the default, fresh, and
+  `keyword:spanning`).
   `@open` is a checkpoint at a scene's opening, before the background run; the bench also
   catches up at each scene's end (the run after its last reply), and a scene's last short
   window is only saved once it has ended. `bridge` cases pass when the last scene's end is
   `visible`. `TestLiveFreshScene` opens the last scene in both modes for reading by eye.
-- **A scene can start fresh** (M20, `MemoryOptions.FreshScenes`, off by default, the user's
-  decision until play bears it out; `BridgeLines`, default 4). `memoryFor` then uses
+- **A scene can start fresh** (M20, `MemoryOptions.FreshScenes`, on by default by the user's
+  decision; `BridgeLines`, default 4; a stored `false` keeps it off). `memoryFor` then uses
   `ghostFresh`: the open scene ghosts as `ghost` does, earlier scenes' messages leave as soon
   as a clean window covers them whatever `KeepRecent` says, except the last `BridgeLines`
   story messages of the scene just before. Uncovered messages always stay, which is what
@@ -402,7 +403,11 @@ recent events ~700, lore ~600, history ~9k.
   `system` line. Travelling from a scene with no location only sets its location. **History
   spans scenes** (`loadWindow`), so a journey never wipes context; ghosting thins it, and with
   `FreshScenes` on earlier scenes leave once memory covers them.
-  No card greeting is posted on arriving (the journey may still ask the narrator to describe it).
+  No card greeting is posted on arriving. "Narrate the arrival" sends the narrator an empty
+  turn; while the scene holds only the journey line, `reply` makes it a scene opening
+  (`arrivalOf`, the pitch Travel keeps under `scene.pitch.<world>`, `genSceneOpening`), since a
+  plain reply over a history ending at the old place kept describing the old place, and
+  regenerating it reuses the pitch (`sceneOpeningOf`).
 - **The clock is app state.** `worlds.clock` is minutes since 00:00 on day 1 (new worlds start
   at 08:00), with an optional `calendar_start` date. `world.At` breaks it down; the frontend
   only formats. Every message records the clock it was written at (`messages.clock`, -1 when

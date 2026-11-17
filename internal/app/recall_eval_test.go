@@ -892,7 +892,7 @@ func sweepVariants() []recallVariant {
 	for _, v := range []int{400, 1000} {
 		with(fmt.Sprintf("recentBudget %d", v), func(o *MemoryOptions) { o.RecentBudget = v })
 	}
-	for _, v := range []int{0, 500} {
+	for _, v := range []int{0, 500, 700} {
 		with(fmt.Sprintf("chapterBudget %d", v), func(o *MemoryOptions) { o.ChapterBudget = v })
 	}
 	for _, v := range []int{16, 50} {
@@ -901,22 +901,19 @@ func sweepVariants() []recallVariant {
 	for _, v := range []int{1, 5} {
 		with(fmt.Sprintf("queryLines %d", v), func(o *MemoryOptions) { o.queryLines = v })
 	}
-	with("fresh", func(o *MemoryOptions) { o.FreshScenes = true })
 	for _, v := range []int{0, 2, 8} {
-		with(fmt.Sprintf("fresh, bridge %d", v), func(o *MemoryOptions) { o.FreshScenes, o.BridgeLines = true, v })
+		with(fmt.Sprintf("bridge %d", v), func(o *MemoryOptions) { o.BridgeLines = v })
 	}
-	for _, v := range []int{500, 700} {
-		with(fmt.Sprintf("fresh, chapterBudget %d", v), func(o *MemoryOptions) { o.FreshScenes, o.ChapterBudget = true, v })
-	}
+	with("spanning", func(o *MemoryOptions) { o.FreshScenes = false })
 	return vs
 }
 
-// baseVariants are what every run measures: history spanning scenes (the defaults) and a
-// fresh scene start.
+// baseVariants are what every run measures: a fresh scene start (the defaults) and history
+// spanning scenes.
 func baseVariants() []recallVariant {
-	fresh := benchOptions()
-	fresh.FreshScenes = true
-	return []recallVariant{{"defaults", benchOptions()}, {"fresh", fresh}}
+	spanning := benchOptions()
+	spanning.FreshScenes = false
+	return []recallVariant{{"defaults", benchOptions()}, {"spanning", spanning}}
 }
 
 // benchChat is a chat service over a fresh store, connected when url is set.

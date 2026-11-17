@@ -86,7 +86,7 @@ func (o MemoryOptions) lines() int {
 }
 
 func defaultMemoryOptions() MemoryOptions {
-	return MemoryOptions{Auto: true, Meanwhile: true, KeepRecent: 30, RecallBudget: 1200, RecentBudget: 700, ChapterBudget: 300, TopK: 8, BridgeLines: 4}
+	return MemoryOptions{Auto: true, Meanwhile: true, KeepRecent: 30, RecallBudget: 1200, RecentBudget: 700, ChapterBudget: 300, TopK: 8, FreshScenes: true, BridgeLines: 4}
 }
 
 func loadMemoryOptions(ctx context.Context, st *store.Store) MemoryOptions {

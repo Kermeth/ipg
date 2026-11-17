@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -237,12 +238,47 @@ func (s *ChatService) Travel(ctx context.Context, worldID, locationID string, co
 	}); err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
+	// The narrator's arrival opens the new scene as NewScene's openings do (arrivalOf):
+	// asked for a plain reply over a history that ends in the old place, a small model went
+	// on describing the marsh at the tavern, and the tracker pass followed it.
+	from := ""
+	if old, err := s.st.Location(ctx, open.LocationID); err == nil {
+		from = old.Name
+	}
+	elapsed := ""
+	if minutes > 0 {
+		elapsed = world.Duration(minutes)
+	}
+	kept, _ := json.Marshal(scenePitch{Scene: next.ID, Pitch: arrivalPitch(player.Name, from, dest.Name, withNames, metNames), Elapsed: elapsed})
+	if err := s.st.SetSetting(ctx, scenePitchKey(worldID), string(kept)); err != nil {
+		return ChatView{}, codedStorageErr(err)
+	}
 	if sc, err := s.load(ctx, worldID); err == nil {
 		s.announceScene(ctx, sc, SceneKindTravel, "", minutes)
 	}
 	// The scene that ended is remembered whatever is left of it.
 	s.scheduleBackground(worldID)
 	return s.View(ctx, worldID)
+}
+
+// arrivalPitch is what the narrator's arrival opens on, in English like every prompt.
+func arrivalPitch(player, from, dest string, with, met []string) string {
+	s := player + " has just arrived at " + dest
+	if len(with) > 0 {
+		s = player + " and " + andList(with) + " have just arrived at " + dest
+	}
+	if from != "" {
+		s += ", leaving " + from + " behind"
+	}
+	s += "."
+	switch len(met) {
+	case 0:
+	case 1:
+		s += " " + met[0] + " is already here."
+	default:
+		s += " " + andList(met) + " are already here."
+	}
+	return s
 }
 
 // travelLine is the transcript's record of a journey, in English like every prompt.
