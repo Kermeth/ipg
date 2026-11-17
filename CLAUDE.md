@@ -198,7 +198,7 @@ recent events ~700, lore ~600, history ~9k.
   `locations.spots`, `character_state.spot`, `messages.spots`). With positions on and a place
   on the scene, the pass writes a `spot` per person before the position phrase; `spotOf` maps
   it to the place's own spelling (`SpotKey`) or adds it as new (at most `MaxNewSpots` a pass,
-  `MaxSpots` in all). A spot shares the position's stamp (`positionHolds`), so it hides with
+  `MaxSpots` in all; never another place on the map, `TrackerInput.OtherPlaces`). A spot shares the position's stamp (`positionHolds`), so it hides with
   it, and a new stamp starts from what still holds. `applySpots` adds new spots to the place
   and records on the message the pass read where everyone stood (names, JSON); both are in
   the snapshot and undone with the pass. The prompt gets "Parts of this place" in the location
@@ -383,7 +383,11 @@ recent events ~700, lore ~600, history ~9k.
   the clock by the shortest path (`world.Distance`; unreachable costs no time) and writes a
   `system` line. Travelling from a scene with no location only sets its location. **History
   spans scenes** (`WorldMessages`), so a journey never wipes context; memory (M5) will thin it.
-  No card greeting is posted on arriving (the journey may still ask the narrator to describe it).
+  No card greeting is posted on arriving. "Narrate the arrival" sends the narrator an empty
+  turn; while the scene holds only the journey line, `reply` makes it a scene opening
+  (`arrivalOf`, the pitch Travel keeps under `scene.pitch.<world>`, `genSceneOpening`), since a
+  plain reply over a history ending at the old place kept describing the old place, and
+  regenerating it reuses the pitch (`sceneOpeningOf`).
 - **The clock is app state.** `worlds.clock` is minutes since 00:00 on day 1 (new worlds start
   at 08:00), with an optional `calendar_start` date. `world.At` breaks it down; the frontend
   only formats. Every message records the clock it was written at (`messages.clock`, -1 when
