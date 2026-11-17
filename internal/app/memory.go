@@ -417,6 +417,8 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 	for _, c := range sc.cast {
 		in.KnownPeople = append(in.KnownPeople, c.Name)
 	}
+	in.KnownRoles = knownRoles(sc.cast, place{locationID, location})
+	in.Unnamed = s.unnamedAt(ctx, worldID, locationID)
 	for _, l := range locs {
 		in.KnownPlaces = append(in.KnownPlaces, l.Name)
 	}
@@ -484,7 +486,7 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 	if _, err := s.st.SaveWindow(ctx, worldID, windowID, sceneID, from, to, events); err != nil {
 		return codedStorageErr(err)
 	}
-	s.notePeople(ctx, worldID, x, sc.cast, last.ID)
+	s.notePeople(ctx, worldID, x, sc.cast, windowAt{SceneID: sceneID, Place: place{locationID, location}, MsgID: last.ID})
 	for _, p := range x.NewPlaces {
 		_ = s.st.AddSuggestion(ctx, worldID, "place", p.Name, p.Note, last.ID)
 	}
@@ -498,59 +500,6 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 		n.M = len(x.NewPeople) + len(x.NewPlaces)
 	})
 	return nil
-}
-
-// PromoteAt is how many memory windows must bring up somebody with no card before the chat
-// offers, once, to make them a character.
-const PromoteAt = 3
-
-// EventRecurring says somebody with no card keeps coming up in the story.
-const EventRecurring = "cast.recurring"
-
-// RecurringPerson is the payload of EventRecurring: the suggestion, and the latest message
-// that brought them up (for drafting their card from).
-type RecurringPerson struct {
-	WorldID      string `json:"worldId"`
-	SuggestionID string `json:"suggestionId"`
-	Name         string `json:"name"`
-	Mentions     int    `json:"mentions"`
-	MessageID    string `json:"messageId"`
-}
-
-// notePeople counts who a window brought up that has no card: the new people it lists
-// (suggested on first sight) and the uncarded names its events involve (counted only once
-// suggested). Each counts once per window. Somebody reaching PromoteAt mentions is offered to
-// the user once, through EventRecurring.
-func (s *ChatService) notePeople(ctx context.Context, worldID string, x prompt.Extraction, cast []store.Character, msgID string) {
-	seen := map[string]bool{}
-	note := func(name, about string, create bool) {
-		k := strings.ToLower(strings.TrimSpace(name))
-		if k == "" || seen[k] || prompt.BondIsPlayer(k) {
-			return
-		}
-		for _, c := range cast {
-			if prompt.SameName(name, c.Name) {
-				return
-			}
-		}
-		seen[k] = true
-		g, err := s.st.MentionPerson(ctx, worldID, name, about, msgID, create)
-		if err != nil || g.Status != "open" || g.Nudged || g.Mentions < PromoteAt {
-			return
-		}
-		if s.st.SetSuggestionNudged(ctx, g.ID) == nil {
-			s.queue.report(EventRecurring, RecurringPerson{WorldID: worldID, SuggestionID: g.ID, Name: g.Name,
-				Mentions: g.Mentions, MessageID: g.MessageID})
-		}
-	}
-	for _, p := range x.NewPeople {
-		note(p.Name, p.Note, true)
-	}
-	for _, e := range x.Events {
-		for _, n := range e.Characters {
-			note(n, "", false)
-		}
-	}
 }
 
 // embedMissing embeds events that have no vector from the server's current embeddings model.
@@ -833,7 +782,7 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 		}
 	}
 	pool := o.TopK * 4
-	res.fts = memory.FTSQuery(query, 24)
+	res.fts = memory.FTSQuery(withRoles(query, sc.cast), 24)
 	sparse, _ := s.st.SearchEvents(ctx, sc.world.ID, res.fts, pool*4)
 	var dense []string
 	if len(cands) > 0 {

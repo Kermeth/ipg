@@ -14,6 +14,8 @@
     worldId,
     messageId,
     initialWho = '',
+    suggestionId = '',
+    roleOnly = false,
     bringIn = true,
     onclose,
     ondone,
@@ -21,6 +23,10 @@
     worldId: string;
     messageId: string;
     initialWho?: string;
+    // suggestionId drafts and adopts somebody the memory suggested; roleOnly says the story
+    // knows them only by a role, so the model names them and who cannot be changed.
+    suggestionId?: string;
+    roleOnly?: boolean;
     bringIn?: boolean;
     onclose: () => void;
     ondone: (view: ChatView | null) => void;
@@ -38,7 +44,10 @@
     busy = true;
     errorCode = '';
     try {
-      draft = await ChatService.DraftCharacter(worldId, messageId, who);
+      draft =
+        suggestionId && (roleOnly || who.trim() === initialWho.trim())
+          ? await ChatService.DraftSuggested(worldId, suggestionId)
+          : await ChatService.DraftCharacter(worldId, messageId, who);
     } catch (err) {
       errorCode = codeOf(err);
     } finally {
@@ -51,6 +60,14 @@
     busy = true;
     errorCode = '';
     try {
+      if (suggestionId) {
+        // A role-only person is placed at their own place; they join only if the scene is there.
+        const c = await ChatService.AdoptSuggested(worldId, suggestionId, draft, bringIn && roleOnly);
+        if (!bringIn) ondone(null);
+        else if (roleOnly) ondone(await ChatService.View(worldId));
+        else ondone(await ChatService.SetPresent(worldId, c.id, true));
+        return;
+      }
       const c = await CharacterService.Create(worldId, draft);
       ondone(bringIn ? await ChatService.SetPresent(worldId, c.id, true) : null);
     } catch (err) {
@@ -68,17 +85,23 @@
 
   {#if !draft}
     <form class="who" onsubmit={propose}>
-      <input class="input" bind:value={who} placeholder={t('draft.whoPlaceholder')} disabled={busy} />
+      <input class="input" bind:value={who} placeholder={t('draft.whoPlaceholder')} disabled={busy || roleOnly} />
       <button class="btn" type="submit" disabled={busy || !who.trim()}>
         {busy ? t('draft.drafting') : t('draft.propose')}
       </button>
     </form>
-    <p class="hint">{t('draft.hint')}</p>
+    <p class="hint">{roleOnly ? t('draft.roleHint') : t('draft.hint')}</p>
   {:else}
     <label class="field">
       <span class="label">{t('cast.name')}</span>
       <input class="input" bind:value={draft.name} />
     </label>
+    {#if draft.role}
+      <label class="field">
+        <span class="label">{t('cast.role')}</span>
+        <input class="input" bind:value={draft.role} />
+      </label>
+    {/if}
     <label class="field">
       <span class="label">{t('cast.description')}</span>
       <textarea class="input" rows="4" bind:value={draft.description}></textarea>

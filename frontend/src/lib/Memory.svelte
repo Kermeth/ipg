@@ -5,6 +5,7 @@
   import type { MemoryView, EventView, DebugQuery, MemoryOptions, GrowthOptions } from '../../bindings/ipg/internal/app/models';
   import type { Suggestion } from '../../bindings/ipg/internal/store/models';
   import DraftCast from './DraftCast.svelte';
+  import { personLabel } from './people';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -299,8 +300,9 @@
         {#each view.suggestions as g (g.id)}
           <div class="suggestion">
             <div class="grow">
-              <strong>{g.name}</strong>
+              <strong>{personLabel(g)}</strong>
               <span class="tag">{g.kind === 'person' ? t('memory.person') : t('memory.place')}</span>
+              {#if g.kind === 'person' && g.scenes > 1}<span class="hint">{t('memory.scenes', { n: g.scenes })}</span>{/if}
               {#if g.note}<p class="hint">{g.note}</p>{/if}
             </div>
             {#if g.kind === 'person'}
@@ -413,12 +415,12 @@
 
 {#if drafting}
   <div class="overlay">
-    <DraftCast {worldId} messageId={drafting.messageId} initialWho={drafting.name} bringIn={false}
+    <DraftCast {worldId} messageId={drafting.messageId} initialWho={personLabel(drafting)} bringIn={false}
+      suggestionId={drafting.id} roleOnly={!drafting.name}
       onclose={() => (drafting = null)}
       ondone={async () => {
-        const g = drafting;
         drafting = null;
-        if (g) await act(() => MemoryService.SuggestionAdded(worldId, g.id));
+        await act(() => MemoryService.View(worldId));
       }} />
   </div>
 {/if}

@@ -30,6 +30,12 @@ export interface Character {
     "core": string;
 
     /**
+     * Role is what the story calls them by when it does not use their name ("innkeeper of
+     * the Rusty Anchor"); at their place, "the innkeeper" is them. Empty for most.
+     */
+    "role": string;
+
+    /**
      * Appearance is how they look as image tags, for the image prompts the user copies.
      */
     "appearance": string;
@@ -105,6 +111,7 @@ export interface CharacterFields {
     "description": string;
     "personality": string;
     "core": string;
+    "role": string;
     "appearance": string;
     "scenario": string;
     "firstMes": string;
@@ -326,16 +333,23 @@ export interface Suggestion {
      * person | place
      */
     "kind": string;
+
+    /**
+     * Name is empty for a person known only by Role ("innkeeper") at LocationID.
+     */
     "name": string;
+    "role": string;
+    "locationId": string;
     "note": string;
     "messageId": string;
     "status": string;
 
     /**
-     * Mentions counts the memory windows that brought them up; Nudged says the chat has
-     * offered to make them a character.
+     * Mentions counts the memory windows that brought them up, Scenes the scenes; Nudged says
+     * the chat has offered to make them a character.
      */
     "mentions": number;
+    "scenes": number;
     "nudged": boolean;
 }
 

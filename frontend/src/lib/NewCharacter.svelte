@@ -6,6 +6,7 @@
   import type { Character, Location } from '../../bindings/ipg/internal/store/models';
   import ConceivedReview from './ConceivedReview.svelte';
   import DraftCast from './DraftCast.svelte';
+  import { personLabel } from './people';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
 
@@ -179,13 +180,13 @@
     <DraftCast
       {worldId}
       messageId={drafting.messageId}
-      initialWho={drafting.name}
+      initialWho={personLabel(drafting)}
+      suggestionId={drafting.suggestionId}
+      roleOnly={!drafting.name}
       bringIn={false}
       onclose={() => (drafting = null)}
       ondone={() => {
-        const g = drafting;
         drafting = null;
-        if (g) void MemoryService.SuggestionAdded(worldId, g.suggestionId).catch(() => {});
         onadopted('');
       }}
     />
@@ -300,8 +301,9 @@
             <li>
               <button class="idea" onclick={() => useIdea(i)} disabled={!!working}>
                 <span class="kind">{t(`newchar.ideaKind.${i.kind}`)}</span>
-                <span class="what">{i.name}</span>
-                {#if i.kind === 'person' && i.mentions > 1}<span class="hint">{t('newchar.mentions', { n: i.mentions })}</span>{/if}
+                <span class="what">{i.kind === 'person' ? personLabel(i) : i.name}</span>
+                {#if i.kind === 'person' && i.scenes > 1}<span class="hint">{t('newchar.scenes', { n: i.scenes })}</span>
+                {:else if i.kind === 'person' && i.mentions > 1}<span class="hint">{t('newchar.mentions', { n: i.mentions })}</span>{/if}
                 {#if i.note}<span class="note">{i.note}</span>{/if}
               </button>
             </li>

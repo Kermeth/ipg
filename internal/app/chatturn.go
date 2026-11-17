@@ -828,6 +828,7 @@ func toPromptChar(c store.Character) prompt.Character {
 		Description: c.Description,
 		Personality: c.Personality,
 		Core:        c.Core,
+		Role:        c.Role,
 		MesExample:  c.MesExample,
 		Strengths:   c.Strengths,
 		Weaknesses:  c.Weaknesses,
@@ -864,6 +865,12 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 	if blank(who) {
 		return store.CharacterFields{}, apperr.New(apperr.CodeInvalidInput, "who is empty")
 	}
+	return s.draftCard(ctx, worldID, messageID, who, "", "")
+}
+
+// draftCard drafts a card from the transcript up to messageID: for who, or, with no who, for
+// somebody known only by role at a place, whose name the model invents.
+func (s *ChatService) draftCard(ctx context.Context, worldID, messageID, who, role, placeID string) (store.CharacterFields, error) {
 	var out store.CharacterFields
 	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
 		client := s.settings.llmClient()
@@ -888,7 +895,20 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 			PlayerName:       sc.player.Name,
 			Who:              who,
 			Recent:           toLines(recent),
-			Known:            s.knownAbout(ctx, worldID, sc.player.ID, who),
+		}
+		if role != "" {
+			din.Role = role
+			if l, err := s.st.Location(ctx, placeID); err == nil && l.WorldID == worldID {
+				din.Place = l.Name
+			}
+			din.Who = prompt.RoleLabel(role)
+			din.Known = s.knownAboutRole(ctx, worldID, sc.player.ID, role, place{placeID, din.Place})
+			din.Taken = []string{sc.player.Name}
+			for _, c := range sc.cast {
+				din.Taken = append(din.Taken, c.Name)
+			}
+		} else {
+			din.Known = s.knownAbout(ctx, worldID, sc.player.ID, who)
 		}
 		msgs, grammar := prompt.BuildDraft(din)
 		t := 0.7
@@ -901,7 +921,7 @@ func (s *ChatService) DraftCharacter(ctx context.Context, worldID, messageID, wh
 		if err != nil {
 			return err
 		}
-		d, err := prompt.ParseDraft(res.Text)
+		d, err := prompt.ParseDraftFor(res.Text, din)
 		s.capture(capture.Record{Purpose: capture.Draft, WorldID: worldID, MsgIdx: lastIdx(recent),
 			Messages: msgs, Grammar: grammar}, din, res.Text, d, err)
 		if err != nil {

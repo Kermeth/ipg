@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"sort"
 	"strings"
 	"time"
 
@@ -167,15 +166,9 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 	// People the story keeps bringing up who have no card yet, most mentioned first: a newcomer
 	// may be one of them.
 	if gs, err := s.st.Suggestions(ctx, sc.world.ID); err == nil {
-		var people []store.Suggestion
-		for _, g := range gs {
-			if g.Kind == "person" && !inCast(g.Name, sc.cast) {
-				people = append(people, g)
-			}
-		}
-		sort.SliceStable(people, func(i, j int) bool { return people[i].Mentions > people[j].Mentions })
-		for _, g := range people {
-			in.Mentioned = append(in.Mentioned, prompt.OpeningChar{Name: g.Name, Core: g.Note})
+		places := s.placeNames(ctx, sc.world.ID)
+		for _, g := range strangers(gs, sc.cast, places) {
+			in.Mentioned = append(in.Mentioned, prompt.OpeningChar{Name: suggestionLabel(g, places), Core: g.Note})
 		}
 	}
 	if ths, err := s.st.Threads(ctx, sc.world.ID); err == nil {

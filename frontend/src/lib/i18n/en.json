@@ -865,7 +865,7 @@
   "cast.expressions.assign": "Add",
   "cast.expressions.discard": "Leave this image out",
   "cast.fromIdea": "From an idea",
-  "cast.recurring": "{name} has come up {n} times.",
+  "cast.recurring": "{name} has come up in {n} scenes.",
   "cast.recurring.make": "Make a character?",
   "interview.title": "Interview",
   "interview.hint": "Talk with {name} to hear their voice. Nothing of the story is sent and nothing is saved; keep an answer you like as example dialogue.",
@@ -1207,5 +1207,13 @@
   "chip.switch": "Switch connection",
   "map.canvas": "Map",
   "map.minutesTo": "Minutes to {name}",
-  "map.minutes": "Minutes"
+  "map.minutes": "Minutes",
+  "cast.role": "Known as",
+  "cast.role.placeholder": "innkeeper at the Rusty Anchor",
+  "cast.role.hint": "What the story calls them when it does not use their name. At that place, \"the innkeeper\" is them. Leave it empty for most people.",
+  "cast.recurring.role": "The {name} has come up in {n} scenes.",
+  "cast.recurring.name": "Give them a name and a card?",
+  "draft.roleHint": "The story knows them only by what they do: the draft gives them a name of their own.",
+  "memory.scenes": "{n} scenes",
+  "newchar.scenes": "in {n} scenes"
 }

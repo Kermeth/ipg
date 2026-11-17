@@ -13,6 +13,7 @@
   import Avatar from './Avatar.svelte';
   import Stage from './Stage.svelte';
   import DraftCast from './DraftCast.svelte';
+  import { byRole, personLabel } from './people';
   import PromptPreview from './PromptPreview.svelte';
   import SceneBar from './SceneBar.svelte';
   import SceneTrail from './SceneTrail.svelte';
@@ -77,8 +78,20 @@
   let casting = $state('');
   // Who the card being drafted is for, when the chat offered them (cast.recurring).
   let castingWho = $state('');
-  // Somebody with no card who keeps coming up: offered once, until acted on or dismissed.
-  let recurring = $state<{ name: string; messageId: string; mentions: number } | null>(null);
+  // The memory suggestion the card being drafted is for (cast.recurring), and whether the
+  // story knows them only by a role.
+  let castingSuggestion = $state('');
+  let castingRoleOnly = $state(false);
+  // Somebody with no card who keeps coming up: offered once, until acted on or dismissed. A
+  // role-only person has no name: they are role at place.
+  let recurring = $state<{
+    suggestionId: string;
+    name: string;
+    role: string;
+    place: string;
+    messageId: string;
+    scenes: number;
+  } | null>(null);
   let scroller: HTMLElement | undefined = $state();
 
   const busy = $derived(qstate !== 'idle' || (view?.busy ?? false));
@@ -271,7 +284,14 @@
     const offRecurring = Events.On('cast.recurring', (e: any) => {
       const d = e.data;
       if (d?.worldId !== id) return;
-      recurring = { name: d.name, messageId: d.messageId, mentions: d.mentions };
+      recurring = {
+        suggestionId: d.suggestionId ?? '',
+        name: d.name ?? '',
+        role: d.role ?? '',
+        place: d.place ?? '',
+        messageId: d.messageId,
+        scenes: d.scenes ?? 0,
+      };
     });
     // A scene has begun: its card goes up, and the view reloads at once, so the new place and
     // company are on the stage before the narrator has written a word.
@@ -433,9 +453,15 @@
       return { body: raw.slice(m[0].length), to: NARRATOR };
     }
     // Longest name first, so "@Torvin Black" beats "@Torvin".
-    const hit = [...npcs]
+    let hit = [...npcs]
       .sort((a, b) => b.name.length - a.name.length)
       .find((c) => raw.slice(1).toLowerCase().startsWith(c.name.toLowerCase()));
+    if (!hit) {
+      // "@innkeeper" addresses whoever holds that role, here first.
+      const word = said.split(' ')[0];
+      const byIt = byRole(word, npcs, present.map((c) => c.id));
+      if (byIt) return { body: raw.slice(1 + word.length).trimStart(), to: byIt.id };
+    }
     if (!hit) return { body: raw, to: addressee };
     return { body: raw.slice(1 + hit.name.length).trimStart(), to: hit.id };
   }
@@ -762,7 +788,7 @@
           onregenerate={() => act(() => ChatService.Regenerate(worldId))}
           onedit={(body) => actOn(m.id, () => ChatService.Edit(worldId, m.id, body))}
           ondelete={() => actOn(m.id, () => ChatService.Delete(worldId, m.id), true)}
-          oncast={() => ((castingWho = ''), (casting = m.id))}
+          oncast={() => ((castingWho = ''), (castingSuggestion = ''), (castingRoleOnly = false), (casting = m.id))}
           onflag={capturing() ? (note) => ChatService.FlagReply(worldId, m.id, note) : undefined}
         />
         {/if}
@@ -800,6 +826,8 @@
         {worldId}
         messageId={casting}
         initialWho={castingWho}
+        suggestionId={castingSuggestion}
+        roleOnly={castingRoleOnly}
         onclose={() => (casting = '')}
         ondone={(v) => {
           if (v) view = v;
@@ -901,8 +929,17 @@
         {#if mapNote}<span class="map-note">🗺 {mapNote}</span>{/if}
         {#if recurring && !casting}
           <span class="map-note recurring">
-            {t('cast.recurring', { name: recurring.name, n: recurring.mentions })}
-            <button class="link" onclick={() => { castingWho = recurring!.name; casting = recurring!.messageId; recurring = null; }}>{t('cast.recurring.make')}</button>
+            {recurring.name
+              ? t('cast.recurring', { name: recurring.name, n: recurring.scenes })
+              : t('cast.recurring.role', { name: personLabel(recurring), n: recurring.scenes })}
+            <button class="link" onclick={() => {
+              const r = recurring!;
+              castingWho = personLabel(r);
+              castingSuggestion = r.suggestionId;
+              castingRoleOnly = !r.name;
+              casting = r.messageId;
+              recurring = null;
+            }}>{t(recurring.name ? 'cast.recurring.make' : 'cast.recurring.name')}</button>
             <button class="icon-btn" onclick={() => (recurring = null)} aria-label={t('cast.dismiss')}>×</button>
           </span>
         {/if}

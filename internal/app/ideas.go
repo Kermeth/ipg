@@ -16,9 +16,14 @@ type Idea struct {
 	Kind string `json:"kind"` // person | place | thread
 	Name string `json:"name"`
 	Note string `json:"note"`
-	// Person: the suggestion, how often the story brought them up, and the latest message.
+	// Person: the suggestion, how often the story brought them up (memory windows and
+	// scenes), and the latest message. A person known only by a role has no Name: they are
+	// Role at Place.
 	SuggestionID string `json:"suggestionId"`
+	Role         string `json:"role"`
+	Place        string `json:"place"`
 	Mentions     int    `json:"mentions"`
+	Scenes       int    `json:"scenes"`
 	MessageID    string `json:"messageId"`
 	// Place and thread: what they point at.
 	PlaceID  string `json:"placeId"`
@@ -40,19 +45,21 @@ func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, e
 	if err != nil {
 		return nil, codedStorageErr(err)
 	}
-	var people []Idea
-	for _, g := range sugg {
-		if g.Kind == "person" && !inCast(g.Name, cast) {
-			people = append(people, Idea{Kind: "person", Name: g.Name, Note: g.Note, SuggestionID: g.ID, Mentions: g.Mentions, MessageID: g.MessageID})
-		}
-	}
-	sort.SliceStable(people, func(i, j int) bool { return people[i].Mentions > people[j].Mentions })
-	out = append(out, people[:min(len(people), maxIdeas)]...)
-
 	locs, err := s.st.Locations(ctx, worldID)
 	if err != nil {
 		return nil, codedStorageErr(err)
 	}
+	placeName := map[string]string{}
+	for _, l := range locs {
+		placeName[l.ID] = l.Name
+	}
+	var people []Idea
+	for _, g := range strangers(sugg, cast, placeName) {
+		people = append(people, Idea{Kind: "person", Name: g.Name, Role: g.Role, Place: placeName[g.LocationID], Note: g.Note,
+			SuggestionID: g.ID, Mentions: g.Mentions, Scenes: g.Scenes, MessageID: g.MessageID})
+	}
+	out = append(out, people[:min(len(people), maxIdeas)]...)
+
 	lived := map[string]bool{}
 	for _, c := range cast {
 		if !c.IsPlayer && c.LocationID != "" {
@@ -79,6 +86,34 @@ func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, e
 		}
 	}
 	return out, nil
+}
+
+// strangers are the person suggestions worth offering (worthOffering) that no card holds yet,
+// by name or by role at their place: those seen in the most scenes first, then the most
+// mentioned.
+func strangers(sugg []store.Suggestion, cast []store.Character, placeName map[string]string) []store.Suggestion {
+	var out []store.Suggestion
+	for _, g := range sugg {
+		if !worthOffering(g) {
+			continue
+		}
+		if g.Name != "" && inCast(g.Name, cast) {
+			continue
+		}
+		if g.Name == "" {
+			if _, ok := castByRole(cast, g.Role, place{g.LocationID, placeName[g.LocationID]}); ok {
+				continue
+			}
+		}
+		out = append(out, g)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Scenes != out[j].Scenes {
+			return out[i].Scenes > out[j].Scenes
+		}
+		return out[i].Mentions > out[j].Mentions
+	})
+	return out
 }
 
 // inCast says somebody of that name has a card now (a suggestion made one before it was

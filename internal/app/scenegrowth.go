@@ -60,6 +60,7 @@ func (s *ChatService) growScene(ctx context.Context, sc scene, choice SceneChoic
 		}
 	}
 	mentioned, _ := s.st.Suggestions(ctx, sc.world.ID)
+	places := s.placeNames(ctx, sc.world.ID)
 	var ids []string
 	for i, n := range choice.Newcomers {
 		if i >= maxSceneNewcomers {
@@ -73,20 +74,45 @@ func (s *ChatService) growScene(ctx context.Context, sc scene, choice SceneChoic
 			choice.With = append(choice.With, name)
 			continue
 		}
+		// Somebody the story knows only by a role ("the innkeeper at the Rusty Anchor") is
+		// invented with a name of their own and keeps the role.
+		role, roleOK := roleNewcomer(mentioned, name, places)
+		if roleOK {
+			if c, ok := castByRole(sc.cast, role.Role, place{role.LocationID, places[role.LocationID]}); ok {
+				choice.With = append(choice.With, c.Name)
+				continue
+			}
+		}
 		idea := strings.Join(nonBlank(clipRunes(n.Idea, 300), "They come into the story in this scene: "+clipRunes(pitch, 700)), "\n")
-		if known := s.knownAbout(ctx, sc.world.ID, sc.player.ID, name); len(known) > 0 {
+		known := s.knownAbout(ctx, sc.world.ID, sc.player.ID, name)
+		wished := name
+		if roleOK {
+			wished = ""
+			idea = "The story calls them \"" + suggestionLabel(role, places) + "\" and has not named them yet, so give them a name of their own.\n" + idea
+			known = s.knownAboutRole(ctx, sc.world.ID, sc.player.ID, role.Role, place{role.LocationID, places[role.LocationID]})
+		}
+		if len(known) > 0 {
 			idea += "\nWhat the story has already told of them: " + strings.Join(known, " ")
 		}
-		c, err := s.conceiveIn(ctx, client, sc, ConceiveRequest{Idea: idea, Name: name, PlaceID: dest}, nil)
+		c, err := s.conceiveIn(ctx, client, sc, ConceiveRequest{Idea: idea, Name: wished, PlaceID: dest}, nil)
 		if ctx.Err() != nil {
 			return choice, ids, apperr.New(apperr.CodeLLMAborted, "stopped")
 		}
 		if err != nil {
 			continue
 		}
+		if roleOK {
+			c.Fields.Role = roleWithPlace(role, places)
+		}
 		ch, err := s.storeConceived(ctx, sc.world.ID, c)
 		if err != nil {
 			return choice, ids, err
+		}
+		if roleOK {
+			if err := s.rememberRole(ctx, sc.world.ID, ch.ID, role); err != nil {
+				return choice, ids, err
+			}
+			_ = s.st.SetSuggestionStatus(ctx, role.ID, "added")
 		}
 		ids = append(ids, ch.ID)
 		choice.With = append(choice.With, ch.Name)

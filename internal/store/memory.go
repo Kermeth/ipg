@@ -485,69 +485,139 @@ func (s *Store) WitnessesInRange(ctx context.Context, worldID string, from, to i
 
 // Suggestion is somebody or somewhere the story mentioned with no card or map entry.
 type Suggestion struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"` // person | place
-	Name      string `json:"name"`
-	Note      string `json:"note"`
-	MessageID string `json:"messageId"`
-	Status    string `json:"status"`
-	// Mentions counts the memory windows that brought them up; Nudged says the chat has
-	// offered to make them a character.
+	ID   string `json:"id"`
+	Kind string `json:"kind"` // person | place
+	// Name is empty for a person known only by Role ("innkeeper") at LocationID.
+	Name       string `json:"name"`
+	Role       string `json:"role"`
+	LocationID string `json:"locationId"`
+	Note       string `json:"note"`
+	MessageID  string `json:"messageId"`
+	Status     string `json:"status"`
+	// Mentions counts the memory windows that brought them up, Scenes the scenes; Nudged says
+	// the chat has offered to make them a character.
 	Mentions int  `json:"mentions"`
+	Scenes   int  `json:"scenes"`
 	Nudged   bool `json:"nudged"`
 }
 
-const suggestionColumns = `id, kind, name, note, message_id, status, mentions, nudged`
+const suggestionColumns = `id, kind, name, role, location_id, note, message_id, status, mentions,
+	(SELECT COUNT(*) FROM suggestion_scenes ss WHERE ss.suggestion_id = memory_suggestions.id), nudged`
 
 func scanSuggestion(sc interface{ Scan(...any) error }, extra ...any) (Suggestion, error) {
 	var g Suggestion
-	err := sc.Scan(append([]any{&g.ID, &g.Kind, &g.Name, &g.Note, &g.MessageID, &g.Status, &g.Mentions, &g.Nudged}, extra...)...)
+	err := sc.Scan(append([]any{&g.ID, &g.Kind, &g.Name, &g.Role, &g.LocationID, &g.Note, &g.MessageID, &g.Status,
+		&g.Mentions, &g.Scenes, &g.Nudged}, extra...)...)
 	return g, err
 }
 
 // AddSuggestion records a suggestion unless one with that name and kind exists (in any status:
 // a dismissed suggestion stays dismissed).
 func (s *Store) AddSuggestion(ctx context.Context, worldID, kind, name, note, messageID string) error {
+	return addSuggestion(ctx, s.db, worldID, kind, name, "", "", note, messageID)
+}
+
+func addSuggestion(ctx context.Context, db execer, worldID, kind, name, role, locationID, note, messageID string) error {
 	id, err := newID(prefixSuggestion)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO memory_suggestions (id, world_id, kind, name, note, message_id, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-		id, worldID, kind, name, note, messageID, time.Now().Unix())
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO memory_suggestions (id, world_id, kind, name, role, location_id, note, message_id, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		id, worldID, kind, name, role, locationID, note, messageID, time.Now().Unix())
 	if err != nil {
 		return fmt.Errorf("adding suggestion: %w", err)
 	}
 	return nil
 }
 
+// PersonMention is one memory window bringing up somebody with no card: by Name, or, with no
+// name, by Role at LocationID.
+type PersonMention struct {
+	WorldID    string
+	Name       string
+	Role       string
+	LocationID string
+	SceneID    string
+	Note       string
+	MessageID  string
+	// Create makes a suggestion when none exists; without it only an existing one is counted.
+	Create bool
+	// Takes is an open role-only suggestion this named mention turns out to be (the caller
+	// matched the role and the place); it is renamed when no suggestion has the name yet.
+	Takes string
+}
+
 // MentionPerson records that a memory window brought up somebody with no card. An open
-// suggestion for them counts one more mention and points at the latest message; with create,
-// one is made when none exists. A dismissed or added one is left alone. It returns the
-// suggestion as it now stands, or ErrNotFound when there is none.
-func (s *Store) MentionPerson(ctx context.Context, worldID, name, note, messageID string, create bool) (Suggestion, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
+// suggestion for them counts one more mention, the scene, and points at the latest message;
+// with Create, one is made when none exists. A named mention that Takes a role-only
+// suggestion, while no suggestion has the name yet, renames it: the innkeeper turned out to
+// be Bram. A dismissed or added suggestion is
+// left alone. It returns the suggestion as it now stands, or ErrNotFound when there is none.
+func (s *Store) MentionPerson(ctx context.Context, m PersonMention) (Suggestion, error) {
+	m.Name, m.Role = strings.TrimSpace(m.Name), strings.TrimSpace(m.Role)
+	if m.Name == "" && (m.Role == "" || m.LocationID == "") {
 		return Suggestion{}, ErrNotFound
 	}
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE memory_suggestions SET mentions = mentions + 1, message_id = ?
-		 WHERE world_id = ? AND kind = 'person' AND lower(name) = lower(?) AND status = 'open'`, messageID, worldID, name)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return Suggestion{}, fmt.Errorf("counting a mention: %w", err)
+		return Suggestion{}, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 && create {
-		if err := s.AddSuggestion(ctx, worldID, "person", name, note, messageID); err != nil {
+	defer tx.Rollback()
+	find := func() (Suggestion, error) {
+		if m.Name != "" {
+			return scanSuggestion(tx.QueryRowContext(ctx, `SELECT `+suggestionColumns+` FROM memory_suggestions
+				WHERE world_id = ? AND kind = 'person' AND lower(name) = lower(?)`, m.WorldID, m.Name))
+		}
+		return scanSuggestion(tx.QueryRowContext(ctx, `SELECT `+suggestionColumns+` FROM memory_suggestions
+			WHERE world_id = ? AND kind = 'person' AND name = '' AND lower(role) = lower(?) AND location_id = ?`,
+			m.WorldID, m.Role, m.LocationID))
+	}
+	g, err := find()
+	if isNoRows(err) && m.Name != "" && m.Takes != "" {
+		// Named at last: the role-only suggestion the caller matched becomes them.
+		if _, err := tx.ExecContext(ctx, `UPDATE memory_suggestions SET name = ?,
+			role = CASE WHEN ? = '' THEN role ELSE ? END
+			WHERE id = ? AND world_id = ? AND name = '' AND status = 'open'`,
+			m.Name, m.Role, m.Role, m.Takes, m.WorldID); err != nil {
+			return Suggestion{}, fmt.Errorf("naming a role: %w", err)
+		}
+		g, err = find()
+	}
+	switch {
+	case isNoRows(err) && m.Create:
+		if err := addSuggestion(ctx, tx, m.WorldID, "person", m.Name, m.Role, m.LocationID, m.Note, m.MessageID); err != nil {
 			return Suggestion{}, err
 		}
-	}
-	g, err := scanSuggestion(s.db.QueryRowContext(ctx,
-		`SELECT `+suggestionColumns+` FROM memory_suggestions WHERE world_id = ? AND kind = 'person' AND lower(name) = lower(?)`, worldID, name))
-	if isNoRows(err) {
+		if g, err = find(); err != nil {
+			return Suggestion{}, err
+		}
+	case isNoRows(err):
 		return Suggestion{}, ErrNotFound
+	case err != nil:
+		return Suggestion{}, err
+	default:
+		if g.Status == "open" {
+			if _, err := tx.ExecContext(ctx, `UPDATE memory_suggestions SET mentions = mentions + 1, message_id = ?,
+				role = CASE WHEN role = '' THEN ? ELSE role END,
+				location_id = CASE WHEN location_id = '' THEN ? ELSE location_id END,
+				note = CASE WHEN note = '' THEN ? ELSE note END WHERE id = ?`,
+				m.MessageID, m.Role, m.LocationID, m.Note, g.ID); err != nil {
+				return Suggestion{}, fmt.Errorf("counting a mention: %w", err)
+			}
+		}
 	}
-	return g, err
+	if g.Status == "open" && m.SceneID != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO suggestion_scenes (suggestion_id, scene_id) VALUES (?, ?)
+			ON CONFLICT DO NOTHING`, g.ID, m.SceneID); err != nil {
+			return Suggestion{}, fmt.Errorf("counting a scene: %w", err)
+		}
+	}
+	if g, err = find(); err != nil {
+		return Suggestion{}, err
+	}
+	return g, tx.Commit()
 }
 
 // SetSuggestionNudged records that the chat has offered to make a suggested person a character.
@@ -654,4 +724,23 @@ func (s *Store) EndedScenes(ctx context.Context, worldID string) ([]SceneSpan, e
 		out = append(out, sp)
 	}
 	return out, rows.Err()
+}
+
+// AddWitness makes a character a witness of events of their world, as when somebody the story
+// knew only by a role gets a card: they remember what they were there for. Events already
+// witnessed by them are left as they are.
+func (s *Store) AddWitness(ctx context.Context, characterID string, eventIDs []string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range eventIDs {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO event_witnesses (event_id, character_id)
+			SELECT e.id, c.id FROM events e JOIN characters c ON c.world_id = e.world_id
+			WHERE e.id = ? AND c.id = ? ON CONFLICT DO NOTHING`, id, characterID); err != nil {
+			return fmt.Errorf("adding a witness: %w", err)
+		}
+	}
+	return tx.Commit()
 }

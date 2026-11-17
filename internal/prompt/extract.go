@@ -24,6 +24,12 @@ type ExtractInput struct {
 	// the story mentioned that the app does not know yet.
 	KnownPeople []string
 	KnownPlaces []string
+	// KnownRoles are the cast's roles at this place, by name, so the model calls them by name
+	// and a mention of the role is not taken for somebody new.
+	KnownRoles []KnownRole
+	// Unnamed are roles already suggested at this place with no name yet ("innkeeper"), so the
+	// model writes "the innkeeper" for them rather than listing them as new again.
+	Unnamed []string
 	// Context is a little transcript before the window, already remembered.
 	Context []Line
 	Window  []Line
@@ -32,6 +38,12 @@ type ExtractInput struct {
 	// Shape adds the answer's exact shape to the prompt, for servers that do not enforce the
 	// grammar (anything but KoboldCpp; see TrackerInput.Shape).
 	Shape bool
+}
+
+// KnownRole is a carded character known by a role at the window's place.
+type KnownRole struct {
+	Name string
+	Role string
 }
 
 // WhereWas is the parts of the place someone was in during a window, in order.
@@ -104,9 +116,12 @@ type ExtractedEvent struct {
 	Keywords []string `json:"keywords"`
 }
 
-// Mention is somebody or somewhere new.
+// Mention is somebody or somewhere new. A person mention also has a kind (MentionKinds) and
+// a role; a role-only person (kind MentionRole) has no name.
 type Mention struct {
+	Kind string `json:"kind,omitempty"`
 	Name string `json:"name"`
+	Role string `json:"role,omitempty"`
 	Note string `json:"note"`
 }
 
@@ -140,11 +155,14 @@ func BuildExtract(in ExtractInput) ([]llm.Message, string) {
 		"- kind: one of " + strings.Join(EventKinds, ", ") + ".",
 		"- importance: 1 (minor) to 10 (life-changing).",
 		"- persist: true if it will still matter many scenes from now (identities, secrets, promises, deaths, lasting bonds or grudges).",
-		"- characters: names of the people involved, including people without names given here.",
+		"- characters: names of the people involved, including people without names given here; somebody known only by what they do is written the way the story calls them (their job, with its article, in the story's language).",
 		"- witnesses: leave empty when everyone present perceived it. List names only when fewer did, as with a whisper, a note, or someone out of earshot.",
 		"- keywords: up to five words someone might later search for this by.",
 		earshotRule(in),
-		"Also list new_people and new_places: named or clearly distinct people and places the story introduced that are not in the known lists, each with a short note. Empty lists if none.",
+		"Also list new_people and new_places: people and places the story introduced that are not in the known lists, each with a short note. Empty lists if none.",
+		"For each new person give kind and role: kind \"person\" when the story gave their name (name as written, role what they do if known, else empty); " +
+			"kind \"role\" for one person known only by what they do (name empty, role such as \"innkeeper\" or \"gate guard\"); " +
+			"kind \"group\" for a band, a crowd or a faction, and \"creature\" for a kind of beast or monster (name as the story calls them).",
 		extractShape(in),
 	}, func(r string) bool { return r == "" }), "\n")
 
@@ -165,7 +183,7 @@ func BuildExtract(in ExtractInput) ([]llm.Message, string) {
 		}
 		u.WriteString("Where they were in the place: " + strings.Join(parts, "; ") + "\n")
 	}
-	u.WriteString("Known people: " + listOrNone(in.KnownPeople) + "\n")
+	u.WriteString("Known people: " + listOrNone(in.knownPeople()) + "\n")
 	u.WriteString("Known places: " + listOrNone(in.KnownPlaces) + "\n")
 	if len(in.Context) > 0 {
 		u.WriteString("\nEarlier (already remembered, do not repeat):\n")
@@ -193,8 +211,9 @@ func extractShape(in ExtractInput) string {
 	}
 	return "Answer with one JSON object of exactly this shape, the same keys in the same order (the values here are only placeholders):\n" +
 		`{"events": [{"text": "...", "kind": "action", "importance": 5, "persist": false, "characters": ["..."]` + ear +
-		`, "witnesses": [], "keywords": ["..."]}], "new_people": [{"name": "...", "note": "..."}], "new_places": [{"name": "...", "note": "..."}]}` + "\n" +
-		"- importance is a plain whole number; " + bools + " true or false without quotes; characters, witnesses and keywords are lists of strings."
+		`, "witnesses": [], "keywords": ["..."]}], "new_people": [{"kind": "person", "name": "...", "role": "...", "note": "..."}], "new_places": [{"name": "...", "note": "..."}]}` + "\n" +
+		"- importance is a plain whole number; " + bools + " true or false without quotes; characters, witnesses and keywords are lists of strings; " +
+		"a new person's kind is one of " + strings.Join(MentionKinds, ", ") + "."
 }
 
 // awayFrom reports whether someone spent the whole window in other parts of the place than
@@ -250,6 +269,10 @@ func extractGrammar(in ExtractInput) string {
 	for i, k := range EventKinds {
 		kinds[i] = gbnfLiteral(`"` + k + `"`)
 	}
+	pkinds := make([]string, len(MentionKinds))
+	for i, k := range MentionKinds {
+		pkinds[i] = gbnfLiteral(`"` + k + `"`)
+	}
 	// With people apart, each event also says whether it was quiet and where it happened.
 	ear, earRule := "", ""
 	if in.apart() {
@@ -269,12 +292,15 @@ func extractGrammar(in ExtractInput) string {
 		wit = `witnesses ::= "[" ws ( wname ( "," ws wname )* )? ws "]"` + "\n" + `wname ::= ` + strings.Join(names, " | ")
 	}
 	return strings.Join(slices.DeleteFunc([]string{
-		`root ::= "{" ws "\"events\":" ws events "," ws "\"new_people\":" ws mentions "," ws "\"new_places\":" ws mentions ws "}"`,
+		`root ::= "{" ws "\"events\":" ws events "," ws "\"new_people\":" ws people "," ws "\"new_places\":" ws mentions ws "}"`,
 		`events ::= "[" ws ( event ( "," ws event )* )? ws "]"`,
 		`event ::= "{" ws "\"text\":" ws str "," ws "\"kind\":" ws kind "," ws "\"importance\":" ws imp "," ws "\"persist\":" ws bool "," ws "\"characters\":" ws strs` + ear + ` "," ws "\"witnesses\":" ws witnesses "," ws "\"keywords\":" ws strs ws "}"`,
 		earRule,
 		`mentions ::= "[" ws ( mention ( "," ws mention )* )? ws "]"`,
 		`mention ::= "{" ws "\"name\":" ws str "," ws "\"note\":" ws str ws "}"`,
+		`people ::= "[" ws ( person ( "," ws person )* )? ws "]"`,
+		`person ::= "{" ws "\"kind\":" ws pkind "," ws "\"name\":" ws str "," ws "\"role\":" ws str "," ws "\"note\":" ws str ws "}"`,
+		`pkind ::= ` + strings.Join(pkinds, " | "),
 		`kind ::= ` + strings.Join(kinds, " | "),
 		wit,
 		`imp ::= "10" | [1-9]`,
@@ -388,7 +414,19 @@ func ParseExtract(answer string, in ExtractInput) (Extraction, error) {
 			break
 		}
 	}
-	out.NewPeople = newMentions(raw.NewPeople, append(append([]string{}, in.KnownPeople...), in.Present...))
+	// What the story and the model's own events wrote tells a role written as a name.
+	var said strings.Builder
+	for _, l := range in.Window {
+		said.WriteString(l.Content + "\n")
+	}
+	for _, e := range out.Events {
+		said.WriteString(e.Text + "\n")
+	}
+	roles := slices.Clone(in.KnownRoles)
+	for _, u := range in.Unnamed {
+		roles = append(roles, KnownRole{Role: u})
+	}
+	out.NewPeople = alignRoles(newPeople(raw.NewPeople, append(append([]string{}, in.KnownPeople...), in.Present...), roles, said.String()), out.Events, roles)
 	out.NewPlaces = newMentions(raw.NewPlaces, in.KnownPlaces)
 	return out, nil
 }
@@ -431,7 +469,8 @@ func newMentions(in []Mention, known []string) []Mention {
 		if r := []rune(note); len(r) > 200 {
 			note = string(r[:200])
 		}
-		out = append(out, Mention{Name: name, Note: note})
+		m.Name, m.Note = name, note
+		out = append(out, m)
 		if len(out) == MaxMentionsPerWin {
 			break
 		}

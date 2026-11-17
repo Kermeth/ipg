@@ -16,7 +16,9 @@ type Character struct {
 	Description string
 	Personality string
 	// Core is one line of who they are; empty derives it (see CoreOf).
-	Core       string
+	Core string
+	// Role is what the story calls them by when not by name ("innkeeper at Rusty Anchor").
+	Role       string
 	Scenario   string
 	MesExample string
 	// Strengths and weaknesses count for dice rolls.
@@ -847,6 +849,11 @@ func CoreOf(c Character, ex func(string) string) string {
 			}
 			s += p
 		}
+	}
+	// Known by a role, they are named with it, so "the innkeeper" in the story is them.
+	if h := RoleHead(c.Role); h != "" && !strings.Contains(strings.ToLower(s), h) {
+		s = strings.TrimSpace(c.Role + "; " + s)
+		s = strings.TrimSuffix(s, ";")
 	}
 	if r := []rune(s); len(r) > maxCore {
 		s = string(r[:maxCore]) + "…"

@@ -19,6 +19,11 @@ type DraftInput struct {
 	Recent []Line
 	// Known is what memory holds about them from earlier in the story, oldest first.
 	Known []string
+	// Role and Place, for somebody the story knows only by what they do: the model invents
+	// their name, which may not be the role nor one of Taken (the cast and the player).
+	Role  string
+	Place string
+	Taken []string
 }
 
 // Draft is the model's proposal. Nothing is stored until the user saves it.
@@ -49,6 +54,8 @@ ws ::= [ \t\n]*`
 
 // BuildDraft assembles the drafting call.
 func BuildDraft(in DraftInput) ([]llm.Message, string) {
+	// The card is written in the story's language, as everything the model writes is.
+	lang := StoryLanguage(lineTexts(in.Recent)...)
 	lines := in.Recent
 	if len(lines) > draftRecent {
 		lines = lines[len(lines)-draftRecent:]
@@ -66,7 +73,7 @@ func BuildDraft(in DraftInput) ([]llm.Message, string) {
 	}
 	system := "You write character cards for a roleplay. From the transcript, describe the person the " +
 		"user names, using only what the story has shown about them and filling gaps so they fit the " +
-		"world. Answer with JSON only, with these keys:\n" +
+		"world. Answer with JSON only, with these keys, every value " + inLanguage(lang, "in the language of the transcript") + ":\n" +
 		"- name: their name if the story gave one, otherwise a fitting proper name for them.\n" +
 		"- description: two to four sentences in third person: appearance, role, situation, what they want.\n" +
 		"- personality: a short comma-separated list of traits.\n" +
@@ -77,9 +84,26 @@ func BuildDraft(in DraftInput) ([]llm.Message, string) {
 	if d := strings.TrimSpace(in.WorldDescription); d != "" {
 		world += ": " + d
 	}
-	user := "World: " + world + "\n\nTranscript:\n" + t.String() +
-		"Write the card for: " + strings.TrimSpace(in.Who) + "\n" +
-		"(" + in.PlayerName + " is the user's character; do not describe them.)"
+	user := "World: " + world + "\n\nTranscript:\n" + t.String()
+	if len(in.Known) > 0 {
+		user += "What the story has told of them before:\n- " + strings.Join(in.Known, "\n- ") + "\n\n"
+	}
+	if in.Role != "" {
+		who := "the person the story calls \"" + RoleLabel(in.Role) + "\""
+		if in.Place != "" && !strings.Contains(strings.ToLower(in.Role), strings.ToLower(in.Place)) {
+			who += ", at " + in.Place
+		}
+		user += "Write the card for: " + who + "\n" +
+			"The story has not named them yet: give them a fitting given name (and a family name if people in this world have them), " +
+			"not their role"
+		if len(in.Taken) > 0 {
+			user += ", and none of these: " + strings.Join(in.Taken, ", ")
+		}
+		user += ". Their core starts with their role.\n"
+	} else {
+		user += "Write the card for: " + strings.TrimSpace(in.Who) + "\n"
+	}
+	user += "(" + in.PlayerName + " is the user's character; do not describe them.)" + languageReminder(lang)
 	return []llm.Message{
 		{Role: llm.RoleSystem, Content: system},
 		{Role: llm.RoleUser, Content: user},
@@ -134,6 +158,25 @@ func ParseDraft(answer string) (Draft, error) {
 	}
 	if d.Name == "" || d.Description == "" {
 		return Draft{}, ErrNoDraft
+	}
+	return d, nil
+}
+
+// ParseDraftFor is ParseDraft for a role-only person: a name that is their role, or one the
+// cast or the player already has, is no name.
+func ParseDraftFor(answer string, in DraftInput) (Draft, error) {
+	d, err := ParseDraft(answer)
+	if err != nil || in.Role == "" {
+		return d, err
+	}
+	n := stripArticle(d.Name)
+	if strings.EqualFold(n, in.Role) || strings.EqualFold(n, RoleHead(in.Role)) || !looksNamed(n) {
+		return Draft{}, ErrNoDraft
+	}
+	for _, t := range in.Taken {
+		if SameName(d.Name, t) {
+			return Draft{}, ErrNoDraft
+		}
 	}
 	return d, nil
 }

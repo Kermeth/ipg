@@ -430,7 +430,7 @@ func cardBook(ctx context.Context, st *store.Store, c store.Character) (store.Lo
 // fieldsOf is a character's editable card.
 func fieldsOf(c store.Character) store.CharacterFields {
 	return store.CharacterFields{
-		Name: c.Name, Description: c.Description, Personality: c.Personality, Core: c.Core, Appearance: c.Appearance,
+		Name: c.Name, Description: c.Description, Personality: c.Personality, Core: c.Core, Role: c.Role, Appearance: c.Appearance,
 		Scenario: c.Scenario, FirstMes: c.FirstMes, AlternateGreetings: c.AlternateGreetings,
 		MesExample: c.MesExample, SystemPrompt: c.SystemPrompt, PostHistory: c.PostHistory,
 		HonourCardPrompts: c.HonourCardPrompts, Strengths: c.Strengths, Weaknesses: c.Weaknesses,

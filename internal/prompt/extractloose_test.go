@@ -53,7 +53,7 @@ func TestExtractShapeOnlyWhenAsked(t *testing.T) {
 	in.Shape = true
 	shaped, grammar2 := BuildExtract(in)
 	sys := shaped[0].Content
-	for _, want := range []string{`{"events": [{"text"`, `"importance": 5`, `"quiet": false, "at": "bar"`, `"new_people": [{"name"`} {
+	for _, want := range []string{`{"events": [{"text"`, `"importance": 5`, `"quiet": false, "at": "bar"`, `"new_people": [{"kind": "person", "name"`} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("shape lacks %q:\n%s", want, sys)
 		}
