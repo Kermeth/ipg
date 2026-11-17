@@ -291,6 +291,9 @@
       previousOpen = false;
       trailVersion++;
       void refresh(id);
+      // Positions hold for one presence: the rail drops the last scene's at once rather than
+      // after the next tracker pass.
+      void refreshTrackers(id);
     });
     // Memory wrote a summary (or a meanwhile pass ran): the trail and the Previously card read it.
     const offMemory = Events.On('memory.updated', (e: any) => {

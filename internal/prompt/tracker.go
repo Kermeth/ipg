@@ -65,6 +65,10 @@ type TrackerInput struct {
 	// parts so far.
 	Place string
 	Spots []string
+	// OtherPlaces are the map's other places. None of them is ever a new spot here: after a
+	// journey whose arrival a small model wrote as if still at the old place, the pass made
+	// "hollin marsh" a part of the tavern.
+	OtherPlaces []string `json:",omitempty"`
 	// Shape adds the answer's exact shape to the prompt, for servers that do not enforce the
 	// grammar (anything but KoboldCpp): there the keys are known only from the prompt, and a
 	// hosted model left to guess wrote each person's changes without their name.
@@ -490,7 +494,7 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 			out.Position = clip(c.Position, MaxPosition)
 		}
 		if in.spotsOn() && !gone {
-			out.Spot = spotOf(c.Spot, in.Place, in.Spots, &d.NewSpots)
+			out.Spot = spotOf(c.Spot, in.Place, in.Spots, in.OtherPlaces, &d.NewSpots)
 		}
 		if in.Kinds.Wardrobe {
 			out.Clothes = parseClothes(c.Clothes)
@@ -527,8 +531,9 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 
 // spotOf maps a spot the model wrote onto the place's own name for it ("the Bar" is "bar"). A
 // name the place lacks is a new spot while there is room (MaxSpots in all, MaxNewSpots a
-// pass); otherwise, or when it is no short name at all, it is no change.
-func spotOf(p *string, place string, known []string, added *[]string) *string {
+// pass); otherwise, or when it is no short name at all, it is no change. Another place on
+// the map is never a new spot, though a spot the place already has keeps its name.
+func spotOf(p *string, place string, known, others []string, added *[]string) *string {
 	v := clip(p, MaxSpot*2)
 	if v == nil {
 		return nil
@@ -545,6 +550,9 @@ func spotOf(p *string, place string, known []string, added *[]string) *string {
 		}
 	}
 	if len(known)+len(*added) >= MaxSpots || len(*added) >= MaxNewSpots {
+		return nil
+	}
+	if slices.ContainsFunc(others, func(o string) bool { return SpotKey(o) == s }) {
 		return nil
 	}
 	*added = append(*added, s)

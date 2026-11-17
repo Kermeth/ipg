@@ -102,3 +102,27 @@ func TestExamplesFollowTheReplyFormat(t *testing.T) {
 		t.Errorf("formatted with the rule off: %s", s)
 	}
 }
+
+// A local model copied each episode's importance into its text as a bare "(7)" when
+// inventing Mother Sedge; the note goes, a number that belongs to the sentence stays.
+func TestParseTidyDropsCopiedImportance(t *testing.T) {
+	td, err := ParseTidy(`{"description": "Who: Sedge.", "backstory": [` +
+		`{"text": "She witnessed the first boat disappearance and kept silent. (7)", "importance": 7},` +
+		`{"text": "She fled into the marsh. (Importance: 9)", "importance": 9},` +
+		`{"text": "She navigated ships for 30 years (9/10)", "importance": 9},` +
+		`{"text": "She was born in the year of the flood (1453)", "importance": 3}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"She witnessed the first boat disappearance and kept silent.",
+		"She fled into the marsh.",
+		"She navigated ships for 30 years",
+		"She was born in the year of the flood (1453)",
+	}
+	for i, w := range want {
+		if i >= len(td.Backstory) || td.Backstory[i].Text != w {
+			t.Fatalf("backstory = %+v, want %q at %d", td.Backstory, w, i)
+		}
+	}
+}

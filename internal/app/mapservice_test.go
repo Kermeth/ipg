@@ -241,3 +241,56 @@ func TestPlacesCanBeIndoors(t *testing.T) {
 		t.Error("set from another world")
 	}
 }
+
+// "Narrate the arrival" sends the narrator nothing; asked for a plain reply over a history
+// that ended at the old place, a local model kept describing the marsh at the tavern. The
+// narrator's first words after a journey open the new scene instead, and regenerating them
+// does again.
+func TestArrivalOpensTheNewScene(t *testing.T) {
+	f := newChatFixture(t)
+	m := NewMapService(f.st, f.chat.queue)
+	ids := threePlaces(t, f, m)
+	mira := f.npc(t, "Mira", "")
+	odo := f.npc(t, "Odo", "")
+	if _, err := m.PlaceCharacter(f.ctx, f.world.ID, odo.ID, ids["Docks"]); err != nil {
+		t.Fatal(err)
+	}
+	f.chat.Travel(f.ctx, f.world.ID, ids["Tavern"], nil)
+	f.chat.SetPresent(f.ctx, f.world.ID, mira.ID, true)
+	f.model.replies = []string{"Mira wipes the bar."}
+	f.chat.Send(f.ctx, f.world.ID, "Evening.", NarratorID)
+
+	if _, err := f.chat.Travel(f.ctx, f.world.ID, ids["Docks"], []string{mira.ID}); err != nil {
+		t.Fatal(err)
+	}
+	f.model.replies = []string{"Gulls wheel over the docks."}
+	v, err := f.chat.Send(f.ctx, f.world.ID, "", NarratorID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := f.model.lastPrompt()
+	for _, want := range []string{"A new scene begins, 25 minutes after the last one, at Docks",
+		"You and Mira have just arrived at Docks, leaving Tavern behind. Odo is already here."} {
+		if !strings.Contains(p, want) {
+			t.Errorf("arrival prompt missing %q:\n%s", want, p)
+		}
+	}
+	if last := v.Messages[len(v.Messages)-1]; !strings.Contains(last.Content, "Gulls wheel over the docks.") {
+		t.Errorf("arrival = %q", last.Content)
+	}
+
+	f.model.replies = []string{"Rope creaks on the pilings."}
+	if _, err := f.chat.Regenerate(f.ctx, f.world.ID); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.model.lastPrompt(); !strings.Contains(p, "have just arrived at Docks") {
+		t.Errorf("regenerated arrival lost its pitch:\n%s", p)
+	}
+
+	// Once the scene has begun, the narrator answers as usual.
+	f.model.replies = []string{"Odo nods."}
+	f.chat.Send(f.ctx, f.world.ID, "Hello, Odo.", NarratorID)
+	if p := f.model.lastPrompt(); strings.Contains(p, "A new scene begins") {
+		t.Errorf("a later reply was told a scene begins:\n%s", p)
+	}
+}
