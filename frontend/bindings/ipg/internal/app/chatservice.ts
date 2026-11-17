@@ -54,6 +54,15 @@ export function AdoptCharacter(worldID: string, c: $models.Conceived, bringIn: b
 }
 
 /**
+ * AdoptSuggested stores the reviewed card of a suggested person and marks the suggestion
+ * added. A role-only person is placed at their place (and joins the scene there only with
+ * bringIn) and becomes a witness of the remembered events there that name their role.
+ */
+export function AdoptSuggested(worldID: string, suggestionID: string, f: store$0.CharacterFields, bringIn: boolean): $CancellablePromise<store$0.Character> {
+    return $Call.ByID(3681751999, worldID, suggestionID, f, bringIn);
+}
+
+/**
  * AdvanceClock moves story time on by minutes (back, if negative).
  */
 export function AdvanceClock(worldID: string, minutes: number): $CancellablePromise<$models.ChatView> {
@@ -142,6 +151,15 @@ export function DraftCharacter(worldID: string, messageID: string, who: string):
  */
 export function DraftOutfit(characterID: string): $CancellablePromise<store$0.Character> {
     return $Call.ByID(1222455162, characterID);
+}
+
+/**
+ * DraftSuggested proposes a card for a suggested person. Somebody known only by a role gets
+ * a name the model invents, and their role with its place. Nothing is stored: the user
+ * reviews the draft and keeps it through AdoptSuggested.
+ */
+export function DraftSuggested(worldID: string, suggestionID: string): $CancellablePromise<store$0.CharacterFields> {
+    return $Call.ByID(4284186136, worldID, suggestionID);
 }
 
 /**

@@ -1,0 +1,68 @@
+{
+ "v": 1,
+ "purpose": "extract",
+ "app": "hand",
+ "worldId": "example",
+ "msgIdx": -1,
+ "input": {
+  "PlayerName": "Aria",
+  "Location": "Rusty Anchor",
+  "Now": "",
+  "Present": [
+   "Aria",
+   "Odo"
+  ],
+  "KnownPeople": [
+   "Aria",
+   "Odo"
+  ],
+  "KnownPlaces": [
+   "Rusty Anchor",
+   "North Road"
+  ],
+  "KnownRoles": null,
+  "Context": null,
+  "Window": [
+   {
+    "SpeakerID": "",
+    "Name": "",
+    "Role": "narrator",
+    "Content": "The innkeeper sets two mugs down. \"Bandits on the north road again,\" he mutters. \"And the sailors swear a siren sings off the point.\""
+   },
+   {
+    "SpeakerID": "",
+    "Name": "Odo",
+    "Role": "character",
+    "Content": "\"Bram's ale is the only honest thing in this port.\""
+   }
+  ],
+  "Where": null,
+  "Shape": true
+ },
+ "raw": "{\n \"events\": [\n  {\n   \"text\": \"The innkeeper warned Aria and Odo about bandits on the north road.\",\n   \"kind\": \"dialogue\",\n   \"importance\": 4,\n   \"persist\": false,\n   \"characters\": [\n    \"the innkeeper\",\n    \"Aria\",\n    \"Odo\"\n   ],\n   \"witnesses\": [],\n   \"keywords\": [\n    \"bandits\",\n    \"north road\"\n   ]\n  }\n ],\n \"new_people\": [\n  {\n   \"name\": \"Innkeeper\",\n   \"note\": \"serves ale at the Rusty Anchor\"\n  },\n  {\n   \"name\": \"Bandits\",\n   \"note\": \"on the north road\"\n  },\n  {\n   \"kind\": \"creature\",\n   \"name\": \"Siren\",\n   \"role\": \"\",\n   \"note\": \"sings off the point\"\n  },\n  {\n   \"kind\": \"role\",\n   \"name\": \"the sailors\",\n   \"role\": \"\",\n   \"note\": \"swear about the siren\"\n  }\n ],\n \"new_places\": []\n}",
+ "flag": {
+  "note": "Roles, groups and creatures suggested as people: an innkeeper, bandits, a siren. The kind settles each, and Go demotes a lowercase or role-named person",
+  "at": 0
+ },
+ "want": {
+  "new_people": [
+   {
+    "kind": "role",
+    "name": "",
+    "role": "innkeeper"
+   },
+   {
+    "kind": "group",
+    "name": "bandits"
+   },
+   {
+    "kind": "creature",
+    "name": "Siren"
+   },
+   {
+    "kind": "group",
+    "name": "sailors"
+   }
+  ]
+ }
+}

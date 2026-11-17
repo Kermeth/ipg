@@ -55,6 +55,7 @@
       description: c.description,
       personality: c.personality,
       core: c.core ?? '',
+      role: c.role ?? '',
       appearance: c.appearance ?? '',
       scenario: c.scenario,
       firstMes: c.firstMes,
@@ -352,6 +353,11 @@
           <span class="hint">{t('cast.core.hint')}</span>
         </label>
         <Rework {worldId} {fields} field="core" onresult={(v) => (draft.core = v)} />
+        <label class="field">
+          <span class="label">{t('cast.role')}</span>
+          <input class="input" bind:value={draft.role} placeholder={t('cast.role.placeholder')} />
+          <span class="hint">{t('cast.role.hint')}</span>
+        </label>
       {/if}
     </div>
   </div>

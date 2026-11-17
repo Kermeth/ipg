@@ -82,7 +82,8 @@ func (l *looseStrings) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// looseMentions reads a list of {name, note} objects, taking a bare string as a name.
+// looseMentions reads a list of {kind, name, role, note} objects (a person's role may stand
+// without a name), taking a bare string as a name.
 type looseMentions []Mention
 
 func (l *looseMentions) UnmarshalJSON(b []byte) error {
@@ -93,11 +94,13 @@ func (l *looseMentions) UnmarshalJSON(b []byte) error {
 	}
 	for _, it := range items {
 		var m struct {
+			Kind looseText `json:"kind"`
 			Name looseText `json:"name"`
+			Role looseText `json:"role"`
 			Note looseText `json:"note"`
 		}
-		if json.Unmarshal(it, &m) == nil && m.Name != "" {
-			*l = append(*l, Mention{Name: string(m.Name), Note: string(m.Note)})
+		if json.Unmarshal(it, &m) == nil && (m.Name != "" || m.Role != "") {
+			*l = append(*l, Mention{Kind: string(m.Kind), Name: string(m.Name), Role: string(m.Role), Note: string(m.Note)})
 			continue
 		}
 		var s string

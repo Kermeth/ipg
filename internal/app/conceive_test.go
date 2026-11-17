@@ -138,15 +138,24 @@ func TestIdeasListWhatTheWorldImplies(t *testing.T) {
 	f.st.SetCharacterLocation(f.ctx, odo.ID, eel.ID)
 	f.st.AddThread(f.ctx, store.Thread{WorldID: f.world.ID, Text: "Odo owes the Guild", Status: store.ThreadOpen})
 	f.st.AddThread(f.ctx, store.Thread{WorldID: f.world.ID, Text: "Someone lights the lighthouse", Status: store.ThreadOpen})
+	mention := func(name, note, msg string, create bool) error {
+		_, err := f.st.MentionPerson(f.ctx, store.PersonMention{WorldID: f.world.ID, Name: name, Note: note, MessageID: msg, Create: create})
+		return err
+	}
 	for i := range 3 {
-		if _, err := f.st.MentionPerson(f.ctx, f.world.ID, "Bram", "a fisher", "m"+string(rune('0'+i)), true); err != nil {
+		if err := mention("Bram", "a fisher", "m"+string(rune('0'+i)), true); err != nil {
 			t.Fatal(err)
 		}
 	}
-	f.st.MentionPerson(f.ctx, f.world.ID, "Sal", "", "m9", true)
+	mention("Sal", "", "m9", true)
 	// Counted only once suggested.
-	if _, err := f.st.MentionPerson(f.ctx, f.world.ID, "Nobody", "", "m9", false); err == nil {
+	if err := mention("Nobody", "", "m9", false); err == nil {
 		t.Error("a mention made a suggestion without create")
+	}
+	// A role seen in one scene only is not an idea yet.
+	if _, err := f.st.MentionPerson(f.ctx, store.PersonMention{WorldID: f.world.ID, Role: "boatman", LocationID: eel.ID,
+		SceneID: f.sceneID(t), MessageID: "m9", Create: true}); err != nil {
+		t.Fatal(err)
 	}
 	ideas, err := f.chars.Ideas(f.ctx, f.world.ID)
 	if err != nil {
@@ -177,21 +186,23 @@ func TestRecurringPersonIsOfferedOnce(t *testing.T) {
 		x.Events = []prompt.ExtractedEvent{{Text: "talk", Characters: chars}}
 		return x
 	}
-	f.chat.notePeople(f.ctx, f.world.ID, win([]string{"Bram", "Odo"}, "Bram", "bram", "Odo"), cast, "m1")
-	f.chat.notePeople(f.ctx, f.world.ID, win(nil, "Bram", "Nobody"), cast, "m2")
-	f.chat.notePeople(f.ctx, f.world.ID, win(nil, "Bram"), cast, "m3")
-	f.chat.notePeople(f.ctx, f.world.ID, win(nil, "Bram"), cast, "m4")
-	var offers []RecurringPerson
-	for _, e := range f.events {
-		if r, ok := e.(RecurringPerson); ok {
-			offers = append(offers, r)
-		}
+	s1, s2 := f.sceneID(t), f.newScene(t, "")
+	at := func(scene, msg string) windowAt { return windowAt{SceneID: scene, MsgID: msg} }
+	// Three windows of one long scene are not somebody who keeps coming back.
+	f.chat.notePeople(f.ctx, f.world.ID, win([]string{"Bram", "Odo"}, "Bram", "bram", "Odo"), cast, at(s1, "m1"))
+	f.chat.notePeople(f.ctx, f.world.ID, win(nil, "Bram", "Nobody"), cast, at(s1, "m2"))
+	f.chat.notePeople(f.ctx, f.world.ID, win(nil, "Bram"), cast, at(s1, "m3"))
+	if len(offersOf(f)) != 0 {
+		t.Fatalf("offered within one scene: %+v", offersOf(f))
 	}
-	if len(offers) != 1 || offers[0].Name != "Bram" || offers[0].Mentions != PromoteAt || offers[0].MessageID != "m3" {
+	f.chat.notePeople(f.ctx, f.world.ID, win(nil, "Bram"), cast, at(s2, "m4"))
+	f.chat.notePeople(f.ctx, f.world.ID, win(nil, "Bram"), cast, at(s2, "m5"))
+	offers := offersOf(f)
+	if len(offers) != 1 || offers[0].Name != "Bram" || offers[0].Scenes != PromoteScenes || offers[0].MessageID != "m4" {
 		t.Errorf("offers = %+v", offers)
 	}
 	sugg, _ := f.st.Suggestions(f.ctx, f.world.ID)
-	if len(sugg) != 1 || sugg[0].Mentions != 4 {
+	if len(sugg) != 1 || sugg[0].Mentions != 5 {
 		t.Errorf("suggestions = %+v", sugg)
 	}
 }

@@ -266,19 +266,20 @@ func (s *ChatService) sceneHookCands(ctx context.Context, sc scene, look arcLook
 	}
 
 	// People the story keeps mentioning who have no card yet.
-	var strangers []store.Suggestion
+	var unknown []store.Suggestion
 	if gs, err := s.st.Suggestions(ctx, sc.world.ID); err == nil {
-		for _, g := range gs {
-			if g.Kind != "person" || inCast(g.Name, sc.cast) {
-				continue
+		for _, g := range strangers(gs, sc.cast, locName) {
+			unknown = append(unknown, g)
+			label := suggestionLabel(g, locName)
+			h := prompt.SceneHook{Key: "stranger:" + strings.ToLower(label), Kind: prompt.HookStranger, Label: label,
+				People: []string{label}, Place: locName[g.LocationID]}
+			if g.Name != "" {
+				h.Place = ""
 			}
-			strangers = append(strangers, g)
-			h := prompt.SceneHook{Key: "stranger:" + strings.ToLower(g.Name), Kind: prompt.HookStranger, Label: g.Name,
-				People: []string{g.Name}}
 			if g.Note != "" {
-				h.Facts = append(h.Facts, g.Name+": "+g.Note+".")
+				h.Facts = append(h.Facts, label+": "+g.Note+".")
 			}
-			out = append(out, hookCand{hook: h, score: 2 + 0.25*float64(min(g.Mentions, 4))})
+			out = append(out, hookCand{hook: h, score: 2 + 0.25*float64(min(g.Mentions, 4)) + 0.25*float64(min(g.Scenes, 4))})
 		}
 	}
 
@@ -309,7 +310,7 @@ func (s *ChatService) sceneHookCands(ctx context.Context, sc scene, look arcLook
 			out = append(out, hookCand{hook: h, score: 2})
 		}
 	}
-	return withStrangers(out, strangers)
+	return withStrangers(out, unknown)
 }
 
 // withStrangers tells each hook which uncarded people it names, so the model brings them by
@@ -321,6 +322,9 @@ func withStrangers(cands []hookCand, strangers []store.Suggestion) []hookCand {
 			continue
 		}
 		for _, g := range strangers {
+			if g.Name == "" {
+				continue // a role has no name to bring them by
+			}
 			if len(namesIn(h.Label+" "+strings.Join(h.Facts, " "), []string{g.Name})) == 0 {
 				continue
 			}

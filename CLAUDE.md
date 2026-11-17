@@ -813,13 +813,40 @@ recent events ~700, lore ~600, history ~9k.
   nothing of the story (no memory, trackers, positions, lore, place or rolls) and a short-answer
   nudge, streaming as `interview.stream`, never `chat.stream`; nothing is stored, and an
   answer can be kept as example dialogue. Capture purposes: `conceive`, `sparks`, `rework`.
-  **People the story keeps mentioning** are counted: extraction's `notePeople` bumps
-  `memory_suggestions.mentions` once per window for each uncarded name among its new people
-  (suggested on first sight) and its events' characters (counted only once suggested); at
-  `PromoteAt` it sets `nudged` and emits `cast.recurring`, which the chat shows once as a
-  passing note opening `DraftCast`. `DraftCharacter` also reads what the player witnessed of
-  them from memory (`knownAbout`). `CharacterService.Ideas` (no model call) lists those people,
-  places nobody lives at and open threads naming nobody of the cast.
+  **People the story keeps mentioning** are counted (`app/roles.go`, plan
+  `C:\Users\denze\.claude\plans\named-roles.md`): extraction's `notePeople` bumps
+  `memory_suggestions.mentions` once per window, and records the scene in
+  `suggestion_scenes`, for each uncarded person among its new people (suggested on first
+  sight) and its events' characters (counted only once suggested). **Recurring is counted in
+  scenes**: at `PromoteScenes` (2) it sets `nudged` and emits `cast.recurring`, which the chat
+  shows once as a passing note opening `DraftCast`; three windows of one long scene never do.
+  **Each new person has a kind** (`prompt.MentionKinds`: person, role, group, creature) and a
+  role; `classifyMention` settles it in Go (a lowercase or role-named "person" is a role, a
+  plural one a group, and `commonNoun` demotes "Innkeeper" when the window and the events only
+  ever write "the innkeeper"). Groups and creatures are never suggested. **A role-only person
+  ("the innkeeper") is one suggestion per role and place** (no name; `location_id`), shown in
+  Ideas and the scene hooks only from 2 scenes (`worthOffering`); a named mention with the
+  same role at that place takes it over (`PersonMention.Takes`). **Measured on KoboldCpp
+  (`TestLiveNamedRoles`): the model writes "the innkeeper" in an event's text but not in its
+  characters**, and re-listed him as new with the role "runs the rusty anchor"; so extraction
+  is shown the roles suggested here as "the innkeeper (no name yet)" (`ExtractInput.Unnamed`),
+  a role-only suggestion also counts when an event's text speaks of it
+  (`prompt.TextNamesRole`: the head word after an article or possessive), and a "role" that is
+  a clause is dropped (`verbPhrase`). Adopting one
+  (`ChatService.DraftSuggested`/`AdoptSuggested`) has the model invent a name
+  (`DraftInput.Role`, `ParseDraftFor` refuses the role or a taken name), stores the role with
+  its place ("innkeeper at Rusty Anchor") and makes them a witness of the remembered chat
+  events there that name the role (`rememberRole`; hand-edit-like, never undone). A scene
+  card's newcomer that stands for a role is invented the same way (`roleNewcomer`).
+  **`characters.role` is optional, empty by default, never the player's** (the editor hides it
+  and `Update` clears it); a role holds at its place (`roleAt`: they are there, or the role
+  names it), so "the innkeeper" there is them (`castByRole`, `whoIs`): extraction lists them as
+  "Bram (the innkeeper)" (`KnownRoles`), notePeople never suggests the role again, recall puts
+  the role in front of a query naming them (`withRoles`), `CoreOf` names the role, and
+  "@innkeeper" addresses them (`people.ts`). `SameName` is unchanged. `DraftCharacter` also
+  reads what the player witnessed of them from memory (`knownAbout`, shown to the model as
+  "What the story has told of them before"). `CharacterService.Ideas` (no model call) lists
+  those people, places nobody lives at and open threads naming nobody of the cast.
 - **The trace log records what the app did, never the story** (`internal/trace`,
   `app/trace.go`). JSON lines in `%APPDATA%/ipg/logs/ipg-YYYY-MM-DD.log` (a new part past
   `MaxFileBytes`, pruned past `KeepDays` and `MaxTotalBytes`), written by one goroutine that

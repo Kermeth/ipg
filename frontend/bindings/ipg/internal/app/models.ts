@@ -250,6 +250,12 @@ export interface CastEntry {
     "core": string;
 
     /**
+     * Role is what the story calls them by when it does not use their name ("innkeeper of
+     * the Rusty Anchor"); at their place, "the innkeeper" is them. Empty for most.
+     */
+    "role": string;
+
+    /**
      * Appearance is how they look as image tags, for the image prompts the user copies.
      */
     "appearance": string;
@@ -721,10 +727,15 @@ export interface Idea {
     "note": string;
 
     /**
-     * Person: the suggestion, how often the story brought them up, and the latest message.
+     * Person: the suggestion, how often the story brought them up (memory windows and
+     * scenes), and the latest message. A person known only by a role has no Name: they are
+     * Role at Place.
      */
     "suggestionId": string;
+    "role": string;
+    "place": string;
     "mentions": number;
+    "scenes": number;
     "messageId": string;
 
     /**
@@ -1252,13 +1263,17 @@ export interface PromptPreview {
 
 /**
  * RecurringPerson is the payload of EventRecurring: the suggestion, and the latest message
- * that brought them up (for drafting their card from).
+ * that brought them up (for drafting their card from). Name is empty for a role-only person,
+ * who is Role at Place.
  */
 export interface RecurringPerson {
     "worldId": string;
     "suggestionId": string;
     "name": string;
+    "role": string;
+    "place": string;
     "mentions": number;
+    "scenes": number;
     "messageId": string;
 }
 
@@ -1503,6 +1518,12 @@ export interface TrackedCharacter {
      * prompt against drift. Empty: derived from the description and personality.
      */
     "core": string;
+
+    /**
+     * Role is what the story calls them by when it does not use their name ("innkeeper of
+     * the Rusty Anchor"); at their place, "the innkeeper" is them. Empty for most.
+     */
+    "role": string;
 
     /**
      * Appearance is how they look as image tags, for the image prompts the user copies.

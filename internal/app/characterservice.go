@@ -57,6 +57,10 @@ func (s *CharacterService) Update(ctx context.Context, id string, f store.Charac
 	if blank(f.Name) {
 		return store.Character{}, apperr.New(apperr.CodeInvalidInput, "character name is empty")
 	}
+	// The player is never known by a role: the narrator calls them "you".
+	if cur, err := s.st.Character(ctx, id); err == nil && cur.IsPlayer {
+		f.Role = ""
+	}
 	c, err := s.st.UpdateCharacter(ctx, id, f)
 	if err != nil {
 		return store.Character{}, codedStorageErr(err)

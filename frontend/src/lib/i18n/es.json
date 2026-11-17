@@ -865,7 +865,7 @@
   "cast.expressions.assign": "Añadir",
   "cast.expressions.discard": "Dejar fuera esta imagen",
   "cast.fromIdea": "Desde una idea",
-  "cast.recurring": "{name} ha aparecido {n} veces.",
+  "cast.recurring": "{name} ha aparecido en {n} escenas.",
   "cast.recurring.make": "¿Crear un personaje?",
   "interview.title": "Entrevista",
   "interview.hint": "Habla con {name} para oír su voz. No se envía nada de la historia ni se guarda nada; conserva como diálogo de ejemplo una respuesta que te guste.",
@@ -1207,5 +1207,13 @@
   "chip.switch": "Cambiar de conexión",
   "map.canvas": "Mapa",
   "map.minutesTo": "Minutos hasta {name}",
-  "map.minutes": "Minutos"
+  "map.minutes": "Minutos",
+  "cast.role": "Conocido como",
+  "cast.role.placeholder": "posadero del Ancla Oxidada",
+  "cast.role.hint": "Cómo lo llama la historia cuando no usa su nombre. En ese lugar, «el posadero» es él. Déjalo vacío para casi todos.",
+  "cast.recurring.role": "{name} ha aparecido en {n} escenas.",
+  "cast.recurring.name": "¿Darle un nombre y una ficha?",
+  "draft.roleHint": "La historia solo lo conoce por lo que hace: el borrador le da un nombre propio.",
+  "memory.scenes": "{n} escenas",
+  "newchar.scenes": "en {n} escenas"
 }
