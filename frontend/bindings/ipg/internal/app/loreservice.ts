@@ -68,6 +68,14 @@ export function List(worldID: string): $CancellablePromise<$models.LoreView> {
 }
 
 /**
+ * LoreHolders maps each lore entry a character holds (was made from, or found in) to that
+ * character's name, for the Lore screen.
+ */
+export function LoreHolders(worldID: string): $CancellablePromise<{ [_ in string]?: string } | null> {
+    return $Call.ByID(1670489071, worldID);
+}
+
+/**
  * ReadPlaces reads every lore entry not yet read as a place, then draws every place known
  * from the lore on the map, whether the story has reached it or not (a place the user deleted
  * stays deleted). The user waits; Stop aborts it.

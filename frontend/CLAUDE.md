@@ -64,7 +64,9 @@ dialog is open; `ShortcutsHelp.svelte` lists `SHORTCUT_GROUPS`, and buttons show
 the title (`withKey`). ↑ in an empty composer opens the last player message's editor
 (`Message.startEdit`); Alt+S calls `Stage.toggle`. `Lore.svelte` is the Lore tab: books
 on the left with import and an activation test, the selected book's settings and entries on
-the right. A card with an embedded book offers "Add it to the world's lore" in its editor. The Map tab
+the right. A card with an embedded book offers "Add it to the world's lore" in its editor. Each entry
+offers "Make a character" (`LoreCharacter.svelte`, opened in the entry's place like the editor),
+or shows "→ name" once a character holds it. The Map tab
 has the "Grow from lore" toggle and the place-reading status; `map.updated` reloads the map
 and shows a passing "Added to the map" note in the chat's status row. `tokens.ts` mirrors `llm.Estimate` so the preset meter agrees with Go. `Chat.svelte` owns the transcript (the latest messages from the view plus older pages
 loaded on scroll; `apply` keeps them only while the latest window has not moved, and follows

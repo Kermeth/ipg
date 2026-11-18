@@ -102,6 +102,10 @@ func (s *Store) UpdateLorebook(ctx context.Context, b Lorebook) error {
 
 // DeleteLorebook removes a book and its entries.
 func (s *Store) DeleteLorebook(ctx context.Context, id string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE characters SET lore_entry_id = ''
+	     WHERE lore_entry_id IN (SELECT id FROM lore_entries WHERE lorebook_id = ?)`, id); err != nil {
+		return fmt.Errorf("unlinking lorebook: %w", err)
+	}
 	return s.affectOne(ctx, "deleting lorebook", `DELETE FROM lorebooks WHERE id = ?`, id)
 }
 
@@ -227,7 +231,8 @@ func (s *Store) SaveLoreEntry(ctx context.Context, e LoreEntry) (LoreEntry, erro
 			return LoreEntry{}, err
 		}
 		// New text may describe a different place, or none: read it again.
-		if _, err := s.db.ExecContext(ctx, `UPDATE lore_entries SET place = '' WHERE id = ?`, e.ID); err != nil {
+		if _, err := s.db.ExecContext(ctx, `UPDATE lore_entries SET place = '',
+		     person = CASE WHEN person = 'dismissed' THEN person ELSE '' END WHERE id = ?`, e.ID); err != nil {
 			return LoreEntry{}, err
 		}
 	}
@@ -237,6 +242,9 @@ func (s *Store) SaveLoreEntry(ctx context.Context, e LoreEntry) (LoreEntry, erro
 
 // DeleteLoreEntry removes an entry.
 func (s *Store) DeleteLoreEntry(ctx context.Context, id string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE characters SET lore_entry_id = '' WHERE lore_entry_id = ?`, id); err != nil {
+		return fmt.Errorf("unlinking lore entry: %w", err)
+	}
 	return s.affectOne(ctx, "deleting lore entry", `DELETE FROM lore_entries WHERE id = ?`, id)
 }
 

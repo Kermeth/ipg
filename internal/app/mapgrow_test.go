@@ -34,6 +34,11 @@ func TestMapGrowsFromLore(t *testing.T) {
 	if n, err := f.chat.readPlaces(f.ctx, f.world.ID, 1); err != nil || n != 3 {
 		t.Fatalf("read places = %d %v", n, err)
 	}
+	// The people pass reads what is not a place (Einhasad) once too.
+	f.model.picks = []string{`{"entries":[{"i":0,"person":false,"name":"","at":""}]}`}
+	if n, err := f.chat.readPeople(f.ctx, f.world.ID, 1); err != nil || n != 1 {
+		t.Fatalf("read people = %d %v", n, err)
+	}
 	f.st.SetSetting(f.ctx, mapGrowKey, "1")
 
 	// The story names Gludio: it appears on the map after the reply, with no model call.

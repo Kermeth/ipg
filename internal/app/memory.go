@@ -244,6 +244,12 @@ func (s *ChatService) scheduleBackground(worldID string) {
 			if read > 0 && !s.step(ctx, worldID, KindMap, grown) {
 				return nil
 			}
+			if !s.step(ctx, worldID, KindPeople, func(ctx context.Context) error {
+				_, err := s.readPeople(ctx, worldID, peopleBatchesPerRun)
+				return err
+			}) {
+				return nil
+			}
 		}
 		if mopts.Auto {
 			s.step(ctx, worldID, KindEmbed, func(ctx context.Context) error {

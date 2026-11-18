@@ -14,7 +14,7 @@ import (
 // nobody lives at, or an open thread with nobody of the cast in it. Ideas cost no model call;
 // the screen turns one into a draft or an idea to invent from.
 type Idea struct {
-	Kind string `json:"kind"` // person | place | thread
+	Kind string `json:"kind"` // lore | person | place | thread
 	Name string `json:"name"`
 	Note string `json:"note"`
 	// Person: the suggestion, how often the story brought them up (memory windows and
@@ -29,13 +29,16 @@ type Idea struct {
 	// Place and thread: what they point at.
 	PlaceID  string `json:"placeId"`
 	ThreadID string `json:"threadId"`
+	// Lore: the entry a lorebook person is described in.
+	LoreEntryID string `json:"loreEntryId"`
 }
 
 // maxIdeas caps each kind of idea.
 const maxIdeas = 8
 
-// Ideas lists the people a world implies but has no card for, most mentioned first, then the
-// places nobody lives at, then the open threads that name nobody of the cast.
+// Ideas lists the people a world implies but has no card for: those its lorebooks describe
+// first, then those the story keeps mentioning, most mentioned first; then the places nobody
+// lives at, then the open threads that name nobody of the cast.
 func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, error) {
 	cast, err := s.st.Characters(ctx, worldID)
 	if err != nil {
@@ -54,6 +57,22 @@ func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, e
 	for _, l := range locs {
 		placeName[l.ID] = l.Name
 	}
+	links, err := s.st.CharacterLore(ctx, worldID)
+	if err != nil {
+		return nil, codedStorageErr(err)
+	}
+	lore, err := s.st.PersonEntries(ctx, worldID)
+	if err != nil {
+		return nil, codedStorageErr(err)
+	}
+	n := 0
+	for _, p := range lorePeople(lore, cast, links) {
+		if n == maxIdeas {
+			break
+		}
+		out = append(out, Idea{Kind: "lore", Name: p.Name, Place: p.Place, Note: ideaNote(p.Content), LoreEntryID: p.ID})
+		n++
+	}
 	var people []Idea
 	evs, err := s.st.Events(ctx, worldID)
 	if err != nil {
@@ -71,7 +90,7 @@ func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, e
 			lived[c.LocationID] = true
 		}
 	}
-	n := 0
+	n = 0
 	for _, l := range locs {
 		if !lived[l.ID] && n < maxIdeas {
 			out = append(out, Idea{Kind: "place", Name: l.Name, Note: ideaNote(l.Description), PlaceID: l.ID})

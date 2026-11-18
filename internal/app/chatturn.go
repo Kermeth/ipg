@@ -584,11 +584,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	mp := s.memoryFor(ctx, req.sc, scopeFor(req.sc, req.sp, req.mode), history, query, embed, mopts)
 	history, ghosted, mem := mp.history, mp.ghosted, mp.res
 	in.MemoryRecall, in.MemoryRecent = mem.recall, mem.recent
-	skip := ""
-	if req.sc.location != nil {
-		skip = req.sc.location.LoreEntryID
-	}
-	lr := s.loreBlocks(ctx, req.sc.world.ID, lookup, embed, skip)
+	lr := s.loreBlocks(ctx, req.sc.world.ID, lookup, embed, s.sceneLoreSkip(ctx, req.sc)...)
 	in.LoreBefore, in.LoreAfter = lr.before, lr.after
 	in.History = toLines(history)
 	// Budgeted by estimate, not by the server's tokeniser: exact counting is one round trip

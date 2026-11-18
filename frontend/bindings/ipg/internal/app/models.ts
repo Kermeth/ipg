@@ -720,7 +720,7 @@ export interface GrowthOptions {
  */
 export interface Idea {
     /**
-     * person | place | thread
+     * lore | person | place | thread
      */
     "kind": string;
     "name": string;
@@ -743,6 +743,11 @@ export interface Idea {
      */
     "placeId": string;
     "threadId": string;
+
+    /**
+     * Lore: the entry a lorebook person is described in.
+     */
+    "loreEntryId": string;
 }
 
 /**

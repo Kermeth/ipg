@@ -38,6 +38,9 @@ type ConceiveRequest struct {
 	// BondTo is a cast name or "{{user}}", Bond what they are to them.
 	BondTo string `json:"bondTo"`
 	Bond   string `json:"bond"`
+	// skipLore is a lore entry left out of the lore the call reads: the one a lore person is
+	// fleshed out from, which their card already carries.
+	skipLore string
 }
 
 // Conceived is a proposed character, nothing of it stored.
@@ -198,7 +201,7 @@ func (s *ChatService) conceiveInput(ctx context.Context, sc scene, req ConceiveR
 		in.Existing, in.Name = e, self.Name
 		seed = strings.Join(nonBlank(seed, self.Name, self.Core, self.Description, self.Personality), "\n")
 	}
-	lr := s.loreBlocks(ctx, sc.world.ID, []store.Message{{Role: store.RoleNarrator, Content: seed}}, s.lazyEmbed(ctx, seed), "")
+	lr := s.loreBlocks(ctx, sc.world.ID, []store.Message{{Role: store.RoleNarrator, Content: seed}}, s.lazyEmbed(ctx, seed), req.skipLore)
 	in.Lore = clipRunes(strings.TrimSpace(strings.Join(nonBlank(lr.before, lr.after), "\n\n")), conceiveLoreRunes)
 	// Only KoboldCpp enforces the grammar; anywhere else the prompt must state the shape.
 	if info, _ := s.settings.serverInfo(ctx); !info.Kobold {
@@ -436,7 +439,7 @@ func (s *ChatService) sparksInput(ctx context.Context, sc scene, hint string, tr
 	// enabled book goes by title and the gist of its first sentence, within tight caps.
 	shown := map[string]bool{}
 	if seed := strings.Join(nonBlank(in.Hint, strings.Join(in.Traits, "\n")), "\n"); seed != "" {
-		lr := s.loreBlocks(ctx, sc.world.ID, []store.Message{{Role: store.RoleNarrator, Content: seed}}, s.lazyEmbed(ctx, seed), "")
+		lr := s.loreBlocks(ctx, sc.world.ID, []store.Message{{Role: store.RoleNarrator, Content: seed}}, s.lazyEmbed(ctx, seed))
 		in.LoreText = clipRunes(strings.TrimSpace(strings.Join(nonBlank(lr.before, lr.after), "\n\n")), prompt.MaxSparkLoreText)
 		for _, h := range lr.hits {
 			shown[h.ID] = !h.Dropped

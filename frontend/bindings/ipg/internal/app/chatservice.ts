@@ -54,6 +54,14 @@ export function AdoptCharacter(worldID: string, c: $models.Conceived, bringIn: b
 }
 
 /**
+ * AdoptFromLore stores a lore person's reviewed card as AdoptCharacter does (state, past as
+ * memory only they hold, their place, how they look) and links them to the entry.
+ */
+export function AdoptFromLore(worldID: string, entryID: string, c: $models.Conceived, bringIn: boolean): $CancellablePromise<$models.Adopted> {
+    return $Call.ByID(2335037736, worldID, entryID, c, bringIn);
+}
+
+/**
  * AdoptSuggested stores the reviewed card of a suggested person and marks the suggestion
  * added. A role-only person is placed at their place (and joins the scene there only with
  * bringIn) and becomes a witness of the remembered events there that name their role.
@@ -143,6 +151,17 @@ export function DraftAppearance(characterID: string): $CancellablePromise<store$
  */
 export function DraftCharacter(worldID: string, messageID: string, who: string): $CancellablePromise<store$0.CharacterFields> {
     return $Call.ByID(4276845236, worldID, messageID, who);
+}
+
+/**
+ * DraftFromLore fleshes a lore person out into a whole card: the entry is the card to keep,
+ * every fact of it written again, and what it leaves open is invented to fit the world (the
+ * lore the person calls up, the cast). They are placed where the entry says they are found,
+ * when that is on the map. Nothing is stored: the user reviews the card and keeps it through
+ * AdoptFromLore.
+ */
+export function DraftFromLore(worldID: string, entryID: string): $CancellablePromise<$models.Conceived> {
+    return $Call.ByID(2984316105, worldID, entryID);
 }
 
 /**

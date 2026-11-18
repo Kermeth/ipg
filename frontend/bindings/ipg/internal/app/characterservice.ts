@@ -46,6 +46,14 @@ export function Delete(id: string, withLore: boolean): $CancellablePromise<void>
 }
 
 /**
+ * DismissLorePerson stops a lore person from being offered. Editing the entry does not bring
+ * them back.
+ */
+export function DismissLorePerson(worldID: string, entryID: string): $CancellablePromise<void> {
+    return $Call.ByID(2755038554, worldID, entryID);
+}
+
+/**
  * Get returns one character.
  */
 export function Get(id: string): $CancellablePromise<store$0.Character> {
@@ -53,8 +61,9 @@ export function Get(id: string): $CancellablePromise<store$0.Character> {
 }
 
 /**
- * Ideas lists the people a world implies but has no card for, most mentioned first, then the
- * places nobody lives at, then the open threads that name nobody of the cast.
+ * Ideas lists the people a world implies but has no card for: those its lorebooks describe
+ * first, then those the story keeps mentioning, most mentioned first; then the places nobody
+ * lives at, then the open threads that name nobody of the cast.
  */
 export function Ideas(worldID: string): $CancellablePromise<$models.Idea[] | null> {
     return $Call.ByID(793398479, worldID);

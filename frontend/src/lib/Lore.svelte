@@ -7,6 +7,7 @@
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
+  import LoreCharacter from './LoreCharacter.svelte';
 
   // A world's lorebooks: entries that enter the prompt when the story mentions them, by key
   // or, for semantic entries, by meaning.
@@ -27,6 +28,11 @@
   let testText = $state('');
   let test = $state<LoreTest | null>(null);
   let fileInput: HTMLInputElement | undefined = $state();
+  // Who holds each entry (the character made from it), and the entry being made a character.
+  let holders = $state<Record<string, string | undefined>>({});
+  let making = $state<LoreEntry | null>(null);
+  // The entry a character was just made from, to say so under it.
+  let madeId = $state('');
 
   const books = $derived(view?.books ?? []);
   const current = $derived(books.find((b) => b.id === bookId));
@@ -55,6 +61,25 @@
     const b = books.find((x) => x.id === id);
     book = b ? { id: b.id, worldId: b.worldId, name: b.name, enabled: b.enabled, scanDepth: b.scanDepth, budget: b.budget, threshold: b.threshold } : null;
     entries = id ? ((await LoreService.Entries(worldId, id)) ?? []) : [];
+    void loadHolders();
+  }
+
+  async function loadHolders() {
+    try {
+      holders = (await LoreService.LoreHolders(worldId)) ?? {};
+    } catch {
+      holders = {};
+    }
+  }
+
+  function entryName(e: LoreEntry): string {
+    return e.title.trim() || (e.keys ?? [])[0] || '';
+  }
+
+  function made() {
+    madeId = making?.id ?? '';
+    making = null;
+    void loadHolders();
   }
 
   async function run<T>(call: () => Promise<T>): Promise<T | null> {
@@ -244,7 +269,9 @@
       <div class="list">
         {#if editing === 'new'}{@render entryForm()}{/if}
         {#each entries as e (e.id)}
-          {#if editing === e.id}
+          {#if making?.id === e.id}
+            <LoreCharacter {worldId} entryId={e.id} name={entryName(e)} onadopted={made} onclose={() => (making = null)} />
+          {:else if editing === e.id}
             {@render entryForm()}
           {:else}
             <article class="entry" class:off={!e.enabled}>
@@ -254,11 +281,26 @@
                 {#if e.constant}<span class="tag strong">{t('lore.constant')}</span>{/if}
                 {#if e.semantic}<span class="tag strong">{t('lore.semantic')}</span>{/if}
                 <span class="tag">{e.position === 'after' ? t('lore.after') : t('lore.before')} · {e.order}</span>
+                {#if holders[e.id]}
+                  <span class="tag" title={t('lore.heldByHint')}>{t('lore.heldBy', { name: holders[e.id] ?? '' })}</span>
+                {:else}
+                  <button
+                    class="icon-btn"
+                    disabled={!!making || !e.content.trim()}
+                    title={t('lore.makeCharacterHint')}
+                    onclick={() => {
+                      madeId = '';
+                      making = e;
+                    }}>{t('lore.makeCharacter')}</button>
+                {/if}
                 <button class="icon-btn" disabled={editing !== ''} onclick={() => edit(e)}>{t('chat.edit')}</button>
                 <button class="icon-btn" onclick={() => removeEntry(e)}>{t('chat.delete')}</button>
               </header>
               {#if (e.keys ?? []).length}<p class="keys">{(e.keys ?? []).join(', ')}{(e.secondaryKeys ?? []).length ? ` · ${t(`lore.logic.${e.logic}`)}: ${(e.secondaryKeys ?? []).join(', ')}` : ''}</p>{/if}
               <p class="content">{e.content}</p>
+              {#if madeId === e.id}
+                <div class="made"><p class="hint">{t('lore.madeCharacter', { name: holders[e.id] ?? entryName(e) })}</p><button class="icon-btn" onclick={() => (madeId = '')}>×</button></div>
+              {/if}
             </article>
           {/if}
         {:else}
@@ -315,6 +357,16 @@
 
   .row,
   .settings,
+  .made {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .entry .made .icon-btn {
+    opacity: 1;
+  }
+
   .entry header {
     display: flex;
     align-items: center;

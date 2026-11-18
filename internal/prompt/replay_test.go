@@ -58,6 +58,11 @@ func replayParse(rec capture.Record) (out any, perr error, bad error) {
 		if bad = in(&x); bad == nil {
 			out, perr = ParsePlaces(rec.Raw, x.Candidates)
 		}
+	case capture.People:
+		var x PeopleInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParsePeople(rec.Raw, x.Candidates)
+		}
 	case capture.Setup:
 		var x SetupInput
 		if bad = in(&x); bad == nil {
@@ -203,6 +208,11 @@ func replayBuild(rec capture.Record) string {
 		var x PlacesInput
 		if in(&x) {
 			_, g = BuildPlaces(x.WorldName, x.Candidates)
+		}
+	case capture.People:
+		var x PeopleInput
+		if in(&x) {
+			_, g = BuildPeople(x.WorldName, x.Candidates)
 		}
 	case capture.Setup:
 		var x SetupInput
