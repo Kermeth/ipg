@@ -883,6 +883,19 @@ export interface LoreMatch {
 }
 
 /**
+ * LoreReadStatus says how much of a world's lore the background passes have yet to read.
+ */
+export interface LoreReadStatus {
+    "places": number;
+    "people": number;
+
+    /**
+     * Found is how many people the lore holds that nobody of the cast is yet.
+     */
+    "found": number;
+}
+
+/**
  * LoreTest shows what lore the next reply would get, and why.
  */
 export interface LoreTest {

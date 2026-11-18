@@ -393,7 +393,15 @@ recent events ~700, lore ~600, history ~9k.
   (`store.DeleteCharacter`), so the next mention does not bring them back. Measured
   (`TestLiveLoreCast`): a turn naming two lore people and a goddess took 1m38s (two cards, two
   appearances, the reply); both joined, the one living at the tavern in the scene, and the reply
-  used them. **The entry stays
+  used them. **Openings run it too, on their text** (`castFromLore`'s `seed`): `Begin` on the
+  wish, before the setup call, then `bringLoreIn` puts whoever it named in the opening;
+  `NewScene` on the title, pitch and newcomer names, before `growScene` (so a wish reads them as
+  cast and a newcomer by their name is them), and they join through `choice.With`; narrating an
+  arrival on the journey's pitch. **"Read the lorebooks now"** (`LoreService.ReadAll`, the Lore
+  tab) reads every unread entry, places then people, reporting `lore.reading` (phase, left); it
+  creates and draws nothing. An unreadable people answer reads its batch as nobody (as memory
+  saves an empty window); places get two retries. `ReadStatus` says what is left and how many
+  people are found but not cast. **The entry stays
   and is linked**: `sceneLoreSkip` leaves it out of `loreBlocks` while the character is present
   (their card says it), and it activates as before while they are away; so does any other entry
   the pass found about somebody of their name (books describe a person twice; `lorePeople`

@@ -76,6 +76,7 @@ export type {
     LoreImport,
     LoreLink,
     LoreMatch,
+    LoreReadStatus,
     LoreTest,
     LoreView,
     LorebookView,

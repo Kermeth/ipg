@@ -72,9 +72,8 @@ func (s *ChatService) readPeople(ctx context.Context, worldID string, maxBatches
 		s.capture(capture.Record{Purpose: capture.People, WorldID: worldID, MsgIdx: -1, Messages: msgs, Grammar: grammar},
 			prompt.PeopleInput{WorldName: w.Name, Candidates: cands}, res.Text, answers, err)
 		noted(ctx, func(n *ActivityEntry) { n.Capture, n.MsgIdx = capture.People, -1 })
-		if err != nil {
-			return read, apperr.New(apperr.CodeLLMBadResponse, "%v", err)
-		}
+		// An unreadable answer reads its batch as nobody, as memory saves an empty window,
+		// rather than block every later entry behind it; the capture keeps it for replay.
 		for i, e := range batch {
 			a := answers[i] // an entry the answer skipped reads as "not a person"
 			if err := s.st.SetPersonInfo(ctx, e.ID, a.Person, a.Name, a.At); err != nil {
@@ -371,4 +370,97 @@ func (s *CharacterService) DismissLorePerson(ctx context.Context, worldID, entry
 		return apperr.New(apperr.CodeNotFound, "lore person not in world")
 	}
 	return codedStorageErr(s.st.DismissPerson(ctx, entryID))
+}
+
+// EventLoreReading reports how far "Read the lorebooks now" has come.
+const EventLoreReading = "lore.reading"
+
+// LoreReading is the payload of EventLoreReading: what is being read (places, then people)
+// and how many entries are left of it.
+type LoreReading struct {
+	WorldID string `json:"worldId"`
+	Phase   string `json:"phase"`
+	Left    int    `json:"left"`
+}
+
+// LoreReadStatus says how much of a world's lore the background passes have yet to read.
+type LoreReadStatus struct {
+	Places int `json:"places"`
+	People int `json:"people"`
+	// Found is how many people the lore holds that nobody of the cast is yet.
+	Found int `json:"found"`
+}
+
+// ReadStatus says how much of the lore is left to read, for the Lore screen.
+func (s *LoreService) ReadStatus(ctx context.Context, worldID string) (LoreReadStatus, error) {
+	st := s.chat.st
+	places, people, err := st.LoreUnread(ctx, worldID)
+	if err != nil {
+		return LoreReadStatus{}, codedStorageErr(err)
+	}
+	out := LoreReadStatus{Places: places, People: people}
+	found, err := st.PersonEntries(ctx, worldID)
+	if err != nil {
+		return out, codedStorageErr(err)
+	}
+	cast, err := st.Characters(ctx, worldID)
+	if err != nil {
+		return out, codedStorageErr(err)
+	}
+	links, err := st.CharacterLore(ctx, worldID)
+	if err != nil {
+		return out, codedStorageErr(err)
+	}
+	out.Found = len(lorePeople(found, cast, links))
+	return out, nil
+}
+
+// ReadAll reads every lore entry the background passes have not reached, places first and
+// then people, at once rather than a few a turn, reporting how many are left as it goes
+// (EventLoreReading). Places are not drawn: the map and the cast still grow as the story
+// reaches them. The user waits; Stop keeps what was read.
+func (s *LoreService) ReadAll(ctx context.Context, worldID string) (LoreReadStatus, error) {
+	c := s.chat
+	err := c.queue.run(ctx, worldID, func(ctx context.Context) error {
+		for _, phase := range []struct {
+			name string
+			read func(context.Context, string, int) (int, error)
+		}{{"places", c.readPlaces}, {"people", c.readPeople}} {
+			retries := 0
+			for ctx.Err() == nil {
+				places, people, err := c.st.LoreUnread(ctx, worldID)
+				if err != nil {
+					return codedStorageErr(err)
+				}
+				left := places
+				if phase.name == "people" {
+					left = people
+				}
+				c.queue.report(EventLoreReading, LoreReading{WorldID: worldID, Phase: phase.name, Left: left})
+				if left == 0 {
+					break
+				}
+				n, err := phase.read(ctx, worldID, 1)
+				if apperr.CodeOf(err) == apperr.CodeLLMBadResponse && retries < 2 {
+					retries++ // the same batch again; a third unreadable answer stops
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				retries = 0
+				if n == 0 {
+					break
+				}
+			}
+		}
+		if ctx.Err() != nil {
+			return apperr.New(apperr.CodeLLMAborted, "stopped")
+		}
+		return nil
+	})
+	if err != nil {
+		return LoreReadStatus{}, err
+	}
+	return s.ReadStatus(ctx, worldID)
 }

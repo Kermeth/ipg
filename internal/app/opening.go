@@ -36,9 +36,23 @@ func (s *ChatService) Begin(ctx context.Context, worldID, hint string) (ChatView
 		if err := s.st.SetSetting(ctx, openingHintKey(worldID), hint); err != nil {
 			return codedStorageErr(err)
 		}
+		// People of the lore the wish names join the cast first, so the setup can place them.
+		fromLore, err := s.castFromLore(ctx, sc, hint)
+		if err != nil {
+			return err
+		}
+		if len(fromLore) > 0 {
+			if sc, err = s.load(ctx, worldID); err != nil {
+				return err
+			}
+		}
 		// Where the story opens and who is there are app state, decided before the narrator
 		// writes, so the map and the scene match what it describes.
 		if err := s.setUpOpening(ctx, sc, hint); err != nil {
+			return err
+		}
+		// Whoever the wish named is in the opening, whatever the setup chose.
+		if err := s.bringLoreIn(ctx, worldID, fromLore); err != nil {
 			return err
 		}
 		if sc, err = s.load(ctx, worldID); err != nil {

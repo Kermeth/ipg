@@ -176,10 +176,15 @@ func (s *ChatService) Send(ctx context.Context, worldID, text, addressee string)
 				return err
 			}
 		}
-		// People the story has just reached in the lorebooks join the cast first.
-		if joined, err := s.castFromLore(ctx, sc); err != nil {
+		// People the story has just reached in the lorebooks join the cast first; narrating an
+		// arrival also reads the journey's pitch.
+		seed := ""
+		if p, ok := s.arrivalOf(ctx, sc); ok {
+			seed = p.Pitch
+		}
+		if joined, err := s.castFromLore(ctx, sc, seed); err != nil {
 			return err
-		} else if joined {
+		} else if len(joined) > 0 {
 			if sc, err = s.load(ctx, worldID); err != nil {
 				return err
 			}

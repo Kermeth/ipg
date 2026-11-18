@@ -134,3 +134,13 @@ func (s *Store) CharacterLore(ctx context.Context, worldID string) (map[string]s
 	}
 	return out, rows.Err()
 }
+
+// LoreUnread counts a world's enabled entries the place pass has not read, and those the
+// people pass has not read (an entry known to be a place is never read for people).
+func (s *Store) LoreUnread(ctx context.Context, worldID string) (places, people int, err error) {
+	err = s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(e.place = ''), 0), COALESCE(SUM(e.person = '' AND e.place != 'yes'), 0)
+		 FROM lore_entries e JOIN lorebooks b ON b.id = e.lorebook_id
+		 WHERE b.world_id = ? AND b.enabled = 1 AND e.enabled = 1`, worldID).Scan(&places, &people)
+	return
+}

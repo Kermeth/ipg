@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -117,5 +118,112 @@ func TestTurnBringsLorePeopleIntoTheCast(t *testing.T) {
 	}
 	if n := len(f.model.requests) - calls; n != 1 {
 		t.Errorf("the turn made %d calls, want the reply alone", n)
+	}
+}
+
+// loreFixture is a world with a book of people the background passes have read, and growing
+// from lore on.
+func loreFixture(t *testing.T, people ...string) (*chatFixture, *LoreService) {
+	t.Helper()
+	f := newChatFixture(t)
+	if _, err := f.chat.View(f.ctx, f.world.ID); err != nil {
+		t.Fatal(err)
+	}
+	ls := NewLoreService(f.chat)
+	v, _ := ls.CreateBook(f.ctx, f.world.ID, "People")
+	book := v.Books[0].ID
+	var places, found []string
+	for i, n := range people {
+		e := store.LoreEntry{LorebookID: book, Title: n, Keys: []string{n}, Content: n + " is somebody of this town.", Enabled: true, WholeWords: true}
+		if _, err := ls.SaveEntry(f.ctx, f.world.ID, e); err != nil {
+			t.Fatal(err)
+		}
+		places = append(places, fmt.Sprintf(`{"i":%d,"place":false,"name":"","near":[],"dir":""}`, i))
+		found = append(found, fmt.Sprintf(`{"i":%d,"person":true,"name":%q,"at":""}`, i, n))
+	}
+	f.model.picks = []string{`{"entries":[` + strings.Join(places, ",") + `]}`, `{"entries":[` + strings.Join(found, ",") + `]}`}
+	if _, err := ls.ReadAll(f.ctx, f.world.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.st.SetSetting(f.ctx, mapGrowKey, "1")
+	return f, ls
+}
+
+func presentNames(t *testing.T, f *chatFixture) []string {
+	t.Helper()
+	sc, err := f.chat.load(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, c := range sc.present {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+func TestOpeningWishBringsLorePeopleIn(t *testing.T) {
+	f, _ := loreFixture(t, "Belle", "Bram")
+	// The wish names Belle: she is made from the lore before the setup, and is in the opening.
+	f.model.picks = []string{conceivedAnswer}
+	f.model.looks = []string{`{"count":"1girl","tags":["a"]}`}
+	f.model.replies = []string{"The shop's shutters rattle up."}
+	if _, err := f.chat.Begin(f.ctx, f.world.ID, "Belle opens the video store at dawn."); err != nil {
+		t.Fatal(err)
+	}
+	f.chat.queue.idle()
+	if got := presentNames(t, f); len(got) != 1 || got[0] != "Belle" {
+		t.Errorf("present at the opening = %v", got)
+	}
+}
+
+func TestNewScenePitchBringsLorePeopleIn(t *testing.T) {
+	f, _ := loreFixture(t, "Belle", "Bram")
+	f.model.replies = []string{"Morning."}
+	if _, err := f.chat.Send(f.ctx, f.world.ID, "I wait.", NarratorID); err != nil {
+		t.Fatal(err)
+	}
+	f.chat.queue.idle()
+	f.model.picks = []string{conceivedAnswer}
+	f.model.looks = []string{`{"count":"1boy","tags":["b"]}`}
+	f.model.replies = []string{"Bram hauls the nets in."}
+	if _, err := f.chat.NewScene(f.ctx, f.world.ID, SceneChoice{Title: "Nets", Pitch: "Bram needs a hand with the nets."}); err != nil {
+		t.Fatal(err)
+	}
+	f.chat.queue.idle()
+	if got := presentNames(t, f); len(got) != 1 || got[0] != "Bram" {
+		t.Errorf("present in the new scene = %v", got)
+	}
+}
+
+func TestReadAllReadsEverythingAndSkipsAnUnreadableBatch(t *testing.T) {
+	f := newChatFixture(t)
+	ls := NewLoreService(f.chat)
+	v, _ := ls.CreateBook(f.ctx, f.world.ID, "Book")
+	book := v.Books[0].ID
+	for _, n := range []string{"Ana", "Bea"} {
+		e := store.LoreEntry{LorebookID: book, Title: n, Keys: []string{n}, Content: n + " lives here.", Enabled: true}
+		if _, err := ls.SaveEntry(f.ctx, f.world.ID, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Places read fine; the people answer is unreadable: the batch reads as nobody, and the
+	// read finishes.
+	f.model.picks = []string{`{"entries":[{"i":0,"place":false,"name":"","near":[],"dir":""},{"i":1,"place":false,"name":"","near":[],"dir":""}]}`, "I cannot help with that."}
+	st, err := ls.ReadAll(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Places != 0 || st.People != 0 || st.Found != 0 {
+		t.Errorf("status = %+v", st)
+	}
+	var phases []string
+	for _, e := range f.events {
+		if r, ok := e.(LoreReading); ok {
+			phases = append(phases, fmt.Sprintf("%s:%d", r.Phase, r.Left))
+		}
+	}
+	if strings.Join(phases, ",") != "places:2,places:0,people:2,people:0" {
+		t.Errorf("progress = %v", phases)
 	}
 }

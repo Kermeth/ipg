@@ -36,7 +36,8 @@ type CastJoined struct {
 }
 
 // loreArrivals are the lore people the turn should bring into the cast, in activation order.
-func (s *ChatService) loreArrivals(ctx context.Context, sc scene) []store.PersonEntry {
+// seed is text the turn is about beyond the transcript (an opening's wish, a scene's pitch).
+func (s *ChatService) loreArrivals(ctx context.Context, sc scene, seed string) []store.PersonEntry {
 	people, err := s.st.PersonEntries(ctx, sc.world.ID)
 	if err != nil || len(people) == 0 {
 		return nil
@@ -54,10 +55,14 @@ func (s *ChatService) loreArrivals(ctx context.Context, sc scene) []store.Person
 	}
 	// Activation by keys alone: a constant entry is always in, and meaning is not a mention.
 	noEmbed := func() ([]float32, string) { return nil, "" }
-	lr := s.loreBlocks(ctx, sc.world.ID, sc.msgs, noEmbed, s.sceneLoreSkip(ctx, sc)...)
+	lookup := sc.msgs
+	if seed = strings.TrimSpace(seed); seed != "" {
+		lookup = append(append([]store.Message{}, sc.msgs...), store.Message{Role: store.RoleNarrator, Content: seed})
+	}
+	lr := s.loreBlocks(ctx, sc.world.ID, lookup, noEmbed, s.sceneLoreSkip(ctx, sc)...)
 	// A key may be loose (a card site keyed one person "Oh"); their name must be in the
-	// latest messages too.
-	recent := scanText(sc.msgs, growScan)
+	// latest messages (or the seed) too.
+	recent := scanText(lookup, growScan)
 	var out []store.PersonEntry
 	for _, h := range lr.hits {
 		p, ok := byID[h.ID]
@@ -73,33 +78,37 @@ func (s *ChatService) loreArrivals(ctx context.Context, sc scene) []store.Person
 }
 
 // castFromLore brings the people the story has just reached into the cast, inside the turn's
-// queue job. A person whose card fails is skipped (they come on a later turn); only Stop ends
-// the turn. It reports whether anybody joined.
-func (s *ChatService) castFromLore(ctx context.Context, sc scene) (bool, error) {
+// queue job, and returns them. seed is text beyond the transcript that names them (an
+// opening's wish, a scene's pitch). A person whose card fails is skipped (they come on a later
+// turn); only Stop ends the turn.
+func (s *ChatService) castFromLore(ctx context.Context, sc scene, seed string) ([]store.Character, error) {
 	client := s.settings.llmClient()
 	if client == nil || !loadMapGrow(ctx, s.st) {
-		return false, nil
+		return nil, nil
 	}
-	arrivals := s.loreArrivals(ctx, sc)
+	arrivals := s.loreArrivals(ctx, sc, seed)
 	if len(arrivals) == 0 {
-		return false, nil
+		return nil, nil
 	}
 	var names []string
+	var joined []store.Character
 	for _, p := range arrivals {
 		s.queue.stage(sc.world.ID, StageLoreCast)
 		c, err := s.draftLore(ctx, client, sc, p)
 		if ctx.Err() != nil {
-			return len(names) > 0, apperr.New(apperr.CodeLLMAborted, "stopped")
+			return joined, apperr.New(apperr.CodeLLMAborted, "stopped")
 		}
 		if err != nil || strings.TrimSpace(c.Fields.Name) == "" {
 			continue
 		}
 		// Where they live is where the scene is: they are here.
 		here := c.PlaceID != "" && c.PlaceID == sc.open.LocationID
-		if _, err := s.adoptLore(ctx, sc.world.ID, p, c, here); err != nil {
-			return len(names) > 0, err
+		ad, err := s.adoptLore(ctx, sc.world.ID, p, c, here)
+		if err != nil {
+			return joined, err
 		}
-		names = append(names, c.Fields.Name)
+		names = append(names, ad.Character.Name)
+		joined = append(joined, ad.Character)
 		// The next card knows who just joined.
 		if next, err := s.load(ctx, sc.world.ID); err == nil {
 			sc = next
@@ -108,5 +117,26 @@ func (s *ChatService) castFromLore(ctx context.Context, sc scene) (bool, error) 
 	if len(names) > 0 {
 		s.queue.report(EventCastJoined, CastJoined{WorldID: sc.world.ID, Names: names})
 	}
-	return len(names) > 0, nil
+	return joined, nil
+}
+
+// bringLoreIn makes lore people an opening named part of its scene: naming somebody in the
+// wish for a scene puts them in it. Presence and position move together, so joining moves
+// them to the scene's place.
+func (s *ChatService) bringLoreIn(ctx context.Context, worldID string, people []store.Character) error {
+	if len(people) == 0 {
+		return nil
+	}
+	sc, err := s.load(ctx, worldID)
+	if err != nil {
+		return err
+	}
+	for _, c := range people {
+		if !isPresent(sc.present, c.ID) {
+			if err := joinScene(ctx, s.st, worldID, sc.open, c.ID); err != nil {
+				return codedStorageErr(err)
+			}
+		}
+	}
+	return nil
 }

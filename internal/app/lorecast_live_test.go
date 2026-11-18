@@ -59,3 +59,38 @@ func TestLiveLoreCast(t *testing.T) {
 		t.Errorf("joined = %v, want Selene and Hollis", joined)
 	}
 }
+
+// TestLiveLoreOpening begins a story with a wish naming a lore person with the real model:
+// she is made before the setup and is in the opening the narrator writes.
+func TestLiveLoreOpening(t *testing.T) {
+	r := newLiveRig(t, TrackerOptions{}, false)
+	ctx, c, wid := r.ctx, r.chat, r.w.ID
+	r.st.SetSetting(ctx, mapGrowKey, "0")
+	ls := NewLoreService(c)
+	lv, _ := ls.CreateBook(ctx, wid, "Varra")
+	book := lv.Books[0].ID
+	e := store.LoreEntry{LorebookID: book, Title: "Selene Ashvale", Keys: []string{"Selene", "Ashvale"}, Enabled: true, WholeWords: true,
+		Content: "A young alchemist with burn-scarred hands who runs a cramped potion shop in Ashford. Curious, impatient, owes money to half the town."}
+	if _, err := ls.SaveEntry(ctx, wid, e); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ls.ReadAll(ctx, wid); err != nil {
+		t.Fatal(err)
+	}
+	r.st.SetSetting(ctx, mapGrowKey, "1")
+	start := time.Now()
+	if _, err := c.Begin(ctx, wid, "Selene bursts into the Gilded Eel, her sleeve smoking, begging Aria for help."); err != nil {
+		t.Fatal(err)
+	}
+	took := time.Since(start)
+	c.queue.idle()
+	sc, _ := c.load(ctx, wid)
+	var present []string
+	for _, p := range sc.present {
+		present = append(present, p.Name)
+	}
+	t.Logf("opening took %s; present %v\n%s", took.Round(time.Millisecond), present, sc.msgs[len(sc.msgs)-1].Content)
+	if !strings.Contains(strings.Join(present, ","), "Selene") {
+		t.Errorf("Selene is not in the opening: %v", present)
+	}
+}

@@ -76,12 +76,29 @@ export function LoreHolders(worldID: string): $CancellablePromise<{ [_ in string
 }
 
 /**
+ * ReadAll reads every lore entry the background passes have not reached, places first and
+ * then people, at once rather than a few a turn, reporting how many are left as it goes
+ * (EventLoreReading). Places are not drawn: the map and the cast still grow as the story
+ * reaches them. The user waits; Stop keeps what was read.
+ */
+export function ReadAll(worldID: string): $CancellablePromise<$models.LoreReadStatus> {
+    return $Call.ByID(1214040227, worldID);
+}
+
+/**
  * ReadPlaces reads every lore entry not yet read as a place, then draws every place known
  * from the lore on the map, whether the story has reached it or not (a place the user deleted
  * stays deleted). The user waits; Stop aborts it.
  */
 export function ReadPlaces(worldID: string): $CancellablePromise<$models.PlaceStatus> {
     return $Call.ByID(1648418704, worldID);
+}
+
+/**
+ * ReadStatus says how much of the lore is left to read, for the Lore screen.
+ */
+export function ReadStatus(worldID: string): $CancellablePromise<$models.LoreReadStatus> {
+    return $Call.ByID(3534874194, worldID);
 }
 
 /**
