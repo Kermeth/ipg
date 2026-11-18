@@ -257,36 +257,42 @@ func (s *ChatService) DraftFromLore(ctx context.Context, worldID, entryID string
 		if err != nil {
 			return err
 		}
-		self := store.Character{Name: p.Name, Description: strings.TrimSpace(p.Content)}
-		req := ConceiveRequest{PlaceID: s.lorePlace(ctx, worldID, p.Place), skipLore: p.ID}
-		in, placeID, err := s.conceiveInput(ctx, sc, req, nil, &self)
-		if err != nil {
-			return err
-		}
 		s.queue.stage(worldID, StageConceiving)
-		msgs, grammar := prompt.BuildConceive(in)
-		t := 0.8
-		res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Conceive,
-			Messages: msgs, MaxTokens: prompt.ConceiveMaxTokens,
-			Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
-		})
-		if ctx.Err() != nil {
-			return apperr.New(apperr.CodeLLMAborted, "stopped")
-		}
-		if err != nil {
-			return err
-		}
-		con, err := prompt.ParseConceive(res.Text, in)
-		s.capture(capture.Record{Purpose: capture.Conceive, WorldID: worldID, MsgIdx: lastIdx(sc.msgs),
-			Messages: msgs, Grammar: grammar}, in, res.Text, con, err)
-		if err != nil {
-			return apperr.New(apperr.CodeLLMBadResponse, "%v", err)
-		}
-		out = conceivedOf(con, placeID)
-		out.Fields.Name = p.Name
-		return nil
+		out, err = s.draftLore(ctx, client, sc, p)
+		return err
 	})
 	return out, err
+}
+
+// draftLore fleshes a lore person out inside a queue job that holds the model.
+func (s *ChatService) draftLore(ctx context.Context, client *llm.Client, sc scene, p store.PersonEntry) (Conceived, error) {
+	self := store.Character{Name: p.Name, Description: strings.TrimSpace(p.Content)}
+	req := ConceiveRequest{PlaceID: s.lorePlace(ctx, sc.world.ID, p.Place), skipLore: p.ID}
+	in, placeID, err := s.conceiveInput(ctx, sc, req, nil, &self)
+	if err != nil {
+		return Conceived{}, err
+	}
+	msgs, grammar := prompt.BuildConceive(in)
+	t := 0.8
+	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Conceive,
+		Messages: msgs, MaxTokens: prompt.ConceiveMaxTokens,
+		Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
+	})
+	if ctx.Err() != nil {
+		return Conceived{}, apperr.New(apperr.CodeLLMAborted, "stopped")
+	}
+	if err != nil {
+		return Conceived{}, err
+	}
+	con, err := prompt.ParseConceive(res.Text, in)
+	s.capture(capture.Record{Purpose: capture.Conceive, WorldID: sc.world.ID, MsgIdx: lastIdx(sc.msgs),
+		Messages: msgs, Grammar: grammar}, in, res.Text, con, err)
+	if err != nil {
+		return Conceived{}, apperr.New(apperr.CodeLLMBadResponse, "%v", err)
+	}
+	out := conceivedOf(con, placeID)
+	out.Fields.Name = p.Name
+	return out, nil
 }
 
 // AdoptFromLore stores a lore person's reviewed card as AdoptCharacter does (state, past as
@@ -301,33 +307,40 @@ func (s *ChatService) AdoptFromLore(ctx context.Context, worldID, entryID string
 	}
 	var out Adopted
 	err = s.queue.run(ctx, worldID, func(ctx context.Context) error {
-		ch, err := s.storeConceived(ctx, worldID, c)
-		if err != nil {
-			return err
-		}
-		out.Character = ch
-		if err := s.st.SetCharacterLore(ctx, ch.ID, entryID); err != nil {
-			return codedStorageErr(err)
-		}
-		// An entry the people pass missed is a person now: their other entries go by this name.
-		if p.Status != store.PersonYes {
-			if err := s.st.SetPersonInfo(ctx, entryID, true, ch.Name, p.Place); err != nil {
-				return codedStorageErr(err)
-			}
-		}
-		if c.PlaceID != "" {
-			if out.Present, err = s.placeNew(ctx, worldID, ch.ID, c.PlaceID, bringIn); err != nil {
-				return err
-			}
-		}
-		if client := s.settings.llmClient(); client != nil {
-			s.queue.stage(worldID, StageConceiving)
-			s.seedAppearance(ctx, client, ch.ID)
-		}
-		out.Character, _ = s.st.Character(ctx, ch.ID)
-		return nil
+		out, err = s.adoptLore(ctx, worldID, p, c, bringIn)
+		return err
 	})
 	return out, err
+}
+
+// adoptLore stores a lore person's card inside a queue job: linked to the entry, placed, and
+// with how they look drafted for the image prompts.
+func (s *ChatService) adoptLore(ctx context.Context, worldID string, p store.PersonEntry, c Conceived, bringIn bool) (Adopted, error) {
+	var out Adopted
+	ch, err := s.storeConceived(ctx, worldID, c)
+	if err != nil {
+		return out, err
+	}
+	out.Character = ch
+	if err := s.st.SetCharacterLore(ctx, ch.ID, p.ID); err != nil {
+		return out, codedStorageErr(err)
+	}
+	// An entry the people pass missed is a person now: their other entries go by this name.
+	if p.Status != store.PersonYes {
+		if err := s.st.SetPersonInfo(ctx, p.ID, true, ch.Name, p.Place); err != nil {
+			return out, codedStorageErr(err)
+		}
+	}
+	if c.PlaceID != "" {
+		if out.Present, err = s.placeNew(ctx, worldID, ch.ID, c.PlaceID, bringIn); err != nil {
+			return out, err
+		}
+	}
+	if client := s.settings.llmClient(); client != nil {
+		s.seedAppearance(ctx, client, ch.ID)
+	}
+	out.Character, _ = s.st.Character(ctx, ch.ID)
+	return out, nil
 }
 
 // LoreHolders maps each lore entry a character holds (was made from, or found in) to that

@@ -67,6 +67,9 @@
   let tracking = $state(false);
   // Places just added to the map from lore, shown briefly.
   let mapNote = $state('');
+  // Who joined the cast from the lore this turn, shown for a moment like the map's note.
+  let castNote = $state('');
+  let castNoteTimer: ReturnType<typeof setTimeout> | undefined;
   let mapNoteTimer: ReturnType<typeof setTimeout> | undefined;
   // Which background work it is: the tracker pass or memory.
   let bgStage = $state('');
@@ -281,6 +284,13 @@
       }
       if (qstate === 'idle') void refresh(id);
     });
+    const offJoined = Events.On('cast.joined', (e: any) => {
+      const d = e.data;
+      if (d?.worldId !== id || !d.names?.length) return;
+      castNote = t('cast.joinedFromLore', { names: d.names.join(', ') });
+      clearTimeout(castNoteTimer);
+      castNoteTimer = setTimeout(() => (castNote = ''), 10000);
+    });
     const offRecurring = Events.On('cast.recurring', (e: any) => {
       const d = e.data;
       if (d?.worldId !== id) return;
@@ -341,8 +351,10 @@
       clearTimeout(titleTimer);
       offMap();
       offRecurring();
+      offJoined();
       offActivity();
       clearTimeout(mapNoteTimer);
+      clearTimeout(castNoteTimer);
     };
   });
 
@@ -625,6 +637,7 @@
     if (stage === 'scenes') return t('scene.end.suggesting');
     if (stage === 'conceiving') return t('newchar.conceiving');
     if (stage === 'sparking') return t('newchar.sparking');
+    if (stage === 'lorecast') return t('chat.loreCast');
     if (stage === 'reworking') return t('rework.working');
     if (stage === 'interviewing') return t('interview.title');
     if (stage === 'tracking') return t('trackers.running');
@@ -927,6 +940,7 @@
           <span class="hint">{t('chat.autoHint')}</span>
         {/if}
         {#if mapNote}<span class="map-note">🗺 {mapNote}</span>{/if}
+        {#if castNote}<span class="map-note">👤 {castNote}</span>{/if}
         {#if recurring && !casting}
           <span class="map-note recurring">
             {recurring.name

@@ -380,7 +380,20 @@ recent events ~700, lore ~600, history ~9k.
   `lorePerson` reads any entry (named by its title, else its first key), refuses one a character
   holds (`LoreService.LoreHolders`, shown as "→ name"), and adopting marks it a person so its
   other entries go by that name. `LoreCharacter.svelte` is the draft-review-adopt panel for both
-  screens. **The entry stays
+  screens.
+  **A turn brings lore people into the cast when the story reaches them, by the user's wish**
+  (`app/lorecast.go`, under the same switch). In `Send`, after the player's line and before the
+  speaker pick, `castFromLore` takes the person entries nobody holds that the turn's activation
+  brings in by a key (not constant, not meaning) and whose name is in the latest `growScan`
+  messages (a card site keyed Monica as "Oh"), up to `maxLoreArrivals` (3) a turn; each is
+  fleshed out (`draftLore`) and stored (`adoptLore`) with no review, then `cast.joined` gives the
+  chat a passing note. A failed card is skipped (it comes on a later turn); Stop ends the turn.
+  Mentioned is not here: they start where the entry says, and join the scene only if that is the
+  scene's place. Deleting a character linked to a lore entry dismisses it
+  (`store.DeleteCharacter`), so the next mention does not bring them back. Measured
+  (`TestLiveLoreCast`): a turn naming two lore people and a goddess took 1m38s (two cards, two
+  appearances, the reply); both joined, the one living at the tavern in the scene, and the reply
+  used them. **The entry stays
   and is linked**: `sceneLoreSkip` leaves it out of `loreBlocks` while the character is present
   (their card says it), and it activates as before while they are away; so does any other entry
   the pass found about somebody of their name (books describe a person twice; `lorePeople`

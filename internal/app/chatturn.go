@@ -176,6 +176,14 @@ func (s *ChatService) Send(ctx context.Context, worldID, text, addressee string)
 				return err
 			}
 		}
+		// People the story has just reached in the lorebooks join the cast first.
+		if joined, err := s.castFromLore(ctx, sc); err != nil {
+			return err
+		} else if joined {
+			if sc, err = s.load(ctx, worldID); err != nil {
+				return err
+			}
+		}
 		sp, err := s.chooseSpeaker(ctx, &sc, addressee)
 		if err != nil {
 			return err
