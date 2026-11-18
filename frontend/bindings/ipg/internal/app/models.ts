@@ -720,7 +720,7 @@ export interface GrowthOptions {
  */
 export interface Idea {
     /**
-     * person | place | thread
+     * lore | person | place | thread
      */
     "kind": string;
     "name": string;
@@ -743,6 +743,11 @@ export interface Idea {
      */
     "placeId": string;
     "threadId": string;
+
+    /**
+     * Lore: the entry a lorebook person is described in.
+     */
+    "loreEntryId": string;
 }
 
 /**
@@ -875,6 +880,19 @@ export interface LoreMatch {
      * Exact: the names were the same, so no model was asked.
      */
     "exact": boolean;
+}
+
+/**
+ * LoreReadStatus says how much of a world's lore the background passes have yet to read.
+ */
+export interface LoreReadStatus {
+    "places": number;
+    "people": number;
+
+    /**
+     * Found is how many people the lore holds that nobody of the cast is yet.
+     */
+    "found": number;
 }
 
 /**

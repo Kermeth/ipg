@@ -28,6 +28,7 @@ const (
 	Extract   = "extract"
 	Meanwhile = "meanwhile"
 	Places    = "places"
+	People    = "people"
 	Setup     = "setup"
 	Scenes    = "scenes"
 	// SceneWish reads the player's own wish for the next scene into place and company.
@@ -70,7 +71,7 @@ const (
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook, MapRead, LoreMatch, MapSea, Expression, Backdrop, PortraitOutfit, ImageCheck}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, People, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook, MapRead, LoreMatch, MapSea, Expression, Backdrop, PortraitOutfit, ImageCheck}
 
 // Version is the record format.
 const Version = 1

@@ -69,6 +69,8 @@
         return t('memory.meanwhileRunning');
       case 'places':
         return t('map.reading');
+      case 'people':
+        return t('lore.readingPeople');
       case 'summarising':
         return t('memory.summarising');
       default:

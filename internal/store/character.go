@@ -337,6 +337,12 @@ func (s *Store) DeleteCharacter(ctx context.Context, id string) error {
 		seen = append(seen, e)
 	}
 	rows.Close()
+	// Somebody made from a lore entry and deleted is not wanted: the story's next mention of
+	// them does not bring them back.
+	if _, err := tx.ExecContext(ctx, `UPDATE lore_entries SET person = 'dismissed'
+	     WHERE id = (SELECT lore_entry_id FROM characters WHERE id = ?) AND person = 'yes'`, id); err != nil {
+		return fmt.Errorf("dismissing lore person: %w", err)
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM characters WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("deleting character: %w", err)

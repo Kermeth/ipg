@@ -52,7 +52,7 @@ func fill(t *testing.T, v reflect.Value, path string, n *int) {
 // different input than the one it was given.
 func TestParserInputsRoundTripThroughJSON(t *testing.T) {
 	for _, v := range []any{
-		&TrackerInput{}, &ExtractInput{}, &MeanwhileInput{}, &PlacesInput{}, &SetupInput{},
+		&TrackerInput{}, &ExtractInput{}, &MeanwhileInput{}, &PlacesInput{}, &PeopleInput{}, &SetupInput{},
 		&SceneCardsInput{}, &SplitInput{}, &TidyInput{}, &DraftInput{}, &PickInput{}, &NextInput{},
 		&ReplyInput{}, &SummaryInput{}, &AppearanceInput{}, &OutfitInput{}, &ConceiveInput{}, &SparksInput{}, &ReworkInput{}, &ArcInput{}, &PortraitLookInput{}, &MapTileInput{}, &LoreMatchInput{}, &MapSeaInput{}, &ExpressionPickInput{}, &BackdropReadInput{}, &PortraitOutfitInput{}, &ImageCheckInput{},
 	} {

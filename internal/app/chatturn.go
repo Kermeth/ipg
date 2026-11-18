@@ -176,6 +176,19 @@ func (s *ChatService) Send(ctx context.Context, worldID, text, addressee string)
 				return err
 			}
 		}
+		// People the story has just reached in the lorebooks join the cast first; narrating an
+		// arrival also reads the journey's pitch.
+		seed := ""
+		if p, ok := s.arrivalOf(ctx, sc); ok {
+			seed = p.Pitch
+		}
+		if joined, err := s.castFromLore(ctx, sc, seed); err != nil {
+			return err
+		} else if len(joined) > 0 {
+			if sc, err = s.load(ctx, worldID); err != nil {
+				return err
+			}
+		}
 		sp, err := s.chooseSpeaker(ctx, &sc, addressee)
 		if err != nil {
 			return err
@@ -584,11 +597,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	mp := s.memoryFor(ctx, req.sc, scopeFor(req.sc, req.sp, req.mode), history, query, embed, mopts)
 	history, ghosted, mem := mp.history, mp.ghosted, mp.res
 	in.MemoryRecall, in.MemoryRecent = mem.recall, mem.recent
-	skip := ""
-	if req.sc.location != nil {
-		skip = req.sc.location.LoreEntryID
-	}
-	lr := s.loreBlocks(ctx, req.sc.world.ID, lookup, embed, skip)
+	lr := s.loreBlocks(ctx, req.sc.world.ID, lookup, embed, s.sceneLoreSkip(ctx, req.sc)...)
 	in.LoreBefore, in.LoreAfter = lr.before, lr.after
 	in.History = toLines(history)
 	// Budgeted by estimate, not by the server's tokeniser: exact counting is one round trip

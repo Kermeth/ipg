@@ -133,7 +133,7 @@ func (s *ChatService) step(ctx context.Context, worldID, kind string, fn func(co
 }
 
 // stepKinds are the background steps, as the trace names them.
-var stepKinds = []string{KindTrackers, KindMemory, KindMeanwhile, KindPlaces, KindMap, KindEmbed, KindSummary, KindArc}
+var stepKinds = []string{KindTrackers, KindMemory, KindMeanwhile, KindPlaces, KindMap, KindEmbed, KindSummary, KindArc, KindPeople}
 
 // traceStep writes a background step to the trace: its kind, its note's code and numbers, the
 // call it made, how long it took and how it ended. Never the note's names. A step that did

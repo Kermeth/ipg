@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 
@@ -222,10 +223,31 @@ func (s *ChatService) NewScene(ctx context.Context, worldID string, choice Scene
 		if err := s.st.ClearPendingRoll(ctx, worldID); err != nil {
 			return codedStorageErr(err)
 		}
+		// People of the lore the scene names (its pitch, its newcomers) join the cast first:
+		// a wish then reads them as cast, and a newcomer by their name is them, not invented.
+		seed := []string{choice.Title, choice.Pitch}
+		for _, n := range choice.Newcomers {
+			seed = append(seed, n.Name)
+		}
+		fromLore, err := s.castFromLore(ctx, sc, strings.Join(nonBlank(seed...), "\n"))
+		if err != nil {
+			return err
+		}
+		if len(fromLore) > 0 {
+			if sc, err = s.load(ctx, worldID); err != nil {
+				return err
+			}
+		}
 		// Somewhere or somebody new comes first, so the scene begins with them in it.
 		choice, newcomers, err := s.growScene(ctx, sc, choice)
 		if err != nil {
 			return err
+		}
+		// Whoever the scene named is in it.
+		for _, c := range fromLore {
+			if !slices.ContainsFunc(choice.With, func(w string) bool { return prompt.SameName(w, c.Name) }) {
+				choice.With = append(choice.With, c.Name)
+			}
 		}
 		if len(newcomers) > 0 {
 			if sc, err = s.load(ctx, worldID); err != nil {

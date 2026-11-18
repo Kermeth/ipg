@@ -51,7 +51,8 @@ M18a anti-slop (**done**), M18b garments (**done**; both in
 `C:\Users\denze\.claude\plans\anti-slop-and-garments.md`),
 M19 recall bench (**done**; plan in `C:\Users\denze\.claude\plans\recall-eval.md`),
 M20 fresh-context scene starts (**done**, on by default; plan in
-`C:\Users\denze\.claude\plans\fresh-scenes.md`).
+`C:\Users\denze\.claude\plans\fresh-scenes.md`),
+M21 characters from lorebooks (**done**; plan in `C:\Users\denze\.claude\plans\lore-characters.md`).
 
 **The user plays with 16k context on a local model, wants no HUD visuals, and wants trackers
 (time, scene, wardrobe/inventory, relationships/mood) to be app state, never text the model
@@ -361,6 +362,54 @@ recent events ~700, lore ~600, history ~9k.
   and "Tidy layout" (`MapService.Tidy`, `world.Layout`: springs sized by journey time,
   label-aware repulsion, then an overlap-removal pass) may spread it further; it returns the
   old positions and `MoveLocations` undoes it.
+- **Lorebook people are offered as cast, never made automatically** (`app/lorepeople.go`,
+  `prompt/people.go`, `store/lorepeople.go`; plan `C:\Users\denze\.claude\plans\lore-characters.md`).
+  A people pass (`KindPeople`, after the place pass, under the same "grow from lore" switch,
+  `peopleBatchesPerRun`; a lorebook import schedules the background run) reads each entry once
+  that is not a place (`lore_entries.person`: '' unread, yes, no, `dismissed`; editing the content
+  resets it unless dismissed). Only someone who could walk into a scene counts, by the user's
+  decision: no gods, dead, legends, peoples, factions or kinds of creature. `ParsePeople` keeps a
+  name only from the entry's own title or keys (`namedBy`), that reads as a name (not a role, a
+  group or a possessive "Einhasad's temple"). An entry naming somebody already in the cast is
+  linked to them (`characters.lore_entry_id`) and never offered. The rest are `lore` ideas
+  first in `CharacterService.Ideas`; `DraftFromLore` fleshes the entry out with the Conceive call
+  (`ExistingCard` = the entry, the entry itself left out of the call's lore via `skipLore`,
+  placed where the entry says when that is on the map, `lorePlace`), the user reviews it, and
+  `AdoptFromLore` stores and links it; `DismissLorePerson` stops the offer. **Any entry can be
+  made a character by hand** (the Lore screen's "Make a character", for people the pass missed):
+  `lorePerson` reads any entry (named by its title, else its first key), refuses one a character
+  holds (`LoreService.LoreHolders`, shown as "→ name"), and adopting marks it a person so its
+  other entries go by that name. `LoreCharacter.svelte` is the draft-review-adopt panel for both
+  screens.
+  **A turn brings lore people into the cast when the story reaches them, by the user's wish**
+  (`app/lorecast.go`, under the same switch). In `Send`, after the player's line and before the
+  speaker pick, `castFromLore` takes the person entries nobody holds that the turn's activation
+  brings in by a key (not constant, not meaning) and whose name is in the latest `growScan`
+  messages (a card site keyed Monica as "Oh"), up to `maxLoreArrivals` (3) a turn; each is
+  fleshed out (`draftLore`) and stored (`adoptLore`) with no review, then `cast.joined` gives the
+  chat a passing note. A failed card is skipped (it comes on a later turn); Stop ends the turn.
+  Mentioned is not here: they start where the entry says, and join the scene only if that is the
+  scene's place. Deleting a character linked to a lore entry dismisses it
+  (`store.DeleteCharacter`), so the next mention does not bring them back. Measured
+  (`TestLiveLoreCast`): a turn naming two lore people and a goddess took 1m38s (two cards, two
+  appearances, the reply); both joined, the one living at the tavern in the scene, and the reply
+  used them. **Openings run it too, on their text** (`castFromLore`'s `seed`): `Begin` on the
+  wish, before the setup call, then `bringLoreIn` puts whoever it named in the opening;
+  `NewScene` on the title, pitch and newcomer names, before `growScene` (so a wish reads them as
+  cast and a newcomer by their name is them), and they join through `choice.With`; narrating an
+  arrival on the journey's pitch. **"Read the lorebooks now"** (`LoreService.ReadAll`, the Lore
+  tab) reads every unread entry, places then people, reporting `lore.reading` (phase, left); it
+  creates and draws nothing. An unreadable people answer reads its batch as nobody (as memory
+  saves an empty window); places get two retries. `ReadStatus` says what is left and how many
+  people are found but not cast. **The entry stays
+  and is linked**: `sceneLoreSkip` leaves it out of `loreBlocks` while the character is present
+  (their card says it), and it activates as before while they are away; so does any other entry
+  the pass found about somebody of their name (books describe a person twice; `lorePeople`
+  offers each name once). `ParsePeople` also refuses several people as one ("Grassy, Woody,
+  Bricky", `several`). `TestLiveLorePeople` scores a known book and, with `IPG_LORE`, lists
+  what a real World Info book gives: on a 399-entry book, ~80 of 104 right before the prompt
+  named past-era legends and combat foes; on its misreads after, 33 of 35 (named robots and
+  living villains count, by the prompt).
 - **A world exports as one JSON archive, read and written from the live schema**
   (`store.ExportWorld` / `ImportWorld`, `archiveTables`). Every world table is listed with how
   its rows belong to the world and which columns are ids; import gives every row a fresh id

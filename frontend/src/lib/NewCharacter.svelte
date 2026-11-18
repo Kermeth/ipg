@@ -6,6 +6,7 @@
   import type { Character, Location } from '../../bindings/ipg/internal/store/models';
   import ConceivedReview from './ConceivedReview.svelte';
   import DraftCast from './DraftCast.svelte';
+  import LoreCharacter from './LoreCharacter.svelte';
   import { personLabel } from './people';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
@@ -47,6 +48,8 @@
   let errorCode = $state('');
   // A recurring person being drafted from the story instead.
   let drafting = $state<Idea | null>(null);
+  // A person the lorebooks describe, being made into a character.
+  let fromLore = $state<Idea | null>(null);
 
   const player = $derived(cast.find((c) => c.isPlayer));
   const others = $derived(cast.filter((c) => !c.isPlayer).map((c) => c.name));
@@ -136,7 +139,20 @@
     void conceive();
   }
 
+  async function dismissLore(i: Idea) {
+    try {
+      await CharacterService.DismissLorePerson(worldId, i.loreEntryId);
+      ideas = ideas.filter((x) => x !== i);
+    } catch (e) {
+      errorCode = codeOf(e);
+    }
+  }
+
   function useIdea(i: Idea) {
+    if (i.kind === 'lore') {
+      fromLore = i;
+      return;
+    }
     if (i.kind === 'person') {
       drafting = i;
       return;
@@ -189,6 +205,14 @@
         drafting = null;
         onadopted('');
       }}
+    />
+  {:else if fromLore}
+    <LoreCharacter
+      {worldId}
+      entryId={fromLore.loreEntryId}
+      name={fromLore.name}
+      onadopted={onadopted}
+      onclose={() => (fromLore = null)}
     />
   {:else if conceived}
     <ConceivedReview
@@ -297,8 +321,8 @@
         <h3>{t('newchar.ideas')}</h3>
         <p class="hint">{t('newchar.ideasHint')}</p>
         <ul class="ideas">
-          {#each ideas as i (i.kind + (i.suggestionId || i.placeId || i.threadId) + i.name)}
-            <li>
+          {#each ideas as i (i.kind + (i.loreEntryId || i.suggestionId || i.placeId || i.threadId) + i.name)}
+            <li class:with-dismiss={i.kind === 'lore'}>
               <button class="idea" onclick={() => useIdea(i)} disabled={!!working}>
                 <span class="kind">{t(`newchar.ideaKind.${i.kind}`)}</span>
                 <span class="what">{i.kind === 'person' ? personLabel(i) : i.name}</span>
@@ -306,6 +330,14 @@
                 {:else if i.kind === 'person' && i.mentions > 1}<span class="hint">{t('newchar.mentions', { n: i.mentions })}</span>{/if}
                 {#if i.note}<span class="note">{i.note}</span>{/if}
               </button>
+              {#if i.kind === 'lore'}
+                <button
+                  class="icon-btn dismiss"
+                  onclick={() => dismissLore(i)}
+                  disabled={!!working}
+                  title={t('newchar.dismissLore', { name: i.name })}
+                  aria-label={t('newchar.dismissLore', { name: i.name })}>×</button>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -543,6 +575,17 @@
     color: inherit;
     text-align: start;
     cursor: pointer;
+  }
+
+  .with-dismiss {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
+
+  .dismiss {
+    flex: none;
+    margin-block-start: 0.3rem;
   }
 
   .idea:hover:not(:disabled) {

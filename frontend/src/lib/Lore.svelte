@@ -1,12 +1,15 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  import { Events } from '@wailsio/runtime';
   import { ask } from './asking.svelte';
-  import { LoreService } from '../../bindings/ipg/internal/app';
-  import type { LoreView, LoreTest } from '../../bindings/ipg/internal/app/models';
+  import { ChatService, LoreService } from '../../bindings/ipg/internal/app';
+  import type { LoreView, LoreTest, LoreReadStatus } from '../../bindings/ipg/internal/app/models';
   import type { LoreEntry, Lorebook } from '../../bindings/ipg/internal/store/models';
   import type { Warning } from '../../bindings/ipg/internal/lore/models';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
+  import LoreCharacter from './LoreCharacter.svelte';
 
   // A world's lorebooks: entries that enter the prompt when the story mentions them, by key
   // or, for semantic entries, by meaning.
@@ -27,6 +30,23 @@
   let testText = $state('');
   let test = $state<LoreTest | null>(null);
   let fileInput: HTMLInputElement | undefined = $state();
+  // Who holds each entry (the character made from it), and the entry being made a character.
+  let holders = $state<Record<string, string | undefined>>({});
+  let making = $state<LoreEntry | null>(null);
+  // The entry a character was just made from, to say so under it.
+  let madeId = $state('');
+  // How much lore the background passes have yet to read, and "Read the lorebooks now" running.
+  let readStatus = $state<LoreReadStatus | null>(null);
+  let reading = $state(false);
+  let readingPhase = $state('');
+  let readingLeft = $state(0);
+  const offReading = Events.On('lore.reading', (e: any) => {
+    const d = e.data;
+    if (d?.worldId !== worldId) return;
+    readingPhase = d.phase ?? '';
+    readingLeft = d.left ?? 0;
+  });
+  onDestroy(() => offReading());
 
   const books = $derived(view?.books ?? []);
   const current = $derived(books.find((b) => b.id === bookId));
@@ -39,7 +59,31 @@
     markUnsaved(editing !== '');
   });
 
+  async function loadReadStatus() {
+    try {
+      readStatus = await LoreService.ReadStatus(worldId);
+    } catch {
+      readStatus = null;
+    }
+  }
+
+  async function readAll() {
+    reading = true;
+    readingPhase = '';
+    errorCode = '';
+    try {
+      readStatus = await LoreService.ReadAll(worldId);
+    } catch (e) {
+      const code = codeOf(e);
+      if (code !== 'ERR_LLM_ABORTED') errorCode = code;
+      void loadReadStatus();
+    } finally {
+      reading = false;
+    }
+  }
+
   async function refresh(id = worldId) {
+    void loadReadStatus();
     try {
       view = await LoreService.List(id);
       if (!books.some((b) => b.id === bookId)) await open(books[0]?.id ?? '');
@@ -55,6 +99,25 @@
     const b = books.find((x) => x.id === id);
     book = b ? { id: b.id, worldId: b.worldId, name: b.name, enabled: b.enabled, scanDepth: b.scanDepth, budget: b.budget, threshold: b.threshold } : null;
     entries = id ? ((await LoreService.Entries(worldId, id)) ?? []) : [];
+    void loadHolders();
+  }
+
+  async function loadHolders() {
+    try {
+      holders = (await LoreService.LoreHolders(worldId)) ?? {};
+    } catch {
+      holders = {};
+    }
+  }
+
+  function entryName(e: LoreEntry): string {
+    return e.title.trim() || (e.keys ?? [])[0] || '';
+  }
+
+  function made() {
+    madeId = making?.id ?? '';
+    making = null;
+    void loadHolders();
   }
 
   async function run<T>(call: () => Promise<T>): Promise<T | null> {
@@ -101,6 +164,7 @@
     if (!res) return;
     view = res.view;
     warnings = res.warnings ?? [];
+    void loadReadStatus();
     await open(res.bookId);
   }
 
@@ -159,6 +223,26 @@
     <button class="btn small ghost" onclick={() => fileInput?.click()}>{t('lore.import')}</button>
     <input type="file" accept=".json,application/json" hidden bind:this={fileInput} onchange={importFile} />
     <p class="hint">{t('lore.importHint')}</p>
+
+    {#if readStatus && (books.length || reading)}
+      <h3>{t('lore.readTitle')}</h3>
+      {#if reading}
+        <p class="hint" role="status" aria-live="polite">
+          {readingPhase ? t(`lore.reading.${readingPhase}`, { n: readingLeft }) : t('activity.working')}
+        </p>
+        <button class="btn small danger" onclick={() => ChatService.Abort()}>{t('chat.stop')}</button>
+      {:else}
+        <p class="hint">
+          {readStatus.places || readStatus.people
+            ? t('lore.unread', { places: readStatus.places, people: readStatus.people })
+            : t('lore.allRead')}
+          {#if readStatus.found}{' '}{t('lore.peopleFound', { n: readStatus.found })}{/if}
+        </p>
+        {#if readStatus.places || readStatus.people}
+          <button class="btn small ghost" title={t('lore.readAllHint')} onclick={readAll}>{t('lore.readAll')}</button>
+        {/if}
+      {/if}
+    {/if}
 
     <h3>{t('lore.test')}</h3>
     <textarea class="input" rows="2" bind:value={testText} placeholder={t('lore.testHint')}></textarea>
@@ -244,7 +328,9 @@
       <div class="list">
         {#if editing === 'new'}{@render entryForm()}{/if}
         {#each entries as e (e.id)}
-          {#if editing === e.id}
+          {#if making?.id === e.id}
+            <LoreCharacter {worldId} entryId={e.id} name={entryName(e)} onadopted={made} onclose={() => (making = null)} />
+          {:else if editing === e.id}
             {@render entryForm()}
           {:else}
             <article class="entry" class:off={!e.enabled}>
@@ -254,11 +340,26 @@
                 {#if e.constant}<span class="tag strong">{t('lore.constant')}</span>{/if}
                 {#if e.semantic}<span class="tag strong">{t('lore.semantic')}</span>{/if}
                 <span class="tag">{e.position === 'after' ? t('lore.after') : t('lore.before')} · {e.order}</span>
+                {#if holders[e.id]}
+                  <span class="tag" title={t('lore.heldByHint')}>{t('lore.heldBy', { name: holders[e.id] ?? '' })}</span>
+                {:else}
+                  <button
+                    class="icon-btn"
+                    disabled={!!making || !e.content.trim()}
+                    title={t('lore.makeCharacterHint')}
+                    onclick={() => {
+                      madeId = '';
+                      making = e;
+                    }}>{t('lore.makeCharacter')}</button>
+                {/if}
                 <button class="icon-btn" disabled={editing !== ''} onclick={() => edit(e)}>{t('chat.edit')}</button>
                 <button class="icon-btn" onclick={() => removeEntry(e)}>{t('chat.delete')}</button>
               </header>
               {#if (e.keys ?? []).length}<p class="keys">{(e.keys ?? []).join(', ')}{(e.secondaryKeys ?? []).length ? ` · ${t(`lore.logic.${e.logic}`)}: ${(e.secondaryKeys ?? []).join(', ')}` : ''}</p>{/if}
               <p class="content">{e.content}</p>
+              {#if madeId === e.id}
+                <div class="made"><p class="hint">{t('lore.madeCharacter', { name: holders[e.id] ?? entryName(e) })}</p><button class="icon-btn" onclick={() => (madeId = '')}>×</button></div>
+              {/if}
             </article>
           {/if}
         {:else}
@@ -315,6 +416,16 @@
 
   .row,
   .settings,
+  .made {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .entry .made .icon-btn {
+    opacity: 1;
+  }
+
   .entry header {
     display: flex;
     align-items: center;

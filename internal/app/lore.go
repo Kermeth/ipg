@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"ipg/internal/apperr"
@@ -28,9 +29,10 @@ type LoreHit struct {
 }
 
 // loreBlocks activates a world's lore against the latest messages.
-// skip is the lore entry of the place the scene is in: its text is already the place's
-// description, so it is not added twice.
-func (s *ChatService) loreBlocks(ctx context.Context, worldID string, history []store.Message, embed func() ([]float32, string), skip string) loreResult {
+// skip holds entries whose text the prompt already carries (sceneLoreSkip): the place the
+// scene is in, whose text is its description, and the present characters made from lore,
+// whose cards say it.
+func (s *ChatService) loreBlocks(ctx context.Context, worldID string, history []store.Message, embed func() ([]float32, string), skip ...string) loreResult {
 	var res loreResult
 	books, err := s.st.Lorebooks(ctx, worldID)
 	if err != nil || len(books) == 0 {
@@ -43,7 +45,7 @@ func (s *ChatService) loreBlocks(ctx context.Context, worldID string, history []
 	byBook := map[string][]store.LoreEntry{}
 	semantic := false
 	for _, e := range entries {
-		if e.Enabled && (skip == "" || e.ID != skip) {
+		if e.Enabled && !slices.Contains(skip, e.ID) {
 			byBook[e.LorebookID] = append(byBook[e.LorebookID], e)
 			semantic = semantic || e.Semantic
 		}
@@ -339,6 +341,8 @@ func (s *LoreService) importBook(ctx context.Context, worldID string, data []byt
 	if semantic {
 		s.chat.embedLore(ctx, worldID)
 	}
+	// The background run reads the new entries for places and people while idle.
+	s.chat.scheduleBackground(worldID)
 	v, err := s.List(ctx, worldID)
 	if err != nil {
 		return LoreImport{}, err
@@ -366,11 +370,7 @@ func (s *LoreService) Test(ctx context.Context, worldID, text string) (LoreTest,
 		history = []store.Message{{Content: text}}
 		query = text
 	}
-	skip := ""
-	if sc.location != nil {
-		skip = sc.location.LoreEntryID
-	}
-	r := s.chat.loreBlocks(ctx, worldID, history, s.chat.lazyEmbed(ctx, query), skip)
+	r := s.chat.loreBlocks(ctx, worldID, history, s.chat.lazyEmbed(ctx, query), s.chat.sceneLoreSkip(ctx, sc)...)
 	if r.hits == nil {
 		r.hits = []LoreHit{}
 	}
