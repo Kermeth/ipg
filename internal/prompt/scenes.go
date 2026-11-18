@@ -40,6 +40,7 @@ const (
 	HookStranger     = "stranger"
 	HookAbsent       = "absent"
 	HookMeet         = "meet"
+	HookPlace        = "place"
 	HookCharacter    = "character"
 	HookComplication = "complication"
 )
@@ -57,21 +58,52 @@ type SceneHook struct {
 	// Place is where it points, a listed place or "".
 	Place string   `json:"place"`
 	Facts []string `json:"facts"`
+	// Shape is the kind of scene it asks for (one of SceneShapes), or "" to let the brief set it.
+	Shape string `json:"shape"`
+}
+
+// Scene shapes: what kind of scene a card is, chosen in Go apart from what it is about, so that
+// three cards are not three confrontations. The player can ask for one (a mood chip).
+const (
+	ShapeAction    = "action"
+	ShapeMystery   = "mystery"
+	ShapeCozy      = "cozy"
+	ShapeRomance   = "romance"
+	ShapeComedy    = "comedy"
+	ShapeDiscovery = "discovery"
+	ShapeFestivity = "festivity"
+	ShapeDrama     = "drama"
+)
+
+// SceneShapes lists every shape, in the order the screen shows them.
+var SceneShapes = []string{ShapeCozy, ShapeRomance, ShapeComedy, ShapeFestivity, ShapeDiscovery, ShapeMystery, ShapeDrama, ShapeAction}
+
+// shapeAsk is what each shape asks the scene to be like, and what pulls the player in.
+var shapeAsk = map[string]string{
+	ShapeAction:    "an action scene: something physical is already under way (a chase, a fight, an escape, a race against the clock), and {{user}} is in it.",
+	ShapeMystery:   "a mystery scene: a clue, a secret or a strange detail turns up, and something invites {{user}} to look closer.",
+	ShapeCozy:      "a warm, unhurried scene: a meal, a chore, a fire, a moment of rest shared with someone, with small talk that matters and nobody threatening anyone. It ends on an invitation, a question or a kindness.",
+	ShapeRomance:   "a scene of attraction and closeness: a look held too long, a touch, a dance, a private moment with someone who matters to {{user}}. It ends on an invitation or a question that is hard to answer coolly.",
+	ShapeComedy:    "a light, funny scene: a mishap, a misunderstanding, an animal, a boast gone wrong, something absurd that {{user}} is caught up in. Nobody is in real danger.",
+	ShapeDiscovery: "a scene of exploring and wonder: somewhere {{user}} has not been, or something there seen for the first time, inviting a closer look.",
+	ShapeFestivity: "a lively scene among people: a festival, a market day, a wedding, a game, a crowd at a celebration, where {{user}} is drawn in.",
+	ShapeDrama:     "a scene of feelings between people: a confession, a quarrel, an apology, a secret told, a reconciliation, played out face to face with {{user}}.",
 }
 
 // hookAsk is what each kind of brief asks of its scene.
 var hookAsk = map[string]string{
-	HookFollow:       "What happens next, straight from how the scene ended: someone acts on its loose end, and {{user}} must answer it.",
-	HookThread:       "This open thread moves now: a new lead, a demand, a deadline or a person forces it into the scene.",
-	HookRumour:       "{{user}} hears of this for the first time, from someone who wants something because of it, or runs into it in a way that costs something to ignore.",
-	HookWant:         "{{name}} acts on this want now, in a way that pulls {{user}} in or puts it in {{user}}'s way.",
-	HookBond:         "This bond is tested: {{name}} needs something from {{user}}, or something puts it under strain.",
-	HookMiss:         "This failure comes back: someone who saw or heard it, or what it broke or let slip, now costs {{user}} something. Build on what came of it, not on the object.",
-	HookStranger:     "{{name}}, talked about but never met, turns up in person and wants something (bring them as a newcomer under that name).",
+	HookFollow:       "What happens next, straight from how the scene ended: someone acts on its loose end, and {{user}} has something to answer.",
+	HookThread:       "This open thread moves now: a new lead, a chance, a person or a place brings it into the scene.",
+	HookRumour:       "{{user}} hears of this for the first time, or runs into it.",
+	HookWant:         "{{name}} acts on this want now, and it draws {{user}} in.",
+	HookBond:         "This bond is the heart of the scene: {{name}} and {{user}} share something that brings them closer, or strains what they have.",
+	HookMiss:         "This failure comes back: someone who saw or heard it, or what it broke or let slip, catches up with {{user}}. Build on what came of it, not on the object.",
+	HookStranger:     "{{name}}, talked about but never met, turns up in person with a reason of their own (bring them as a newcomer under that name).",
 	HookAbsent:       "{{name}}, not seen for a while, crosses {{user}}'s path again with a reason of their own.",
 	HookMeet:         "{{name}}, one of the cast whom {{user}} has not met yet, comes into {{user}}'s life with a reason of their own.",
+	HookPlace:        "The scene opens at {{place}}, where the story has not been yet, and shows {{user}} what is there.",
 	HookCharacter:    "A turn about someone in the cast: their bond with {{user}}, a want, a secret or a wound, played out in front of {{user}}.",
-	HookComplication: "Trouble arrives, an open thread pulls, or something goes wrong.",
+	HookComplication: "Something unexpected happens: an open thread pulls, someone turns up, or a plan goes sideways.",
 }
 
 // briefs are the input's briefs, or the fixed directions when it has none.
@@ -211,8 +243,9 @@ func BuildSceneCards(in SceneCardsInput) ([]llm.Message, string) {
 		"- opens in the middle of something already happening, with " + p + " there and able to act;\n" +
 		"- is built from this story: its people, places, objects and unfinished business, by name, never generic;\n" +
 		"- has one concrete detail you could see or hear (an object, a sound, a mark, a smell);\n" +
-		"- puts something at stake for " + p + " or for someone " + p + " cares about;\n" +
-		"- ends on a beat " + p + " has to answer, and its last sentence is that beat: a question put to " + p + ", a demand, a hand held out, a door kicked in, a choice forced. Someone pointing at something, or watching, is not a beat.\n" +
+		"- gives " + p + " a reason to care: something to gain, protect, enjoy, learn or feel, as its shape asks; not every scene is a threat;\n" +
+		"- ends on a beat " + p + " wants to answer, and its last sentence is that beat: a question put to " + p + ", an invitation, an offer, a hand held out, a dare, a discovery within reach, a door kicked in. Someone pointing at something, or watching, is not a beat.\n" +
+		"A brief may give a shape: the kind of scene it is. The shape is how the brief plays, never instead of it: the scene still turns on the brief's own people, objects and business by name, and a light shape finds its warmth or fun in them, not in a new incident. Write it in that mood, and never turn a warm, funny or romantic shape into a threat.\n" +
 		"Only the follow pitch may open where and when this scene ended; every other pitch opens at another place, or hours later, or both, so no two pitches share a place and a time. " +
 		"It is two or three sentences in the present tense, showing only what can be seen and heard: nobody's private " +
 		"thoughts, and never what " + p + " says, does, feels or decides. Never a scene of someone alone, waiting or " +
@@ -252,12 +285,19 @@ func briefText(bs []SceneHook, player string) string {
 		if len(b.People) > 0 {
 			name = b.People[0]
 		}
-		ask = strings.ReplaceAll(strings.ReplaceAll(ask, "{{user}}", player), "{{name}}", name)
+		place := b.Place
+		if place == "" {
+			place = "a place"
+		}
+		fill := strings.NewReplacer("{{user}}", player, "{{name}}", name, "{{place}}", place).Replace
 		u.WriteString(strconv.Itoa(i+1) + ". " + b.Kind)
 		if b.Label != "" {
 			u.WriteString(": " + b.Label)
 		}
-		u.WriteString(". " + ask + "\n")
+		u.WriteString(". " + fill(ask) + "\n")
+		if sa := shapeAsk[b.Shape]; sa != "" {
+			u.WriteString("   Shape: " + b.Shape + ", " + fill(sa) + "\n")
+		}
 		for _, f := range b.Facts {
 			u.WriteString("   - " + f + "\n")
 		}

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"math/rand/v2"
 	"strings"
 	"time"
 
@@ -83,7 +84,8 @@ func (s *ChatService) SuggestScenes(ctx context.Context, worldID string, req Sce
 		if err != nil {
 			return err
 		}
-		in.Briefs = sceneBriefs(s.hookCands(ctx, sc, in), req)
+		rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(lastIdx(sc.msgs))))
+		in.Briefs = sceneBriefs(s.hookCands(ctx, sc, rng), req, recentShown(s.loadShown(ctx, worldID), sc.sceneID), rng)
 		s.queue.stage(worldID, StageScenes)
 		msgs, grammar := prompt.BuildSceneCards(in)
 		cctx, cancel := context.WithTimeout(ctx, sceneCardsTimeout)
@@ -105,6 +107,7 @@ func (s *ChatService) SuggestScenes(ctx context.Context, worldID string, req Sce
 		if len(cards) == 0 {
 			return apperr.New(apperr.CodeLLMBadResponse, "no usable scene")
 		}
+		s.saveShown(ctx, worldID, sc.sceneID, cards)
 		return nil
 	})
 	return cards, err

@@ -1366,12 +1366,16 @@ export interface SceneEntry {
 /**
  * SceneRequest is what the screen asks for: Only "" for a full set (follow and two hooks),
  * "follow" for the follow card alone, "hook" for one more hook. Avoid holds the keys of hooks
- * already shown, so pressing again brings the story's other material.
+ * already shown, so pressing again brings the story's other material. Mood, one of
+ * prompt.SceneShapes, makes every card that kind of scene ("" mixes them); Shapes are those of
+ * the cards left on screen, which a rerolled card does not repeat.
  */
 export interface SceneRequest {
     "hint": string;
     "avoid": string[] | null;
     "only": string;
+    "mood": string;
+    "shapes": string[] | null;
 }
 
 /**

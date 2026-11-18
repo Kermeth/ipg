@@ -76,13 +76,26 @@ type sceneScore struct {
 	Appeal   int    `json:"appeal"`
 	Story    int    `json:"story"`
 	Why      string `json:"why"`
+	// Tone is the judge's reading of what kind of scene it is (judgeTones).
+	Tone string `json:"tone"`
 }
+
+// judgeTones are the kinds of scene the judge sorts cards into, to measure variety.
+var judgeTones = []string{"action", "mystery", "cozy", "romance", "comedy", "discovery", "festivity", "drama", "threat"}
 
 // judgeCard rates a card 1-5 for being specific, appealing to play and drawn from this story.
 func judgeCard(t *testing.T, r *liveRig, story string, c prompt.SceneCard) sceneScore {
 	t.Helper()
 	zero := 0.0
-	grammar := `root ::= "{" ws "\"why\":" ws str "," ws "\"specific\":" ws n "," ws "\"appeal\":" ws n "," ws "\"story\":" ws n ws "}"
+	tones := ""
+	for i, k := range judgeTones {
+		if i > 0 {
+			tones += " | "
+		}
+		tones += `"\"` + k + `\""`
+	}
+	grammar := `root ::= "{" ws "\"why\":" ws str "," ws "\"tone\":" ws tone "," ws "\"specific\":" ws n "," ws "\"appeal\":" ws n "," ws "\"story\":" ws n ws "}"
+tone ::= ` + tones + `
 n ::= [1-5]
 str ::= "\"" ([^"\\\n] | "\\" ["\\/bfnrt])* "\""
 ws ::= [ \t\n]*`
@@ -92,11 +105,17 @@ ws ::= [ \t\n]*`
 				"Rate 1-5, harshly; 3 is merely competent.\n" +
 				"specific: names concrete people, objects, places and actions from this story; 1 is generic (\"a mysterious stranger\", " +
 				"\"tension in the air\", \"a quiet moment\"), 5 could only belong to this story.\n" +
-				"appeal: a player would be eager to play it: something is at stake, it opens mid-action, it ends on a beat the " +
-				"player must answer; 1 is filler or a summary of mood.\n" +
+				"appeal: a player would be eager to play it: it opens mid-scene, gives the player a reason to care (danger, but " +
+				"just as well warmth, curiosity, desire or fun) and ends on something the player wants to answer; 1 is filler " +
+				"or a summary of mood.\n" +
 				"story: it pulls on what the story has set up (debts, secrets, wants, consequences, rumours) rather than inventing " +
 				"unrelated trouble; 1 ignores the story.\n" +
-				"First give one sentence of why, then the scores. JSON only."},
+				"tone: what kind of scene it is, one of: action (a fight, chase or escape), mystery (a clue, a secret, intrigue), " +
+				"cozy (warmth, rest, a meal, companionship), romance (attraction, closeness), comedy (a mishap, something absurd), " +
+				"discovery (exploring, wonder, somewhere new), festivity (a crowd, a celebration, a market day), " +
+				"drama (feelings between people: a confession, a quarrel, a reconciliation), threat (someone pressing, demanding " +
+				"or menacing the player).\n" +
+				"First give one sentence of why, then the tone, then the scores. JSON only."},
 			{Role: llm.RoleUser, Content: "The story so far:\n" + story + "\n\nProposed next scene: " + c.Title + "\n" + c.Pitch},
 		},
 		MaxTokens: 200, Samplers: llm.Samplers{Temperature: &zero}, Grammar: grammar,
@@ -121,7 +140,7 @@ temple at night (the player has not heard this yet).`
 
 // TestLiveSceneHooks asks for next-scene cards over hookRig's story and has a judge rate each
 // one, pressing Again between runs (the hooks shown are avoided). IPG_SCENE_RUNS sets how many
-// times (default 2), IPG_SCENE_HINT a wish. It fails only on
+// times (default 2), IPG_SCENE_HINT a wish, IPG_SCENE_MOOD a mood (a shape). It fails only on
 // errors; the scores are the measure.
 func TestLiveSceneHooks(t *testing.T) {
 	runs := 2
@@ -132,6 +151,7 @@ func TestLiveSceneHooks(t *testing.T) {
 	var sum sceneScore
 	n := 0
 	var avoid []string
+	tones := map[string]int{}
 	for run := 0; run < runs; run++ {
 		cards, err := suggestForTest(r, os.Getenv("IPG_SCENE_HINT"), avoid)
 		if err != nil {
@@ -140,8 +160,10 @@ func TestLiveSceneHooks(t *testing.T) {
 		for _, c := range cards {
 			avoid = append(avoid, c.Hook.Key)
 			s := judgeCard(t, r, hookStory, c)
-			t.Logf("%s %s [%s%s] at %q +%dh with %v\n    %s\n    -> specific %d, appeal %d, story %d: %s",
-				c.Emoji, c.Title, c.Direction, hookNote(c), c.Place, c.Hours, c.With, c.Pitch, s.Specific, s.Appeal, s.Story, s.Why)
+			tones[s.Tone]++
+			t.Logf("%s %s [%s%s, shape %q] at %q +%dh with %v\n    %s\n    -> %s; specific %d, appeal %d, story %d: %s",
+				c.Emoji, c.Title, c.Direction, hookNote(c), c.Hook.Shape, c.Place, c.Hours, c.With, c.Pitch, s.Tone,
+				s.Specific, s.Appeal, s.Story, s.Why)
 			sum.Specific += s.Specific
 			sum.Appeal += s.Appeal
 			sum.Story += s.Story
@@ -153,12 +175,13 @@ func TestLiveSceneHooks(t *testing.T) {
 	}
 	f := func(v int) string { return fmt.Sprintf("%.2f", float64(v)/float64(n)) }
 	t.Logf("MEAN over %d cards: specific %s, appeal %s, story %s", n, f(sum.Specific), f(sum.Appeal), f(sum.Story))
+	t.Logf("TONES: %d kinds, %v", len(tones), tones)
 }
 
 // suggestForTest and hookNote are the call under measure, kept apart so the test outlives a
 // change of signature.
 func suggestForTest(r *liveRig, hint string, avoid []string) ([]prompt.SceneCard, error) {
-	return r.chat.SuggestScenes(r.ctx, r.w.ID, SceneRequest{Hint: hint, Avoid: avoid})
+	return r.chat.SuggestScenes(r.ctx, r.w.ID, SceneRequest{Hint: hint, Avoid: avoid, Mood: os.Getenv("IPG_SCENE_MOOD")})
 }
 
 func hookNote(c prompt.SceneCard) string {

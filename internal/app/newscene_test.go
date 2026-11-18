@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"ipg/internal/apperr"
+	"ipg/internal/prompt"
 	"ipg/internal/store"
 )
 
@@ -40,7 +41,9 @@ func TestEndingASceneProposesAndBeginsTheNext(t *testing.T) {
 	 {"emoji": "🕯", "title": "The Tower", "pitch": "Niko climbs the dead lighthouse.", "place": "Tower", "hours": 9, "with": ["Niko"]},
 	 {"emoji": "🔥", "title": "Fire", "pitch": "The harbour burns.", "place": "Harbour", "hours": 0, "with": []}]}`}
 	cards, err := f.chat.SuggestScenes(f.ctx, f.world.ID, SceneRequest{Hint: "a quiet night"})
-	if err != nil || len(cards) != 3 || cards[1].Place != "Tower" || cards[1].Direction != "meet" || cards[1].Hook.Label != "Keeper" {
+	// The hooks' order is partly chance (freshen); the keeper, never met, is one of them.
+	meet := slices.ContainsFunc(cards, func(c prompt.SceneCard) bool { return c.Direction == "meet" && c.Hook.Label == "Keeper" })
+	if err != nil || len(cards) != 3 || cards[1].Place != "Tower" || !meet {
 		t.Fatalf("cards = %+v, %v", cards, err)
 	}
 	p := f.model.lastPrompt()

@@ -3,7 +3,8 @@
   // follows from this scene, and hooks Go picked from the story, each with its own place, time
   // and company, which Go applies) or straight on from the wish alone. The narrator opens the
   // scene chosen. "New ideas" and each card's reroll send the hooks already shown, so Go brings
-  // the story's other material before it repeats any.
+  // the story's other material before it repeats any. Go also gives each card a shape (the kind
+  // of scene: cozy, comedy, action, ...); a mood chip asks for every card in one shape.
   import { ChatService } from '../../bindings/ipg/internal/app';
   import type { ChatView } from '../../bindings/ipg/internal/app/models';
   import type { SceneCard } from '../../bindings/ipg/internal/prompt/models';
@@ -35,6 +36,18 @@
   let errorCode = $state('');
   // Time for "Just begin", in hours; the cards carry their own.
   let hours = $state(0);
+  // The chosen mood (one of Go's prompt.SceneShapes), or '' for a mix.
+  let mood = $state('');
+  const moods: [string, string][] = [
+    ['cozy', '🏡'],
+    ['romance', '💞'],
+    ['comedy', '😄'],
+    ['festivity', '🎉'],
+    ['discovery', '🧭'],
+    ['mystery', '🔍'],
+    ['drama', '🎭'],
+    ['action', '⚔️'],
+  ];
 
   const here = $derived(view.location?.name ?? '');
   const present = $derived((view.cast ?? []).filter((c) => c.present && !c.isPlayer).map((c) => c.name));
@@ -44,7 +57,7 @@
     suggesting = true;
     errorCode = '';
     try {
-      cards = (await ChatService.SuggestScenes(worldId, { hint, avoid: shown, only: '' })) ?? [];
+      cards = (await ChatService.SuggestScenes(worldId, { hint, avoid: shown, only: '', mood, shapes: [] })) ?? [];
       remember(cards);
     } catch (e) {
       errorCode = codeOf(e);
@@ -64,7 +77,10 @@
     errorCode = '';
     try {
       const avoid = [...shown, ...cards.map((x) => x.hook?.key ?? '')].filter((k) => k);
-      const got = (await ChatService.SuggestScenes(worldId, { hint, avoid, only: c.direction === 'follow' ? 'follow' : 'hook' })) ?? [];
+      // Unlike the cards that stay, unless a mood asks for one shape.
+      const shapes = cards.filter((_, j) => j !== i).map((x) => x.hook?.shape ?? '').filter((s) => s);
+      const only = c.direction === 'follow' ? 'follow' : 'hook';
+      const got = (await ChatService.SuggestScenes(worldId, { hint, avoid, only, mood, shapes })) ?? [];
       if (got.length) {
         remember(got);
         cards = cards.map((x, j) => (j === i ? got[0] : x));
@@ -77,6 +93,12 @@
   }
 
   // A card's new place or newcomer can be dropped before it begins: each costs model calls.
+  // A mood chip asks again at once; the same chip again goes back to a mix.
+  function pickMood(m: string) {
+    mood = mood === m ? '' : m;
+    suggest();
+  }
+
   function dropPlace(c: SceneCard) {
     c.newPlace = null;
   }
@@ -114,6 +136,15 @@
 <div class="panel">
   <p class="hint">{t('scene.end.intro')}</p>
   <textarea class="input" rows="2" bind:value={hint} placeholder={t('scene.end.hint')} disabled={suggesting}></textarea>
+  <div class="moods" role="group" aria-label={t('scene.end.mood')}>
+    <span class="or">{t('scene.end.mood')}</span>
+    <button class="mood" class:on={mood === ''} aria-pressed={mood === ''} disabled={busy || suggesting || rerolling >= 0}
+      onclick={() => pickMood('')}>{t('scene.end.moodMix')}</button>
+    {#each moods as [m, icon] (m)}
+      <button class="mood" class:on={mood === m} aria-pressed={mood === m} disabled={busy || suggesting || rerolling >= 0}
+        onclick={() => pickMood(m)}><span aria-hidden="true">{icon}</span> {t(`scene.end.shape.${m}`)}</button>
+    {/each}
+  </div>
   <div class="row">
     <button class="btn small" disabled={busy || suggesting || rerolling >= 0} onclick={suggest}>
       {cards.length ? t('scene.end.again') : t('scene.end.suggest')}
@@ -149,7 +180,9 @@
               disabled={busy || suggesting || rerolling >= 0}
               onclick={() => reroll(i)}>{rerolling === i ? '…' : '↻'}</button>
           </header>
-          <span class="direction">{t(`scene.end.direction.${c.direction}`)}</span>
+          <span class="direction">
+            {t(`scene.end.direction.${c.direction}`)}{#if c.hook?.shape} · {t(`scene.end.shape.${c.hook.shape}`)}{/if}
+          </span>
           {#if c.hook?.label}<span class="pulls" title={c.hook.label}>{c.hook.label}</span>{/if}
           <textarea class="input pitch" rows="4" bind:value={c.pitch} aria-label={t('scene.end.pitch')}></textarea>
           <div class="facts">
@@ -209,6 +242,40 @@
 
   .time {
     inline-size: auto;
+  }
+
+  .moods {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .mood {
+    padding: 0.1rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: none;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 0.78rem;
+    cursor: pointer;
+  }
+
+  .mood:hover:not(:disabled) {
+    color: var(--fg);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  }
+
+  .mood.on {
+    color: var(--fg);
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+
+  .mood:disabled {
+    cursor: default;
+    opacity: 0.6;
   }
 
   .cancel {
