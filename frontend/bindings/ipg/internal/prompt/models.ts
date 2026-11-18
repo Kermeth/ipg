@@ -163,6 +163,11 @@ export interface SceneHook {
      */
     "place": string;
     "facts": string[] | null;
+
+    /**
+     * Shape is the kind of scene it asks for (one of SceneShapes), or "" to let the brief set it.
+     */
+    "shape": string;
 }
 
 /**

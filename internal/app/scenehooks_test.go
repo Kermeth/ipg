@@ -29,30 +29,30 @@ func TestSceneBriefsPickVariedHooks(t *testing.T) {
 		hk("bond:m", prompt.HookBond, 2.6, "Mira"),
 	}
 	// Follow first, then the best hook, then the best of another kind about other people.
-	if got := keysOf(sceneBriefs(cands, SceneRequest{})); got != "follow,thread:a,miss:x" {
+	if got := keysOf(pickBriefs(cands, SceneRequest{})); got != "follow,thread:a,miss:x" {
 		t.Errorf("full = %s", got)
 	}
 	// Again: what was shown is skipped while anything else is left.
-	if got := keysOf(sceneBriefs(cands, SceneRequest{Avoid: []string{"thread:a", "miss:x"}})); got != "follow,thread:b,want:m" {
+	if got := keysOf(pickBriefs(cands, SceneRequest{Avoid: []string{"thread:a", "miss:x"}})); got != "follow,thread:b,want:m" {
 		t.Errorf("again = %s", got)
 	}
 	// Everything shown: it starts over rather than running dry.
 	all := []string{"thread:a", "thread:b", "want:m", "miss:x", "bond:m"}
-	if got := keysOf(sceneBriefs(cands, SceneRequest{Avoid: all})); got != "follow,thread:a,miss:x" {
+	if got := keysOf(pickBriefs(cands, SceneRequest{Avoid: all})); got != "follow,thread:a,miss:x" {
 		t.Errorf("exhausted = %s", got)
 	}
 	// One card at a time.
-	if got := keysOf(sceneBriefs(cands, SceneRequest{Only: "follow"})); got != "follow" {
+	if got := keysOf(pickBriefs(cands, SceneRequest{Only: "follow"})); got != "follow" {
 		t.Errorf("follow = %s", got)
 	}
-	if got := keysOf(sceneBriefs(cands, SceneRequest{Only: "hook", Avoid: []string{"thread:a", "follow", "miss:x"}})); got != "thread:b" {
+	if got := keysOf(pickBriefs(cands, SceneRequest{Only: "hook", Avoid: []string{"thread:a", "follow", "miss:x"}})); got != "thread:b" {
 		t.Errorf("one hook = %s", got)
 	}
 	// A young story: the fixed directions fill in.
-	if got := keysOf(sceneBriefs(nil, SceneRequest{})); got != "follow,complication,character" {
+	if got := keysOf(pickBriefs(nil, SceneRequest{})); got != "follow,complication,character" {
 		t.Errorf("no hooks = %s", got)
 	}
-	if got := keysOf(sceneBriefs(nil, SceneRequest{Only: "hook"})); got != "complication" {
+	if got := keysOf(pickBriefs(nil, SceneRequest{Only: "hook"})); got != "complication" {
 		t.Errorf("no hook = %s", got)
 	}
 }
@@ -87,9 +87,8 @@ func TestSceneHookCandsReadTheStory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, _ := f.chat.sceneCardsInput(ctx, sc, "")
 	got := map[string]prompt.SceneHook{}
-	for _, c := range f.chat.hookCands(ctx, sc, in) {
+	for _, c := range f.chat.hookCands(ctx, sc, nil) {
 		got[c.hook.Kind+":"+c.hook.Label] = c.hook
 	}
 	for _, want := range []string{"thread:Rin's missing brother", "rumour:Lights on the drowned temple", "want:to win back her staff",

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"math/rand/v2"
 	"slices"
 	"sort"
 	"strconv"
@@ -31,11 +32,15 @@ const (
 
 // SceneRequest is what the screen asks for: Only "" for a full set (follow and two hooks),
 // "follow" for the follow card alone, "hook" for one more hook. Avoid holds the keys of hooks
-// already shown, so pressing again brings the story's other material.
+// already shown, so pressing again brings the story's other material. Mood, one of
+// prompt.SceneShapes, makes every card that kind of scene ("" mixes them); Shapes are those of
+// the cards left on screen, which a rerolled card does not repeat.
 type SceneRequest struct {
-	Hint  string   `json:"hint"`
-	Avoid []string `json:"avoid"`
-	Only  string   `json:"only"`
+	Hint   string   `json:"hint"`
+	Avoid  []string `json:"avoid"`
+	Only   string   `json:"only"`
+	Mood   string   `json:"mood"`
+	Shapes []string `json:"shapes"`
 }
 
 // hookCand is a hook with how strongly it asks to be played.
@@ -48,8 +53,15 @@ type hookCand struct {
 
 // sceneBriefs picks the briefs for a request: follow first (unless only a hook is asked), then
 // the best hooks of different kinds and different people, skipping avoided keys while others
-// are left. Short of hooks, the fixed directions stand in.
-func sceneBriefs(cands []hookCand, req SceneRequest) []prompt.SceneHook {
+// are left, each with its shape (assignShapes). Hooks recent scene ends showed give way
+// (freshen). Short of hooks, the fixed directions stand in. rng may be nil (no chance).
+func sceneBriefs(cands []hookCand, req SceneRequest, past pastShown, rng *rand.Rand) []prompt.SceneHook {
+	out := pickBriefs(freshen(cands, past, validMood(req.Mood), rng), req)
+	assignShapes(out, validMood(req.Mood), req.Shapes, past, rng)
+	return out
+}
+
+func pickBriefs(cands []hookCand, req SceneRequest) []prompt.SceneHook {
 	follow := prompt.SceneHook{Key: prompt.HookFollow, Kind: prompt.HookFollow}
 	for _, c := range cands {
 		if c.inScene && c.hook.Kind == prompt.HookThread {
@@ -124,15 +136,22 @@ func pickHooks(cands []hookCand, avoid []string, n int) []prompt.SceneHook {
 }
 
 // hookCands gathers every hook the story offers now, scored, with the places named as the
-// cards' input names them.
-func (s *ChatService) hookCands(ctx context.Context, sc scene, in prompt.SceneCardsInput) []hookCand {
+// cards' input names them, and places the story has not been yet.
+func (s *ChatService) hookCands(ctx context.Context, sc scene, rng *rand.Rand) []hookCand {
 	locName := map[string]string{}
-	if locs, err := s.st.Locations(ctx, sc.world.ID); err == nil {
-		for _, l := range locs {
-			locName[l.ID] = l.Name
-		}
+	locs, _ := s.st.Locations(ctx, sc.world.ID)
+	for _, l := range locs {
+		locName[l.ID] = l.Name
 	}
-	return s.sceneHookCands(ctx, sc, s.loadArcLook(ctx, sc, sc.player.ID, ""), locName)
+	out := s.sceneHookCands(ctx, sc, s.loadArcLook(ctx, sc, sc.player.ID, ""), locName)
+	if scenes, err := s.st.SceneList(ctx, sc.world.ID); err == nil {
+		here := ""
+		if sc.location != nil {
+			here = sc.location.ID
+		}
+		out = append(out, placeHooks(locs, scenes, here, rng)...)
+	}
+	return out
 }
 
 // storySoFar is the summaries of the latest ended scenes, oldest first. Every summary is

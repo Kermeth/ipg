@@ -563,7 +563,19 @@ recent events ~700, lore ~600, history ~9k.
   (`pickHooks`), each with only facts the player may know (`arcLook` with the player as viewer;
   summaries for "the story so far"; cast notes of mood and regard). The screen sends the keys
   of hooks already shown (`SceneRequest.Avoid`) so "New ideas" walks the story's material, and
-  `Only` rerolls one card. With too few hooks, the old fixed directions
+  `Only` rerolls one card. **Each card also has a shape, the kind of scene, chosen in Go apart
+  from its hook** (`app/scenevariety.go`, plan `C:\Users\denze\.claude\plans\scene-variety.md`):
+  the user found every card a confrontation, since every brief and the craft rules asked for
+  pressure. `prompt.SceneShapes` (cozy, romance, comedy, festivity, discovery, mystery, drama,
+  action) each carry an ask (`shapeAsk`, "Shape: …" under the brief); `assignShapes` gives
+  each hook a shape its kind fits (`shapeFits`: a miss is never cozy), unlike the panel's other
+  cards (`SceneRequest.Shapes` on a reroll) and the shapes recent scene ends showed; follow
+  has none. A mood chip (`SceneRequest.Mood`) gives every card, follow included, one shape and
+  favours the hooks it fits. What full suggestions showed is recorded per scene end under
+  `scene.shown.<world>`, and a hook shown at a recent earlier end loses score (`freshen`, with
+  a little random jitter, so the hook order is partly chance); places no scene has been set at
+  are hooks too (`HookPlace`). The craft rules ask for "a reason to care" and a last beat the
+  player wants to answer (an invitation as well as a threat). With too few hooks, the old fixed directions
   (`prompt.SceneDirections`, fixed because a small model asked for three ideas writes one three
   times) fill in, and old captures (no `Briefs`) parse as before. The prompt is craft first
   (mid-action, one concrete detail, a stake, the last sentence a beat the player must answer,
