@@ -717,7 +717,7 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 	plan.chat.OnReasoning = think
 	plan.chat.Purpose = capture.Reply
 	rolls := !req.noRoll && req.mode != genImpersonate
-	_, err := client.ChatStream(ctx, plan.chat, func(chunk string) error {
+	streamed, err := client.ChatStream(ctx, plan.chat, func(chunk string) error {
 		if first {
 			s.queue.q.Streaming()
 			first = false
@@ -755,7 +755,8 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 	s.capture(capture.Record{Purpose: capture.Reply, WorldID: worldID, MsgIdx: lastIdx(req.history),
 		Messages: plan.chat.Messages}, fin, reply.String(), done, nil)
 	if text == "" && roll == nil && err == nil {
-		err = apperr.New(apperr.CodeLLMBadResponse, "empty reply")
+		err = apperr.New(apperr.CodeLLMBadResponse, "empty reply (finish_reason %q, %d characters before cleanup, %d of reasoning)",
+			streamed.FinishReason, reply.Len(), reasoning.Len())
 	}
 	end(err, trace.N("chars", len(text)), trace.B("roll", roll != nil), trace.N("rawChars", reply.Len()),
 		trace.N("reasoningChars", reasoning.Len()))

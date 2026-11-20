@@ -5,6 +5,8 @@
   import { t, tError, locale } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import FlagCapture from './FlagCapture.svelte';
+  import ErrorDetail from './ErrorDetail.svelte';
+  import { lastModelError } from './lasterror.svelte';
   import { capturing } from './capture.svelte';
 
   // What background work has done for this world this session: one line per step that did
@@ -81,6 +83,13 @@
 
 <div class="panel">
   {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
+  {#if lastModelError()}
+    {@const m = lastModelError()!}
+    <div class="last">
+      <p class="msg bad">{t('activity.lastModelError', { when: ago(m.at), error: tError(m.code) })}</p>
+      <ErrorDetail text={m.detail} />
+    </div>
+  {/if}
   {#if view}
     <p class="now">
       {#if view.running}<span class="pulse"></span> {stageLabel(view.stage)}{:else}{t('activity.idle')}{/if}
@@ -94,6 +103,7 @@
           </div>
           {#if e.status === 'failed'}
             <p class="msg bad">{t('activity.failed', { error: tError(e.errorCode) })}</p>
+            <ErrorDetail text={e.errorDetail} />
           {:else}
             <p class="msg">{describe(e)}{#if e.status === 'stopped'} <span class="hint">({t('activity.stopped')})</span>{/if}</p>
           {/if}

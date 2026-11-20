@@ -453,8 +453,10 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		code = apperr.CodeLLMAuth
 	}
-	return nil, apperr.New(code, "%s %s: %s: %s", req.Method, req.URL.Path, resp.Status,
+	e := apperr.New(code, "%s %s: %s: %s", req.Method, req.URL.Path, resp.Status,
 		strings.TrimSpace(string(snippet)))
+	e.Status = resp.StatusCode
+	return nil, e
 }
 
 func (c *Client) do(req *http.Request, out any) error {
