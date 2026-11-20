@@ -54,6 +54,13 @@ export interface ActivityEntry {
     "to": number;
     "names": string[] | null;
     "errorCode": string;
+
+    /**
+     * ErrorDetail is the failure's developer text (a provider's status and message, say),
+     * shown on request. It may quote the server's answer, so it lives here in memory only and
+     * is never traced or stored.
+     */
+    "errorDetail": string;
     "ms": number;
 
     /**

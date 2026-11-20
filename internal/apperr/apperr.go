@@ -5,7 +5,10 @@
 // to the player untranslated.
 package apperr
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // Codes. Every value here needs a matching key in frontend/src/lib/i18n/*.json.
 const (
@@ -89,9 +92,14 @@ func AllCodes() []string {
 }
 
 // Error pairs a stable code with developer-facing detail.
+//
+// Status is the HTTP status, or the numeric code a provider put in an error body (OpenRouter
+// answers 200 with {"error": {"code": 502, ...}} when the model behind it fails); 0 when
+// there is none. A number is safe to trace, unlike Detail, which may echo the prompt.
 type Error struct {
 	Code   string `json:"code"`
 	Detail string `json:"detail,omitempty"`
+	Status int    `json:"status,omitempty"`
 }
 
 func (e *Error) Error() string {
@@ -116,6 +124,30 @@ func Wrap(code string, err error) error {
 		return nil
 	}
 	return &Error{Code: code, Detail: err.Error()}
+}
+
+// StatusOf reports the status err carries, or 0.
+func StatusOf(err error) int {
+	var e *Error
+	if errors.As(err, &e) && e != nil {
+		return e.Status
+	}
+	return 0
+}
+
+// DetailOf reports the detail err carries: an *Error's Detail, a plain error's text, or "".
+func DetailOf(err error) string {
+	if err == nil {
+		return ""
+	}
+	var e *Error
+	if errors.As(err, &e) {
+		if e == nil {
+			return ""
+		}
+		return e.Detail
+	}
+	return err.Error()
 }
 
 // CodeOf reports the code carried by err, or CodeInternal for a plain error.

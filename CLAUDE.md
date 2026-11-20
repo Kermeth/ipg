@@ -88,6 +88,15 @@ recent events ~700, lore ~600, history ~9k.
 - **`apperr.Wrap` returns `error`, and `codedStorageErr(nil)` is nil.** A typed nil `*Error`
   converted to `error` is non-nil; `return codedStorageErr(st.Write(...))` once reported
   successful writes as failures.
+- **A provider's failure keeps its status and message** (`llm/providererr.go`). OpenRouter
+  answers **200** with `{"error": {"code": 502, "message", "metadata": {provider_name, raw}}}`
+  and no choices when the model behind it fails, sends the same object in a stream frame, and
+  may end a stream with `finish_reason: "error"`; `providerError` turns each into BAD_STATUS
+  with `apperr.Error.Status` (also set from HTTP errors) and a clipped detail. The trace gets
+  the number (`status`) only. The screen shows the detail on request (`ErrorDetail.svelte`):
+  failed Activity entries keep it (`ActivityEntry.ErrorDetail`, memory only), and `codeOf`
+  keeps the last ERR_LLM_ error from any screen (`lasterror.svelte.ts`), shown at the top of
+  the Activity tab and under the chat's error.
 - **Structured model output is untrusted text**, whatever grammar or `response_format` was sent.
   GBNF failures on KoboldCpp are silent: an unparseable grammar is dropped and generation runs
   unconstrained. Parse tolerantly. `llm.CloseJSON` recovers truncated JSON.

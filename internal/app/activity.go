@@ -48,7 +48,11 @@ type ActivityEntry struct {
 	To        int      `json:"to"`
 	Names     []string `json:"names"`
 	ErrorCode string   `json:"errorCode"`
-	Ms        int64    `json:"ms"`
+	// ErrorDetail is the failure's developer text (a provider's status and message, say),
+	// shown on request. It may quote the server's answer, so it lives here in memory only and
+	// is never traced or stored.
+	ErrorDetail string `json:"errorDetail"`
+	Ms          int64  `json:"ms"`
 	// Capture and MsgIdx name the model call of the step (its purpose and the message it was
 	// about, -1 for none), so the user can flag its kept answer (FlagCapture). Capture is ""
 	// when the step made no call.
@@ -121,7 +125,7 @@ func (s *ChatService) step(ctx context.Context, worldID, kind string, fn func(co
 		}
 		note.Status = "stopped"
 	case err != nil:
-		note.Status, note.ErrorCode = "failed", apperr.CodeOf(err)
+		note.Status, note.ErrorCode, note.ErrorDetail = "failed", apperr.CodeOf(err), apperr.DetailOf(err)
 	case note.Code == "":
 		return true
 	default:

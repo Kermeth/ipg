@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -185,7 +186,7 @@ type Result struct {
 func (c *Client) Chat(ctx context.Context, req ChatRequest) (Result, error) {
 	end := traceCall(trace.OpChat, req)
 	res, err := c.chat(ctx, req)
-	end(err, trace.N("outChars", len(res.Text)), trace.Finish(res.FinishReason))
+	end(err, trace.N("outChars", len(res.Text)), trace.Finish(res.FinishReason), trace.N("status", apperr.StatusOf(err)))
 	return res, err
 }
 
@@ -195,6 +196,13 @@ func (c *Client) chat(ctx context.Context, req ChatRequest) (Result, error) {
 		return Result{}, err
 	}
 	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxChatBody))
+	if err != nil {
+		if ctx.Err() != nil {
+			return Result{}, apperr.New(apperr.CodeLLMAborted, "request cancelled")
+		}
+		return Result{}, apperr.Wrap(apperr.CodeLLMBadResponse, err)
+	}
 	var out struct {
 		Choices []struct {
 			Message      Message `json:"message"`
@@ -202,16 +210,24 @@ func (c *Client) chat(ctx context.Context, req ChatRequest) (Result, error) {
 			FinishReason string  `json:"finish_reason"`
 		} `json:"choices"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return Result{}, apperr.New(apperr.CodeLLMBadResponse, "decoding /chat/completions: %v", err)
+	if err := json.Unmarshal(body, &out); err != nil {
+		return Result{}, apperr.New(apperr.CodeLLMBadResponse, "decoding /chat/completions: %v: %s", err, clip(string(body)))
+	}
+	// OpenRouter answers 200 with an error object, and no choices, when the model behind it
+	// fails; a choice may also carry one, with finish_reason "error".
+	if pe := providerError(body); pe != nil {
+		return Result{}, pe
 	}
 	if len(out.Choices) == 0 {
-		return Result{}, apperr.New(apperr.CodeLLMBadResponse, "no choices in response")
+		return Result{}, apperr.New(apperr.CodeLLMBadResponse, "no choices in response: %s", clip(string(body)))
 	}
 	ch := out.Choices[0]
 	text := ch.Message.Content
 	if text == "" {
 		text = ch.Text
+	}
+	if text == "" && ch.FinishReason == "error" {
+		return Result{}, apperr.New(apperr.CodeLLMBadStatus, "provider ended the answer with finish_reason error")
 	}
 	return Result{Text: text, FinishReason: ch.FinishReason}, nil
 }
@@ -243,7 +259,7 @@ func (c *Client) ChatStream(ctx context.Context, req ChatRequest, onChunk func(s
 		traced = nil
 	}
 	end(traced, trace.Ms("firstMs", first), trace.N("chunks", chunks), trace.N("outChars", len(res.Text)),
-		trace.Finish(res.FinishReason), trace.B("cut", traced == nil && err != nil))
+		trace.Finish(res.FinishReason), trace.B("cut", traced == nil && err != nil), trace.N("status", apperr.StatusOf(traced)))
 	return res, err
 }
 
@@ -267,15 +283,23 @@ func (c *Client) chatStream(ctx context.Context, req ChatRequest, onChunk func(s
 	}
 	defer resp.Body.Close()
 
-	var text strings.Builder
+	var text, plain strings.Builder
 	var finish string
+	sawData := false
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if !strings.HasPrefix(line, "data:") {
-			continue // event:, id:, comments and keep-alives
+			// event:, id:, comments and keep-alives; a server that answers a stream request
+			// with a plain JSON body (an error, say) is kept to read after.
+			if !sawData && plain.Len() < maxChatBody && !strings.HasPrefix(line, ":") {
+				plain.WriteString(line)
+				plain.WriteByte('\n')
+			}
+			continue
 		}
+		sawData = true
 		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		if payload == "" {
 			continue
@@ -301,7 +325,11 @@ func (c *Client) chatStream(ctx context.Context, req ChatRequest, onChunk func(s
 			continue // tolerate shapes we do not know
 		}
 		if ev.Error != nil {
-			return Result{Text: text.String()}, apperr.New(apperr.CodeLLMBadStatus, "stream error: %s", ev.Error.Message)
+			if pe := providerError([]byte(payload)); pe != nil {
+				pe.Detail = "stream: " + pe.Detail
+				return Result{Text: text.String()}, pe
+			}
+			return Result{Text: text.String()}, apperr.New(apperr.CodeLLMBadStatus, "stream error: %s", clip(ev.Error.Message))
 		}
 		if len(ev.Choices) == 0 {
 			continue
@@ -336,5 +364,20 @@ func (c *Client) chatStream(ctx context.Context, req ChatRequest, onChunk func(s
 	if ctx.Err() != nil {
 		return Result{Text: text.String()}, apperr.New(apperr.CodeLLMAborted, "stream cancelled")
 	}
+	if text.Len() == 0 {
+		if !sawData && plain.Len() > 0 {
+			if pe := providerError([]byte(plain.String())); pe != nil {
+				return Result{}, pe
+			}
+			return Result{}, apperr.New(apperr.CodeLLMBadResponse, "not an event stream: %s", clip(plain.String()))
+		}
+		if finish == "error" {
+			return Result{FinishReason: finish}, apperr.New(apperr.CodeLLMBadStatus, "provider ended the stream with finish_reason error")
+		}
+	}
 	return Result{Text: text.String(), FinishReason: finish}, nil
 }
+
+// maxChatBody caps how much of a blocking answer, or of a stream answered with plain JSON,
+// is read.
+const maxChatBody = 16 << 20

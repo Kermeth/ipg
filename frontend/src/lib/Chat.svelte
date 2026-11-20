@@ -28,6 +28,8 @@
   import { ROLL_PREFIX, bandOf, hidePartialMarker, rollCommand, rollText } from './dice';
   import { t, tError, locale } from './i18n/index.svelte';
   import { codeOf } from './errors';
+  import ErrorDetail from './ErrorDetail.svelte';
+  import { lastModelError } from './lasterror.svelte';
   import { colourOf } from './colours.svelte';
 
   let { worldId }: { worldId: string } = $props();
@@ -957,7 +959,7 @@
             <button class="icon-btn" onclick={() => (recurring = null)} aria-label={t('cast.dismiss')}>×</button>
           </span>
         {/if}
-        {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}
+        {#if errorCode}<span class="error">{tError(errorCode)}</span>{#if errorCode.startsWith('ERR_LLM_') && lastModelError()?.code === errorCode}<ErrorDetail text={lastModelError()!.detail} />{/if}{/if}
       </div>
       <textarea
         class="input composer"
