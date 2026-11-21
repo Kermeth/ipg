@@ -643,7 +643,7 @@ recent events ~700, lore ~600, history ~9k.
   or the story needs it, a `newPlace` (name, about, the listed place it is near, minutes) and up
   to `MaxCardNewcomers` newcomers (name, idea; people the story mentions with no card,
   `SceneCardsInput.Mentioned`, keep their names). It changes nothing; the screen can drop a
-  card's new place or newcomer. **"Just begin" with a wish reads it** (`ReadWish`: one
+  card's new place or newcomer and toggle who of the cast comes. **"Just begin" with a wish reads it** (`ReadWish`: one
   `BuildSceneWish`/`ParseSceneWish` call, capture purpose `scenewish`, into place, new place,
   and `MaxWishNewcomers` newcomers; the player's chosen time stays, **and so does the company
   they pick on the panel** (present cast pre-ticked), plus anyone of the cast the wish names
