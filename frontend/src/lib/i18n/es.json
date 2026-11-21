@@ -777,6 +777,8 @@
   "scene.end.suggest": "Proponer comienzos",
   "scene.end.again": "Otras ideas",
   "scene.end.or": "o",
+  "scene.end.cardCompany": "Quién viene",
+  "scene.end.company": "Quién viene (Empezar sin más):",
   "scene.end.justBegin": "Empezar sin más",
   "scene.end.cancel": "Cancelar",
   "scene.end.suggesting": "Imaginando la siguiente escena…",

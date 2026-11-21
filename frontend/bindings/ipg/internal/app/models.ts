@@ -1351,8 +1351,9 @@ export interface SceneChoice {
     "newcomers": prompt$0.Newcomer[] | null;
 
     /**
-     * ReadWish asks one call to read Pitch, the player's own wish, into Place, NewPlace, With and
-     * Newcomers before the scene begins (Hours stay as given).
+     * ReadWish asks one call to read Pitch, the player's own wish, into Place, NewPlace and
+     * Newcomers before the scene begins (Hours stay as given). With stays the player's pick,
+     * plus anyone of the cast the wish names.
      */
     "readWish": boolean;
 }

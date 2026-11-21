@@ -47,8 +47,9 @@ type SceneChoice struct {
 	NewPlace *prompt.NewPlace `json:"newPlace"`
 	// Newcomers are invented, stored and join the scene.
 	Newcomers []prompt.Newcomer `json:"newcomers"`
-	// ReadWish asks one call to read Pitch, the player's own wish, into Place, NewPlace, With and
-	// Newcomers before the scene begins (Hours stay as given).
+	// ReadWish asks one call to read Pitch, the player's own wish, into Place, NewPlace and
+	// Newcomers before the scene begins (Hours stay as given). With stays the player's pick,
+	// plus anyone of the cast the wish names.
 	ReadWish bool `json:"readWish"`
 }
 

@@ -235,6 +235,33 @@ func TestJustBeginKeepsTheSceneWhenTheWishIsUnreadable(t *testing.T) {
 	}
 }
 
+// "Just begin" opens with the cast the player picked plus anyone the wish names, whatever the
+// model's reading says: the model once dropped a named person, and a present one the player
+// unticked stays out.
+func TestJustBeginKeepsThePickAndWhoTheWishNames(t *testing.T) {
+	f := newChatFixture(t)
+	harbour, _ := f.st.CreateLocation(f.ctx, f.world.ID, "Harbour", "Black water.", 100, 100)
+	niko, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Niko", Description: "A sorceress."})
+	rin, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Rin Asa", Description: "A mage."})
+	odo, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Odo", Description: "A sailor."})
+	f.model.picks = []string{`{"place": "Harbour", "with": ["Niko", "Odo"]}`}
+	f.model.replies = []string{"Fog."}
+	if _, err := f.chat.Begin(f.ctx, f.world.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Odo is present but not picked; Rin is away and only named (by first name) in the wish.
+	f.model.picks = []string{`{"where": "", "about": "", "near": "Harbour", "dir": "", "minutes": 0, "with": ["Odo"], "newcomers": []}`}
+	f.model.replies = []string{"Morning."}
+	if _, err := f.chat.NewScene(f.ctx, f.world.ID, SceneChoice{Pitch: "breakfast with Rin", Hours: 8, With: []string{"Niko"}, ReadWish: true}); err != nil {
+		t.Fatal(err)
+	}
+	open, _ := f.st.OpenScene(f.ctx, f.world.ID)
+	ids, _ := f.st.PresentIDs(f.ctx, open.ID)
+	if open.LocationID != harbour.ID || len(ids) != 2 || !slices.Contains(ids, niko.ID) || !slices.Contains(ids, rin.ID) || slices.Contains(ids, odo.ID) {
+		t.Errorf("scene at %q with %v (niko %s, rin %s, odo %s)", open.LocationID, ids, niko.ID, rin.ID, odo.ID)
+	}
+}
+
 // requestPrompt joins every message of the i-th recorded request.
 func (f *fakeModel) requestPrompt(i int) string {
 	f.mu.Lock()

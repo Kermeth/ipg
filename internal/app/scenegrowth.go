@@ -26,16 +26,21 @@ const maxSceneNewcomers = prompt.MaxWishNewcomers
 // growScene applies what a choice brings that the world lacks, inside NewScene's queue job:
 // it reads the player's wish when asked to, draws a new place and invents the newcomers.
 // It returns the choice with the place and the newcomers' names filled in, and the new
-// characters' ids. A failed wish reading keeps the choice as it came (here, everyone
-// present); a newcomer who cannot be invented is left out.
+// characters' ids. A wish never decides the company (wishCompany); a failed reading keeps
+// the place here; a newcomer who cannot be invented is left out.
 func (s *ChatService) growScene(ctx context.Context, sc scene, choice SceneChoice) (SceneChoice, []string, error) {
 	client := s.settings.llmClient()
 	pitch := strings.TrimSpace(choice.Pitch)
-	if choice.ReadWish && pitch != "" && client != nil {
-		var err error
-		if choice, err = s.readWish(ctx, client, sc, choice); err != nil {
-			return choice, nil, err
+	if choice.ReadWish && pitch != "" {
+		// The player chose the company on the screen; the wish only adds whoever it names.
+		picked := choice.With
+		if client != nil {
+			var err error
+			if choice, err = s.readWish(ctx, client, sc, choice); err != nil {
+				return choice, nil, err
+			}
 		}
+		choice.With = wishCompany(picked, pitch, sc.cast)
 	}
 	if np := choice.NewPlace; np != nil && strings.TrimSpace(np.Name) != "" {
 		name, err := s.addScenePlace(ctx, sc, *np)
@@ -128,6 +133,23 @@ func (s *ChatService) growScene(ctx context.Context, sc scene, choice SceneChoic
 		}
 	}
 	return choice, ids, nil
+}
+
+// wishCompany is who a scene begun from the player's wish opens with: everyone the player
+// picked, then anyone of the cast the wish names (whole name or first name), whatever the
+// model read: left to the model, people the wish named were dropped (the user's report).
+func wishCompany(picked []string, wish string, cast []store.Character) []string {
+	out := slices.Clone(picked)
+	for _, c := range cast {
+		if c.IsPlayer || slices.ContainsFunc(out, func(n string) bool { return strings.EqualFold(strings.TrimSpace(n), c.Name) }) {
+			continue
+		}
+		first := strings.Fields(c.Name)
+		if prompt.NamedIn(wish, c.Name) || (len(first) > 1 && prompt.NamedIn(wish, first[0])) {
+			out = append(out, c.Name)
+		}
+	}
+	return out
 }
 
 // readWish reads the player's own wish into the place, company and anything new the scene
