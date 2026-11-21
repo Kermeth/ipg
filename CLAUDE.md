@@ -645,7 +645,9 @@ recent events ~700, lore ~600, history ~9k.
   `SceneCardsInput.Mentioned`, keep their names). It changes nothing; the screen can drop a
   card's new place or newcomer. **"Just begin" with a wish reads it** (`ReadWish`: one
   `BuildSceneWish`/`ParseSceneWish` call, capture purpose `scenewish`, into place, new place,
-  up to `MaxWishWith` cast and `MaxWishNewcomers` newcomers; the player's chosen time stays;
+  and `MaxWishNewcomers` newcomers; the player's chosen time stays, **and so does the company
+  they pick on the panel** (present cast pre-ticked), plus anyone of the cast the wish names
+  (`wishCompany`, by Go, whatever the model's `with` says: it dropped named people);
   the model copies `where` from the wish in its own words and **Go decides whether it is on the
   map** (`resolveWhere`: a full or shortened listed name is that place, anything else is new),
   because asked to pick a listed place before saying whether one is new, a small model picks

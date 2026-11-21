@@ -11,6 +11,7 @@
   import { untilNext } from './clock';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
+  import { untrack } from 'svelte';
 
   let {
     worldId,
@@ -50,7 +51,14 @@
   ];
 
   const here = $derived(view.location?.name ?? '');
-  const present = $derived((view.cast ?? []).filter((c) => c.present && !c.isPlayer).map((c) => c.name));
+  // Who "Just begin" opens with: everyone present to start with, toggled by the player. A wish
+  // adds whoever it names (Go reads it), never removes anyone picked here.
+  const people = $derived((view.cast ?? []).filter((c) => !c.isPlayer).map((c) => c.name));
+  let picked = $state<string[]>(untrack(() => (view.cast ?? []).filter((c) => c.present && !c.isPlayer).map((c) => c.name)));
+
+  function toggle(name: string) {
+    picked = picked.includes(name) ? picked.filter((n) => n !== name) : [...picked, name];
+  }
   const morning = $derived(Math.max(1, Math.round(untilNext(view.clock.minutes, 8) / 60)));
 
   async function suggest() {
@@ -103,13 +111,19 @@
     c.newPlace = null;
   }
 
+  // A card's company is the player's too: toggling someone adds or removes them.
+  function toggleWith(c: SceneCard, name: string) {
+    const w = c.with ?? [];
+    c.with = w.includes(name) ? w.filter((n) => n !== name) : [...w, name];
+  }
+
   function dropNewcomer(c: SceneCard, name: string) {
     c.newcomers = (c.newcomers ?? []).filter((n) => n.name !== name);
   }
 
   async function begin(c: SceneCard | null) {
-    // "Just begin" with a wish: Go reads the wish for where, who and anyone new; without one,
-    // the scene stays here with everyone present.
+    // "Just begin": the scene opens with whoever is picked. With a wish, Go reads it for where
+    // and anyone new, and adds anyone of the cast it names; without one, the scene stays here.
     const choice = c
       ? {
           title: c.title,
@@ -121,7 +135,7 @@
           newcomers: c.newcomers ?? [],
           readWish: false,
         }
-      : { title: '', pitch: hint, place: '', hours, with: present, newPlace: null, newcomers: [], readWish: hint.trim() !== '' };
+      : { title: '', pitch: hint, place: '', hours, with: people.filter((n) => picked.includes(n)), newPlace: null, newcomers: [], readWish: hint.trim() !== '' };
     onclose();
     await act(() => ChatService.NewScene(worldId, choice));
   }
@@ -145,6 +159,15 @@
         onclick={() => pickMood(m)}><span aria-hidden="true">{icon}</span> {t(`scene.end.shape.${m}`)}</button>
     {/each}
   </div>
+  {#if people.length}
+    <div class="moods" role="group" aria-label={t('scene.end.company')}>
+      <span class="or">{t('scene.end.company')}</span>
+      {#each people as name (name)}
+        <button class="mood" class:on={picked.includes(name)} aria-pressed={picked.includes(name)} disabled={busy || suggesting}
+          onclick={() => toggle(name)}>{name}</button>
+      {/each}
+    </div>
+  {/if}
   <div class="row">
     <button class="btn small" disabled={busy || suggesting || rerolling >= 0} onclick={suggest}>
       {cards.length ? t('scene.end.again') : t('scene.end.suggest')}
@@ -193,10 +216,7 @@
               </span>
             {:else if c.place && c.place !== here}<span class="fact">→ {c.place}</span>{:else if c.place}<span class="fact">{c.place}</span>{/if}
             <span class="fact">{when(c.hours)}</span>
-            <!-- Only newcomers along: their own pills say so, and an empty one would show. -->
-            {#if c.with?.length}
-              <span class="fact">{c.with.join(', ')}</span>
-            {:else if !c.newcomers?.length}
+            {#if !c.with?.length && !c.newcomers?.length}
               <span class="fact">{t('scene.end.alone')}</span>
             {/if}
             {#each c.newcomers ?? [] as n (n.name)}
@@ -206,6 +226,14 @@
               </span>
             {/each}
           </div>
+          {#if people.length}
+            <div class="facts" role="group" aria-label={t('scene.end.cardCompany')}>
+              {#each people as name (name)}
+                <button class="mood" class:on={c.with?.includes(name)} aria-pressed={c.with?.includes(name) ?? false}
+                  onclick={() => toggleWith(c, name)}>{name}</button>
+              {/each}
+            </div>
+          {/if}
           <button class="btn small" disabled={busy || !c.pitch.trim()} onclick={() => begin(c)}>{t('scene.end.pick')}</button>
         </article>
       {/each}
