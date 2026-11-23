@@ -85,6 +85,13 @@ recent events ~700, lore ~600, history ~9k.
   the same queue job. The roll is written into the message as a line starting with
   `dice.RollPrefix`, which the UI shows as a chip and the model and memory read as text. Any
   other write to the transcript (Send, retrack, Travel) clears a pending roll.
+  **A line that attempts something gets a roll reminder** (`prompt.Attempts`, `AttemptRule`): left
+  to the Dice block alone, a small model decided "I try to read her notes without her noticing"
+  itself. When the history ends with the player's line, its narration (not its speech) holds an
+  attempt cue (English or Spanish), the reply may roll and the preset's Dice block is on, the
+  reminder rides last with the narrator rule. Go only spots the wording; the model still judges
+  whether it is uncertain, and its difficulty and tags. `TestLiveAttemptRoll` measured rolls asked
+  5/12 without it, 12/12 with it.
 - **`apperr.Wrap` returns `error`, and `codedStorageErr(nil)` is nil.** A typed nil `*Error`
   converted to `error` is non-nil; `return codedStorageErr(st.Write(...))` once reported
   successful writes as failures.
