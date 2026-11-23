@@ -206,6 +206,23 @@ func (s *SettingsService) serverInfo(ctx context.Context) (llm.Info, error) {
 	return info, infoErr
 }
 
+// knownServerInfo is the last probe answer for the current client, however old, probing only
+// when there is none. It is for what a screen merely shows: a probe sends a one-word
+// embedding, and KoboldCpp serves one request at a time, so once serverInfo's answer went
+// stale a screen load waited behind whatever was generating (the Memory tab sat empty for
+// half a minute during a background run).
+func (s *SettingsService) knownServerInfo(ctx context.Context) (llm.Info, error) {
+	c := s.llmClient()
+	s.mu.RLock()
+	known := c != nil && s.infoFrom == c && !s.infoAt.IsZero()
+	info, infoErr := s.info, s.infoErr
+	s.mu.RUnlock()
+	if known {
+		return info, infoErr
+	}
+	return s.serverInfo(ctx)
+}
+
 // vision says the model reads images (KoboldCpp with a vision projector loaded, or a model
 // list that declares image input, as OpenRouter's does), asked now rather than from the
 // probe cache: KoboldCpp may have been restarted without its projector a moment ago. Any doubt, a failed request included, is no: images are never sent on a guess.

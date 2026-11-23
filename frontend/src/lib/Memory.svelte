@@ -288,7 +288,13 @@
           </article>
         {/if}
       {:else}
-        <p class="empty">{events.length ? t('memory.noMatch') : t('memory.empty')}</p>
+        <!-- Before the view arrives the list is unknown, not empty: a load that waits on background
+             work once read as "Nothing remembered yet" with events stored. -->
+        {#if view}
+          <p class="empty">{events.length ? t('memory.noMatch') : t('memory.empty')}</p>
+        {:else if !errorCode}
+          <p class="empty">{t('memory.loading')}</p>
+        {/if}
       {/each}
     </div>
   </div>

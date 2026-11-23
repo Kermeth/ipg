@@ -430,6 +430,12 @@ export interface ChatView {
     "openingHint": string;
 
     /**
+     * PlayerUnnamed says the player still has the name a world starts them with, so the Begin
+     * panel asks for one (CharacterService.NamePlayer).
+     */
+    "playerUnnamed": boolean;
+
+    /**
      * Previous is the scene before the open one, for the screen's "Previously" card, or null.
      */
     "previous": PreviousScene | null;

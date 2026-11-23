@@ -62,6 +62,9 @@ type ChatView struct {
 	// OpeningHint is the wish for the opening kept for a story not yet begun (an example
 	// world ships one), for the Begin panel to offer; empty once it has begun.
 	OpeningHint string `json:"openingHint"`
+	// PlayerUnnamed says the player still has the name a world starts them with, so the Begin
+	// panel asks for one (CharacterService.NamePlayer).
+	PlayerUnnamed bool `json:"playerUnnamed"`
 	// Previous is the scene before the open one, for the screen's "Previously" card, or null.
 	Previous *PreviousScene `json:"previous"`
 	// Pending is the roll the last reply is waiting on, or null.
@@ -115,16 +118,17 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 		return ChatView{}, codedStorageErr(err)
 	}
 	v := ChatView{
-		World:        w,
-		SceneID:      sc.ID,
-		Messages:     msgs,
-		Cast:         cast,
-		PlayerID:     player.ID,
-		Busy:         s.queue.foregroundBusy(),
-		HasOlder:     total > len(msgs),
-		Started:      started,
-		Clock:        world.At(w.Clock, w.CalendarStart),
-		Destinations: destinations(sc.LocationID, locs, conns),
+		World:         w,
+		SceneID:       sc.ID,
+		Messages:      msgs,
+		Cast:          cast,
+		PlayerID:      player.ID,
+		Busy:          s.queue.foregroundBusy(),
+		HasOlder:      total > len(msgs),
+		Started:       started,
+		PlayerUnnamed: player.Name == defaultPlayerName,
+		Clock:         world.At(w.Clock, w.CalendarStart),
+		Destinations:  destinations(sc.LocationID, locs, conns),
 	}
 	for i := range locs {
 		if locs[i].ID == sc.LocationID {

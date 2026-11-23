@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 
 	"ipg/internal/apperr"
 	"ipg/internal/cards"
 	"ipg/internal/portrait"
+	"ipg/internal/prompt"
 	"ipg/internal/store"
 )
 
@@ -62,6 +64,41 @@ func (s *CharacterService) Update(ctx context.Context, id string, f store.Charac
 		f.Role = ""
 	}
 	c, err := s.st.UpdateCharacter(ctx, id, f)
+	if err != nil {
+		return store.Character{}, codedStorageErr(err)
+	}
+	return c, nil
+}
+
+// NamePlayer names the world's player and, when description is not blank, describes them,
+// leaving the rest of their card as it is. The Begin panel asks for it while the player is
+// still defaultPlayerName: every prompt names the player, and "Write its opening for You"
+// read as second person, so an unnamed player pulled the story into "you" and memory kept
+// "You llegó".
+func (s *CharacterService) NamePlayer(ctx context.Context, worldID, name, description string) (store.Character, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return store.Character{}, apperr.New(apperr.CodeInvalidInput, "player name is empty")
+	}
+	player, err := ensurePlayer(ctx, s.st, worldID)
+	if err != nil {
+		return store.Character{}, codedStorageErr(err)
+	}
+	chars, err := s.st.Characters(ctx, worldID)
+	if err != nil {
+		return store.Character{}, codedStorageErr(err)
+	}
+	for _, c := range chars {
+		if c.ID != player.ID && prompt.SameName(c.Name, name) {
+			return store.Character{}, apperr.New(apperr.CodeInvalidInput, "player name is a character's")
+		}
+	}
+	f := fieldsOf(player)
+	f.Name = name
+	if !blank(description) {
+		f.Description = strings.TrimSpace(description)
+	}
+	c, err := s.st.UpdateCharacter(ctx, player.ID, f)
 	if err != nil {
 		return store.Character{}, codedStorageErr(err)
 	}
