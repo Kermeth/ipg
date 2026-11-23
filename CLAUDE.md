@@ -516,7 +516,8 @@ recent events ~700, lore ~600, history ~9k.
   description becomes labelled paragraphs (Who/Look/Tells/Wants/Intimacy) with **no length
   cap**, by the user's wish; a core, personality, roll tags and example lines (only when the
   card has none) fill their fields; outfit and inventory seed `character_state` when nothing
-  tracks it yet; told episodes of the past become `origin = card` events witnessed by the
+  tracks it yet; told episodes of the past become `origin = card` events (undated: stored at clock 0, they
+  read "Day 1, night" in recall until `eventWhen` dropped their time) witnessed by the
   character alone; what the card says about the world (its scenario above all) becomes up to
   `MaxTidyLore` entries in a lorebook of its own, "From <name>'s card", and the scenario field
   is emptied. The replaced text is kept in `characters.original` (JSON, with the book's id) and
@@ -607,6 +608,9 @@ recent events ~700, lore ~600, history ~9k.
   about them** (`CharacterService.NamePlayer`, which changes nothing else of the card), since
   every prompt names the player and "Write its opening for You" turned the story into second
   person and memory into "You llegó". A missing portrait file is skipped.
+  A lore entry the place pass would take for a place the spec already draws under
+  another name is marked `notAPlace` (read as no place): "Durnhal y los enanos" grew a "Durnhal"
+  beside "Ruinas de Durnhal", and linking it to the place would hide it while the scene is there.
   `TestExamplesBuild` checks every spec; `TestLiveExampleWorld` plays the Spanish one.
 - **A story opens with "Begin the story", never with a card greeting** (`ChatService.Begin`,
   `app/opening.go`, `prompt.OpeningNudge`). **Place and company are app state, decided before

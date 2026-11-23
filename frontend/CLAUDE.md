@@ -94,3 +94,8 @@ promise callback (`portraits.svelte.ts`, `colours.svelte.ts` defer their writes 
 identical key sets to `en.json`, an `err.<CODE>` entry for each `apperr` code, and no empty
 values. Adding a UI string therefore means adding it to `en.json` **and** `es.json`, and adding
 a language means one JSON file plus a line in `LOCALES`.
+A count takes its plural inside the string: `{n|# change|# changes}` is the first form when
+`Intl.PluralRules` says one, else the second, `#` the number (`i18n/plural.ts`); write the
+whole phrase in each form, since Spanish agrees more words than English ("{n|Leída # entrada|Leídas
+# entradas}"). `plural.test.ts` checks every catalog's forms are whole and name the same
+placeholder as English.

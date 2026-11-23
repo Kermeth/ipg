@@ -6,6 +6,7 @@
 
 import en from './en.json';
 import es from './es.json';
+import { plurals } from './plural';
 
 export const LOCALES = {
   en: 'English',
@@ -46,7 +47,7 @@ export function t(key: string, params?: Record<string, string | number>): string
   if (!params) return text;
   return Object.entries(params).reduce(
     (acc, [k, v]) => acc.replaceAll(`{${k}}`, String(v)),
-    text,
+    plurals(text, params, current),
   );
 }
 

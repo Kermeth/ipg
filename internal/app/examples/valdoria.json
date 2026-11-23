@@ -36,6 +36,7 @@
       },
       {
         "title": "Durnhal y los enanos",
+        "notAPlace": true,
         "keys": ["Durnhal", "enano", "enanos", "enana", "ciudadela", "runa", "runas", "puerta sellada"],
         "content": "Durnhal fue la ciudadela de los enanos de los Montes de Hierro hasta que, hace doscientos años, sus habitantes sellaron la gran puerta de bronce desde dentro y no volvieron a salir. Las canciones hablan de tesoros, de forjas que aún arden y de algo que cavaron demasiado hondo. Los pocos enanos que quedan en el mundo no hablan de Durnhal con extraños."
       },
