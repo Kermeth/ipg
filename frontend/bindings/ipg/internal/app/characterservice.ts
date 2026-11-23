@@ -97,6 +97,17 @@ export function List(worldID: string): $CancellablePromise<store$0.Character[] |
 }
 
 /**
+ * NamePlayer names the world's player and, when description is not blank, describes them,
+ * leaving the rest of their card as it is. The Begin panel asks for it while the player is
+ * still defaultPlayerName: every prompt names the player, and "Write its opening for You"
+ * read as second person, so an unnamed player pulled the story into "you" and memory kept
+ * "You llegó".
+ */
+export function NamePlayer(worldID: string, name: string, description: string): $CancellablePromise<store$0.Character> {
+    return $Call.ByID(3545179827, worldID, name, description);
+}
+
+/**
  * RestoreCard puts back the card text a tidy replaced and removes the backstory and the
  * lorebook it brought. The outfit and inventory stay: they are tracked state, which the story
  * may have moved on.

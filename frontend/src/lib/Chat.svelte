@@ -2,7 +2,7 @@
   import { capturing } from './capture.svelte';
   import { tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
-  import { ArcService, ChatService } from '../../bindings/ipg/internal/app';
+  import { ArcService, CharacterService, ChatService } from '../../bindings/ipg/internal/app';
   import type { ChatView, CastEntry, DiceRolled, SceneEntry, SceneStarted } from '../../bindings/ipg/internal/app/models';
   import type { Result as DiceResult } from '../../bindings/ipg/internal/dice/models';
   import DiceThrow from './DiceThrow.svelte';
@@ -676,6 +676,31 @@
     }
   });
 
+  // Who the player is, asked before the story begins while they still have the name a world
+  // starts them with: every prompt names the player, and "You" pulled the story into second
+  // person. The line about them is optional.
+  let playerName = $state('');
+  let playerAbout = $state('');
+  const nameTaken = $derived.by(() => {
+    const n = playerName.trim().toLowerCase();
+    return n !== '' && npcs.some((c) => c.name.trim().toLowerCase() === n);
+  });
+  const mustName = $derived(!!view?.playerUnnamed);
+
+  async function begin() {
+    if (mustName) {
+      if (!playerName.trim() || nameTaken) return;
+      errorCode = '';
+      try {
+        await CharacterService.NamePlayer(worldId, playerName, playerAbout);
+      } catch (e) {
+        errorCode = codeOf(e);
+        return;
+      }
+    }
+    await act(() => ChatService.Begin(worldId, openingHint));
+  }
+
   async function togglePresent(c: CastEntry) {
     await act(() => ChatService.SetPresent(worldId, c.id, !c.present));
   }
@@ -757,9 +782,19 @@
       {#if !reading && !view?.started && messages.length === 0 && !live && sent === null}
         <div class="begin">
           <p class="empty">{t('chat.empty')}</p>
+          {#if mustName}
+            <label class="who-you">
+              <span>{t('chat.playerName')}</span>
+              <input class="input" bind:value={playerName} placeholder={t('chat.playerNameHint')} disabled={busy}
+                aria-invalid={nameTaken} />
+            </label>
+            {#if nameTaken}<p class="hint warn">{t('chat.playerNameTaken')}</p>{/if}
+            <textarea class="input" rows="2" bind:value={playerAbout} placeholder={t('chat.playerAboutHint')}
+              disabled={busy}></textarea>
+          {/if}
           <textarea class="input" rows="2" bind:value={openingHint} placeholder={t('chat.beginHint')}
             disabled={busy}></textarea>
-          <button class="btn" disabled={busy} onclick={() => act(() => ChatService.Begin(worldId, openingHint))}>
+          <button class="btn" disabled={busy || (mustName && (!playerName.trim() || nameTaken))} onclick={begin}>
             {t('chat.begin')}
           </button>
         </div>
@@ -1731,6 +1766,22 @@
 
   .begin .btn {
     align-self: start;
+  }
+
+  .who-you {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .who-you span {
+    font-size: 0.85rem;
+    color: var(--fg-muted);
+  }
+
+  .begin .warn {
+    margin: 0;
+    color: var(--bad);
   }
 
   .composer {

@@ -165,7 +165,7 @@ func (s *LoreService) List(ctx context.Context, worldID string) (LoreView, error
 		}
 		v.Books = append(v.Books, LorebookView{Lorebook: b, Entries: len(es)})
 	}
-	if info, _ := s.chat.settings.serverInfo(ctx); info.Embeddings {
+	if info, _ := s.chat.settings.knownServerInfo(ctx); info.Embeddings {
 		v.Embeddings = true
 	}
 	return v, nil

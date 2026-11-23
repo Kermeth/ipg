@@ -107,7 +107,7 @@ func (s *MemoryService) View(ctx context.Context, worldID string) (MemoryView, e
 		}
 	}
 	v.Status.Running = c.queue.backgroundFor(worldID)
-	if info, _ := c.settings.serverInfo(ctx); info.Embeddings {
+	if info, _ := c.settings.knownServerInfo(ctx); info.Embeddings {
 		v.Status.Embeddings = true
 		v.Status.EmbedModel = embedKey(info.EmbedModel)
 		v.Status.Embedded, _, _ = c.st.VectorCount(ctx, worldID, v.Status.EmbedModel)

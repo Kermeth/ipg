@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -127,3 +128,43 @@ func TestUnreachableIsAStateNotAnError(t *testing.T) {
 }
 
 func applicationOptions() application.ServiceOptions { return application.ServiceOptions{} }
+
+// A screen's status read must not probe again once an answer is known: the probe sends an
+// embedding, and KoboldCpp serves one request at a time, so a stale cache made the Memory
+// tab wait behind a background generation.
+func TestKnownServerInfoNeverReprobes(t *testing.T) {
+	s, ctx := newSettingsService(t)
+	var auth string
+	srv := fakeEndpoint(t, &auth)
+	var probes int
+	counting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		probes++
+		srv.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(counting.Close)
+	if _, err := s.SaveConnection(ctx, ConnectionInput{BaseURL: counting.URL, ChatModel: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	// No answer for this client yet: it probes once.
+	s.mu.Lock()
+	s.infoAt = time.Time{}
+	s.mu.Unlock()
+	probes = 0
+	if _, err := s.knownServerInfo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if probes == 0 {
+		t.Fatal("no known answer, yet nothing was asked")
+	}
+	// An answer far older than healthTTL is still what a screen shows.
+	s.mu.Lock()
+	s.infoAt = time.Now().Add(-10 * healthTTL)
+	s.mu.Unlock()
+	probes = 0
+	if _, err := s.knownServerInfo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if probes != 0 {
+		t.Errorf("a stale answer sent %d requests", probes)
+	}
+}

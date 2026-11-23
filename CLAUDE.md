@@ -100,6 +100,10 @@ recent events ~700, lore ~600, history ~9k.
 - **Structured model output is untrusted text**, whatever grammar or `response_format` was sent.
   GBNF failures on KoboldCpp are silent: an unparseable grammar is dropped and generation runs
   unconstrained. Parse tolerantly. `llm.CloseJSON` recovers truncated JSON.
+- **A screen never waits on a probe.** `serverInfo` re-probes after `healthTTL`, and the probe
+  sends an embedding, which KoboldCpp queues behind any generation (measured 25-30 s). What a
+  screen only shows (the Memory and Lore views' embedding status) reads `knownServerInfo`,
+  the last answer however old; work inside the model queue keeps `serverInfo`.
 - **An empty embedding vector means "no embeddings model".** KoboldCpp answers
   `/api/extra/embeddings` with 200, an empty vector and `"model":"inactive"`, so status codes are
   not a capability signal.
@@ -591,7 +595,11 @@ recent events ~700, lore ~600, history ~9k.
   as tracked state, the past as `origin = card` events only they hold, places with spots and
   ways, one lorebook, an unheard rumour, the start hour, and an opening wish under
   `opening.hint.<world>`, which `ChatView.OpeningHint` offers in the Begin panel until the
-  story begins. The player is left to the user. A missing portrait file is skipped.
+  story begins. The player is left to the user: **while the player still has the default name
+  "You" (`ChatView.PlayerUnnamed`), the Begin panel asks for a name (required) and a line
+  about them** (`CharacterService.NamePlayer`, which changes nothing else of the card), since
+  every prompt names the player and "Write its opening for You" turned the story into second
+  person and memory into "You llegó". A missing portrait file is skipped.
   `TestExamplesBuild` checks every spec; `TestLiveExampleWorld` plays the Spanish one.
 - **A story opens with "Begin the story", never with a card greeting** (`ChatService.Begin`,
   `app/opening.go`, `prompt.OpeningNudge`). **Place and company are app state, decided before
