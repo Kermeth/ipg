@@ -624,6 +624,9 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	// starts fresh would otherwise forget the phrases the last one wore out.
 	bans := planBans(loadSlopOptions(ctx, s.st), req.sc, req.history, info.Kobold)
 	in.Avoid = bans.note
+	// A reply to a line that attempts something is reminded, last, to ask for a roll rather
+	// than decide it: a small model often wrote the outcome itself.
+	in.Attempt = req.mode == genReply && !req.noRoll && prompt.TeachesDice(ps) && attemptLast(req.history)
 	out := prompt.Build(in)
 
 	// OpenAI caps stop lists at four; KoboldCpp takes sixteen. "]]" ends a roll marker, so a
@@ -660,6 +663,16 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		memory:      mem,
 		formats:     formatsProse(ps),
 	}
+}
+
+// attemptLast reports whether the history ends with the player's line and it attempts
+// something (prompt.Attempts). A hand roll's line after it means they rolled already.
+func attemptLast(history []store.Message) bool {
+	if len(history) == 0 {
+		return false
+	}
+	last := history[len(history)-1]
+	return last.Role == store.RolePlayer && prompt.Attempts(last.Content)
 }
 
 // formatsProse reports whether the preset's Formatting block is on (see prompt.FormatsProse).

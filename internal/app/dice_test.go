@@ -246,3 +246,53 @@ func TestManualRollInSpanish(t *testing.T) {
 		t.Errorf("Spanish roll line read as %q %q %q %v", who, action, band, ok)
 	}
 }
+
+// A small model decided "I try to read her notes without her noticing" itself instead of asking
+// for a roll. A reply to a line that attempts something is reminded last to ask; a plain line,
+// or one the player has already rolled for by hand, is not.
+func TestAttemptRemindsToRoll(t *testing.T) {
+	f := newChatFixture(t)
+	v, err := f.chat.View(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	player := v.Cast[0]
+	say := func(role, text string) {
+		t.Helper()
+		sc, _ := f.st.OpenScene(f.ctx, f.world.ID)
+		id, name := "", ""
+		if role == store.RolePlayer {
+			id, name = player.ID, player.Name
+		}
+		if _, err := f.st.AppendMessage(f.ctx, store.NewMessage{WorldID: f.world.ID, SceneID: sc.ID, Role: role,
+			SpeakerID: id, SpeakerName: name, Swipes: []string{text}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reminded := func() bool {
+		t.Helper()
+		p, err := f.chat.Preview(f.ctx, f.world.ID, NarratorID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := p.Messages[len(p.Messages)-1].Content
+		return strings.Contains(last, "last line attempts something") &&
+			strings.Contains(last, "[[roll: "+player.Name+" |")
+	}
+
+	say(store.RolePlayer, "I sit down and order the stew.")
+	if reminded() {
+		t.Error("a plain line was reminded to roll")
+	}
+	say(store.RoleNarrator, "The innkeeper sets down a bowl.")
+	say(store.RolePlayer, "I try to slip the letter out of his coat without him noticing.")
+	if !reminded() {
+		t.Error("an attempt was not reminded to roll")
+	}
+	if _, err := f.chat.RollManual(f.ctx, f.world.ID, "slip the letter out", "normal", nil); err != nil {
+		t.Fatal(err)
+	}
+	if reminded() {
+		t.Error("an attempt already rolled by hand was reminded again")
+	}
+}

@@ -183,6 +183,11 @@ type Input struct {
 	// clothes out.
 	Dress []Dress
 
+	// Attempt says the player's line this reply answers attempts something (Attempts), so the
+	// reply is reminded to ask for a roll rather than decide it (AttemptRule). The caller sets
+	// it only when the reply may roll and the preset teaches the marker.
+	Attempt bool
+
 	// Nudge, when set, is a final instruction after everything else: the preset's continue
 	// nudge, or its impersonation prompt.
 	Nudge string
@@ -338,6 +343,9 @@ func Build(in Input) Output {
 		fixed += count(nudge) + perMessage
 	}
 	rule := in.narratorRule()
+	if in.Attempt && !in.Impersonate && in.Player.Name != "" {
+		rule = strings.TrimSpace(rule + "\n" + AttemptRule(in.Player.Name))
+	}
 	if rule != "" {
 		fixed += count(rule) + perMessage
 	}
@@ -726,6 +734,16 @@ var startMarker = regexp.MustCompile(`(?i)<\s*START\s*>`)
 func FormatsProse(ps preset.Preset) bool {
 	for _, p := range ps.Prompts {
 		if p.Identifier == "formatting" {
+			return p.Enabled
+		}
+	}
+	return false
+}
+
+// TeachesDice reports whether the preset's Dice block, which teaches the roll marker, is on.
+func TeachesDice(ps preset.Preset) bool {
+	for _, p := range ps.Prompts {
+		if p.Identifier == "dice" {
 			return p.Enabled
 		}
 	}
