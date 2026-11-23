@@ -115,7 +115,8 @@
               aria-label={t('chat.swipeNext')}>›</button>
           {/if}
           {#if isReply && oncast}
-            <button class="icon-btn" disabled={busy} onclick={() => oncast?.()}>{t('chat.addToCast')}</button>
+            <button class="icon-btn" disabled={busy} onclick={() => oncast?.()}
+              title={t('chat.addToCastHint')}>{t('chat.addToCast')}</button>
           {/if}
           <button class="icon-btn" disabled={busy} onclick={startEdit}>{t('chat.edit')}</button>
           <button class="icon-btn" disabled={busy} onclick={() => ondelete?.()}>{t('chat.delete')}</button>

@@ -59,6 +59,11 @@ type exampleSpec struct {
 			Keys     []string `json:"keys"`
 			Content  string   `json:"content"`
 			Constant bool     `json:"constant"`
+			// NotAPlace marks an entry the place pass would take for a place the spec
+			// already draws under another name: read for "Durnhal y los enanos", it grew a
+			// "Durnhal" beside "Ruinas de Durnhal". Linking it to the place instead would hide
+			// it while the scene is there, and it tells of more than the place.
+			NotAPlace bool `json:"notAPlace"`
 		} `json:"entries"`
 	} `json:"lore"`
 	Places []struct {
@@ -180,11 +185,17 @@ func buildExample(ctx context.Context, st *store.Store, sp exampleSpec) (store.W
 			return w, err
 		}
 		for i, e := range sp.Lore.Entries {
-			if _, err := st.SaveLoreEntry(ctx, store.LoreEntry{
+			saved, err := st.SaveLoreEntry(ctx, store.LoreEntry{
 				LorebookID: b.ID, Title: e.Title, Keys: e.Keys, Content: e.Content, Constant: e.Constant,
 				Enabled: true, WholeWords: true, Logic: lore.AndAny, Position: lore.Before, Order: 100 + i,
-			}); err != nil {
+			})
+			if err != nil {
 				return w, err
+			}
+			if e.NotAPlace {
+				if err := st.SetPlaceInfo(ctx, saved.ID, store.PlaceInfo{}); err != nil {
+					return w, err
+				}
 			}
 		}
 	}

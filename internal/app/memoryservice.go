@@ -8,7 +8,6 @@ import (
 	"ipg/internal/apperr"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
-	"ipg/internal/world"
 )
 
 // MemoryService is the Memory screen: every event with who witnessed it, hand edits, the
@@ -123,9 +122,7 @@ func eventView(e store.Event, names, places map[string]string, w store.World) Ev
 			v.WitnessNames = append(v.WitnessNames, n)
 		}
 	}
-	if e.Clock >= 0 {
-		v.When = world.At(e.Clock, w.CalendarStart).Short()
-	}
+	v.When = eventWhen(e, w)
 	return v
 }
 

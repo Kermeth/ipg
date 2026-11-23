@@ -85,3 +85,37 @@ func TestNamePlayer(t *testing.T) {
 		t.Error("a named player is still reported unnamed")
 	}
 }
+
+// A card's backstory happened before the story. Stored at clock 0, it read "Day 1, night" on
+// the Memory screen and in recall, as if it happened tonight.
+func TestBackstoryHasNoStoryTime(t *testing.T) {
+	f := newChatFixture(t)
+	ysolde, err := f.st.CreateCharacter(f.ctx, f.world.ID, store.CharacterFields{Name: "Ysolde"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	past, err := f.st.AddEvent(f.ctx, f.world.ID, store.NewEvent{Kind: "other", Importance: 8,
+		Text: "Ysolde touched a rune at the sealed gate.", Origin: store.OriginCard, Witnesses: []string{ysolde.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.AddEvent(f.ctx, f.world.ID, store.NewEvent{Kind: "other", Importance: 5, Clock: 19 * 60,
+		Text: "Ysolde unrolls her map.", Origin: store.OriginChat, Witnesses: []string{ysolde.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if w := eventWhen(store.Event{Origin: store.OriginCard}, f.world); w != "" {
+		t.Errorf("backstory dated %q", w)
+	}
+	if eventWhen(store.Event{Origin: store.OriginChat, Clock: 19 * 60}, f.world) == "" {
+		t.Error("a story event lost its time")
+	}
+	v, err := NewMemoryService(f.chat).View(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range v.Events {
+		if (e.ID == past) != (e.When == "") {
+			t.Errorf("%q shown at %q", e.Text, e.When)
+		}
+	}
+}

@@ -685,11 +685,7 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 		return res
 	}
 	item := func(e store.Event) memory.Item {
-		it := memory.Item{ID: e.ID, Text: e.Text, Ago: now - e.ToIdx}
-		if e.Clock >= 0 {
-			it.When = world.At(e.Clock, sc.world.CalendarStart).Short()
-		}
-		return it
+		return memory.Item{ID: e.ID, Text: e.Text, Ago: now - e.ToIdx, When: eventWhen(e, sc.world)}
 	}
 
 	used := map[string]bool{}
@@ -959,4 +955,14 @@ func embedBatches(ctx context.Context, client *llm.Client, maxBatches int, missi
 		}
 	}
 	return done, nil
+}
+
+// eventWhen is the story time an event happened at, for recall and the Memory screen, or ""
+// when it has none. A card's backstory happened before the story: it is stored at clock 0,
+// which read as "Day 1, night", so recall told the model the past happened tonight.
+func eventWhen(e store.Event, w store.World) string {
+	if e.Clock < 0 || e.Origin == store.OriginCard {
+		return ""
+	}
+	return world.At(e.Clock, w.CalendarStart).Short()
 }

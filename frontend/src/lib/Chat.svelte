@@ -1768,6 +1768,14 @@
     align-self: start;
   }
 
+  /* The opening wish an example world offers runs to several lines: show it whole, up to a
+     point, rather than two lines and a scrollbar. */
+  .begin textarea {
+    field-sizing: content;
+    min-block-size: 2lh;
+    max-block-size: 12lh;
+  }
+
   .who-you {
     display: flex;
     flex-direction: column;

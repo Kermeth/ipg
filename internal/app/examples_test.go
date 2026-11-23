@@ -52,6 +52,16 @@ func TestExamplesBuild(t *testing.T) {
 				}
 			}
 		}
+		// An entry marked notAPlace is read already, so the place pass never grows it.
+		notPlaces := 0
+		for _, e := range sp.Lore.Entries {
+			if e.NotAPlace {
+				notPlaces++
+			}
+		}
+		if unread, _, err := f.st.LoreUnread(f.ctx, w.ID); err != nil || unread != len(sp.Lore.Entries)-notPlaces {
+			t.Errorf("%s: %d entries left for the place pass, want %d (%v)", ex.ID, unread, len(sp.Lore.Entries)-notPlaces, err)
+		}
 		if len(locs) != len(sp.Places) {
 			t.Errorf("%s: %d places, want %d", ex.ID, len(locs), len(sp.Places))
 		}
