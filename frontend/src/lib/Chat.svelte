@@ -10,23 +10,19 @@
   import { shortcutOf, withKey } from './shortcuts';
   import type { Message as StoredMessage } from '../../bindings/ipg/internal/store/models';
   import Message from './Message.svelte';
-  import Avatar from './Avatar.svelte';
   import Stage from './Stage.svelte';
   import DraftCast from './DraftCast.svelte';
   import { byRole, personLabel } from './people';
   import PromptPreview from './PromptPreview.svelte';
   import SceneBar from './SceneBar.svelte';
   import SceneTrail from './SceneTrail.svelte';
-  import Prose from './Prose.svelte';
-  import { sceneName, sceneWhen } from './scenes';
-  import Trackers from './Trackers.svelte';
-  import Activity from './Activity.svelte';
-  import StatePeek from './StatePeek.svelte';
+  import SceneRecap from './SceneRecap.svelte';
+  import ChatRail from './ChatRail.svelte';
+  import TurnPanels from './TurnPanels.svelte';
+  import BeginPanel from './BeginPanel.svelte';
   import type { TrackerView } from '../../bindings/ipg/internal/app/models';
-  import { describeDelta } from './trackers';
-  import { shortDuration } from './clock';
   import { ROLL_PREFIX, bandOf, hidePartialMarker, rollCommand, rollText } from './dice';
-  import { t, tError, locale } from './i18n/index.svelte';
+  import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import ErrorDetail from './ErrorDetail.svelte';
   import { lastModelError } from './lasterror.svelte';
@@ -35,7 +31,6 @@
   let { worldId }: { worldId: string } = $props();
 
   const NARRATOR = 'narrator';
-  const DIFFS: Record<string, true> = { easy: true, normal: true, hard: true };
 
   let view = $state<ChatView | null>(null);
   let qstate = $state('idle');
@@ -47,8 +42,6 @@
   // True while the model writes the player's turn into the composer.
   let impersonating = $state(false);
   let previewing = $state(false);
-  // The rail's tab: the scene and its summary, the full trackers, or background activity.
-  let railTab = $state<'scene' | 'trackers' | 'activity'>('scene');
   // Past this width the stage moves into a column beside the story, which then keeps a
   // readable width with the composer under it.
   const SIDE_STAGE_AT = 1500;
@@ -56,15 +49,8 @@
   const sideStage = $derived(windowWidth >= SIDE_STAGE_AT);
   // The trackers, summarised in the rail; the Trackers tab has the rest and the editing.
   let trackers = $state<TrackerView | null>(null);
-  // People whose tracked state is opened out in the rail, by character id.
-  let peek = $state<Record<string, boolean>>({});
-  // Whether the latest background step failed, for the Activity button.
-  let lastFailed = $state(false);
-  // The manual roll popover.
+  // Whether the manual roll popover is open.
   let rolling = $state(false);
-  let rollAction = $state('');
-  let rollDifficulty = $state('normal');
-  let rollTags = $state<Record<string, boolean>>({});
   // True while the background tracker pass runs; it never locks the composer.
   let tracking = $state(false);
   // Places just added to the map from lore, shown briefly.
@@ -155,12 +141,6 @@
     }
   }
 
-  /** The reader's subtitle: the place (when the title is not it), when, how long. */
-  function readingHint(s: SceneEntry): string {
-    const place = s.title.trim() && s.place ? s.place : '';
-    return [place, sceneWhen(s, locale(), t), t('trail.lines', { n: s.story })].filter(Boolean).join(' · ');
-  }
-
   function closeReading() {
     if (!reading) return;
     reading = null;
@@ -212,12 +192,6 @@
     }
   }
   const states = $derived(new Map((trackers?.characters ?? []).map((c) => [c.id, c.state])));
-  const openThreads = $derived((trackers?.threads ?? []).filter((th) => th.status === 'open'));
-  const lastChange = $derived.by(() => {
-    const ch = trackers?.changes?.[0];
-    return ch ? describeDelta(ch.delta, t, shortDuration) : [];
-  });
-  const RAIL_THREADS = 3;
 
   // The player's dice, thrown on screen as Go rolls them; n keys each throw.
   let thrown = $state<{ n: number; result: DiceResult } | null>(null);
@@ -270,11 +244,6 @@
         else live.text += d.chunk;
       }
       if (nearBottom()) scrollToEnd();
-    });
-    // Trackers move the clock and who is present, so the scene bar and rail reload.
-    const offActivity = Events.On('activity.updated', (e: any) => {
-      if (e.data?.worldId !== id) return;
-      void ChatService.Activity(id).then((a) => (lastFailed = a.entries?.[0]?.status === 'failed'));
     });
     const offMap = Events.On('map.updated', (e: any) => {
       const d = e.data;
@@ -337,6 +306,7 @@
       if (e.data?.worldId !== id) return;
       if (qstate === 'idle') void refresh(id);
     });
+    // Trackers move the clock and who is present, so the scene bar and rail reload.
     const offTrackers = Events.On('trackers.updated', (e: any) => {
       if (e.data?.worldId !== id) return;
       void refreshTrackers(id);
@@ -354,7 +324,6 @@
       offMap();
       offRecurring();
       offJoined();
-      offActivity();
       clearTimeout(mapNoteTimer);
       clearTimeout(castNoteTimer);
     };
@@ -366,10 +335,6 @@
     } catch {
       // The rail summary is a convenience; the Trackers tab reports errors.
     }
-  }
-
-  function togglePeek(id: string) {
-    peek[id] = !peek[id];
   }
 
   async function refresh(id = worldId) {
@@ -518,15 +483,6 @@
 
   function openRoll() {
     rolling = !rolling;
-    rollAction = '';
-    rollDifficulty = 'normal';
-    rollTags = {};
-  }
-
-  async function manualRoll() {
-    const tags = Object.entries(rollTags).filter(([, on]) => on).map(([tag]) => tag);
-    rolling = false;
-    await rollThenReply(rollAction, rollDifficulty, tags);
   }
 
   function keydown(e: KeyboardEvent) {
@@ -663,42 +619,22 @@
     }
   }
 
-  // The user's wish for the story's opening, if they have one.
-  let openingHint = $state('');
-  // The hint a world keeps for its opening (an example world ships one) fills the box once,
-  // while the user has written nothing of their own.
-  let hintOffered = '';
-  $effect(() => {
-    const kept = view?.openingHint ?? '';
-    if (kept && kept !== hintOffered && !openingHint.trim()) {
-      hintOffered = kept;
-      openingHint = kept;
-    }
-  });
-
-  // Who the player is, asked before the story begins while they still have the name a world
-  // starts them with: every prompt names the player, and "You" pulled the story into second
-  // person. The line about them is optional.
-  let playerName = $state('');
-  let playerAbout = $state('');
-  const nameTaken = $derived.by(() => {
-    const n = playerName.trim().toLowerCase();
-    return n !== '' && npcs.some((c) => c.name.trim().toLowerCase() === n);
-  });
+  // What the Begin panel holds (the player's name and a line about them while they still have
+  // the default name, and the wish for the opening), kept here so a failed opening keeps it.
+  let beginDraft = $state({ name: '', about: '', hint: '' });
   const mustName = $derived(!!view?.playerUnnamed);
 
   async function begin() {
     if (mustName) {
-      if (!playerName.trim() || nameTaken) return;
       errorCode = '';
       try {
-        await CharacterService.NamePlayer(worldId, playerName, playerAbout);
+        await CharacterService.NamePlayer(worldId, beginDraft.name, beginDraft.about);
       } catch (e) {
         errorCode = codeOf(e);
         return;
       }
     }
-    await act(() => ChatService.Begin(worldId, openingHint));
+    await act(() => ChatService.Begin(worldId, beginDraft.hint));
   }
 
   async function togglePresent(c: CastEntry) {
@@ -730,21 +666,7 @@
     {/if}
     <div class="transcript" bind:this={scroller} onscroll={onScroll}>
       {#if reading}
-        <header class="reader-head">
-          <div class="reader-title">
-            <strong>{sceneName(reading, t)}</strong>
-            <span class="hint">{readingHint(reading)}</span>
-          </div>
-          <button class="btn small ghost" onclick={closeReading}>{t('trail.back')}</button>
-        </header>
-        <section class="recap">
-          {#if reading.summary}
-            <span class="recap-label">{t('trail.summary')}</span>
-            <p>{reading.summary}</p>
-          {:else}
-            <p class="hint">{t(`trail.noSummary.${reading.summaryState}`)}</p>
-          {/if}
-        </section>
+        <SceneRecap scene={reading} reading onback={closeReading} />
         {#if readLoading}
           <p class="story-start">{t('chat.loadingOlder')}</p>
         {:else if readCut}
@@ -755,49 +677,14 @@
           {loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder')}
         </button>
       {:else if previous}
-        <section class="recap previous">
-          <button class="recap-toggle" onclick={() => (previousOpen = !previousOpen)} aria-expanded={previousOpen}>
-            <span class="recap-label">{t('trail.previously')}</span>
-            <span class="recap-name">{sceneName(previous, t)}</span>
-            <span class="chev" aria-hidden="true">{previousOpen ? '▾' : '▸'}</span>
-          </button>
-          {#if previousOpen}
-            {#if previous.summary}
-              <p>{previous.summary}</p>
-            {:else}
-              {#each previous.tail ?? [] as m (m.id)}
-                <div class="tail">
-                  <span class="tail-name" style:color={colourOf(byId.get(m.speakerId)) || undefined}>{m.speakerName}</span>
-                  <Prose text={m.content} />
-                </div>
-              {/each}
-              <p class="hint">{t('trail.tailHint')}</p>
-            {/if}
-            <button class="link" onclick={() => openReading(previous)}>{t('trail.read')}</button>
-          {/if}
-        </section>
+        <SceneRecap scene={previous} bind:open={previousOpen} colourFor={(id) => colourOf(byId.get(id))}
+          onread={openReading} />
       {:else if messages.length > 0 && older.length > 0}
         <p class="story-start">{t('chat.storyStart')}</p>
       {/if}
       {#if !reading && !view?.started && messages.length === 0 && !live && sent === null}
-        <div class="begin">
-          <p class="empty">{t('chat.empty')}</p>
-          {#if mustName}
-            <label class="who-you">
-              <span>{t('chat.playerName')}</span>
-              <input class="input" bind:value={playerName} placeholder={t('chat.playerNameHint')} disabled={busy}
-                aria-invalid={nameTaken} />
-            </label>
-            {#if nameTaken}<p class="hint warn">{t('chat.playerNameTaken')}</p>{/if}
-            <textarea class="input" rows="2" bind:value={playerAbout} placeholder={t('chat.playerAboutHint')}
-              disabled={busy}></textarea>
-          {/if}
-          <textarea class="input" rows="2" bind:value={openingHint} placeholder={t('chat.beginHint')}
-            disabled={busy}></textarea>
-          <button class="btn" disabled={busy || (mustName && (!playerName.trim() || nameTaken))} onclick={begin}>
-            {t('chat.begin')}
-          </button>
-        </div>
+        <BeginPanel {busy} {mustName} keptHint={view?.openingHint ?? ''} {npcs} bind:draft={beginDraft}
+          onbegin={begin} />
       {/if}
       {#each shown as m, i (m.id)}
         {#if m.role === 'system' && m.content.startsWith(ROLL_PREFIX)}
@@ -894,73 +781,10 @@
         <button class="btn" onclick={closeReading} title={withKey(t('trail.back'), 'escape')}>{t('trail.back')}</button>
       </div>
     {:else}
-    {#if pending && !busy}
-      <div class="pending">
-        <div class="pending-head">
-          <strong>🎲 {t('dice.ask', { who: pending.who, action: pending.action })}</strong>
-          <span class="hint">{t(`dice.diff.${pending.difficulty}`)}</span>
-        </div>
-        <div class="parts">
-          {#each pending.parts ?? [] as p}
-            <span class="part" class:neg={p.value < 0}>{p.value > 0 ? '+' : ''}{p.value} {p.label in DIFFS ? t(`dice.diff.${p.label}`) : p.label}</span>
-          {/each}
-          <span class="hint">{t('dice.modifier', { n: pending.modifier >= 0 ? `+${pending.modifier}` : String(pending.modifier) })}</span>
-        </div>
-        <div class="odds" title={t('dice.oddsHint')}>
-          <span class="seg hit" style="flex: {pending.odds.hit}">{pending.odds.hit}%</span>
-          <span class="seg partial" style="flex: {pending.odds.partial}">{pending.odds.partial}%</span>
-          <span class="seg miss" style="flex: {pending.odds.miss}">{pending.odds.miss}%</span>
-        </div>
-        <div class="row">
-          <button class="btn" onclick={() => act(() => ChatService.ResolveRoll(worldId, true))}>{t('dice.roll')}</button>
-          <button class="btn ghost" onclick={() => act(() => ChatService.ResolveRoll(worldId, false))}>{t('dice.backOff')}</button>
-          <span class="hint">{t('dice.skipHint')}</span>
-        </div>
-      </div>
-    {/if}
-
-    {#if !busy}
-      {#each offers as o (o.id)}
-        <div class="pending offer">
-          <div class="pending-head">
-            <strong>{o.kind === 'knack' ? '⭐' : o.kind === 'heal' ? '🌱' : '🩸'} {t(`arc.offer.${o.kind}`, { tag: o.text })}</strong>
-            {#if o.note}<span class="hint">{o.note}</span>{/if}
-          </div>
-          {#if (o.causeTexts ?? []).length > 0}
-            <span class="hint">{(o.causeTexts ?? []).join(' · ')}</span>
-          {/if}
-          <div class="row">
-            <button class="btn" onclick={() => answerOffer(o.id, true)}>{t('arc.accept')}</button>
-            <button class="btn ghost" onclick={() => answerOffer(o.id, false)}>{t('arc.decline')}</button>
-            <span class="hint">{t(`arc.offerHint.${o.kind}`)}</span>
-          </div>
-        </div>
-      {/each}
-    {/if}
-
-    {#if rolling && !busy}
-      <div class="pending">
-        <input class="input" bind:value={rollAction} placeholder={t('dice.whatAttempt')} />
-        <div class="row wrap">
-          <select class="input narrow" bind:value={rollDifficulty}>
-            <option value="easy">{t('dice.diff.easy')}</option>
-            <option value="normal">{t('dice.diff.normal')}</option>
-            <option value="hard">{t('dice.diff.hard')}</option>
-          </select>
-          {#each player?.strengths ?? [] as s}
-            <label class="tag-pick"><input type="checkbox" bind:checked={rollTags[s]} /> +1 {s}</label>
-          {/each}
-          {#each player?.weaknesses ?? [] as w}
-            <label class="tag-pick"><input type="checkbox" bind:checked={rollTags[w]} /> −1 {w}</label>
-          {/each}
-        </div>
-        <div class="row">
-          <button class="btn" disabled={!rollAction.trim()} onclick={manualRoll}>{t('dice.roll')}</button>
-          <button class="btn ghost" onclick={() => (rolling = false)}>{t('chat.cancel')}</button>
-          <span class="hint">{t('dice.manualHint')}</span>
-        </div>
-      </div>
-    {/if}
+    <TurnPanels {busy} {pending} {offers} {player} bind:rolling
+      onresolve={(roll) => act(() => ChatService.ResolveRoll(worldId, roll))}
+      onanswer={answerOffer}
+      onroll={(action, difficulty, tags) => rollThenReply(action, difficulty, tags)} />
 
     <div class="composer">
       <div class="status-row">
@@ -1039,117 +863,8 @@
     <PromptPreview {worldId} addressee={addressee} onclose={() => (previewing = false)} />
   {/if}
 
-  <aside class="rail">
-    <div class="rail-tabs" role="tablist">
-      <button role="tab" aria-selected={railTab === 'scene'} class:on={railTab === 'scene'}
-        onclick={() => (railTab = 'scene')}>{t('chat.sceneTab')}</button>
-      <button role="tab" aria-selected={railTab === 'trackers'} class:on={railTab === 'trackers'}
-        onclick={() => (railTab = 'trackers')}>{t('trackers.title')}</button>
-      <button role="tab" aria-selected={railTab === 'activity'} class:on={railTab === 'activity'} title={t('activity.hint')}
-        onclick={() => { railTab = 'activity'; lastFailed = false; }}>
-        {t('activity.title')}
-        {#if tracking}<span class="dot"></span>{:else if lastFailed}<span class="dot bad"></span>{/if}
-      </button>
-    </div>
-    {#if railTab === 'trackers'}
-      <Trackers {worldId} {busy} onchange={() => refresh()} onview={(v) => (trackers = v)} />
-    {:else if railTab === 'activity'}
-      <Activity {worldId} />
-    {:else}
-      <button class="btn small ghost narrator-btn" class:on={addressee === NARRATOR} onclick={() => address(NARRATOR)}
-        title={t('chat.askNarratorHint')}>
-        <Avatar narrator name={t('portrait.narrator')} size="sm" />
-        <span>{t('chat.askNarrator')}</span>
-      </button>
-      {#if trackers}
-        <h3 class="state-head">
-          <span>{t('trackers.summary')}</span>
-          {#if trackers.running}
-            <span class="dot" title={t('trackers.running')}></span>
-          {:else if trackers.unread > 0}
-            <span class="unread" title={t('trackers.unread', { n: trackers.unread })}>{trackers.unread}</span>
-          {/if}
-        </h3>
-        {#if player}
-          <button class="who" aria-expanded={!!peek[player.id]} onclick={() => togglePeek(player.id)}>
-            <Avatar characterId={player.id} version={player.portraitVersion} name={player.name} size="sm"
-              expressions={player.expressions} mood={states.get(player.id)?.mood} />
-            <span class="who-text grow">
-              <span style:color={colourOf(player) || undefined}>{player.name}</span>
-              {#if !peek[player.id]}<StatePeek state={states.get(player.id)} isPlayer />{/if}
-            </span>
-            <span class="chev" class:open={peek[player.id]}>›</span>
-          </button>
-          {#if peek[player.id]}
-            <div class="peek-body"><StatePeek state={states.get(player.id)} isPlayer open /></div>
-          {/if}
-        {/if}
-        {#if lastChange.length}
-          <details class="rail-box">
-            <summary>
-              <span class="box-label">{t('trackers.lastChange')}</span>
-              <span class="box-line">{lastChange[0]}</span>
-            </summary>
-            {#each lastChange.slice(1) as line}<p>{line}</p>{/each}
-          </details>
-        {/if}
-        {#if openThreads.length}
-          <div class="rail-box">
-            <span class="box-label">{t('threads.title')} ({openThreads.length})</span>
-            {#each openThreads.slice(0, RAIL_THREADS) as th (th.id)}
-              <p class="thread-line" title={th.note || th.text}>{th.text}</p>
-            {/each}
-            {#if openThreads.length > RAIL_THREADS}
-              <button class="more" onclick={() => (railTab = 'trackers')}>
-                {t('trackers.more', { n: openThreads.length - RAIL_THREADS })}
-              </button>
-            {/if}
-          </div>
-        {/if}
-      {/if}
-      <h3>{t('chat.scene')}</h3>
-      {#if npcs.length > 0 && present.length === 0}
-        <p class="hint">{t('chat.nobodyHere')}</p>
-      {/if}
-      {#each present as c (c.id)}
-        <div class="who-row">
-          <button class="who" class:selected={addressee === c.id} onclick={() => address(c.id)}>
-            <Avatar characterId={c.id} version={c.portraitVersion} name={c.name} size="sm"
-              expressions={c.expressions} mood={states.get(c.id)?.mood} />
-            <span class="who-text grow">
-              <span style:color={colourOf(c) || undefined}>{c.name}</span>
-              {#if !peek[c.id]}<StatePeek state={states.get(c.id)} />{/if}
-            </span>
-          </button>
-          <button class="icon-btn chev-btn" aria-expanded={!!peek[c.id]} onclick={() => togglePeek(c.id)}
-            title={t('trackers.details')}><span class="chev" class:open={peek[c.id]}>›</span></button>
-          <button class="icon-btn" disabled={busy} onclick={() => togglePresent(c)} title={t('chat.sendOut')}>−</button>
-        </div>
-        {#if peek[c.id]}
-          <div class="peek-body"><StatePeek state={states.get(c.id)} open /></div>
-        {/if}
-      {/each}
-
-      {#if npcs.some((c) => !c.present)}
-        <h3>{t('chat.elsewhere')}</h3>
-        {#each npcs.filter((c) => !c.present) as c (c.id)}
-          <div class="who-row away">
-            <span class="who static">
-              <Avatar characterId={c.id} version={c.portraitVersion} name={c.name} size="sm" />
-              <span class="who-text">
-                <span>{c.name}</span>
-                <span class="where">{c.locationName || t('scene.offstage')}</span>
-              </span>
-            </span>
-            <button class="icon-btn" disabled={busy} onclick={() => togglePresent(c)} title={t('chat.bringIn')}>+</button>
-          </div>
-        {/each}
-      {/if}
-      {#if npcs.length === 0}
-        <p class="hint">{t('chat.noCast')}</p>
-    {/if}
-    {/if}
-  </aside>
+  <ChatRail {worldId} {busy} {tracking} narrator={NARRATOR} {addressee} {player} {present} {npcs} {states}
+    bind:trackers onaddress={address} ontogglepresent={togglePresent} onchange={() => refresh()} />
 </div>
 
 <style>
@@ -1249,144 +964,6 @@
     flex: 1;
   }
 
-  .rail {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    overflow-y: auto;
-  }
-
-  .rail h3 {
-    margin: 0.5rem 0 0.15rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--fg-faint);
-  }
-
-  .who-row {
-    display: flex;
-    align-items: center;
-    gap: 0.2rem;
-  }
-
-  .who {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    padding: 0.3rem 0.45rem;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--fg);
-    font: inherit;
-    font-size: 0.9rem;
-    text-align: start;
-    cursor: pointer;
-  }
-
-  .who-row .who {
-    flex: 1;
-    min-inline-size: 0;
-  }
-
-  .narrator-btn {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .narrator-btn.on {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
-
-  .who.static {
-    cursor: default;
-  }
-
-  .who:not(.static):hover {
-    background: var(--bg-raised);
-  }
-
-  .who.selected {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
-
-  .away {
-    opacity: 0.6;
-  }
-
-  .pending {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.7rem 0.85rem;
-    border: 1px solid var(--accent);
-    border-radius: 10px;
-    background: var(--bg-raised);
-  }
-
-  .pending-head,
-  .parts,
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .row.wrap,
-  .parts {
-    flex-wrap: wrap;
-  }
-
-  .part {
-    padding: 0.05rem 0.5rem;
-    border: 1px solid var(--ok);
-    border-radius: 999px;
-    font-size: 0.8rem;
-  }
-
-  .part.neg {
-    border-color: var(--bad);
-  }
-
-  .odds {
-    display: flex;
-    overflow: hidden;
-    border-radius: 6px;
-    font-size: 0.75rem;
-    text-align: center;
-    color: var(--bg);
-  }
-
-  .seg {
-    min-inline-size: 2.2rem;
-    padding-block: 0.1rem;
-  }
-
-  .seg.hit {
-    background: var(--ok);
-  }
-
-  .seg.partial {
-    background: color-mix(in srgb, var(--ok) 50%, var(--bad));
-  }
-
-  .seg.miss {
-    background: var(--bad);
-  }
-
-  .narrow {
-    inline-size: 8rem;
-  }
-
-  .tag-pick {
-    font-size: 0.85rem;
-  }
-
   .btn.on {
     border-color: var(--accent);
   }
@@ -1441,93 +1018,6 @@
     cursor: pointer;
   }
 
-  .reader-head {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding-block-end: 0.4rem;
-    border-block-end: 1px solid var(--border);
-  }
-
-  .reader-title {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-    flex: 1;
-    min-inline-size: 0;
-  }
-
-  .recap {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    margin-block: 0.5rem;
-    padding: 0.6rem 0.8rem;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg-raised);
-    font-size: 0.9rem;
-  }
-
-  .recap p {
-    margin: 0;
-    line-height: 1.5;
-  }
-
-  .recap.previous {
-    padding-block: 0.35rem;
-  }
-
-  .recap-toggle {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    padding: 0;
-    border: none;
-    background: transparent;
-    color: var(--fg-muted);
-    font: inherit;
-    text-align: start;
-    cursor: pointer;
-  }
-
-  .recap-label {
-    font-size: 0.7rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--fg-faint);
-  }
-
-  .recap-name {
-    flex: 1;
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tail {
-    font-size: 0.86rem;
-    color: var(--fg-muted);
-  }
-
-  .tail-name {
-    font-weight: 600;
-    font-size: 0.8rem;
-  }
-
-  .recap .link {
-    align-self: flex-start;
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--accent);
-    font: inherit;
-    font-size: 0.85rem;
-    cursor: pointer;
-  }
-
   .reader-bar {
     display: flex;
     align-items: center;
@@ -1561,170 +1051,6 @@
     cursor: pointer;
   }
 
-
-
-  .rail-tabs {
-    position: sticky;
-    inset-block-start: 0;
-    z-index: 1;
-    display: flex;
-    gap: 0.15rem;
-    margin-block-end: 0.35rem;
-    padding: 0.2rem;
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    background: var(--bg);
-  }
-
-  .rail-tabs button {
-    flex: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.35rem;
-    padding: 0.3rem 0.4rem;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--fg-muted);
-    font: inherit;
-    font-size: 0.82rem;
-    cursor: pointer;
-  }
-
-  .rail-tabs button:hover {
-    color: var(--fg);
-  }
-
-  .rail-tabs button.on {
-    background: var(--bg-raised);
-    color: var(--fg);
-  }
-
-  .dot {
-    inline-size: 0.4rem;
-    block-size: 0.4rem;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-
-  .dot.bad {
-    background: var(--bad);
-  }
-
-
-  .who-text {
-    display: flex;
-    flex-direction: column;
-    min-inline-size: 0;
-    line-height: 1.2;
-  }
-
-  .state-head {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-
-  .unread {
-    padding: 0 0.35rem;
-    border-radius: 999px;
-    background: var(--bg-raised);
-    color: var(--fg-muted);
-    font-size: 0.68rem;
-    letter-spacing: 0;
-  }
-
-  .chev {
-    display: inline-block;
-    color: var(--fg-faint);
-    transition: transform 0.15s;
-  }
-
-  .chev.open {
-    transform: rotate(90deg);
-  }
-
-  .chev-btn {
-    padding-inline: 0.3rem;
-  }
-
-  .peek-body {
-    margin: -0.15rem 0 0.3rem 2.6rem;
-  }
-
-  .rail-box {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    padding: 0.45rem 0.6rem;
-    border-radius: 8px;
-    background: var(--bg-raised);
-    font-size: 0.8rem;
-  }
-
-  .rail-box summary {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    cursor: pointer;
-    list-style: none;
-  }
-
-  .rail-box summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .rail-box p {
-    margin: 0.15rem 0 0;
-    color: var(--fg-muted);
-  }
-
-  .box-label {
-    color: var(--fg-faint);
-    font-size: 0.68rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  .box-line {
-    color: var(--fg-muted);
-  }
-
-  details:not([open]) .box-line {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .rail-box .thread-line {
-    display: -webkit-box;
-    overflow: hidden;
-    padding-inline-start: 0.5rem;
-    border-inline-start: 2px solid var(--accent);
-    color: var(--fg);
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-
-  .more {
-    align-self: flex-start;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--accent);
-    font: inherit;
-    font-size: 0.78rem;
-    cursor: pointer;
-  }
-
-  .where {
-    font-size: 0.75rem;
-    color: var(--fg-faint);
-  }
-
   .divider {
     display: flex;
     align-items: center;
@@ -1754,42 +1080,6 @@
 
   .divider:hover .icon-btn {
     opacity: 1;
-  }
-
-  .begin {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    max-inline-size: 36rem;
-    margin: 2rem auto;
-  }
-
-  .begin .btn {
-    align-self: start;
-  }
-
-  /* The opening wish an example world offers runs to several lines: show it whole, up to a
-     point, rather than two lines and a scrollbar. */
-  .begin textarea {
-    field-sizing: content;
-    min-block-size: 2lh;
-    max-block-size: 12lh;
-  }
-
-  .who-you {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-
-  .who-you span {
-    font-size: 0.85rem;
-    color: var(--fg-muted);
-  }
-
-  .begin .warn {
-    margin: 0;
-    color: var(--bad);
   }
 
   .composer {
