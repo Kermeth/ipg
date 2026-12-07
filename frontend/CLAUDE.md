@@ -42,22 +42,26 @@ stage is a full-height column beside the story, whose transcript and composer sh
 column. `SceneTrail.svelte` sits under the scene bar: past scenes as chips (`scenes.ts` names them:
 title, else place, else "Scene n"), the rest behind "…", reloading on `scene.started` and
 `memory.updated`; a chip opens the read-only reader in `Chat.svelte` (`reading`, messages via
-`Older` with the scene id, `Message.readonly`). `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
+`Older` with the scene id, `Message.readonly`), headed by `SceneRecap.svelte`, which also draws the
+"Previously" card (its open state is `Chat.svelte`'s `previousOpen`, so it survives a visit to the
+reader and folds for a new scene). `SceneBar.svelte` sits above the transcript: the place chip opens travel, the time chip
 opens the clock. `clock.ts` only formats and does arithmetic; Go owns the breakdown.
 `system` messages (journeys) render as dividers in `Chat.svelte`, not as `Message`s.
-The chat's rail has three tabs (`railTab`): Scene, Trackers and Activity, all one width (it grows a little on large windows), so switching never moves the story. `Trackers.svelte` is the Trackers tab; it listens to `trackers.updated` and
+The chat's rail (`ChatRail.svelte`) has three tabs (`railTab`): Scene, Trackers and Activity, all one width (it grows a little on large windows), so switching never moves the story. `Trackers.svelte` is the Trackers tab; it listens to `trackers.updated` and
 reloads, and `Chat.svelte` reloads its view on the same event (trackers move the clock and
 presence). Its Threads section lists open threads, a collapsed unheard rumour (seed) and
-closed ones, all editable by hand. The rail summarises the same `TrackerView` (`Chat.svelte` loads it on `trackers.updated`, and the Trackers tab hands back its view after hand edits through `onview`): a "Story state" block with the player, the last update and up to three open threads, and a one-line mood/closeness peek under each present character, opened out by its chevron (`StatePeek.svelte`). Editing stays in the Trackers tab, whose item actions show on hover. `chat.state` events with `background: true` are the tracker pass: they set a
+closed ones, all editable by hand. The rail summarises the same `TrackerView` (`Chat.svelte` loads it on `trackers.updated` and binds it to the rail, and the Trackers tab hands back its view after hand edits through `onview`): a "Story state" block with the player, the last update and up to three open threads, and a one-line mood/closeness peek under each present character, opened out by its chevron (`StatePeek.svelte`). Editing stays in the Trackers tab, whose item actions show on hover. `chat.state` events with `background: true` are the tracker pass: they set a
 "tracking" hint and must never set the composer busy. `trackers.ts` formats a pass's delta.
 `Activity.svelte` is the Activity tab listing background steps; its tab shows a dot while
-work runs and a red one after a failure.
+work runs and a red one after a failure (`ChatRail` listens to `activity.updated` for it).
 `Memory.svelte` is the Memory tab: events with filters and inline editing, suggestions (a
 person opens `DraftCast` with `bringIn={false}`), the recall debug query, and options. It
 reloads on `memory.updated`. `dice.ts` splits roll lines (written by Go, starting `[🎲 `) out
 of message text so `Message.svelte` and `Chat.svelte` show them as chips, and hides a half-
-streamed marker. `Chat.svelte` shows the pending roll panel (modifier parts, odds, Roll / Back
-off) and the manual roll popover (also `/roll <action>`). Keyboard shortcuts live in `shortcuts.ts` (`shortcutOf`: Alt+key by physical `code`,
+streamed marker. `TurnPanels.svelte` shows the pending roll panel (modifier parts, odds, Roll / Back
+off), the arc's tag offers and the manual roll popover (also `/roll <action>`, parsed in
+`Chat.svelte`). `BeginPanel.svelte` is "Begin the story"; what it holds lives in `Chat.svelte`
+(`beginDraft`), so a failed opening, which hides and shows it again, keeps it. Keyboard shortcuts live in `shortcuts.ts` (`shortcutOf`: Alt+key by physical `code`,
 never with Ctrl, since AltGr is Ctrl+Alt on Windows and types characters; F1 or Ctrl+/ for
 the list; Esc), handled by `Chat.svelte`'s window listener, which stands aside while another
 dialog is open; `ShortcutsHelp.svelte` lists `SHORTCUT_GROUPS`, and buttons show their key in
@@ -71,7 +75,7 @@ or shows "→ name" once a character holds it. Under the import, "Read the loreb
 has the "Grow from lore" toggle and the place-reading status; `map.updated` reloads the map
 and shows a passing "Added to the map" note in the chat's status row. `tokens.ts` mirrors `llm.Estimate` so the preset meter agrees with Go. `Chat.svelte` owns the transcript (the latest messages from the view plus older pages
 loaded on scroll; `apply` keeps them only while the latest window has not moved, and follows
-the end only when the user was there), the composer and the presence rail, and listens to `chat.state` / `chat.stream`, dropping events
+the end only when the user was there) and the composer, and listens to `chat.state` / `chat.stream`, dropping events
 for other worlds. `Message.svelte` draws one entry with flat props, because the reply being
 streamed is not a stored message yet. `Prose.svelte`/`prose.ts`, `Avatar`, `PortraitPicker`
 and the portrait cache survive from `main`. Shared `.btn`, `.icon-btn` and `.input` styles
