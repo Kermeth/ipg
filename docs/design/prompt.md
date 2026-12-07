@@ -1,0 +1,72 @@
+# Turns and the prompt: who answers, presets, the anchor, formatting, slop
+
+Design rules moved out of the root `CLAUDE.md`, which keeps one line for each and
+points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
+`~/.config/ipg` on Linux). Plans under `~/.claude/plans/` live on the Windows machine only.
+
+- **Who answers:** an explicit addressee (clicked face, `@Name`, or `"narrator"`) wins and
+  skips the pick, and addressing someone absent brings them into the scene. With nobody
+  present it is the narrator. Otherwise one short grammar-constrained pick call
+  (`prompt.BuildPick`), which falls back to the narrator on any failure.
+- **Characters talk among themselves only when asked.** A normal turn is one reply. "Let them
+  talk" (`ChatService.LetThemTalk`) chains up to `talkTurns` (3) replies among the characters
+  present, each chosen by `prompt.BuildNext` from everyone but the last speaker, plus the
+  player as "stop" unless the player spoke last; it stops on that, on a pending roll, or on
+  Stop. When the narrator writes with carded characters present, `Input.narratorRule` (last
+  in the prompt) forbids it their spoken lines and thoughts: they speak in their own turns.
+- **A reply is cut where it starts speaking for somebody else.** `prompt.Cutoff` runs on the
+  stream and stops it at the first line opening with another present name; stop sequences
+  are capped at 4 for OpenAI-style servers and 16 for KoboldCpp. `CleanReply` also drops the
+  speaker's own leading `Name:`.
+- **The prompt is a preset walked in order** (`internal/preset` + `prompt.Build`). Markers
+  are filled by the builder, history is budgeted newest-first by `llm.Estimate` (never one
+  tokeniser round trip per line), in-chat blocks are injected at depth, and adjacent
+  same-role messages are squashed because many local chat templates reject them.
+- **The character anchor fights drift, and every preset has one.** A card's `core` is one
+  line of who they are (role, defining traits, voice); empty, `prompt.CoreOf` derives it from
+  the description's first sentence and the personality. The `charAnchor` marker (in-chat,
+  depth 0, so after the history and before length/format/reminder) restates the speaker's core
+  and every other present character's, or for the narrator who is who; impersonation has none.
+  `Preset.Normalise` inserts it after the chat history when missing, so stored and imported
+  presets get it on load; switched off, it stays off. The present cast and `{{core}}` use the
+  same line. `TestLiveDrift` measures drift with a judge call; the user plays at high
+  temperature by choice, so drift is fought with context, never with samplers.
+- **Presets are global, stored whole as JSON, and the active one drives every generation.**
+  The built-in (`preset.Default`, version `preset.BuiltinVersion`) is seeded on first use as an
+  ordinary editable preset; bump the version whenever `Default` changes so stored copies show
+  as outdated. `Preset.Normalise` enforces pick-one groups and a chat-history marker on every
+  save. A broken preset row falls back to the built-in rather than failing a turn.
+- **ST import carries what the app can run and says what it cannot** (`preset.Import`):
+  prompt order (character 100001), sections from `══` headings, groups from `[PICK 1: X]`
+  and the `↓`/`↑` pairs, samplers, continue/impersonation prompts. The reply length is capped
+  at 1200 and the preset's context size is ignored. ST variable macros (`setvar`/`getvar`/`if`)
+  are **not** run, by decision; affected blocks are reported as a warning. The app's own
+  markers are inserted before the chat history.
+- **The *narration* / "dialogue" format is applied by Go, not trusted to the model.** While the
+  active preset's `formatting` block is on, `prompt.FormatProse` wraps narration left outside
+  asterisks and quotes in `*…*` (one span per paragraph, joined to an adjacent action) and
+  lifts quoted speech out of action spans (`*He says* "no" *and leaves.*`), after
+  `CleanReply`; a continuation is formatted once joined to what it continues. It tokenises
+  exactly as `frontend/src/lib/prose.ts` does, so keep the two in step. Lines opening with `[`
+  (roll lines) are left alone, and formatting is idempotent. Small models drift into plain
+  prose whatever the rule says, and each unformatted reply in the history pulls the next.
+  Example dialogue is held to the same convention (`formatExample`, under `FormatsProse`):
+  after a `Name:`, text with no quotes or asterisks is speech and gets quoted, anything else
+  goes through `FormatProse`; the stored card stays SillyTavern-shaped. The tidy and the card
+  drafter ask for examples that pair speech with the character's own body language
+  (`exampleRule`), and keep their quotes.
+- **Overused phrases are avoided per story generation, and nothing is stored for it**
+  (`internal/slop`, `app/slop.go`, `slop.options`). `buildPlan` takes the user's list plus,
+  with `Auto`, `slop.Repeats` over the latest `slop.Window` model replies (3-6 word phrases
+  in two or more different replies; never one holding a cast, place, spot or way name or a
+  capitalised word inside a sentence; one long repeated sentence gives one phrase).
+  Recomputed every time from the history, so a ban decays as the repeats scroll out, and
+  regenerate/edit/undo need no bookkeeping. **On KoboldCpp it is a real ban**:
+  `ChatRequest.Extra["banned_tokens"]` (KoboldCpp reads it on `/v1/chat/completions` too,
+  capped at 768, and matched ignoring case, measured on 1.124.2, so each phrase goes once).
+  No note goes there, since naming a phrase can prime it.
+  **Elsewhere** no ban field is sent (OpenAI-style servers may reject it); `Input.Avoid`
+  (at most `maxAvoidNote`) rides with the anchor at depth 0, or in the trackers block with
+  the anchor off. Structured calls never get a ban (it could break their JSON). The preview
+  lists what is avoided; the trace records counts only. `llm.TestLiveBannedPhrases` checks
+  the ban on a live KoboldCpp.
