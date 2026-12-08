@@ -153,6 +153,85 @@ func TestPrefillIsTheLastAssistantMessage(t *testing.T) {
 	}
 }
 
+// lastTurn is the last message that is not a system message: what a server that lifts system
+// messages into the system prompt sees last.
+func lastTurn(msgs []llm.Message) llm.Message {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != llm.RoleSystem {
+			return msgs[i]
+		}
+	}
+	return llm.Message{}
+}
+
+func TestEndOnUserTurnsTheTailAfterTheSpeakersOwnLine(t *testing.T) {
+	in := baseInput()
+	// A continuation: the history ends on Torvin's own line, the nudge follows.
+	in.History = append(in.History, Line{SpeakerID: "chr_t", Name: "Torvin", Role: LineCharacter, Content: "He lifts the blade and"})
+	in.Nudge = "[Continue it.]"
+	kobold := Build(in).Messages
+	if last := kobold[len(kobold)-1]; last.Role != llm.RoleSystem || lastTurn(kobold).Role != llm.RoleAssistant {
+		t.Fatalf("KoboldCpp keeps the system tail:\n%s", joined(kobold))
+	}
+
+	in.EndOnUser = true
+	msgs := Build(in).Messages
+	last := msgs[len(msgs)-1]
+	if last.Role != llm.RoleUser || !strings.Contains(last.Content, "[Continue it.]") {
+		t.Fatalf("last = %+v\n%s", last, joined(msgs))
+	}
+	// Same words, same order: only the tail's role changes.
+	if len(msgs) != len(kobold) || msgs[len(msgs)-2].Role != llm.RoleAssistant || last.Content != kobold[len(kobold)-1].Content {
+		t.Errorf("tail moved:\n%s", joined(msgs))
+	}
+	if msgs[0].Role != llm.RoleSystem || msgs[0].Content != kobold[0].Content {
+		t.Errorf("the preset's lead must stay the system prompt: %+v", msgs[0])
+	}
+}
+
+func TestEndOnUserLeavesAPlayerEndingAlone(t *testing.T) {
+	in := baseInput() // ends on Aria's line
+	want := joined(Build(in).Messages)
+	in.EndOnUser = true
+	if got := joined(Build(in).Messages); got != want {
+		t.Errorf("changed a request that already ends on the user:\n%s", got)
+	}
+}
+
+func TestEndOnUserOpening(t *testing.T) {
+	in := baseInput()
+	in.History = nil
+	in.Nudge = "[Open the story.]"
+	in.EndOnUser = true
+	msgs := Build(in).Messages
+	if msgs[0].Role != llm.RoleSystem {
+		t.Errorf("first = %+v", msgs[0])
+	}
+	if last := msgs[len(msgs)-1]; last.Role != llm.RoleUser || !strings.Contains(last.Content, "[Open the story.]") {
+		t.Errorf("an opening with no history must still end on a user turn:\n%s", joined(msgs))
+	}
+}
+
+func TestEndOnUserWithNothingToTurn(t *testing.T) {
+	in := baseInput()
+	in.History = append(in.History, Line{SpeakerID: "chr_t", Name: "Torvin", Role: LineCharacter, Content: "Hm."})
+	after := false
+	for i, p := range in.Preset.Prompts {
+		if p.Identifier == preset.MarkerChatHistory {
+			after = true
+			continue
+		}
+		if after || p.Position == preset.PositionInChat {
+			in.Preset.Prompts[i].Enabled = false
+		}
+	}
+	in.EndOnUser = true
+	msgs := Build(in).Messages
+	if last := msgs[len(msgs)-1]; last.Role != llm.RoleUser || last.Content != continueTurn {
+		t.Errorf("last = %+v\n%s", last, joined(msgs))
+	}
+}
+
 func TestDisabledBlocksAreSkipped(t *testing.T) {
 	in := baseInput()
 	for i := range in.Preset.Prompts {

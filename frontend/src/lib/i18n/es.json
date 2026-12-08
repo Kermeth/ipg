@@ -460,7 +460,7 @@
   "preset.contextHint": "0 usa el del servidor ({n}).",
   "preset.contextSize": "Tamaño de contexto",
   "preset.continueNudge": "Instrucción de continuar",
-  "preset.continuePrefill": "Continuar con prefill (la respuesta parcial se envía como turno del modelo; no todos los servidores lo admiten)",
+  "preset.continuePrefill": "Continuar con prefill (solo en KoboldCpp: la respuesta parcial se envía como turno del modelo; los demás servidores reciben la instrucción de continuar)",
   "preset.delete": "Eliminar",
   "preset.depth": "Profundidad",
   "preset.duplicate": "Duplicar",

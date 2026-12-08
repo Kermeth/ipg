@@ -161,7 +161,11 @@ type Input struct {
 
 	History []Line // oldest first
 	// Prefill, when set, is a partial reply to continue: sent as the final assistant message.
+	// The caller sets it only on KoboldCpp; elsewhere a continuation is nudged (EndOnUser).
 	Prefill string
+	// EndOnUser makes the request end on a user turn (see endOnUser). Set off KoboldCpp:
+	// hosted models such as Gemini refuse a request that ends on the assistant's.
+	EndOnUser bool
 
 	// MemoryRecall and MemoryRecent fill their markers (M5). LoreBefore and LoreAfter fill the
 	// world-info markers (M6).
@@ -393,6 +397,9 @@ func Build(in Input) Output {
 	}
 	if nudge != "" {
 		msgs = append(msgs, llm.Message{Role: llm.RoleSystem, Content: nudge})
+	}
+	if in.EndOnUser {
+		msgs = endOnUser(msgs, len(before))
 	}
 	msgs = squash(msgs)
 	if in.Prefill != "" {
@@ -698,6 +705,42 @@ func (in Input) others() []string {
 		add(NarratorName)
 	}
 	return out
+}
+
+// continueTurn is the user turn endOnUser adds when nothing after the assistant's last
+// message could speak as the user.
+const continueTurn = "[Continue.]"
+
+// endOnUser makes the request end on a user turn. Hosted servers lift every system message
+// into the system prompt, so the turn they see last is the last one that is not a system
+// message, and some refuse it being the assistant's (Gemini behind OpenRouter: "Requests
+// ending with a model turn are not supported"). When it is the assistant's (a continuation,
+// a roll's outcome, the narrator writing after itself) or there is none (an opening), the
+// system blocks after it speak as the user instead, keeping their words and their place; the
+// preset's lead (the first head messages) stays the system prompt. With nothing to turn, a
+// bare continueTurn is added.
+func endOnUser(msgs []llm.Message, head int) []llm.Message {
+	last := -1
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != llm.RoleSystem && strings.TrimSpace(msgs[i].Content) != "" {
+			last = i
+			break
+		}
+	}
+	if last >= 0 && msgs[last].Role == llm.RoleUser {
+		return msgs
+	}
+	turned := false
+	for i := max(last+1, head); i < len(msgs); i++ {
+		if strings.TrimSpace(msgs[i].Content) != "" {
+			msgs[i].Role = llm.RoleUser
+			turned = true
+		}
+	}
+	if !turned {
+		msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: continueTurn})
+	}
+	return msgs
 }
 
 // squash merges adjacent messages with the same role. Many local chat templates reject or

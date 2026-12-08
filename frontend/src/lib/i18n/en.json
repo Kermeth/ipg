@@ -460,7 +460,7 @@
   "preset.contextHint": "0 uses the server's ({n}).",
   "preset.contextSize": "Context size",
   "preset.continueNudge": "Continue instruction",
-  "preset.continuePrefill": "Continue by prefill instead (the partial reply is sent as the model's own turn; not every server supports it)",
+  "preset.continuePrefill": "Continue by prefill instead (KoboldCpp only: the partial reply is sent as the model's own turn; other servers get the continue instruction)",
   "preset.delete": "Delete",
   "preset.depth": "Depth",
   "preset.duplicate": "Duplicate",
