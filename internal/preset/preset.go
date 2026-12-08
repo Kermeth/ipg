@@ -99,8 +99,8 @@ type Preset struct {
 	Prompts  []Prompt `json:"prompts"`
 	Samplers Samplers `json:"samplers"`
 	// ContinueNudge asks the model to carry on the last reply. Used unless ContinuePrefill is
-	// set, in which case the partial reply is sent as the final assistant message instead;
-	// servers differ on whether they honour that.
+	// set and the server is KoboldCpp, in which case the partial reply is sent as the final
+	// assistant message instead; hosted servers refuse that or answer it afresh.
 	ContinueNudge   string `json:"continueNudge"`
 	ContinuePrefill bool   `json:"continuePrefill"`
 	// ImpersonationPrompt asks the model to write the user's next turn.

@@ -204,6 +204,7 @@ func (s *ChatService) interviewPlan(ctx context.Context, sc scene, req Interview
 		Preset: ps, WorldName: sc.world.Name, WorldDescription: sc.world.Description,
 		Speaker: speaker, Player: toPromptChar(sc.player), Present: []prompt.Character{speaker},
 		History: history, ContextSize: ctxSize, MaxTokens: maxTokens, Nudge: interviewNudge,
+		EndOnUser: !info.Kobold,
 	})
 	stop := out.Stop
 	limit := 4

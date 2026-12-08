@@ -515,6 +515,9 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		ContextSize:      ctxSize,
 		MaxTokens:        maxTokens,
 		Now:              req.sc.clock.String(),
+		// Off KoboldCpp the request ends on a user turn: Gemini, for one, refuses a
+		// continuation or a roll's outcome that ends on the speaker's own line.
+		EndOnUser: !info.Kobold,
 	}
 	tracked := []prompt.TrackedChar{trackedChar(req.sc.player, req.sc)}
 	for _, c := range req.sc.present {
@@ -557,8 +560,9 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	case genContinue:
 		if req.nudge != "" {
 			in.Nudge = req.nudge
-		} else if len(history) > 0 && ps.ContinuePrefill {
-			// The partial reply goes last as the assistant's own unfinished turn.
+		} else if len(history) > 0 && ps.ContinuePrefill && info.Kobold {
+			// The partial reply goes last as the assistant's own unfinished turn. Only
+			// KoboldCpp continues one: hosted models refuse it or answer it afresh.
 			in.Prefill = history[len(history)-1].Content
 			history = history[:len(history)-1]
 		} else {

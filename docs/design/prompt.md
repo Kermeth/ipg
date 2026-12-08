@@ -22,6 +22,16 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   are filled by the builder, history is budgeted newest-first by `llm.Estimate` (never one
   tokeniser round trip per line), in-chat blocks are injected at depth, and adjacent
   same-role messages are squashed because many local chat templates reject them.
+- **Off KoboldCpp a story request ends on a user turn** (`Input.EndOnUser`, `endOnUser`).
+  Hosted servers lift every system message into the system prompt, so the turn they see last
+  is the last non-system one, and some refuse it being the model's: Gemini behind OpenRouter
+  answers 400 "Requests ending with a model turn are not supported". A continuation, a roll's
+  outcome and the narrator writing after itself end that way, and an opening has no turn at
+  all. Then the system blocks after that turn (anchor, rule, nudge) become user messages, same words
+  and place; the preset's lead stays the system prompt, and with nothing to turn `[Continue.]`
+  is added. A request already ending on the user is untouched. The preset's continue-by-prefill
+  is honoured on KoboldCpp only; elsewhere the continue nudge is sent. KoboldCpp keeps the old
+  shape, since it applies the chat template itself.
 - **The character anchor fights drift, and every preset has one.** A card's `core` is one
   line of who they are (role, defining traits, voice); empty, `prompt.CoreOf` derives it from
   the description's first sentence and the personality. The `charAnchor` marker (in-chat,

@@ -179,8 +179,10 @@ func TestContinueUsesTheNudgeByDefault(t *testing.T) {
 	var msgs []map[string]any
 	raw, _ := json.Marshal(f.model.lastRequest()["messages"])
 	_ = json.Unmarshal(raw, &msgs)
+	// The fixture's server is not KoboldCpp, so the nudge ends the request as a user turn
+	// (TestContinueEndsOnUserOffKobold has both shapes).
 	last := msgs[len(msgs)-1]
-	if last["role"] != "system" || !strings.Contains(last["content"].(string), "Continue it from exactly where it stopped") {
+	if last["role"] != "user" || !strings.Contains(last["content"].(string), "Continue it from exactly where it stopped") {
 		t.Errorf("last message = %v", last)
 	}
 	if !strings.Contains(string(raw), "She opens the door and") {

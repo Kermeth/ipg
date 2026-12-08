@@ -188,6 +188,8 @@ Windows and `~/.config/ipg` on Linux.
 - **The prompt is a preset walked in order; every preset has a character anchor**
   (`prompt.md`). Bump `preset.BuiltinVersion` whenever `preset.Default` changes. Drift is
   fought with context, never with samplers.
+- **Off KoboldCpp a story request ends on a user turn, and prefill is KoboldCpp only**
+  (`prompt.md`): Gemini behind OpenRouter refuses a request ending on the model's turn.
 - **The *narration* / "dialogue" format is applied by Go** (`prompt.md`, `prompt.FormatProse`),
   tokenised exactly as `frontend/src/lib/prose.ts`: keep the two in step.
 - **Overused phrases are banned per generation, never stored** (`prompt.md`); structured calls
