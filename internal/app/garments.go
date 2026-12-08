@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 
 	"ipg/internal/prompt"
@@ -9,7 +10,7 @@ import (
 
 // promptGarments are someone's garments as the prompt package works with them: the stored
 // list, or, when nothing has been tracked piece by piece yet (a card's outfit, an older world),
-// the outfit phrase split into garments. Garments that are off carry the list's scene.
+// the outfit phrase split into garments. Garments that are off or open carry the list's scene.
 func promptGarments(st store.CharacterState) []prompt.Garment {
 	if len(st.Garments) == 0 {
 		if strings.TrimSpace(st.Outfit) == "" {
@@ -20,7 +21,7 @@ func promptGarments(st store.CharacterState) []prompt.Garment {
 	out := make([]prompt.Garment, 0, len(st.Garments))
 	for _, g := range st.Garments {
 		pg := prompt.Garment{Item: g.Item, State: g.State, Where: g.Where}
-		if g.State == prompt.GarmentOff {
+		if g.State != prompt.GarmentWorn {
 			pg.Scene = st.GarmentsScene
 		}
 		out = append(out, pg)
@@ -28,9 +29,22 @@ func promptGarments(st store.CharacterState) []prompt.Garment {
 	return out
 }
 
-// visibleGarments are the garments that show in a scene: what came off elsewhere is gone.
+// visibleGarments are the garments that show in a scene: what came off elsewhere is gone, and
+// what was left open elsewhere is done up again.
 func visibleGarments(st store.CharacterState, sceneID string) []prompt.Garment {
 	return prompt.VisibleGarments(promptGarments(st), sceneID)
+}
+
+// visibleOutfit is the outfit phrase as it shows in a scene. The stored phrase is kept unless a
+// garment left open in another scene reads as worn here, so an untouched phrase (one never
+// split into garments, or written in this scene) is never respelt.
+func visibleOutfit(st store.CharacterState, sceneID string) string {
+	if st.GarmentsScene == sceneID || !slices.ContainsFunc(st.Garments, func(g store.Garment) bool {
+		return g.State == prompt.GarmentOpen
+	}) {
+		return st.Outfit
+	}
+	return prompt.OutfitPhrase(visibleGarments(st, sceneID))
 }
 
 // withGarments sets a state's garments, written in sceneID, and the outfit phrase they make.

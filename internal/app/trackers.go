@@ -125,6 +125,7 @@ func (s *ChatService) Trackers(ctx context.Context, worldID string) (TrackerView
 		// The panel shows (and edits) only a position that still holds, and the garments that
 		// show in this scene (an outfit never split yet shows split, as the prompt sees it).
 		tc.State.Position, tc.State.Spot = c.Position, c.Spot
+		tc.State.Outfit = visibleOutfit(tc.State, sc.sceneID)
 		tc.State.Garments = storeGarmentsOf(visibleGarments(tc.State, sc.sceneID))
 		switch {
 		case c.IsPlayer:
@@ -747,7 +748,7 @@ func trackedChar(c store.Character, sc scene) prompt.TrackedChar {
 	return prompt.TrackedChar{
 		Name:      c.Name,
 		IsPlayer:  c.IsPlayer,
-		Outfit:    st.Outfit,
+		Outfit:    visibleOutfit(st, sc.sceneID),
 		Garments:  visibleGarments(st, sc.sceneID),
 		Inventory: st.Inventory,
 		Mood:      st.Mood,

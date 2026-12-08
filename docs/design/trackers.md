@@ -40,9 +40,11 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   is the "linen shirt"), adds unknown ones, and `withGarments` writes the list, its scene and
   `Outfit = OutfitPhrase` (what is still on), so image prompts and seeding keep reading
   `outfit`. An older answer's whole `outfit` is still applied, split by `SplitOutfit`.
-  **An "off" garment holds for the scene it came off in** (`garments_scene`, remapped by the
-  archive; `VisibleGarments`): a later scene forgets the shirt on the floor without a write,
-  like positions. A state with no garments yet (a card's outfit, an older world) is split from
+  **An "off" or "open" garment holds for the scene it changed in** (`garments_scene`, remapped
+  by the archive; `VisibleGarments`): a later scene forgets the shirt on the floor and does an
+  open one up again, without a write, like positions. The outfit phrase is read the same way
+  (`visibleOutfit`, for the prompt, the Trackers tab and image prompts); the stored phrase is
+  only respelt when an open garment from another scene changes it. A state with no garments yet (a card's outfit, an older world) is split from
   the phrase when read (`promptGarments`), so nothing is migrated. Undo needs nothing new (the
   snapshot holds the whole state). **The prompt carries every garment** (the user's decision):
   in the trackers block ("wearing: …; taken off: shirt (on the floor)"), but while anyone's

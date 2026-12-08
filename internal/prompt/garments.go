@@ -18,8 +18,9 @@ const (
 	GarmentOff  = "off"
 )
 
-// Garment is one piece of clothing. Scene stamps an "off" garment with the scene it came off
-// in: it shows only there, so a shirt on the floor is forgotten once the story moves on.
+// Garment is one piece of clothing. Scene stamps an "off" or "open" garment with the scene it
+// changed in: it shows so only there, so a shirt on the floor is forgotten and an open one is
+// done up again once the story moves on.
 type Garment struct {
 	Item  string `json:"item"`
 	State string `json:"state"`
@@ -129,14 +130,17 @@ func parseClothes(in Clothes) []Garment {
 
 // ApplyClothes applies a pass's changes to someone's garments: a known garment takes its new
 // state, an unknown one is added (a garment that comes off was being worn all along). An
-// "off" garment is stamped with scene. Garments that came off in another scene are dropped,
-// and past MaxGarments the oldest "off" ones go first.
+// "off" or "open" garment is stamped with scene. Garments are first read as they show in
+// scene (VisibleGarments), and past MaxGarments the oldest "off" ones go first.
 func ApplyClothes(cur, changes []Garment, scene string) []Garment {
 	out := VisibleGarments(cur, scene)
 	for _, ch := range changes {
 		g := Garment{Item: ch.Item, State: ch.State}
 		if g.State == GarmentOff {
-			g.Where, g.Scene = ch.Where, scene
+			g.Where = ch.Where
+		}
+		if g.State != GarmentWorn {
+			g.Scene = scene
 		}
 		if i := garmentIndex(out, ch.Item); i >= 0 {
 			g.Item = out[i].Item // the list's own spelling
@@ -155,12 +159,17 @@ func ApplyClothes(cur, changes []Garment, scene string) []Garment {
 	return out
 }
 
-// VisibleGarments drops garments that came off in another scene.
+// VisibleGarments is someone's garments as they show in scene: one that came off in another
+// scene is gone, and one left open in another scene is worn again. Nothing is written: the
+// stamps alone hide them, like positions.
 func VisibleGarments(gs []Garment, scene string) []Garment {
 	out := []Garment{}
 	for _, g := range gs {
-		if g.State == GarmentOff && g.Scene != scene {
-			continue
+		if g.State != GarmentWorn && g.Scene != scene {
+			if g.State == GarmentOff {
+				continue
+			}
+			g = Garment{Item: g.Item, State: GarmentWorn}
 		}
 		out = append(out, g)
 	}
