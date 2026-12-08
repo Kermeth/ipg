@@ -51,8 +51,9 @@ export interface CharDelta {
 export type Clothes = Garment[] | null;
 
 /**
- * Garment is one piece of clothing. Scene stamps an "off" garment with the scene it came off
- * in: it shows only there, so a shirt on the floor is forgotten once the story moves on.
+ * Garment is one piece of clothing. Scene stamps an "off" or "open" garment with the scene it
+ * changed in: it shows so only there, so a shirt on the floor is forgotten and an open one is
+ * done up again once the story moves on.
  */
 export interface Garment {
     "item": string;
