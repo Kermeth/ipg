@@ -91,13 +91,18 @@ func (s *ImageService) SaveOutfit(ctx context.Context, characterID, tags string)
 // maxOutfitText caps a detailed outfit written by hand.
 const maxOutfitText = 1000
 
-// trackedOutfit is what the tracker says a character wears, whitespace collapsed as stored.
+// trackedOutfit is what the tracker says a character wears in the open scene, whitespace
+// collapsed as stored.
 func trackedOutfit(ctx context.Context, st *store.Store, c store.Character) (string, error) {
 	states, err := st.States(ctx, c.WorldID)
 	if err != nil {
 		return "", codedStorageErr(err)
 	}
-	return strings.Join(strings.Fields(states[c.ID].Outfit), " "), nil
+	sc, err := st.OpenScene(ctx, c.WorldID)
+	if err != nil {
+		return "", codedStorageErr(err)
+	}
+	return strings.Join(strings.Fields(visibleOutfit(states[c.ID], sc.ID)), " "), nil
 }
 
 // BackdropPrompt writes a prompt of a place with nobody in it, lit for the world's clock.

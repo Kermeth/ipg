@@ -68,7 +68,7 @@ func TestApplyClothes(t *testing.T) {
 	want := []Garment{
 		{Item: "linen shirt", State: GarmentOff, Where: "on the floor", Scene: "s2"},
 		{Item: "wool skirt", State: GarmentWorn},
-		{Item: "white lace bra", State: GarmentOpen},
+		{Item: "white lace bra", State: GarmentOpen, Scene: "s2"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", got)
@@ -82,6 +82,29 @@ func TestApplyClothes(t *testing.T) {
 	again := ApplyClothes(got, []Garment{{Item: "linen shirt", State: GarmentWorn}}, "s2")
 	if again[0] != (Garment{Item: "linen shirt", State: GarmentWorn}) {
 		t.Errorf("worn again: %+v", again[0])
+	}
+}
+
+func TestOpenGarmentsCloseInALaterScene(t *testing.T) {
+	cur := []Garment{
+		{Item: "linen shirt", State: GarmentOpen, Scene: "s1"},
+		{Item: "boots", State: GarmentOff, Where: "by the door", Scene: "s1"},
+		{Item: "wool skirt", State: GarmentWorn},
+	}
+	if got := VisibleGarments(cur, "s1"); len(got) != 3 || got[0] != cur[0] {
+		t.Fatalf("same scene: %+v", got)
+	}
+	got := VisibleGarments(cur, "s2")
+	if len(got) != 2 || got[0] != (Garment{Item: "linen shirt", State: GarmentWorn}) || got[1] != cur[2] {
+		t.Fatalf("a later scene does the shirt up and forgets the boots: %+v", got)
+	}
+	if cur[0].State != GarmentOpen {
+		t.Error("VisibleGarments wrote to its input")
+	}
+	// A pass in the later scene starts from what shows there.
+	next := ApplyClothes(cur, []Garment{{Item: "skirt", State: GarmentOpen}}, "s2")
+	if len(next) != 2 || next[0] != (Garment{Item: "linen shirt", State: GarmentWorn}) || next[1] != (Garment{Item: "wool skirt", State: GarmentOpen, Scene: "s2"}) {
+		t.Errorf("pass in s2: %+v", next)
 	}
 }
 

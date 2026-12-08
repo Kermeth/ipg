@@ -162,8 +162,8 @@ Windows and `~/.config/ipg` on Linux.
 - **Trackers are deltas applied by Go, and the latest pass is undoable** (`trackers.md`).
   Every pass records a row, even an empty one; hand edits are not passes and are never undone.
   Garments, threads, positions and spots are all tracker state and follow the same rules.
-- **Positions and "off" garments hold for one presence / scene, hidden by stamps, never by
-  writes** (`trackers.md`). The absent cast is named, never located.
+- **Positions and "off" / "open" garments hold for one presence / scene, hidden by stamps,
+  never by writes** (`trackers.md`). The absent cast is named, never located.
 - **Memory is windows of events, witness-scoped** (`memory.md`). Windows never cross scenes
   nor a change of presence; the extractor may only narrow witnesses.
 - **Recall runs on every generation inside `buildPlan`; run the recall bench after any change

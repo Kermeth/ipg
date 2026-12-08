@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"ipg/internal/prompt"
 	"ipg/internal/store"
 )
 
@@ -75,6 +76,73 @@ func TestGarmentsOffStayInTheirScene(t *testing.T) {
 	}
 	if gs := visibleGarments(st, "scene-b"); len(gs) != 1 || gs[0].Item != "dress" {
 		t.Fatalf("a later scene forgets the cloak on the hook: %+v", gs)
+	}
+}
+
+func TestGarmentsOpenCloseInALaterScene(t *testing.T) {
+	st := store.CharacterState{
+		Garments: []store.Garment{
+			{Item: "linen shirt", State: "open"}, {Item: "boots", State: "off", Where: "by the door"}, {Item: "skirt", State: "worn"},
+		},
+		GarmentsScene: "scene-a",
+		Outfit:        "linen shirt (open), skirt",
+	}
+	if gs := visibleGarments(st, "scene-a"); len(gs) != 3 || gs[0].State != "open" {
+		t.Fatalf("same scene: %+v", gs)
+	}
+	if got := visibleOutfit(st, "scene-a"); got != st.Outfit {
+		t.Errorf("same scene outfit = %q", got)
+	}
+	if gs := visibleGarments(st, "scene-b"); len(gs) != 2 || gs[0] != (prompt.Garment{Item: "linen shirt", State: "worn"}) {
+		t.Fatalf("a later scene does the shirt up: %+v", gs)
+	}
+	if got := visibleOutfit(st, "scene-b"); got != "linen shirt, skirt" {
+		t.Errorf("later scene outfit = %q", got)
+	}
+	// With nothing open the stored phrase stands, never respelt from a split.
+	plain := store.CharacterState{Outfit: "a shirt and boots"}
+	if got := visibleOutfit(plain, "scene-b"); got != plain.Outfit {
+		t.Errorf("plain outfit = %q", got)
+	}
+}
+
+func TestNewSceneClosesAnOpenShirt(t *testing.T) {
+	f := newChatFixture(t)
+	mira := f.npc(t, "Mira", "")
+	f.chat.SetPresent(f.ctx, f.world.ID, mira.ID, true)
+	if _, err := f.chat.SaveState(f.ctx, f.world.ID, mira.ID, StateInput{Garments: []store.Garment{
+		{Item: "linen shirt", State: "open"}, {Item: "wool skirt", State: "worn"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.StartScene(f.ctx, f.world.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.chat.SetPresent(f.ctx, f.world.ID, mira.ID, true)
+
+	v, err := f.chat.Trackers(f.ctx, f.world.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := trackerByName(v, "Mira").State; st.Outfit != "linen shirt, wool skirt" || st.Garments[0].State != "worn" {
+		t.Fatalf("new scene shows: %+v", st)
+	}
+	if wearing, err := trackedOutfit(f.ctx, f.st, mira); err != nil || wearing != "linen shirt, wool skirt" {
+		t.Errorf("image prompts read %q, %v", wearing, err)
+	}
+	// Hidden by the stamp, not by a write.
+	states, _ := f.st.States(f.ctx, f.world.ID)
+	if states[mira.ID].Garments[0].State != "open" {
+		t.Errorf("the stored state was rewritten: %+v", states[mira.ID])
+	}
+
+	f.model.replies = []string{"*Morning light.*"}
+	if _, err := f.chat.Send(f.ctx, f.world.ID, "I wake.", NarratorID); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(f.model.lastRequest()["messages"])
+	if msgs := string(raw); strings.Contains(msgs, "(open)") || strings.Contains(msgs, prompt.DressHeader) || !strings.Contains(msgs, "linen shirt") {
+		t.Errorf("the prompt still has the shirt open: %s", msgs)
 	}
 }
 
