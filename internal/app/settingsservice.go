@@ -14,6 +14,7 @@ import (
 	"ipg/internal/buildinfo"
 	"ipg/internal/capture"
 	"ipg/internal/llm"
+	"ipg/internal/secret"
 	"ipg/internal/store"
 )
 
@@ -40,9 +41,15 @@ type Settings struct {
 	UILang     string `json:"uiLang"`
 	// Profile is the connection profile in use: local, openrouter or custom.
 	Profile string `json:"profile"`
-	// KeyLost: a key is stored but does not open for this Windows account (the database came
-	// from another account or machine), so it has to be entered again.
+	// KeyLost: a key is stored but does not open here (the database came from another account
+	// or machine, or the keyring holding its seal is locked or was reset), so it has to be
+	// entered again.
 	KeyLost bool `json:"keyLost"`
+	// KeyStorage is how the stored key is kept, for the screen to say so: "dpapi" (sealed for
+	// the Windows account), "keyring" (sealed with a key in the desktop keyring), "plain" (no
+	// keyring could seal it, so it is plain text), or "" when no key is stored. With KeyLost it
+	// is the scheme that failed to open.
+	KeyStorage string `json:"keyStorage"`
 	// Version is the app's version, with the commit when the build carries one.
 	Version string `json:"version"`
 }
@@ -115,6 +122,7 @@ func (s *SettingsService) ServiceStartup(ctx context.Context, _ application.Serv
 	// A key that cannot be sealed now stays as it was and still works; the next start tries
 	// again. Never a reason not to start.
 	_ = s.sealStoredKeys(ctx)
+	s.traceKeys(ctx)
 	cfg, err := s.loadConfig(ctx)
 	if err != nil {
 		return err
@@ -275,6 +283,10 @@ func (s *SettingsService) GetSettings(ctx context.Context) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
+	raw, err := s.st.Setting(ctx, keyAPIKey, "")
+	if err != nil {
+		return Settings{}, apperr.Wrap(apperr.CodeStorage, err)
+	}
 	return Settings{
 		Profile:    profile,
 		BaseURL:    cfg.BaseURL,
@@ -283,6 +295,7 @@ func (s *SettingsService) GetSettings(ctx context.Context) (Settings, error) {
 		EmbedModel: cfg.EmbedModel,
 		UILang:     lang,
 		KeyLost:    lost,
+		KeyStorage: secret.Scheme(raw),
 		Version:    buildinfo.String(),
 	}, nil
 }

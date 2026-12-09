@@ -18,12 +18,27 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   unconstrained. Parse tolerantly. `llm.CloseJSON` recovers truncated JSON.
 - **The API key is write-only from the UI.** `GetSettings` returns `hasApiKey`, never the key,
   and a blank field on save keeps the stored one. **It is sealed before it is stored**
-  (`internal/secret`: DPAPI for the Windows account, with app entropy, prefixed `dpapi:v1:`),
-  in `llm.apiKey` and in every profile slot (`app/keys.go`: `openKey`, `secret.Seal` in
-  `useConfig`). Startup reseals plain keys from older builds and checkpoints the WAL; the
-  store runs with `secure_delete = FAST`, so the plain text does not linger in the file. A key
-  that does not open (a database from another account) reads as none and
-  `Settings.KeyLost` asks for it again. Never log, capture or export a key.
+  (`internal/secret`), in `llm.apiKey` and in every profile slot (`app/keys.go`: `openKey`,
+  `secret.Seal` in `useConfig`):
+  - **Windows:** DPAPI for the Windows account, with app entropy, prefixed `dpapi:v1:`.
+  - **Linux:** AES-256-GCM under a random 32-byte key kept in the desktop keyring (the
+    freedesktop Secret Service over D-Bus: GNOME Keyring, oo7, KWallet), app entropy as
+    additional data, prefixed `keyring:v1:`; the scheme Chrome uses on Linux. The key is one
+    item (`application=ipg`, `purpose=api-key-seal`) in the default collection, never the
+    session one (forgotten at logout). It is read once a run and kept in memory; a failure
+    (no keyring, dismissed unlock prompt, no answer in `callTimeout` / `promptTimeout`) is
+    remembered for the run, so the prompt does not come back. Opening never makes a key.
+  - **Neither** (no keyring, another OS): the key stays plain text. `Settings.KeyStorage`
+    (`dpapi` / `keyring` / `plain`) tells the screen how it is kept, and the startup trace line
+    `secret.keys` records it with the reason when plain.
+
+  Startup reseals plain keys (from older builds, or a run with no keyring) and checkpoints the
+  WAL; the store runs with `secure_delete = FAST`, so the plain text does not linger in the
+  file. A key that does not open (another account's or OS's database, a locked or reset
+  keyring) reads as none and `Settings.KeyLost` asks for it again; the stored value is left as
+  it is until a new key is saved, so it opens again once the keyring is back. Tests seal with
+  a key in memory (`secret.UseMemoryKeyring`, `internal/app`'s `TestMain`); never let a test
+  reach the real keyring. Never log, capture or export a key.
 - **Connection profiles are a quick switch** (`app/profiles.go`): `local`, `openrouter`
   (address fixed) and `custom`, each with its own address, key and models in
   `llm.profile.<id>`. The `llm.*` keys stay the live connection that everything reads;

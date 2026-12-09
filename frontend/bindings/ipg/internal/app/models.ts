@@ -1453,10 +1453,19 @@ export interface Settings {
     "profile": string;
 
     /**
-     * KeyLost: a key is stored but does not open for this Windows account (the database came
-     * from another account or machine), so it has to be entered again.
+     * KeyLost: a key is stored but does not open here (the database came from another account
+     * or machine, or the keyring holding its seal is locked or was reset), so it has to be
+     * entered again.
      */
     "keyLost": boolean;
+
+    /**
+     * KeyStorage is how the stored key is kept, for the screen to say so: "dpapi" (sealed for
+     * the Windows account), "keyring" (sealed with a key in the desktop keyring), "plain" (no
+     * keyring could seal it, so it is plain text), or "" when no key is stored. With KeyLost it
+     * is the scheme that failed to open.
+     */
+    "keyStorage": string;
 
     /**
      * Version is the app's version, with the commit when the build carries one.

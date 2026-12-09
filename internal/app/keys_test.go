@@ -14,7 +14,7 @@ import (
 // A saved key is sealed in the live setting and in its profile's slot, and still reaches the
 // server.
 func TestSavedKeyIsSealed(t *testing.T) {
-	if !secret.Supported {
+	if !secret.Supported() {
 		t.Skip("no sealing on this OS")
 	}
 	s, ctx := newSettingsService(t)
@@ -41,11 +41,41 @@ func TestSavedKeyIsSealed(t *testing.T) {
 	if c := s2.llmClient(); c == nil || c.Config().APIKey != key {
 		t.Fatalf("after restart: %+v", c)
 	}
+	// The screen is told how it is kept, never the key.
+	got, err := s2.GetSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.KeyStorage == "" || got.KeyStorage == secret.SchemePlain || got.KeyLost {
+		t.Fatalf("settings = %+v", got)
+	}
+}
+
+// Settings says when a key is plain text (no keyring could seal it), and says nothing about
+// storage with no key.
+func TestKeyStorageReported(t *testing.T) {
+	s, ctx := newSettingsService(t)
+	got, err := s.GetSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.KeyStorage != "" {
+		t.Fatalf("no key, storage %q", got.KeyStorage)
+	}
+	if err := s.st.SetSetting(ctx, keyAPIKey, "sk-plain"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.GetSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got.KeyStorage != secret.SchemePlain || !got.HasAPIKey || got.KeyLost {
+		t.Fatalf("plain key: %+v", got)
+	}
 }
 
 // Keys stored in plain text by an older build are sealed at startup and keep working.
 func TestPlainKeysAreSealedAtStartup(t *testing.T) {
-	if !secret.Supported {
+	if !secret.Supported() {
 		t.Skip("no sealing on this OS")
 	}
 	s, ctx := newSettingsService(t)
@@ -98,7 +128,7 @@ func TestUnreadableKeyIsReportedLost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.HasAPIKey || !got.KeyLost {
+	if got.HasAPIKey || !got.KeyLost || got.KeyStorage != secret.SchemeDPAPI {
 		t.Fatalf("settings = %+v", got)
 	}
 	if got.Version == "" {
