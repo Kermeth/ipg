@@ -218,16 +218,24 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 		"You keep the long-term memory of a roleplay and follow how its characters grow. Below is one finished " +
 			"scene: its events, and the people in it with what each of them saw. Decide, for each person, whether " +
 			"this scene changed them in a lasting way. Answer as JSON.",
-		"Quiet scenes of talk and errands change nobody. But a rescue, a betrayal, a revelation, a promise, a loss " +
-			"or a hard choice usually changes the people it happens to: write that down. Never invent: everything " +
-			"comes from the events that person saw, and every item cites them by id (E1, E2, ...).",
+		"Errands, small talk and what these people usually do together change nobody. But a fight, a rescue, a " +
+			"killing, a betrayal, a revelation, a confession, a promise, a loss or a hard choice usually changes the " +
+			"people it happens to, and also the people who see it: watching " + in.PlayerName + " kill, spare, save, " +
+			"lie or choose, or hearing someone admit what they feel, shows them something they did not know. Write " +
+			"that down. Never invent: everything comes from the events that person saw, and every item cites them by " +
+			"id (E1, E2, ...).",
 		"Write every text (impact, toward_player, change, reflection, opinions, tag, want) " +
 			inLanguage(lang, "in the language the events are written in") + ". Names stay exactly as written; ids stay as given.",
 		"For each person, in this order:",
-		"- impact: first think, in one plain sentence, what this scene did to them, or \"nothing much\". Whenever " +
-			"it is more than nothing much, the fields after it must keep what lasts of it: toward_player, change or opinions.",
+		"- impact: first think, in one plain sentence, how this scene has left them: what they now feel or think " +
+			"because of what they saw or heard, above all from " + in.PlayerName + " (\"She feels safer with " +
+			in.PlayerName + " than she admits.\"), never a retelling of the events. Only if it passed them by, \"nothing " +
+			"much\". Whenever it is more than nothing much, the fields after it must keep what lasts of it: " +
+			"toward_player, change or opinions.",
 		"- toward_player: how they now see " + in.PlayerName + ", if this scene changed it: one short sentence, present " +
-			"tense, without their own name (\"Has begun to trust " + in.PlayerName + ", though she hides it.\"). Else null.",
+			"tense, without their own name (\"Has begun to trust " + in.PlayerName + ", though she hides it.\"). A bond they " +
+			"already have can still deepen, sour or turn, and a lasting change this scene has left out of date needs a " +
+			"new one. Else null.",
 		"- change: any other lasting shift in who they are or how they see the world, one short sentence, present " +
 			"tense, without their name (\"No longer believes the Watch protects anyone.\"). Not something that happened " +
 			"(that is memory) and not a passing mood. If it updates one of their lasting changes, give its id in " +

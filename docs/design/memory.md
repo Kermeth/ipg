@@ -87,8 +87,16 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   ended, fully extracted scene with no `arc_passes` row: its chat events (never the
   transcript), up to `prompt.MaxArcCast` carded people who witnessed `MinArcEvents` of them,
   plus the player when they may earn a tag, and the scene's rolls (`dice.ParseRollLine` over
-  its roll lines). Each person's answer opens with an `impact` sentence (without it a small
-  model writes null after null), then `toward_player` (how they now see the player; Go picks
+  its roll lines). **Witnesses grow too**: routine changes nobody, but watching the player kill,
+  spare, save, lie or choose, or hearing someone admit what they feel, changes who sees it, and
+  a bond a card already gives can still deepen. Measured on Gemini over OpenRouter, six scenes
+  of a real campaign, 3 runs each: a confession went from nothing 0/3 to a kept view 3/3, a
+  companion in a crisis 1/3 to 3/3; three quiet scenes and a routine one stayed empty 3/3, and a
+  bandit fight stayed "nothing much" for two loyal companions (fair: they fight for a living).
+  Each person's answer opens with an `impact` sentence (without it a small model writes null
+  after null): how the scene left them, **never a retelling**, because an impact naming the
+  player is taken as `toward_player` when that is null, and a retold event made a poor view.
+  Then `toward_player` (how they now see the player; Go picks
   the line it replaces, the latest unpinned change naming the player, and when it is null an
   impact naming the player is taken as it), `change`, `reflection` (an event of origin
   `reflection` witnessed by them alone), opinions of others (`of` is a grammar enum without
