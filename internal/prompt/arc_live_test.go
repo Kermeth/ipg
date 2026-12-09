@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"ipg/internal/capture"
@@ -15,7 +16,9 @@ import (
 // TestLiveArcPrompt reruns the arc pass's prompt on kept inputs against a real model, so the
 // prompt can be tuned without replaying whole scenes: every arc capture under IPG_ARC_CASES
 // (a folder, searched recursively), IPG_ARC_RUNS times each (default 3). It logs what the
-// guards kept; it fails only on errors.
+// guards kept and, per case, how many runs kept something for each person; it fails only on
+// errors. IPG_LLM_KEY and IPG_LLM_MODEL are for hosted endpoints (a capture made off KoboldCpp
+// carries Shape, so the prompt states the answer's shape as the app's did).
 //
 //	IPG_LLM_URL=http://localhost:5001 IPG_ARC_CASES=<captures>/... go test ./internal/prompt -run LiveArcPrompt -v
 func TestLiveArcPrompt(t *testing.T) {
@@ -27,7 +30,7 @@ func TestLiveArcPrompt(t *testing.T) {
 	if n, err := strconv.Atoi(os.Getenv("IPG_ARC_RUNS")); err == nil && n > 0 {
 		runs = n
 	}
-	client, err := llm.New(llm.Config{BaseURL: url})
+	client, err := llm.New(llm.Config{BaseURL: url, APIKey: os.Getenv("IPG_LLM_KEY"), ChatModel: os.Getenv("IPG_LLM_MODEL")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +55,7 @@ func TestLiveArcPrompt(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("== %s", filepath.Base(f))
+		kept := make([]int, len(in.People))
 		for i := range runs {
 			msgs, grammar := BuildArc(in)
 			temp := 0.4
@@ -65,7 +69,11 @@ func TestLiveArcPrompt(t *testing.T) {
 			t.Logf("run %d raw: %s", i+1, compactJSON(res.Text))
 			for _, o := range out.People {
 				name := in.People[o.Person].Name
+				kept[o.Person]++
 				t.Logf("  %s impact: %s", name, o.Impact)
+				if o.Toward != nil {
+					t.Logf("  %s toward %s: %s", name, in.PlayerName, o.Toward.Text)
+				}
 				if o.Reflection != nil {
 					t.Logf("  %s reflects: %s", name, o.Reflection.Text)
 				}
@@ -83,6 +91,11 @@ func TestLiveArcPrompt(t *testing.T) {
 				}
 			}
 		}
+		var tally []string
+		for p, per := range in.People {
+			tally = append(tally, per.Name+" "+strconv.Itoa(kept[p])+"/"+strconv.Itoa(runs))
+		}
+		t.Logf("kept: %s", strings.Join(tally, ", "))
 	}
 }
 

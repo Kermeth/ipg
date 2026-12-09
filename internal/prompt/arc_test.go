@@ -150,6 +150,13 @@ func TestBuildArcListsWhatIsAsked(t *testing.T) {
 	if !strings.Contains(g, `"\"Aria\""`) || !strings.Contains(g, `"\"tag\":"`) {
 		t.Errorf("grammar = %s", g)
 	}
+	// Witnesses grow too, a bond can still deepen, and the impact is a feeling, never a
+	// retelling (it becomes toward_player when that is null).
+	for _, want := range []string{"the people who see it: watching Bob kill", "can still deepen", "never a retelling"} {
+		if !strings.Contains(msgs[0].Content, want) {
+			t.Errorf("rules lack %q", want)
+		}
+	}
 	in.Tags, in.Opinions, in.Wants = false, false, false
 	msgs, g = BuildArc(in)
 	if strings.Contains(g, `tag\":`) || strings.Contains(g, `opinions\":`) || strings.Contains(msgs[1].Content, "Rolls this scene") {
