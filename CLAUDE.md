@@ -135,8 +135,9 @@ Windows and `~/.config/ipg` on Linux.
 - **A provider's failure keeps its status and message** (`llm.md`, `llm/providererr.go`);
   OpenRouter can fail with HTTP 200. The trace gets the status number only.
 - **The API key is write-only from the UI and sealed before it is stored** (`llm.md`,
-  `internal/secret`). Never log, capture or export a key. Sealing is DPAPI on Windows only; **on
-  Linux the key is stored as plain text** (`secret.Supported` is false).
+  `internal/secret`). Never log, capture or export a key. Sealing is DPAPI on Windows and the
+  desktop keyring on Linux; **with no keyring the key stays plain text and Settings says so**
+  (`Settings.KeyStorage`). Tests never touch the real keyring (`secret.UseMemoryKeyring`).
 - **Connection profiles are a quick switch** (`llm.md`, `app/profiles.go`); the `llm.*` keys
   stay the live connection everything reads.
 - **Reasoning is never story** (`llm.md`): think blocks are split off, stored apart, never
@@ -259,7 +260,8 @@ internal/imgprompt image prompts for the user to copy (Anima's conventions), exp
                    reading a label back from a finished image's prompt. Pure.
 internal/trace     the story-free trace log: field constructors, the rotating file sink
 internal/apperr    stable error codes
-internal/secret    sealing API keys (DPAPI on Windows; plain elsewhere, unsupported)
+internal/secret    sealing API keys (DPAPI on Windows; the Secret Service keyring on Linux;
+                   plain text where neither is available)
 internal/buildinfo the release version and the stamped commit
 internal/i18n      only the test guarding the frontend catalogs
 ```
@@ -316,8 +318,11 @@ Live tests are gated on `IPG_LLM_URL` and skip when it is unset
 - Go, `wails3` and Node may not be installed; check `which go wails3 node` before running
   commands, and say so rather than guess at results.
 - The app uses WebKitGTK, not WebView2: the Playwright route above does not apply.
-- API keys are **not sealed** (`internal/secret/secret_other.go`): they sit as plain text in the
-  settings table.
+- API keys are sealed with a key kept in the desktop keyring (`internal/secret/keyring_linux.go`,
+  the freedesktop Secret Service over D-Bus; oo7 on this machine). With no keyring, or its unlock
+  prompt dismissed, they stay plain text in the settings table, Settings warns, and the trace's
+  `secret.keys` line says why. `IPG_KEYRING_LIVE=1 go test ./internal/secret/ -run Live` tests
+  the real keyring under its own item, removed afterwards.
 - `wails3 task build` on Linux regenerates `build/windows/icon.ico` and `build/darwin/icons.icns`
   from the same `appicon.png`, so they show as modified; restore them with `git checkout` unless
   the icon really changed. `build/linux/ipg.desktop` is regenerated from the `CATEGORIES` and

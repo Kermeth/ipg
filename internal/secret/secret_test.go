@@ -1,9 +1,17 @@
 package secret
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
+
+// Tests never reach the desktop keyring: on Linux the sealing key lives in memory (the live
+// keyring test in secret_linux_test.go opts in with IPG_KEYRING_LIVE).
+func TestMain(m *testing.M) {
+	UseMemoryKeyring()
+	os.Exit(m.Run())
+}
 
 func TestRoundTrip(t *testing.T) {
 	const key = "sk-or-v1-0123456789abcdef"
@@ -11,7 +19,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if Supported {
+	if Supported() {
 		if !IsSealed(sealed) || strings.Contains(sealed, key) {
 			t.Fatalf("not sealed: %q", sealed)
 		}
@@ -37,26 +45,41 @@ func TestPlainPassesThrough(t *testing.T) {
 	if err != nil || got != "sk-plain" {
 		t.Fatalf("Open = %q, %v", got, err)
 	}
-	if NeedsSealing("sk-plain") != Supported {
+	if NeedsSealing("sk-plain") != Supported() {
 		t.Fatal("plain value should need sealing where sealing exists")
 	}
 }
 
 func TestDamagedIsUnreadable(t *testing.T) {
-	if _, err := Open(prefix + "!!!"); err != ErrUnreadable {
-		t.Fatalf("bad base64: %v", err)
+	if !Supported() {
+		t.Skip("no sealing here")
 	}
-	if !Supported {
-		return
-	}
-	if _, err := Open(prefix + "AAAA"); err != ErrUnreadable {
-		t.Fatalf("bad blob: %v", err)
+	for _, v := range []string{prefix + "!!!", prefix + "AAAA"} {
+		if _, err := Open(v); err != ErrUnreadable {
+			t.Fatalf("Open(%q): %v", v, err)
+		}
 	}
 }
 
-// Another program's DPAPI blob (no entropy, or another one) does not open as ours.
+// A value sealed on another OS (a database copied between Windows and Linux) never opens: the
+// key has to be entered again, as for another account's.
+func TestOtherSchemeIsUnreadable(t *testing.T) {
+	for _, v := range []string{dpapiPrefix + "AAAA", keyringPrefix + "AAAA"} {
+		if prefix != "" && strings.HasPrefix(v, prefix) {
+			continue
+		}
+		if _, err := Open(v); err != ErrUnreadable {
+			t.Fatalf("Open(%q): %v", v, err)
+		}
+		if NeedsSealing(v) {
+			t.Fatalf("%q is sealed, not plain", v)
+		}
+	}
+}
+
+// Another program's seal (no entropy, or another one) does not open as ours.
 func TestOtherEntropyIsUnreadable(t *testing.T) {
-	if !Supported {
+	if !Supported() {
 		t.Skip("no sealing here")
 	}
 	saved := entropy
@@ -68,5 +91,28 @@ func TestOtherEntropyIsUnreadable(t *testing.T) {
 	}
 	if _, err := Open(sealed); err != ErrUnreadable {
 		t.Fatalf("opened with the wrong entropy: %v", err)
+	}
+}
+
+func TestScheme(t *testing.T) {
+	for stored, want := range map[string]string{
+		"":                    "",
+		"sk-plain":            SchemePlain,
+		dpapiPrefix + "AAAA":  SchemeDPAPI,
+		keyringPrefix + "AAA": SchemeKeyring,
+	} {
+		if got := Scheme(stored); got != want {
+			t.Errorf("Scheme(%q) = %q, want %q", stored, got, want)
+		}
+	}
+	if !Supported() {
+		return
+	}
+	sealed, err := Seal("k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Scheme(sealed); got == SchemePlain || got == "" {
+		t.Fatalf("a sealed value reads as %q", got)
 	}
 }

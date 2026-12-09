@@ -8,8 +8,17 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// prefix marks a value sealed here.
+const prefix = dpapiPrefix
+
 // Supported: DPAPI is always there on Windows.
-const Supported = true
+func Supported() bool { return true }
+
+// Unavailable says why sealing does not work here: never, on Windows.
+func Unavailable() string { return "" }
+
+// UseMemoryKeyring is for tests on Linux; DPAPI needs no stand-in.
+func UseMemoryKeyring() {}
 
 func blob(b []byte) *windows.DataBlob {
 	if len(b) == 0 {

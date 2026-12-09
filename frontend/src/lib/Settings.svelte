@@ -13,8 +13,12 @@
   // Write-only: the saved key never comes back from Go, only whether one exists.
   let apiKey = $state('');
   let hasApiKey = $state(false);
-  // A key is stored but does not open for this Windows account: it has to be entered again.
+  // A key is stored but does not open here (another account or computer, a locked or reset
+  // keyring): it has to be entered again.
   let keyLost = $state(false);
+  // How the stored key is kept: dpapi (Windows account), keyring (desktop keyring), plain (no
+  // keyring could encrypt it), or '' with no key. With keyLost, the scheme that failed to open.
+  let keyStorage = $state('');
   let version = $state('');
   let chatModel = $state('');
   let embedModel = $state('');
@@ -42,6 +46,7 @@
     baseUrl = s.baseUrl;
     hasApiKey = s.hasApiKey;
     keyLost = s.keyLost;
+    keyStorage = s.keyStorage;
     version = s.version;
     chatModel = s.chatModel;
     embedModel = s.embedModel;
@@ -94,6 +99,7 @@
       baseUrl = s.baseUrl;
       hasApiKey = s.hasApiKey;
       keyLost = s.keyLost;
+      keyStorage = s.keyStorage;
       apiKey = '';
     } finally {
       checking = false;
@@ -242,8 +248,16 @@
           </button>
         {/if}
       </div>
-      {#if keyLost}<span class="bad-text">{t('settings.apiKey.lost')}</span>{/if}
-      <span class="hint">{t('settings.apiKey.hint')}</span>
+      {#if keyLost}
+        <span class="bad-text">{t(keyStorage === 'keyring' ? 'settings.apiKey.lostKeyring' : 'settings.apiKey.lost')}</span>
+      {:else if keyStorage === 'plain'}
+        <span class="bad-text">{t('settings.apiKey.plain')}</span>
+      {/if}
+      <span class="hint">
+        {t('settings.apiKey.hint')}
+        {#if !keyLost && keyStorage === 'dpapi'}{t('settings.apiKey.dpapi')}{/if}
+        {#if !keyLost && keyStorage === 'keyring'}{t('settings.apiKey.keyring')}{/if}
+      </span>
     </label>
 
     <div class="pair">
