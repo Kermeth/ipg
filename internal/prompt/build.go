@@ -350,6 +350,9 @@ func Build(in Input) Output {
 	if in.Attempt && !in.Impersonate && in.Player.Name != "" {
 		rule = strings.TrimSpace(rule + "\n" + AttemptRule(in.Player.Name))
 	}
+	if l := in.languageRule(); l != "" {
+		rule = strings.TrimSpace(rule + "\n" + l)
+	}
 	if rule != "" {
 		fixed += count(rule) + perMessage
 	}

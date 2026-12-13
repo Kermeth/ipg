@@ -119,3 +119,42 @@ func conceiveLanguage(in ConceiveInput) string {
 	}
 	return StoryLanguage(texts...)
 }
+
+// playerLanguageLines is how many of the player's latest lines say, first, which language the
+// story is played in.
+const playerLanguageLines = 4
+
+// replyLanguage is the language a story generation is written in. The player's own latest
+// lines decide first, since they are what the user writes now; too few or too mixed to tell,
+// the world, the place, the cards and the history decide together. The model's replies alone
+// never decide, since they are what drifts: an English preset pulls a small model into English
+// whatever the cards say. The narrator's built-in description is English and is left out.
+func (in Input) replyLanguage() string {
+	var mine []string
+	for i := len(in.History) - 1; i >= 0 && len(mine) < playerLanguageLines; i-- {
+		if in.History[i].Role == LinePlayer {
+			mine = append(mine, in.History[i].Content)
+		}
+	}
+	if lang := StoryLanguage(mine...); lang != "" {
+		return lang
+	}
+	texts := []string{in.WorldDescription, in.LocationDescription, in.Player.Description}
+	cards := in.Present
+	if !in.Narrating {
+		cards = append([]Character{in.Speaker}, cards...)
+	}
+	for _, c := range cards {
+		texts = append(texts, c.Core, c.Description, c.Personality)
+	}
+	return StoryLanguage(append(texts, lineTexts(in.History)...)...)
+}
+
+// languageRule ends a story generation in a language other than English with that language,
+// where a small model looks last; nothing for English, which the model writes anyway.
+func (in Input) languageRule() string {
+	if lang := in.replyLanguage(); lang != "" && lang != "English" {
+		return "[Write in " + lang + ", the language of this story.]"
+	}
+	return ""
+}
