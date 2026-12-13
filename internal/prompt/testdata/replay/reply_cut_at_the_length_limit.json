@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "purpose": "reply",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {"writer": "Narrator", "others": ["Aria", "Odo"], "formats": true, "rolls": true, "cut": true},
+  "raw": "*La niebla se levanta sobre el puerto mientras los pescadores recogen las redes.*\n\n—Llegas tarde —dice Odo, sin apartar la vista del muelle—. El barco salió hace una hora y nadie sabe hacia dónde.\n\n*Una gaviota se posa en el poste más cercano y, durante un momento, el único sonido es el de las olas contra",
+  "flag": {"note": "a Spanish scene opening ran out of tokens mid-sentence (finish_reason length)", "at": 0},
+  "want": {"text": "*La niebla se levanta sobre el puerto mientras los pescadores recogen las redes.*\n\n—Llegas tarde —*dice Odo, sin apartar la vista del muelle*—. El barco salió hace una hora y nadie sabe hacia dónde."},
+  "absent": ["roll"]
+}
