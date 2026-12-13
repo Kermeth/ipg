@@ -765,7 +765,9 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 	think(th)
 
 	fin := prompt.ReplyInput{Writer: plan.writer, Others: plan.out.Others, Continue: req.mode == genContinue,
-		Formats: plan.formats && req.mode != genContinue, Rolls: rolls}
+		Formats: plan.formats && req.mode != genContinue, Rolls: rolls,
+		// Out of tokens mid-sentence: trimmed to the last whole one. Stopped by hand, it is not.
+		Cut: err == nil && streamed.FinishReason == "length"}
 	done := prompt.FinishReply(reply.String(), fin)
 	think(done.Reasoning)
 	text, roll := done.Text, done.Roll
@@ -775,7 +777,7 @@ func (s *ChatService) generate(ctx context.Context, req genRequest) (genResult, 
 		err = apperr.New(apperr.CodeLLMBadResponse, "empty reply (finish_reason %q, %d characters before cleanup, %d of reasoning)",
 			streamed.FinishReason, reply.Len(), reasoning.Len())
 	}
-	end(err, trace.N("chars", len(text)), trace.B("roll", roll != nil), trace.N("rawChars", reply.Len()),
+	end(err, trace.N("chars", len(text)), trace.B("roll", roll != nil), trace.B("lengthCut", fin.Cut), trace.N("rawChars", reply.Len()),
 		trace.N("reasoningChars", reasoning.Len()))
 	return genResult{text: text, reasoning: strings.TrimSpace(reasoning.String()), roll: roll, formats: plan.formats}, err
 }

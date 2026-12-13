@@ -59,6 +59,14 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   at 1200 and the preset's context size is ignored. ST variable macros (`setvar`/`getvar`/`if`)
   are **not** run, by decision; affected blocks are reported as a warning. The app's own
   markers are inserted before the chat history.
+- **A reply that runs out of tokens is trimmed to its last whole sentence**
+  (`prompt.TrimIncomplete`, `ReplyInput.Cut`), before formatting. Only on `finish_reason`
+  "length": a reply stopped by hand, cut for speaking for someone else, or ending on a roll
+  marker is left alone. A sentence ends at `.!?…` followed by a space (closing quotes and
+  asterisks belong to it) or at a line break; marks left open are closed; a reply with no
+  whole sentence is kept. Spanish takes more tokens per word than English, so Spanish
+  replies a little over the asked length were ending mid-phrase. The turn's trace says
+  `lengthCut`; Continue writes on from the trimmed end.
 - **The *narration* / "dialogue" format is applied by Go, not trusted to the model.** While the
   active preset's `formatting` block is on, `prompt.FormatProse` wraps narration left outside
   asterisks and quotes in `*…*` (one span per paragraph, joined to an adjacent action) and

@@ -21,6 +21,9 @@ type ReplyInput struct {
 	Formats bool `json:"formats,omitempty"`
 	// Rolls keeps a roll marker (cut off and returned); otherwise markers are stripped.
 	Rolls bool `json:"rolls,omitempty"`
+	// Cut says the reply stopped at the length limit: it is trimmed to its last whole
+	// sentence (TrimIncomplete).
+	Cut bool `json:"cut,omitempty"`
 }
 
 // FinishedReply is a finished reply: the story text, reasoning that arrived inline, and a roll
@@ -50,9 +53,16 @@ func FinishReply(raw string, in ReplyInput) FinishedReply {
 		if i := Cutoff(out.Text, in.Others); i >= 0 {
 			out.Text = out.Text[:i]
 		}
+		if in.Cut && out.Roll == nil {
+			out.Text = TrimIncomplete(out.Text)
+		}
 		return out
 	}
 	out.Text = CleanReply(raw, in.Writer, in.Others)
+	// A reply that asked for a roll stopped at the marker, not mid-sentence.
+	if in.Cut && out.Roll == nil {
+		out.Text = TrimIncomplete(out.Text)
+	}
 	if in.Formats {
 		out.Text = FormatProse(out.Text)
 	}
