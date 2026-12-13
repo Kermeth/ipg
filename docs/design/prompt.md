@@ -41,6 +41,13 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   presets get it on load; switched off, it stays off. The present cast and `{{core}}` use the
   same line. `TestLiveDrift` measures drift with a judge call; the user plays at high
   temperature by choice, so drift is fought with context, never with samplers.
+- **A story generation ends on the story's language when it is not English**
+  (`Input.languageRule`, `replyLanguage`). Nothing else in the story prompt names a language,
+  and an English preset pulls a small model into English whatever the cards say (a Spanish
+  world got English replies). The player's latest four lines decide first (`StoryLanguage`);
+  too short or too mixed, the world, the place, the cards and the history decide together.
+  The model's replies never decide alone, since they are what drifts. The rule rides with the
+  narrator and attempt rules, after everything but the nudge; English gets nothing.
 - **Presets are global, stored whole as JSON, and the active one drives every generation.**
   The built-in (`preset.Default`, version `preset.BuiltinVersion`) is seeded on first use as an
   ordinary editable preset; bump the version whenever `Default` changes so stored copies show

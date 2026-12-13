@@ -50,3 +50,44 @@ func TestCardCallsNameTheLanguage(t *testing.T) {
 		t.Errorf("a Spanish idea is not conceived in Spanish:\n%s", msgs[0].Content)
 	}
 }
+
+// A story reply ends on the story's language when it is not English: an English preset pulls
+// a small model into English whatever the cards say. The player's latest lines decide first,
+// the world and the cards next, and the model's own replies never alone.
+func TestStoryReplyNamesTheLanguage(t *testing.T) {
+	const rule = "[Write in Spanish, the language of this story.]"
+	last := func(in Input) string {
+		msgs := Build(in).Messages
+		return msgs[len(msgs)-1].Content
+	}
+
+	in := baseInput()
+	if s := joined(Build(in).Messages); strings.Contains(s, "Write in ") {
+		t.Errorf("an English story is told its language:\n%s", s)
+	}
+
+	// A Spanish world with no Spanish line yet: the cards and the world decide.
+	in = baseInput()
+	in.WorldDescription = "Un puerto hundido en la niebla, donde los contrabandistas mandan más que la guardia y nadie pregunta por los barcos que llegan de noche."
+	in.History = []Line{{Role: LineNarrator, Content: "The forge hisses."}}
+	if got := last(in); !strings.Contains(got, rule) {
+		t.Errorf("a Spanish world is not named last:\n%s", got)
+	}
+
+	// The model drifted into English, the player still writes Spanish.
+	in = baseInput()
+	in.History = append(in.History,
+		Line{SpeakerID: "chr_t", Name: "Torvin", Role: LineCharacter, Content: "*He takes the blade and turns it in the light of the forge, frowning at the notch in the edge.* It was a good one, this. Who did that to it?"},
+		Line{SpeakerID: "chr_p", Name: "Aria", Role: LinePlayer, Content: "—No es asunto tuyo. Solo dime si la puedes arreglar para mañana, que me voy con la marea."})
+	if got := last(in); !strings.Contains(got, rule) {
+		t.Errorf("the player's Spanish does not decide:\n%s", got)
+	}
+
+	// The player plays in English in a Spanish world: no rule.
+	in.WorldDescription = "Un puerto hundido en la niebla, donde los contrabandistas mandan más que la guardia."
+	in.History = append(in.History, Line{SpeakerID: "chr_p", Name: "Aria", Role: LinePlayer,
+		Content: "I put the blade on the anvil and tell him that it is not his business, but that I need it by the morning."})
+	if s := joined(Build(in).Messages); strings.Contains(s, "Write in ") {
+		t.Errorf("an English player is told Spanish:\n%s", s)
+	}
+}
