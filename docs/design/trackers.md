@@ -5,17 +5,25 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
 `~/.config/ipg` on Linux). Plans under `~/.claude/plans/` live on the Windows machine only.
 
 - **Trackers are deltas applied by Go, and the latest pass is undoable.** After Send,
-  Regenerate, Continue, Swipe and Edit, `scheduleTracking` runs one grammar-constrained call
+  Regenerate, Continue, Swipe, Edit and Delete, `scheduleBackground` runs one grammar-constrained call
   over the messages after `worlds.tracked_idx` (at most `prompt.TrackerNewLines`, journeys
   skipped). `prompt.ParseTracker` drops names that cannot be in each list, clamps every value
   and discards disabled kinds; `applyPass` writes `character_state`, the clock and presence,
   and records a `tracker_updates` row with a snapshot of what it overwrote. **Every pass
-  records a row, even an empty one**, so `retrack` (called before a reply is regenerated,
-  continued, swiped, edited or deleted) can undo exactly the pass that read it. Time and
+  records a row, even an empty one**, so `retrack` can undo the latest pass when a message
+  it read changes. The snapshot's `ReadIDs` includes each new line the pass saw. Older
+  snapshots identify only the last message via `TrackerUpdate.MessageID`. Time and
   presence are undone from the delta, states from the snapshot. Hand edits (`SaveState`) are
   not passes and are never undone. A pre-empted pass applies nothing and the next one rereads
   what it missed. The prompt gets the state through the `trackers` marker under
   `prompt.StoryStateHeader`.
+  **A failed revision leaves the original reply and its effects intact.** Regenerate uses
+  `Store.Preview` to read the scene and threads with the old reply's effects undone, then
+  rolls back before any model calls. Continue reads the current scene. Both stage the new
+  text and any NPC roll narration in memory. An explicit Stop keeps partial prose, while
+  a provider error discards it. `revise` commits the message change, pending roll, tracker
+  undo, map changes and memory invalidation together. Only then are updates announced.
+  Applying a tracker pass also commits its changes, read cursor and undo record together.
   **Off KoboldCpp the grammar binds nothing**, and a hosted model (Gemma 4 on OpenRouter)
   wrote every person's changes without `"name"`, so all were dropped. When the server is not
   KoboldCpp, `TrackerInput.Shape` adds the exact answer shape with the pass's own names and

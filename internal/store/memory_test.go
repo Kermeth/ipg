@@ -112,7 +112,7 @@ func TestMemoryWindowsEventsAndSearch(t *testing.T) {
 // counterTo sets a world's message counter, so presence can be placed at exact indexes.
 func (s *Store) counterTo(t *testing.T, worldID string, n int) {
 	t.Helper()
-	if _, err := s.db.Exec(`UPDATE worlds SET message_counter = ? WHERE id = ?`, n, worldID); err != nil {
+	if _, err := s.DB().Exec(`UPDATE worlds SET message_counter = ? WHERE id = ?`, n, worldID); err != nil {
 		t.Fatal(err)
 	}
 }

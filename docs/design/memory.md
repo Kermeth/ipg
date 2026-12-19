@@ -14,6 +14,7 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   made the newcomer witness what was said before they came (the recall bench caught it). The
   extractor may only narrow witnesses. `retrack` marks
   windows holding a changed message dirty, and dirty windows are re-extracted first, in place.
+  Until then, recall skips those windows' events and ghosting keeps their raw messages.
   An unparseable extraction saves an **empty** window rather than blocking every later one.
   So `ParseExtract` decodes leniently (`prompt/loose.go`: quoted numbers, "yes", a string for
   a list, bare names for mentions; each event on its own), since one wrong type once lost a

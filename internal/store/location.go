@@ -173,22 +173,12 @@ func (s *Store) MoveLocations(ctx context.Context, worldID string, points []Loca
 // DeleteLocation removes a location. Its connections go with it, characters there go
 // offstage, and scenes that were there forget where they were.
 func (s *Store) DeleteLocation(ctx context.Context, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `UPDATE scenes SET location_id = NULL WHERE location_id = ?`, id); err != nil {
-		return fmt.Errorf("unlinking scenes: %w", err)
-	}
-	res, err := tx.ExecContext(ctx, `DELETE FROM locations WHERE id = ?`, id)
-	if err != nil {
-		return fmt.Errorf("deleting location: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return tx.Commit()
+	return s.Atomic(ctx, func(tx *Store) error {
+		if _, err := tx.db.ExecContext(ctx, `UPDATE scenes SET location_id = NULL WHERE location_id = ?`, id); err != nil {
+			return fmt.Errorf("unlinking scenes: %w", err)
+		}
+		return tx.affectOne(ctx, "deleting location", `DELETE FROM locations WHERE id = ?`, id)
+	})
 }
 
 // Connect joins two locations of one world, or changes how long the way takes.

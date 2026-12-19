@@ -24,7 +24,53 @@ var migrationsFS embed.FS
 
 // Store wraps the app database.
 type Store struct {
-	db *sql.DB
+	db   database
+	pool *sql.DB // nil in a transaction
+}
+
+// All ordinary store reads and writes go through the same handle. A transaction
+// gets its own Store so concurrent callers cannot see or join its writes.
+type database interface {
+	execer
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+}
+
+type transaction struct{ *sql.Tx }
+
+func (transaction) BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error) {
+	return nil, errors.New("nested store transaction")
+}
+
+// Atomic commits fn's writes together, joining an existing transaction if
+// called inside one. Use only the supplied store inside fn:
+// the transaction holds the database's single connection.
+func (s *Store) Atomic(ctx context.Context, fn func(*Store) error) error {
+	if s.pool == nil {
+		return fn(s)
+	}
+	return s.transact(ctx, fn, true)
+}
+
+// Preview lets fn read the effects of temporary changes, then discards them.
+func (s *Store) Preview(ctx context.Context, fn func(*Store) error) error {
+	return s.transact(ctx, fn, false)
+}
+
+func (s *Store) transact(ctx context.Context, fn func(*Store) error, commit bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(&Store{db: transaction{tx}}); err != nil {
+		return err
+	}
+	if commit {
+		return tx.Commit()
+	}
+	return tx.Rollback()
 }
 
 // DefaultPath returns the per-user database location, creating its directory.
@@ -72,7 +118,7 @@ func Open(path string) (*Store, error) {
 		}
 	}
 
-	s := &Store{db: db}
+	s := &Store{db: db, pool: db}
 	if err := s.migrate(path); err != nil {
 		db.Close()
 		return nil, err
@@ -90,7 +136,7 @@ func Open(path string) (*Store, error) {
 // copies the database to backups/ beside it (backupBefore): a migration that goes wrong, or a
 // bug in the new version, must not cost anyone their stories.
 func (s *Store) migrate(path string) error {
-	if _, err := s.db.Exec(
+	if _, err := s.pool.Exec(
 		`CREATE TABLE IF NOT EXISTS schema_migrations (
 		     version    INTEGER PRIMARY KEY,
 		     applied_at INTEGER NOT NULL
@@ -99,7 +145,7 @@ func (s *Store) migrate(path string) error {
 	}
 
 	applied := map[int]bool{}
-	rows, err := s.db.Query(`SELECT version FROM schema_migrations`)
+	rows, err := s.pool.Query(`SELECT version FROM schema_migrations`)
 	if err != nil {
 		return fmt.Errorf("reading applied migrations: %w", err)
 	}
@@ -168,7 +214,7 @@ func (s *Store) backupBefore(path string, version int) error {
 		return nil
 	}
 	end := trace.Span(trace.OpBackup, trace.N("version", version))
-	_, err := s.db.Exec(`VACUUM INTO ?`, dst)
+	_, err := s.pool.Exec(`VACUUM INTO ?`, dst)
 	end(err)
 	if err != nil {
 		os.Remove(dst)
@@ -200,7 +246,7 @@ func (s *Store) Checkpoint(ctx context.Context) error {
 
 // apply runs one migration in its own transaction and records it.
 func (s *Store) apply(m migration) error {
-	tx, err := s.db.Begin()
+	tx, err := s.pool.Begin()
 	if err != nil {
 		return fmt.Errorf("begin migration %d: %w", m.version, err)
 	}
@@ -265,14 +311,14 @@ func loadMigrations() ([]migration, error) {
 
 // Close releases the database.
 func (s *Store) Close() error {
-	if s == nil || s.db == nil {
+	if s == nil || s.pool == nil {
 		return nil
 	}
-	return s.db.Close()
+	return s.pool.Close()
 }
 
 // DB exposes the handle for sibling packages in this module.
-func (s *Store) DB() *sql.DB { return s.db }
+func (s *Store) DB() *sql.DB { return s.pool }
 
 // isNoRows reports whether err is the empty-result sentinel.
 func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }

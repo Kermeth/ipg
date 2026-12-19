@@ -24,6 +24,44 @@ func TestMigrationsApplyTwice(t *testing.T) {
 	}
 }
 
+func TestAtomicAndPreviewShareOnlyTheScopedStore(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	check := func(s *Store, want string) {
+		t.Helper()
+		if got, err := s.Setting(ctx, "key", "unset"); err != nil || got != want {
+			t.Fatalf("setting = %q, want %q (%v)", got, want, err)
+		}
+	}
+	write := func(tx *Store) error {
+		if err := tx.Atomic(ctx, func(inner *Store) error {
+			return inner.SetSetting(ctx, "key", "changed")
+		}); err != nil {
+			return err
+		}
+		check(tx, "changed")
+		return nil
+	}
+	if err := st.Preview(ctx, write); err != nil {
+		t.Fatal(err)
+	}
+	check(st, "unset")
+	fail := errors.New("write failed")
+	if err := st.Atomic(ctx, func(tx *Store) error {
+		if err := write(tx); err != nil {
+			return err
+		}
+		return fail
+	}); !errors.Is(err, fail) {
+		t.Fatalf("rollback: %v", err)
+	}
+	check(st, "unset")
+	if err := st.Atomic(ctx, write); err != nil {
+		t.Fatal(err)
+	}
+	check(st, "changed")
+}
+
 func TestSettingsRoundTrip(t *testing.T) {
 	st := openTest(t)
 	ctx := context.Background()

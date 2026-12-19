@@ -241,11 +241,14 @@ func (s *ChatService) Swipe(ctx context.Context, worldID, messageID string, inde
 	if index < 0 || index >= len(m.Swipes) {
 		return ChatView{}, apperr.New(apperr.CodeInvalidInput, "no swipe %d", index)
 	}
-	if err := s.retrack(ctx, worldID, m); err != nil {
-		return ChatView{}, codedStorageErr(err)
+	if index == m.ActiveSwipe {
+		return s.View(ctx, worldID)
 	}
-	if _, err := s.st.SetSwipes(ctx, m.ID, m.Swipes, index); err != nil {
-		return ChatView{}, codedStorageErr(err)
+	if err := s.revise(ctx, m, func(tx *store.Store) error {
+		_, err := tx.SetSwipes(ctx, m.ID, m.Swipes, index)
+		return err
+	}); err != nil {
+		return ChatView{}, err
 	}
 	s.scheduleBackground(worldID)
 	return s.View(ctx, worldID)
@@ -263,13 +266,17 @@ func (s *ChatService) Edit(ctx context.Context, worldID, messageID, text string)
 	if err != nil {
 		return ChatView{}, err
 	}
-	if err := s.retrack(ctx, worldID, m); err != nil {
-		return ChatView{}, codedStorageErr(err)
+	text = strings.TrimSpace(text)
+	if text == m.Content {
+		return s.View(ctx, worldID)
 	}
 	swipes := append([]string(nil), m.Swipes...)
-	swipes[m.ActiveSwipe] = strings.TrimSpace(text)
-	if _, err := s.st.SetSwipes(ctx, m.ID, swipes, m.ActiveSwipe); err != nil {
-		return ChatView{}, codedStorageErr(err)
+	swipes[m.ActiveSwipe] = text
+	if err := s.revise(ctx, m, func(tx *store.Store) error {
+		_, err := tx.SetSwipes(ctx, m.ID, swipes, m.ActiveSwipe)
+		return err
+	}); err != nil {
+		return ChatView{}, err
 	}
 	s.scheduleBackground(worldID)
 	return s.View(ctx, worldID)
@@ -284,12 +291,12 @@ func (s *ChatService) Delete(ctx context.Context, worldID, messageID string) (Ch
 	if err != nil {
 		return ChatView{}, err
 	}
-	if err := s.retrack(ctx, worldID, m); err != nil {
-		return ChatView{}, codedStorageErr(err)
+	if err := s.revise(ctx, m, func(tx *store.Store) error {
+		return tx.DeleteMessage(ctx, m.ID)
+	}); err != nil {
+		return ChatView{}, err
 	}
-	if err := s.st.DeleteMessage(ctx, messageID); err != nil {
-		return ChatView{}, codedStorageErr(err)
-	}
+	s.scheduleBackground(worldID)
 	return s.View(ctx, worldID)
 }
 

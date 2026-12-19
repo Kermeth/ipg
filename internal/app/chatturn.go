@@ -49,6 +49,18 @@ type scene struct {
 	joined map[string]int
 	// windows are the memory extraction windows, for ghosting.
 	windows []store.Window
+	// Regeneration reads these alongside the restored trackers, before the
+	// temporary undo is rolled back. Other turns read them in buildPlan.
+	beforeReply *trackerContext
+}
+
+type trackerContext struct {
+	notHere []string
+	threads string
+}
+
+func (s *ChatService) trackerContext(ctx context.Context, sc scene) *trackerContext {
+	return &trackerContext{notHere: s.notHere(ctx, sc), threads: s.threadsBlock(ctx, sc)}
 }
 
 func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
@@ -314,52 +326,55 @@ func keepPartial(err error) error {
 // Regenerate writes a new swipe for the last reply, by the same speaker. When the last message
 // is the player's, it writes the reply they never got.
 func (s *ChatService) Regenerate(ctx context.Context, worldID string) (ChatView, error) {
-	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
-		sc, err := s.load(ctx, worldID)
+	err := s.queue.run(ctx, worldID, func(runCtx context.Context) error {
+		msgs, err := s.st.LatestMessages(runCtx, worldID, 1)
 		if err != nil {
-			return err
+			return codedStorageErr(err)
 		}
-		if len(sc.msgs) == 0 {
+		if len(msgs) == 0 {
 			return apperr.New(apperr.CodeNothingToRetry, "empty scene")
 		}
-		last := sc.msgs[len(sc.msgs)-1]
+		last := msgs[0]
 		if last.Role == store.RolePlayer || last.Role == store.RoleSystem {
-			sp, err := s.chooseSpeaker(ctx, &sc, "")
+			sc, err := s.load(runCtx, worldID)
 			if err != nil {
 				return err
 			}
-			return s.reply(ctx, worldID, sp)
+			sp, err := s.chooseSpeaker(runCtx, &sc, "")
+			if err != nil {
+				return err
+			}
+			return s.reply(runCtx, worldID, sp)
 		}
-		if err := s.retrack(ctx, worldID, last); err != nil {
+		// Read the scene as it was before the reply, then release the
+		// connection and keep the original world intact while streaming.
+		var sc scene
+		err = s.st.Preview(runCtx, func(tx *store.Store) error {
+			local := ChatService{st: tx}
+			if err := local.retrack(runCtx, last, &revisionChanges{}); err != nil {
+				return err
+			}
+			var err error
+			if sc, err = local.load(runCtx, worldID); err != nil {
+				return err
+			}
+			sc.beforeReply = local.trackerContext(runCtx, sc)
+			return nil
+		})
+		if err != nil {
 			return codedStorageErr(err)
 		}
 		sp := s.speakerOf(sc, last)
 		req := genRequest{sc: sc, sp: sp, history: sc.msgs[:len(sc.msgs)-1]}
 		if isOpening(sc) {
-			hint, _ := s.st.Setting(ctx, openingHintKey(worldID), "")
+			hint, _ := s.st.Setting(runCtx, openingHintKey(worldID), "")
 			req = genRequest{sc: sc, mode: genOpening, noRoll: true, hint: hint}
-		} else if p, ok := s.sceneOpeningOf(ctx, sc); ok {
+		} else if p, ok := s.sceneOpeningOf(runCtx, sc); ok {
 			// Regenerating a new scene's opening writes it again from the same pitch.
 			req = genRequest{sc: sc, history: sc.msgs[:len(sc.msgs)-1], mode: genSceneOpening, noRoll: true,
 				hint: p.Pitch, elapsed: p.Elapsed}
 		}
-		res, err := s.generate(ctx, req)
-		if res.text == "" && res.roll == nil {
-			return err
-		}
-		swipes := append(append([]string(nil), last.Swipes...), res.text)
-		if _, werr := s.st.SetSwipes(ctx, last.ID, swipes, len(swipes)-1); werr != nil {
-			return codedStorageErr(werr)
-		}
-		if werr := s.st.SetReasoning(ctx, last.ID, res.reasoning); werr != nil {
-			return codedStorageErr(werr)
-		}
-		// The new swipe sits at the same message index, so a roll it asks for comes out the
-		// same as before: regenerating never rerolls.
-		if res.roll != nil && err == nil {
-			return s.settleRoll(ctx, worldID, last.ID, sp, *res.roll)
-		}
-		return keepPartial(err)
+		return s.generateRevision(ctx, runCtx, req, last)
 	})
 	if err != nil {
 		return ChatView{}, err
@@ -370,8 +385,8 @@ func (s *ChatService) Regenerate(ctx context.Context, worldID string) (ChatView,
 
 // Continue extends the last reply where it stopped.
 func (s *ChatService) Continue(ctx context.Context, worldID string) (ChatView, error) {
-	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
-		sc, err := s.load(ctx, worldID)
+	err := s.queue.run(ctx, worldID, func(runCtx context.Context) error {
+		sc, err := s.load(runCtx, worldID)
 		if err != nil {
 			return err
 		}
@@ -382,34 +397,71 @@ func (s *ChatService) Continue(ctx context.Context, worldID string) (ChatView, e
 		if last.Role != store.RoleCharacter && last.Role != store.RoleNarrator {
 			return apperr.New(apperr.CodeNothingToRetry, "last message is not a reply")
 		}
-		if err := s.retrack(ctx, worldID, last); err != nil {
-			return codedStorageErr(err)
-		}
 		sp := s.speakerOf(sc, last)
 		// A reply that already rolled may not ask again.
 		rolled := strings.Contains(last.Content, dice.RollPrefix)
-		res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs, mode: genContinue, noRoll: rolled})
-		if res.text == "" && res.roll == nil {
-			return err
-		}
-		swipes := append([]string(nil), last.Swipes...)
-		swipes[last.ActiveSwipe] = joinContinuation(last.Content, res.text)
-		if res.formats {
-			swipes[last.ActiveSwipe] = prompt.FormatProse(swipes[last.ActiveSwipe])
-		}
-		if _, werr := s.st.SetSwipes(ctx, last.ID, swipes, last.ActiveSwipe); werr != nil {
-			return codedStorageErr(werr)
-		}
-		if res.roll != nil && err == nil {
-			return s.settleRoll(ctx, worldID, last.ID, sp, *res.roll)
-		}
-		return keepPartial(err)
+		req := genRequest{sc: sc, sp: sp, history: sc.msgs, mode: genContinue, noRoll: rolled}
+		return s.generateRevision(ctx, runCtx, req, last)
 	})
 	if err != nil {
 		return ChatView{}, err
 	}
 	s.scheduleBackground(worldID)
 	return s.View(ctx, worldID)
+}
+
+// generateRevision stages a complete replacement, including any NPC roll, before
+// changing the transcript. Stop cancels runCtx but still lets us save partial
+// prose under the caller's context. A provider failure never replaces a reply.
+func (s *ChatService) generateRevision(ctx, runCtx context.Context, req genRequest, last store.Message) error {
+	res, err := s.generate(runCtx, req)
+	if err != nil && (res.text == "" || keepPartial(err) != nil) {
+		return err
+	}
+	text := res.text
+	active := len(last.Swipes)
+	swipes := slices.Clone(last.Swipes)
+	if req.mode == genContinue {
+		active = last.ActiveSwipe
+		text = joinContinuation(last.Content, text)
+		if res.formats {
+			text = prompt.FormatProse(text)
+		}
+	} else {
+		swipes = append(swipes, "")
+	}
+	var pending *store.PendingRoll
+	if res.roll != nil && err == nil {
+		sc := req.sc
+		// Same index and seed, so regenerating never rerolls.
+		if r := s.npcRoll(runCtx, sc, last.Idx, *res.roll); r != nil {
+			msg := &sc.msgs[len(sc.msgs)-1]
+			msg.Content = text
+			msg.Content = withRollLine(text, r.LineIn(rollLanguage(sc.msgs, text, res.roll.Action)))
+			text, err = s.narrateRoll(runCtx, sc, req.sp, msg.Content, resultNudge(*r))
+			if keepPartial(err) != nil {
+				return err
+			}
+		} else {
+			p := pendingRoll(last, req.sp, *res.roll)
+			pending = &p
+		}
+	}
+	swipes[active] = text
+	return s.revise(ctx, last, func(tx *store.Store) error {
+		if _, err := tx.SetSwipes(ctx, last.ID, swipes, active); err != nil {
+			return err
+		}
+		if req.mode != genContinue {
+			if err := tx.SetReasoning(ctx, last.ID, res.reasoning); err != nil {
+				return err
+			}
+		}
+		if pending != nil {
+			return tx.SetPendingRoll(ctx, *pending)
+		}
+		return nil
+	})
 }
 
 // joinContinuation glues a continuation onto what it continues. Servers differ on whether a
@@ -537,7 +589,11 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		}
 	}
 	in.Trackers = prompt.TrackerBlock(stateLines, req.sc.player.Name)
-	in.NotHere = s.notHere(ctx, req.sc)
+	tc := req.sc.beforeReply
+	if tc == nil {
+		tc = s.trackerContext(ctx, req.sc)
+	}
+	in.NotHere = tc.notHere
 	if loadTrackerOptions(ctx, s.st).Positions {
 		for _, t := range tracked {
 			if t.Position != "" || t.Spot != "" {
@@ -545,7 +601,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 			}
 		}
 	}
-	if th := s.threadsBlock(ctx, req.sc); th != "" {
+	if th := tc.threads; th != "" {
 		in.Trackers = strings.TrimSpace(in.Trackers + "\n" + th)
 	}
 	if l := req.sc.location; l != nil {
