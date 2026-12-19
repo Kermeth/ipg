@@ -43,6 +43,9 @@ jobs:
       - name: Go tests
         run: go test ./internal/...
 
+      - name: Check frozen keyword recall against the reviewed baselines
+        run: go test ./internal/app -run '^TestRecallEval$' -args '-recall.strict'
+
       - name: Go formatting
         shell: bash
         run: |

@@ -32,35 +32,25 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   (`embedBatchesPerRun` batches per run); "Embed missing now" / "Re-embed everything"
   (`MemoryService.Embed`) do it all at once with `embed.progress` events. Events and lore share
   `embedBatches`.
-- **Recall is measured by a bench; run it after any change to recall**
-  (`internal/app/recall_eval_test.go`, `testdata/recall/caravan.*`). A synthetic story is
-  played into a fresh world; at each `@check` its cases run recall through
+- **Run the recall benchmark after any change to recall.**
+  `internal/app/recall_eval_test.go` plays each story in a fresh test world.
+  At each `@check` its cases run recall through
   `ChatService.memoryFor` (the same ghost-and-recall `buildPlan` and `MemoryService.Debug`
-  call) and look for each case's facts (word-start substrings) in the blocks, scoring where
-  they went: `visible` (the case tests nothing yet), `chapter`/`recent`/`pinned`/`recall`,
+  call) and look for each case's facts (Unicode word-start substrings) in the blocks.
+  Outcomes include `visible` (already in history), `chapter`/`recent`/`pinned`/`recall`,
   `unused` (ranked, then cut), `missed` (a candidate neither search found), `scope`, `lost`.
-  `TestRecallEval` replays the frozen events (`caravan.frozen.json`, from one live
-  extraction): keyword only in plain `go test`, hybrid too with `IPG_LLM_URL` (vectors cached
-  under the user cache dir). Results are compared with `caravan.baseline` as the replay bench
-  does (`-recall.update`, `-recall.strict`); `-recall.sweep` varies one memory setting at a
-  time (`MemoryOptions.weights` and `queryLines` are unexported overrides for it).
-  `TestLiveRecallEval` extracts for real; `-recall.freeze` rewrites the frozen events. A
-  case's `absent` facts are witness leaks and fail every mode, unless the case names the
-  cause as `known`; found in an earlier scene's verbatim history they fail only in fresh mode.
-  Every run measures both history modes (baseline lines `keyword` for the default, fresh, and
-  `keyword:spanning`).
-  `@open` is a checkpoint at a scene's opening, before the background run; the bench also
-  catches up at each scene's end (the run after its last reply), and a scene's last short
-  window is only saved once it has ended. `bridge` cases pass when the last scene's end is
-  `visible`. `TestLiveFreshScene` opens the last scene in both modes for reading by eye.
+  Only non-visible targets count towards retrieval and MRR. The separate `bridge` score
+  measures continuity, including facts still visible at a scene opening (`@open`, before
+  background work). The bench catches up at each scene's end, saving the last short window
+  once the scene has ended. See [running and interpreting the benchmark](#recall-evaluation).
 - **A scene can start fresh** (M20, `MemoryOptions.FreshScenes`, on by default by the user's
   decision; `BridgeLines`, default 4; a stored `false` keeps it off). `memoryFor` then uses
   `ghostFresh`: the open scene ghosts as `ghost` does, earlier scenes' messages leave as soon
   as a clean window covers them whatever `KeepRecent` says, except the last `BridgeLines`
   story messages of the scene just before. Uncovered messages always stay, which is what
   keeps a scene's opening (written before the background run that flushes and summarises the
-  ended scene) reading how the last one ended. Earlier scenes then reach a speaker only
-  through witness-scoped memory, so nobody reads a scene they were not in. Measured: history
+  ended scene) reading how the last one ended. Recall filters earlier events by witness.
+  The verbatim bridge can expose lines a speaker missed (see `marea/privada`). Measured: history
   at scene starts ~550 tokens to ~100, found unchanged; bridge 0 or 2 lose cases; fresh mode
   finds one more case with `ChapterBudget` 700. Repeated-phrase detection reads the unghosted
   history in both modes.
@@ -130,3 +120,44 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   witnessed events, and writes `origin = meanwhile` events witnessed only by them. Moves may go
   anywhere **except the player's location**: nobody walks into the scene off-screen. It runs
   only with memory's background mode on.
+
+## Recall evaluation
+
+Run `go test ./internal/app -run '^TestRecallEval$' -v -args '-recall.strict'` from the
+repository root. Each run compares fresh scenes and spanning history. CI checks the frozen
+keyword results. Setting `IPG_LLM_URL` also tests hybrid retrieval when the server provides
+embeddings. Vectors are cached by model and text under the user cache directory.
+
+| Story | What it measures | Default keyword | Default hybrid |
+|---|---|---:|---:|
+| `caravan` | English travel story, real extraction, four separate continuity checks | 11/15 | 11/15 |
+| `marea` | Spanish dialogue, betrayal, a private code and a changed meeting place | 7/7 | 7/7 |
+| `voyage` | Controlled events, similar names and competing facts at 512 and 1,024 messages | 16/18 | 18/18 |
+
+These are frozen results with Qwen3-Embedding-0.6B-Q8_0 for hybrid search. The earlier
+15/19 for `caravan` included four visible bridges. `marea` uses five windows from one
+KoboldCpp extraction. All seven targets fit in recent events or summaries. `voyage` uses
+128 synthetic events and repeats the same questions twice, beyond the loaded history
+of the initial scene. Hybrid search recovered the payment in saffron from a question
+about a spice both times. These scores measure availability in memory blocks, not whether
+the model uses the facts correctly.
+
+The baselines in `internal/app/testdata/recall` track each case's outcome. A `+stale`
+suffix means the memory blocks also contained an outdated fact. All six update checks
+showed old wording alongside the new information. A `+historyN` suffix counts forbidden
+phrases in earlier verbatim history. The leak total includes history and memory hits,
+including documented exposures. Spanning history exposures are reported only.
+
+**Known exposure.** In `marea/privada`, Irene reads “Ribadeo” in the four-line bridge
+despite missing the conversation. The `knownHistory` exception covers only that phrase
+in that case's raw history. It never exempts a memory hit. Add `'-recall.audit'` to
+reproduce the failure even with the exception. Remove it when the bridge is fixed.
+Two bridge lines avoided this exposure but reduced `caravan` continuity from 4/4 to 3/4.
+
+- Use `'-recall.story=marea'` to select one story. `'-recall.sweep'` compares memory settings
+  and reports leaks without checking baselines.
+- Review changes before using `'-recall.update'` to accept the results for the tested modes.
+  Other embedding models' baselines stay untouched.
+- With a live server, `TestLiveRecallEval` extracts and summarises the dialogue again
+  (default `caravan`, also supports `marea`). Add `'-recall.freeze'` to replace the frozen
+  extraction. `TestLiveFreshScene` opens the last caravan scene in both modes for inspection.
