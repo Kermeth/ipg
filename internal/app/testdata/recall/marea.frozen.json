@@ -1,0 +1,433 @@
+{
+  "model": "koboldcpp/Gemma-4-Vain-26B-A4B-Q4_K_M",
+  "at": "2026-12-19",
+  "windows": [
+    {
+      "scene": "deuda",
+      "from": 0,
+      "to": 7,
+      "events": [
+        {
+          "kind": "revelation",
+          "importance": 7,
+          "persist": true,
+          "text": "Inés le reveló a Sol que la contraseña para su contacto es Ámbar.",
+          "characters": [
+            "Inés",
+            "Sol"
+          ],
+          "keywords": [
+            "contraseña",
+            "Ámbar",
+            "contacto",
+            "misión"
+          ],
+          "witnesses": [
+            "Inés",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 9,
+          "persist": true,
+          "text": "Inés le pidió a Sol que llevara a su hija a salvo a Ribadeo si ella era detenida.",
+          "characters": [
+            "Inés",
+            "Sol"
+          ],
+          "keywords": [
+            "promesa",
+            "hija",
+            "Ribadeo",
+            "seguridad"
+          ],
+          "witnesses": [
+            "Inés",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "relationship",
+          "importance": 8,
+          "persist": true,
+          "text": "Sol le prometió a Inés que protegería a su hija.",
+          "characters": [
+            "Sol",
+            "Inés"
+          ],
+          "keywords": [
+            "promesa",
+            "lealtad",
+            "compromiso"
+          ],
+          "witnesses": [
+            "Inés",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 6,
+          "persist": true,
+          "text": "Inés le indicó a Sol que se reuniría con el contacto el viernes en el faro.",
+          "characters": [
+            "Inés",
+            "Sol"
+          ],
+          "keywords": [
+            "cita",
+            "viernes",
+            "faro",
+            "contacto"
+          ],
+          "witnesses": [
+            "Inés",
+            "Sol"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "venta",
+      "from": 8,
+      "to": 15,
+      "events": [
+        {
+          "kind": "decision",
+          "importance": 7,
+          "persist": true,
+          "text": "Sol le ofrece a Irene la lista de contrabandistas a cambio de dinero inmediato.",
+          "characters": [
+            "Sol",
+            "Irene"
+          ],
+          "keywords": [
+            "lista",
+            "contrabandistas",
+            "negociación",
+            "dinero"
+          ],
+          "witnesses": [
+            "Irene",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 6,
+          "persist": true,
+          "text": "Irene le entrega a Sol doce ducados por la lista de contrabandistas.",
+          "characters": [
+            "Sol",
+            "Irene"
+          ],
+          "keywords": [
+            "ducados",
+            "pago",
+            "transacción"
+          ],
+          "witnesses": [
+            "Irene",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 8,
+          "persist": true,
+          "text": "Irene revela que entregará la lista al juez Valdés antes del mediodía.",
+          "characters": [
+            "Irene",
+            "Sol"
+          ],
+          "keywords": [
+            "juez Valdés",
+            "entrega",
+            "lista",
+            "tiempo"
+          ],
+          "witnesses": [
+            "Irene",
+            "Sol"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "arresto",
+      "from": 16,
+      "to": 23,
+      "events": [
+        {
+          "kind": "revelation",
+          "importance": 8,
+          "persist": true,
+          "text": "Irene revela que el juez ha ordenado el arresto de Inés por contrabando.",
+          "characters": [
+            "Irene",
+            "Inés"
+          ],
+          "keywords": [
+            "arresto",
+            "contrabando",
+            "juez"
+          ],
+          "witnesses": [
+            "Inés",
+            "Irene",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 9,
+          "persist": true,
+          "text": "Irene acusa a Sol de haber vendido la lista de nombres esa mañana.",
+          "characters": [
+            "Irene",
+            "Sol",
+            "Inés"
+          ],
+          "keywords": [
+            "traición",
+            "lista",
+            "venta"
+          ],
+          "witnesses": [
+            "Inés",
+            "Irene",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "relationship",
+          "importance": 7,
+          "persist": true,
+          "text": "Inés declara que no volverá a confiar en Sol tras su traición.",
+          "characters": [
+            "Inés",
+            "Sol"
+          ],
+          "keywords": [
+            "confianza",
+            "traición",
+            "ruptura"
+          ],
+          "witnesses": [
+            "Inés",
+            "Irene",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 7,
+          "persist": true,
+          "text": "Inés cambia el lugar de la cita para el viernes en la ermita.",
+          "characters": [
+            "Inés",
+            "Sol"
+          ],
+          "keywords": [
+            "cita",
+            "ermita",
+            "viernes"
+          ],
+          "witnesses": [
+            "Inés",
+            "Irene",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "action",
+          "importance": 6,
+          "persist": true,
+          "text": "Los guardias se llevan a Inés arrestada por la escalera de piedra.",
+          "characters": [
+            "Inés",
+            "guardias"
+          ],
+          "keywords": [
+            "arresto",
+            "guardias",
+            "detención"
+          ],
+          "witnesses": [
+            "Inés",
+            "Irene",
+            "Sol"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "plaza",
+      "from": 24,
+      "to": 31,
+      "events": [
+        {
+          "kind": "revelation",
+          "importance": 3,
+          "text": "Irene le explica a Sol que los puestos están cerrados debido al día de duelo por el alcalde.",
+          "characters": [
+            "Sol",
+            "Irene"
+          ],
+          "keywords": [
+            "duelo",
+            "alcalde",
+            "puestos",
+            "plaza"
+          ],
+          "witnesses": [
+            "Irene",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "discovery",
+          "importance": 5,
+          "persist": true,
+          "text": "Irene le informa a Sol que el capitán del Lucero es quien lleva el correo y que su barco está junto a la fuente.",
+          "characters": [
+            "Sol",
+            "Irene"
+          ],
+          "keywords": [
+            "correo",
+            "Lucero",
+            "capitán",
+            "barco",
+            "fuente"
+          ],
+          "witnesses": [
+            "Irene",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 6,
+          "persist": true,
+          "text": "Sol decide ir a buscar al capitán del Lucero.",
+          "characters": [
+            "Sol"
+          ],
+          "keywords": [
+            "búsqueda",
+            "capitán",
+            "correo"
+          ],
+          "witnesses": [
+            "Irene",
+            "Sol"
+          ]
+        }
+      ]
+    },
+    {
+      "scene": "regreso",
+      "from": 32,
+      "to": 39,
+      "events": [
+        {
+          "kind": "revelation",
+          "importance": 3,
+          "text": "Inés informa a Sol que el mar está en calma pero con bancos de niebla en la entrada.",
+          "characters": [
+            "Sol",
+            "Inés"
+          ],
+          "keywords": [
+            "mar",
+            "niebla",
+            "clima"
+          ],
+          "witnesses": [
+            "Inés",
+            "Irene",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "revelation",
+          "importance": 4,
+          "persist": true,
+          "text": "Irene menciona que el parte anuncia viento del sur.",
+          "characters": [
+            "Irene"
+          ],
+          "keywords": [
+            "viento",
+            "parte",
+            "navegación"
+          ],
+          "witnesses": [
+            "Inés",
+            "Irene",
+            "Sol"
+          ]
+        },
+        {
+          "kind": "decision",
+          "importance": 7,
+          "persist": true,
+          "text": "Sol decide que deben hablar de lo ocurrido antes de partir.",
+          "characters": [
+            "Sol"
+          ],
+          "keywords": [
+            "conversación",
+            "pasado",
+            "preparación"
+          ],
+          "witnesses": [
+            "Inés",
+            "Irene",
+            "Sol"
+          ]
+        }
+      ]
+    }
+  ],
+  "summaries": [
+    {
+      "scene": "deuda",
+      "to": 7,
+      "kind": "other",
+      "importance": 9,
+      "persist": true,
+      "text": "Inés le reveló a Sol que la contraseña para su contacto es Ámbar. Ante la posibilidad de ser detenida, Inés le pidió a Sol que llevara a su hija a salvo hasta Ribadeo. Sol prometió proteger a la niña, mientras Inés le indicó que se reuniría con el contacto el viernes en el faro.",
+      "characters": [
+        "Inés",
+        "Sol"
+      ],
+      "witnesses": [
+        "Inés",
+        "Sol"
+      ]
+    },
+    {
+      "scene": "arresto",
+      "from": 16,
+      "to": 23,
+      "kind": "other",
+      "importance": 9,
+      "persist": true,
+      "text": "Irene reveló que el juez ordenó el arresto de Inés por contrabando y acusó a Sol de vender la lista de nombres. Tras la traición, Inés declaró que no volvería a confiar en Sol y cambió el lugar de la cita para el viernes en la ermita. Finalmente, los guardias se llevaron a Inés arrestada por la escalera de piedra.",
+      "characters": [
+        "Irene",
+        "Inés",
+        "Sol",
+        "guardias"
+      ],
+      "witnesses": [
+        "Inés",
+        "Irene",
+        "Sol"
+      ]
+    }
+  ]
+}

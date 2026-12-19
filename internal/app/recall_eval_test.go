@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"ipg/internal/llm"
 	"ipg/internal/memory"
@@ -32,13 +34,14 @@ import (
 //	go test ./internal/app -run TestRecallEval -v -args -recall.sweep
 //
 // The frozen run compares against <story>.baseline: changes are reported, -recall.strict
-// fails on them and -recall.update accepts them. A witness leak always fails.
+// fails on them and -recall.update accepts them. Unexpected witness leaks always fail.
 var (
 	recallUpdate = flag.Bool("recall.update", false, "recall bench: accept the results as the new baseline")
 	recallStrict = flag.Bool("recall.strict", false, "recall bench: fail when results differ from the baseline")
+	recallAudit  = flag.Bool("recall.audit", false, "recall bench: fail even on documented witness leaks in fresh history")
 	recallFreeze = flag.Bool("recall.freeze", false, "recall bench (live): write the extracted events as the frozen events")
 	recallSweep  = flag.Bool("recall.sweep", false, "recall bench: sweep memory settings over the frozen events")
-	recallStory  = flag.String("recall.story", "caravan", "recall bench: the story under testdata/recall")
+	recallStory  = flag.String("recall.story", "", "recall bench: one story (default: all frozen stories, caravan for live extraction)")
 )
 
 const recallDir = "testdata/recall"
@@ -49,16 +52,18 @@ type recallFixture struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 	} `json:"world"`
-	Player string `json:"player"`
-	Cast   []struct {
-		Name        string   `json:"name"`
-		Description string   `json:"description"`
-		Core        string   `json:"core"`
-		Past        []string `json:"past"`
-	} `json:"cast"`
-	Places []string      `json:"places"`
-	Scenes []recallScene `json:"scenes"`
-	Cases  []recallCase  `json:"cases"`
+	Player string            `json:"player"`
+	Cast   []recallCharacter `json:"cast"`
+	Places []string          `json:"places"`
+	Scenes []recallScene     `json:"scenes"`
+	Cases  []recallCase      `json:"cases"`
+}
+
+type recallCharacter struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Core        string   `json:"core"`
+	Past        []string `json:"past"`
 }
 
 type recallScene struct {
@@ -91,9 +96,12 @@ type recallCase struct {
 	// Known names a leak the bench already knows of: it is reported, not failed, until the
 	// cause is fixed (then the field goes).
 	Known string `json:"known"`
+	// A single documented exposure in the previous scene's verbatim tail.
+	// Never exempts a memory hit, another fact, or another case.
+	KnownHistory string `json:"knownHistory"`
 }
 
-// frozenMemory is what one live extraction made of the story, replayed by the frozen mode.
+// frozenMemory replays an extraction or a controlled set of synthetic events.
 type frozenMemory struct {
 	Model     string         `json:"model"`
 	At        string         `json:"at"`
@@ -121,23 +129,27 @@ type frozenEvent struct {
 	Witnesses  []string `json:"witnesses"`
 }
 
-func loadRecallFixture(t *testing.T) (recallFixture, *frozenMemory) {
+func loadRecallFixture(t *testing.T, story string) (recallFixture, *frozenMemory) {
 	t.Helper()
+	if story == "voyage" {
+		return voyageFixture()
+	}
 	var fx recallFixture
-	raw, err := os.ReadFile(filepath.Join(recallDir, *recallStory+".json"))
+	raw, err := os.ReadFile(filepath.Join(recallDir, story+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(raw, &fx); err != nil {
-		t.Fatalf("%s.json: %v", *recallStory, err)
+		t.Fatalf("%s.json: %v", story, err)
 	}
-	raw, err = os.ReadFile(filepath.Join(recallDir, *recallStory+".frozen.json"))
-	if err != nil {
+	raw, err = os.ReadFile(filepath.Join(recallDir, story+".frozen.json"))
+	if os.IsNotExist(err) {
 		return fx, nil
 	}
+	must(t, err)
 	var fz frozenMemory
 	if err := json.Unmarshal(raw, &fz); err != nil {
-		t.Fatalf("%s.frozen.json: %v", *recallStory, err)
+		t.Fatalf("%s.frozen.json: %v", story, err)
 	}
 	return fx, &fz
 }
@@ -389,9 +401,7 @@ func (rw *recallWorld) clockAt(idx int) int {
 func (rw *recallWorld) witnessIDs(names []string) []string {
 	var out []string
 	for _, n := range names {
-		if id, ok := rw.ids[strings.ToLower(n)]; ok {
-			out = append(out, id)
-		}
+		out = append(out, rw.id(n))
 	}
 	return out
 }
@@ -477,11 +487,12 @@ type caseResult struct {
 	leaks  []string
 	// seen are absent facts the speaker reads in the verbatim history: a scene they were not
 	// in. Spanning history has always shown it; a fresh scene start must not.
-	seen   []string
-	fresh  bool
-	stale  bool
-	tokens int // the memory blocks
-	hist   int // the history left after ghosting
+	seen         []string
+	knownHistory string
+	fresh        bool
+	stale        bool
+	tokens       int // the memory blocks
+	hist         int // the history left after ghosting
 }
 
 func (r caseResult) found() bool {
@@ -496,18 +507,22 @@ func (r caseResult) found() bool {
 }
 
 func (r caseResult) valid() bool {
-	return r.status != "leak-only" && (r.status != "visible" || r.kind == "bridge")
+	// Scene continuity is useful, but a verbatim bridge is not a retrieval.
+	return r.kind != "bridge" && r.status != "leak-only" && r.status != "visible"
 }
 
-// failedLeaks are the leaks that fail the run: in the blocks always (unless known), and in the
-// history when the scene started fresh.
-func (r caseResult) failedLeaks() []string {
+// A documented bridge exposure still counts in the metrics and the baseline.
+// Audit mode turns it into a hard failure too.
+func (r caseResult) failedLeaks(audit bool) []string {
 	var out []string
-	if r.known == "" {
+	if audit || r.known == "" {
 		out = append(out, r.leaks...)
 	}
 	if r.fresh {
 		for _, s := range r.seen {
+			if !audit && s == r.knownHistory {
+				continue
+			}
 			out = append(out, s+" (in the history)")
 		}
 	}
@@ -576,7 +591,7 @@ func (rw *recallWorld) runCase(c recallCase, o MemoryOptions, embed func(string)
 		}
 	}
 
-	r := caseResult{id: c.ID, kind: c.Kind, known: c.Known, fresh: o.FreshScenes,
+	r := caseResult{id: c.ID, kind: c.Kind, known: c.Known, knownHistory: c.KnownHistory, fresh: o.FreshScenes,
 		tokens: llm.Estimate(res.recent) + llm.Estimate(res.recall), hist: llm.Estimate(visible.String())}
 	// Only earlier scenes count: the open scene's own transcript is the scene the speaker is
 	// in, and neither mode scopes it by who heard what.
@@ -650,10 +665,52 @@ func (rw *recallWorld) runCase(c recallCase, o MemoryOptions, embed func(string)
 }
 
 // patternIn says whether p occurs in s at the start of a word, ignoring case: "eel" is not
-// in "steel", "brib" is in "bribed".
+// in "steel", "brib" is in "bribed". Go's regexp \b only knows ASCII.
 func patternIn(s, p string) bool {
-	re, err := regexp.Compile(`(?i)\b` + regexp.QuoteMeta(p))
-	return err == nil && re.MatchString(s)
+	s, p = strings.ToLower(s), strings.ToLower(p)
+	for start := 0; p != ""; {
+		i := strings.Index(s[start:], p)
+		if i < 0 {
+			return false
+		}
+		i += start
+		prev, _ := utf8.DecodeLastRuneInString(s[:i])
+		if prev != '_' && !unicode.IsLetter(prev) && !unicode.IsNumber(prev) && !unicode.IsMark(prev) {
+			return true
+		}
+		start = i + 1
+	}
+	return false
+}
+
+func TestRecallScoring(t *testing.T) {
+	for _, c := range []struct {
+		s, p string
+		want bool
+	}{
+		{"La clave es «ÁMBAR».", "ámbar", true},
+		{"bribed", "brib", true},
+		{"steel", "eel", false},
+		{"Inés", "s", false},
+		{"inútil, útil", "útil", true},
+		{"palabra", "", false},
+	} {
+		if patternIn(c.s, c.p) != c.want {
+			t.Errorf("patternIn(%q, %q) should be %t", c.s, c.p, c.want)
+		}
+	}
+	r := caseResult{status: "leak-only", fresh: true, knownHistory: "harbour",
+		seen: []string{"harbour", "letter"}, leaks: []string{"harbour (in the blocks)"}}
+	if len(r.failedLeaks(false)) != 2 || len(r.failedLeaks(true)) != 3 {
+		t.Fatal("only the documented fact in history can be exempt outside audit mode")
+	}
+	run := recallRun{results: []caseResult{r, {kind: "bridge", status: "visible"}, {status: "visible"},
+		{status: "recall", rank: 2, stale: true}, {status: "missed"}}}
+	got := run.summary()
+	want := recallScore{found: 1, valid: 2, mrr: 0.25, leaks: 3, stale: 1, bridged: 1, bridges: 1}
+	if got != want {
+		t.Fatalf("score %+v, want %+v", got, want)
+	}
 }
 
 // recallRun collects a variant's results over the story.
@@ -662,30 +719,46 @@ type recallRun struct {
 	results []caseResult
 }
 
-func (run recallRun) summary() (found, valid int, mrr float64, tokens int, leaks int) {
+type recallScore struct {
+	found, valid, bridged, bridges int
+	mrr                            float64
+	tokens, leaks, stale           int
+}
+
+func (run recallRun) summary() recallScore {
+	var s recallScore
 	for _, r := range run.results {
-		tokens += r.tokens + r.hist
-		leaks += len(r.failedLeaks())
+		s.tokens += r.tokens + r.hist
+		s.leaks += len(r.leaks) + len(r.seen)
+		if r.stale {
+			s.stale++
+		}
+		if r.kind == "bridge" {
+			s.bridges++
+			if r.found() {
+				s.bridged++
+			}
+		}
 		if !r.valid() {
 			continue
 		}
-		valid++
+		s.valid++
 		if r.found() {
-			found++
+			s.found++
 			if r.status == "recall" && r.rank > 0 {
-				mrr += 1 / float64(r.rank)
+				s.mrr += 1 / float64(r.rank)
 			} else {
-				mrr++
+				s.mrr++
 			}
 		}
 	}
-	if valid > 0 {
-		mrr /= float64(valid)
+	if s.valid > 0 {
+		s.mrr /= float64(s.valid)
 	}
 	if n := len(run.results); n > 0 {
-		tokens /= n
+		s.tokens /= n
 	}
-	return
+	return s
 }
 
 func (run recallRun) report(t *testing.T) {
@@ -707,11 +780,14 @@ func (run recallRun) report(t *testing.T) {
 		}
 		if len(r.seen) > 0 {
 			line += "  IN HISTORY: " + strings.Join(r.seen, ", ")
+			if r.knownHistory != "" && r.fresh {
+				line += " (known bridge exposure: " + r.knownHistory + ")"
+			}
 		}
 		line += fmt.Sprintf("  [%d+%d]", r.tokens, r.hist)
 		t.Log(line)
 	}
-	found, valid, mrr, tokens, leaks := run.summary()
+	s := run.summary()
 	byKind := map[string][2]int{}
 	for _, r := range run.results {
 		if r.valid() {
@@ -728,7 +804,10 @@ func (run recallRun) report(t *testing.T) {
 		kinds = append(kinds, fmt.Sprintf("%s %d/%d", k, v[0], v[1]))
 	}
 	sort.Strings(kinds)
-	t.Logf("  found %d/%d  mrr %.2f  ~%d tokens a case (memory + history)  leaks %d  [%s]", found, valid, mrr, tokens, leaks, strings.Join(kinds, ", "))
+	t.Logf("  found %d/%d  mrr %.2f  ~%d tokens a case (memory + history)  leaks %d  stale %d  [%s]", s.found, s.valid, s.mrr, s.tokens, s.leaks, s.stale, strings.Join(kinds, ", "))
+	if s.bridges > 0 {
+		t.Logf("  scene continuity %d/%d (excluded from retrieval)", s.bridged, s.bridges)
+	}
 }
 
 // recallEmbedder embeds through the live client, with vectors cached on disk by model and
@@ -817,16 +896,14 @@ func (e *recallEmbedder) embedEvents(t *testing.T, ctx context.Context, st *stor
 }
 
 // query is a turn's lazy embedding of query, through the cache.
-func (e *recallEmbedder) query(ctx context.Context) func(string) func() ([]float32, string) {
+func (e *recallEmbedder) query(t *testing.T, ctx context.Context) func(string) func() ([]float32, string) {
 	return func(q string) func() ([]float32, string) {
 		return func() ([]float32, string) {
 			if strings.TrimSpace(q) == "" {
 				return nil, ""
 			}
 			v, err := e.vectors(ctx, []string{q})
-			if err != nil {
-				return nil, ""
-			}
+			must(t, err)
 			return v[0], e.model
 		}
 	}
@@ -942,15 +1019,25 @@ func casesAt(t *testing.T, fx recallFixture) map[string][]recallCase {
 	checks := map[string]bool{}
 	for _, s := range fx.Scenes {
 		for _, l := range s.Lines {
-			if id, ok := strings.CutPrefix(l, "@check "); ok {
-				checks[id] = true
+			verb, id, _ := strings.Cut(l, " ")
+			if verb != "@check" && verb != "@open" {
+				continue
 			}
-			if id, ok := strings.CutPrefix(l, "@open "); ok {
-				checks[id] = true
+			if id == "" || checks[id] {
+				t.Fatalf("empty or duplicate checkpoint %q", id)
 			}
+			checks[id] = true
 		}
 	}
+	ids := map[string]bool{}
 	for _, c := range fx.Cases {
+		if ids[c.ID] || len(strings.Fields(c.ID)) != 1 || strings.TrimSpace(c.ID) != c.ID {
+			t.Fatalf("invalid or duplicate case ID %q", c.ID)
+		}
+		ids[c.ID] = true
+		if len(c.Want)+len(c.Absent) == 0 {
+			t.Fatalf("case %s has nothing to check", c.ID)
+		}
 		if !checks[c.At] {
 			t.Fatalf("case %s: no checkpoint %q", c.ID, c.At)
 		}
@@ -963,9 +1050,19 @@ func casesAt(t *testing.T, fx recallFixture) map[string][]recallCase {
 // and hybrid too when IPG_LLM_URL serves embeddings. With -recall.sweep it measures every
 // variant of sweepVariants instead of comparing with the baseline.
 func TestRecallEval(t *testing.T) {
-	fx, fz := loadRecallFixture(t)
+	stories := []string{"caravan", "marea", "voyage"}
+	if *recallStory != "" {
+		stories = []string{*recallStory}
+	}
+	for _, story := range stories {
+		t.Run(story, func(t *testing.T) { runFrozenRecall(t, story) })
+	}
+}
+
+func runFrozenRecall(t *testing.T, story string) {
+	fx, fz := loadRecallFixture(t, story)
 	if fz == nil {
-		t.Skipf("no %s.frozen.json; run TestLiveRecallEval with -recall.freeze", *recallStory)
+		t.Fatalf("no %s.frozen.json; run TestLiveRecallEval with -recall.freeze", story)
 	}
 	ctx := context.Background()
 	url := os.Getenv("IPG_LLM_URL")
@@ -986,7 +1083,7 @@ func TestRecallEval(t *testing.T) {
 	}
 	modes := []mode{{"keyword", noEmbed}}
 	if emb != nil {
-		modes = append(modes, mode{"hybrid:" + emb.model, emb.query(ctx)})
+		modes = append(modes, mode{"hybrid:" + emb.model, emb.query(t, ctx)})
 	}
 	runs := map[string]*recallRun{}
 	var order []string
@@ -1019,10 +1116,10 @@ func TestRecallEval(t *testing.T) {
 	})
 
 	if *recallSweep {
-		t.Logf("%-50s %7s %5s %7s %5s", "variant", "found", "mrr", "tokens", "leaks")
+		t.Logf("%-50s %7s %5s %7s %5s %5s %7s", "variant", "found", "mrr", "tokens", "leaks", "stale", "bridges")
 		for _, k := range order {
-			found, valid, mrr, tokens, leaks := runs[k].summary()
-			t.Logf("%-50s %3d/%-3d %5.2f %7d %5d", k, found, valid, mrr, tokens, leaks)
+			s := runs[k].summary()
+			t.Logf("%-50s %3d/%-3d %5.2f %7d %5d %5d %3d/%-3d", k, s.found, s.valid, s.mrr, s.tokens, s.leaks, s.stale, s.bridged, s.bridges)
 		}
 		return
 	}
@@ -1035,14 +1132,21 @@ func TestRecallEval(t *testing.T) {
 			modeName += ":" + variant
 		}
 		for _, r := range run.results {
-			if l := r.failedLeaks(); len(l) > 0 {
+			if l := r.failedLeaks(*recallAudit); len(l) > 0 {
 				t.Errorf("%s (%s): witness leak: %s", r.id, modeName, strings.Join(l, ", "))
 			}
-			lines = append(lines, fmt.Sprintf("%s %s %s", r.id, modeName, r.status))
+			status := r.status
+			if r.stale {
+				status += "+stale"
+			}
+			if len(r.seen) > 0 {
+				status += fmt.Sprintf("+history%d", len(r.seen))
+			}
+			lines = append(lines, fmt.Sprintf("%s %s %s", r.id, modeName, status))
 		}
 	}
 	for _, r := range runs[order[0]].results {
-		if r.status == "visible" {
+		if r.status == "visible" && r.kind != "bridge" {
 			t.Logf("note: %s tests nothing at its checkpoint (the fact is still in the history)", r.id)
 		}
 	}
@@ -1056,14 +1160,14 @@ func TestRecallEval(t *testing.T) {
 			}
 		}
 	}
-	compareRecallBaseline(t, lines, ran)
+	compareRecallBaseline(t, story, lines, ran)
 }
 
 // compareRecallBaseline reports how this run's lines differ from the baseline for the modes
 // it ran. Lines of modes it did not run (another embeddings model) are kept as they are.
-func compareRecallBaseline(t *testing.T, lines []string, ran map[string]bool) {
+func compareRecallBaseline(t *testing.T, story string, lines []string, ran map[string]bool) {
 	t.Helper()
-	path := filepath.Join(recallDir, *recallStory+".baseline")
+	path := filepath.Join(recallDir, story+".baseline")
 	old := map[string]string{}
 	var kept []string
 	if raw, err := os.ReadFile(path); err == nil {
@@ -1097,7 +1201,7 @@ func compareRecallBaseline(t *testing.T, lines []string, ran map[string]bool) {
 		changed++
 	}
 	switch {
-	case *recallUpdate:
+	case *recallUpdate && !t.Failed():
 		all := append(kept, lines...)
 		sort.Strings(all)
 		must(t, os.WriteFile(path, []byte(strings.Join(all, "\n")+"\n"), 0o644))
@@ -1117,7 +1221,14 @@ func TestLiveRecallEval(t *testing.T) {
 	if url == "" {
 		t.Skip("IPG_LLM_URL not set")
 	}
-	fx, _ := loadRecallFixture(t)
+	story := *recallStory
+	if story == "" {
+		story = "caravan"
+	}
+	if story == "voyage" {
+		t.Skip("voyage uses synthetic events for retrieval only")
+	}
+	fx, _ := loadRecallFixture(t, story)
 	ctx := context.Background()
 	chat, settings := benchChat(t, ctx, url)
 	info, _ := settings.serverInfo(ctx)
@@ -1147,7 +1258,7 @@ func TestLiveRecallEval(t *testing.T) {
 					if emb == nil {
 						continue
 					}
-					embed = emb.query(ctx)
+					embed = emb.query(t, ctx)
 				}
 				run.results = append(run.results, rw.runCase(c, run.variant.o, embed))
 			}
@@ -1159,7 +1270,7 @@ func TestLiveRecallEval(t *testing.T) {
 		}
 		run.report(t)
 		for _, r := range run.results {
-			if l := r.failedLeaks(); len(l) > 0 {
+			if l := r.failedLeaks(*recallAudit); len(l) > 0 {
 				t.Errorf("%s (%s): witness leak: %s", r.id, run.variant.name, strings.Join(l, ", "))
 			}
 		}
@@ -1177,7 +1288,7 @@ func TestLiveRecallEval(t *testing.T) {
 	if *recallFreeze {
 		raw, err := json.MarshalIndent(fz, "", "  ")
 		must(t, err)
-		path := filepath.Join(recallDir, *recallStory+".frozen.json")
+		path := filepath.Join(recallDir, story+".frozen.json")
 		must(t, os.WriteFile(path, append(raw, '\n'), 0o644))
 		t.Logf("frozen events written: %s", path)
 	}
@@ -1192,7 +1303,7 @@ func TestLiveFreshScene(t *testing.T) {
 	if url == "" {
 		t.Skip("IPG_LLM_URL not set")
 	}
-	fx, fz := loadRecallFixture(t)
+	fx, fz := loadRecallFixture(t, "caravan")
 	if fz == nil {
 		t.Skip("no frozen events")
 	}

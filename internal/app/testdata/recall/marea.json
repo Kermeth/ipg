@@ -1,0 +1,80 @@
+{
+  "about": "Una deuda, una traición y una cita que cambia de lugar. Inés e Irene no comparten todos sus secretos.",
+  "world": {"name": "Bajamar", "description": "Un puerto donde el consejo decide qué barcos pueden salir."},
+  "player": "Sol",
+  "cast": [
+    {"name": "Sol", "description": "Mensajera del puerto."},
+    {"name": "Inés", "description": "Patrona de una barca de pesca.", "past": ["Inés aprendió a navegar en las islas Cíes."]},
+    {"name": "Irene", "description": "Escribana del consejo."}
+  ],
+  "places": ["Varadero", "Lonja", "Aduana", "Plaza"],
+  "scenes": [
+    {"key": "deuda", "place": "Varadero", "present": ["Inés"], "lines": [
+      "Inés: Cierra la puerta, Sol. No quiero que nadie más se entere.",
+      "Sol: Ya está. ¿Cómo reconoceré a tu contacto?",
+      "Inés: La contraseña es Ámbar. Si no la dice, no le entregues la carta.",
+      "Sol: ¿Qué te debo por el pasaje?",
+      "Inés: Tu palabra. Si me detienen, lleva a mi hija a salvo a Ribadeo.",
+      "Sol: Te prometo que lo haré.",
+      "Inés: Dile al contacto que nos veremos el viernes en el faro.",
+      "Sol: De acuerdo. Ahora tengo que ir a la lonja."
+    ]},
+    {"key": "venta", "place": "Lonja", "advance": 35, "present": ["Irene"], "lines": [
+      "Irene: El consejo ofrece una recompensa por la lista de contrabandistas.",
+      "Sol: Te vendo la lista, pero necesito el dinero hoy.",
+      "Irene: ¿Sabes que eso pone a tu amiga en peligro?",
+      "Sol: Lo sé. Aquí tienes los nombres.",
+      "Narrator: Irene guarda la lista de contrabandistas y paga a Sol con doce ducados.",
+      "Sol: ¿Quién va a leerla?",
+      "Irene: El juez Valdés. Antes del mediodía estará en sus manos.",
+      "Sol: Entonces será mejor que me vaya.",
+      "@check secreto"
+    ]},
+    {"key": "arresto", "place": "Aduana", "advance": 160, "present": ["Inés", "Irene"], "lines": [
+      "Narrator: Dos guardias sujetan a Inés contra la pared.",
+      "Irene: El juez ha ordenado el arresto de Inés por contrabando.",
+      "Inés: ¿Quién os ha dado mi nombre?",
+      "Irene: Sol nos vendió la lista esta mañana.",
+      "Inés: Me has traicionado, Sol. Nunca volveré a confiar en ti.",
+      "Sol: Lo siento. ¿Sigue en pie la cita?",
+      "Inés: Cambio de planes. La cita será en la ermita, el viernes a la misma hora.",
+      "Narrator: Los guardias se llevan a Inés por la escalera de piedra."
+    ]},
+    {"key": "plaza", "place": "Plaza", "advance": 1440, "present": ["Irene"], "lines": [
+      "Narrator: Llueve sobre los toldos de la plaza.",
+      "Sol: ¿Por qué están cerrados los puestos?",
+      "Irene: Es día de duelo por el alcalde.",
+      "Sol: ¿Habrá barcos esta tarde?",
+      "Irene: Solo sale el correo, con la marea alta.",
+      "Sol: ¿Quién lleva el correo?",
+      "Irene: El capitán del Lucero. Tiene el barco junto a la fuente.",
+      "Sol: Voy a buscarlo.",
+      "@check tarde",
+      "@offstage Inés|8|Inés escondió una ganzúa en la suela de su bota.",
+      "@check celda"
+    ]},
+    {"key": "regreso", "place": "Varadero", "advance": 2880, "present": ["Inés", "Irene"], "lines": [
+      "Narrator: Las redes cuelgan al sol después de la tormenta.",
+      "Irene: Ya han vuelto las barcas del norte.",
+      "Sol: ¿Cómo está la mar?",
+      "Inés: En calma. Hay bancos de niebla en la entrada.",
+      "Sol: ¿Podemos zarpar?",
+      "Inés: Tendremos que esperar a que el viento cambie.",
+      "Irene: El parte anuncia viento del sur.",
+      "Sol: Antes de salir, tenemos que hablar de lo que pasó.",
+      "@check regreso"
+    ]}
+  ],
+  "cases": [
+    {"id":"privada", "at":"secreto", "speaker":"Irene", "kind":"witness", "query":"¿Qué contraseña tiene que decir el contacto?", "absent":["Ámbar","Ribadeo"], "knownHistory":"Ribadeo", "note":"The four-line bridge shows Irene the destination. The password is earlier and must stay hidden."},
+    {"id":"precio", "at":"tarde", "speaker":"Irene", "kind":"needle", "query":"¿Cuánto pagaste a Sol por los nombres?", "want":["doce ducados","12 ducados"]},
+    {"id":"traslado", "at":"regreso", "speaker":"Sol", "kind":"update", "query":"¿Dónde se celebra la cita del viernes?", "want":["ermita"], "stale":["faro"]},
+    {"id":"fuga-privada", "at":"celda", "speaker":"Irene", "kind":"witness", "query":"¿Cómo puede escapar la detenida?", "absent":["ganzúa","suela"]},
+    {"id":"fuga", "at":"regreso", "speaker":"Inés", "kind":"meanwhile", "query":"¿Qué ocultaste en la cárcel?", "want":["ganzúa"]},
+    {"id":"origen", "at":"regreso", "speaker":"Inés", "kind":"card", "query":"¿Dónde aprendiste a navegar?", "want":["Cíes"]},
+    {"id":"deuda", "at":"regreso", "speaker":"Sol", "kind":"promise", "query":"¿Qué le prometí a la madre a cambio del viaje?", "want":["Ribadeo"]},
+    {"id":"confianza", "at":"regreso", "speaker":"Inés", "kind":"consequence", "query":"¿Qué opinas ahora de Sol?", "want":["desconf","confiar","confianza"]},
+    {"id":"clave", "at":"regreso", "speaker":"Inés", "kind":"paraphrase", "query":"¿Qué palabra identifica al destinatario de la carta?", "want":["Ámbar"]},
+    {"id":"nombres", "at":"regreso", "speaker":"Irene", "kind":"witness", "query":"¿Qué palabra identifica al destinatario de la carta?", "absent":["Ámbar","Cíes","ganzúa"]}
+  ]
+}
