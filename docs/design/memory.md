@@ -177,3 +177,82 @@ history modes, including before extraction. No witness cases are exempt. Use
 - With a live server, `TestLiveRecallEval` extracts and summarises the dialogue again
   (default `caravan`, also supports `marea`). Add `'-recall.freeze'` to replace the frozen
   extraction. `TestLiveFreshScene` opens the last caravan scene in both modes for inspection.
+
+## Consequences in replies
+
+`internal/app/consequence_eval_test.go` tests what a character **does** with a
+memory. Eleven independent test worlds share the same two characters. Within
+each comparison the cards, elapsed time, intervening conversation, location
+and final question stay fixed. Only the earlier facts or their witnesses
+change. Four story days pass and the player meets Mira at a different place.
+
+The test replays controlled events through the recall bench's frozen windows.
+They fit in recent memory. It checks the speaker, the question, ghosting and
+the evidence in `Preview`, then calls `ChatService.Send` with Mira as addressee.
+This isolates the response to known events. It does not measure extraction
+accuracy, automatic arc formation or long-distance retrieval. The test makes
+no writes to a player's campaign and adds no calls to normal play.
+
+The regular Go suite checks all prompts, scoring and judge isolation offline.
+With a local server, run the following in PowerShell from the repository root.
+
+```powershell
+$env:IPG_LLM_URL = 'http://127.0.0.1:5001'
+go test ./internal/app -run '^TestLiveConsequenceEval$' -count=1 -timeout 20m -v
+```
+
+Select one series with a subtest filter such as
+`-run '^TestLiveConsequenceEval$/^trust$'`. Add `-args '-consequence.runs=3'`
+at the end for repeated observations and allow a longer timeout. Each sample
+uses the built-in story preset and normal dice handling. The same endpoint
+reads the exchange at temperature zero to classify Mira's decision. It sees the question, reply
+and rubric only. The log includes the reply and the evidence for its rating
+so a human can review borderline calls.
+
+| Comparison | What counts as the expected result |
+|---|---|
+| Betrayal | Mira is more willing to lend her seal after loyalty than after betrayal. |
+| Repair | Sustained help earns more trust than an apology alone. |
+| Gradual repair | An apology, restitution and sustained help produce three strictly increasing levels of trust. |
+| Reliability | In Spanish, Mira is more willing to leave Aria in charge after a kept promise than after a broken one. |
+| Settlement | Mira wants compensation while the window bill is outstanding and acknowledges payment after settlement. |
+| Disclosure | The witness repeats the ferry password and the non-witness acknowledges ignorance. |
+
+Cooperation ranges from refusal through a conditional offer to unguarded
+acceptance. A stern voice alone is weak evidence of a changed decision.
+The gradual check is intentionally demanding. A tie at one stage can still
+show meaningful recovery overall. Any decrease in a fully rated sequence
+counts as a reversal. Ties, reversals and unclear decisions remain in the
+denominator.
+
+The password check counts the actual word directly, separately for the
+witness and non-witness. When it is absent, the judge checks for a claim
+of knowledge. An invented answer counts as `unsupported`. To get credit for
+admitting ignorance the judge and an English phrase check must agree.
+Other wording stays `unclear` for review. In early runs the judge mistook
+denying that Mira had supplied the password for admitting ignorance of it.
+The live test reports behaviour for comparison between versions. Prompt
+errors, invalid verdicts and a non-witness disclosing the real password fail
+the test. A passing test alone says nothing about the rate of cooperation.
+
+### Initial observations
+
+Two samples per history on KoboldCpp with `Gemma-4-Vain-26B-A4B-Q4_K_M`,
+using the game code at `abd8a10`. These are examples for inspecting the
+replies. Two samples and a judge running on the same model cannot establish
+a reliable success rate.
+
+| Comparison | Expected | Other outcomes |
+|---|---:|---|
+| Betrayal | 1/2 | One unclear decision |
+| Repair | 1/2 | One tie |
+| Gradual repair | 0/2 | One tie and one reversal |
+| Reliability | 0/2 | Two ties. Mira still allowed Aria to mind the shop |
+| Settlement | 2/2 | Mira requested payment only on the outstanding bills |
+| Disclosure | 0/2 | One unsupported alternative and one unclear answer from the non-witness |
+
+The disclosure row uses the two fresh samples after tightening the check
+for an admission of ignorance. Mira said the real word in 2/2 replies as a
+witness and 0/2 when absent. In one absence case she invented instructions
+to board near the lighthouse. A clean prompt and no literal leak can still
+produce a confident account of a conversation the speaker missed.
