@@ -144,7 +144,7 @@ func TestArchiveCoversEveryTable(t *testing.T) {
 	for _, tb := range archiveTables {
 		carried[tb.name] = true
 	}
-	rows, err := st.db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'events_fts%'`)
+	rows, err := st.DB().Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'events_fts%'`)
 	if err != nil {
 		t.Fatal(err)
 	}

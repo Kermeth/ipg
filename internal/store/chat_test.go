@@ -165,7 +165,7 @@ func TestPresenceIsHistory(t *testing.T) {
 	_, _ = st.AppendMessage(ctx, NewMessage{WorldID: w.ID, SceneID: sc.ID, Role: RoleNarrator, Swipes: []string{"x"}})
 	_ = st.SetPresence(ctx, w.ID, sc.ID, a.ID, true)
 	var rows int
-	_ = st.db.QueryRow(`SELECT COUNT(*) FROM scene_presence WHERE character_id = ?`, a.ID).Scan(&rows)
+	_ = st.DB().QueryRow(`SELECT COUNT(*) FROM scene_presence WHERE character_id = ?`, a.ID).Scan(&rows)
 	if rows != 2 {
 		t.Errorf("presence rows for A = %d, want 2", rows)
 	}
@@ -193,7 +193,7 @@ func TestDeletingAWorldTakesEverythingWithIt(t *testing.T) {
 	}
 	for _, table := range []string{"characters", "scenes", "scene_presence", "messages"} {
 		var n int
-		_ = st.db.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n)
+		_ = st.DB().QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n)
 		if n != 0 {
 			t.Errorf("%s still has %d rows", table, n)
 		}
