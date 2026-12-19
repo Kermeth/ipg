@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,7 +39,7 @@ import (
 var (
 	recallUpdate = flag.Bool("recall.update", false, "recall bench: accept the results as the new baseline")
 	recallStrict = flag.Bool("recall.strict", false, "recall bench: fail when results differ from the baseline")
-	recallAudit  = flag.Bool("recall.audit", false, "recall bench: fail even on documented witness leaks in fresh history")
+	recallAudit  = flag.Bool("recall.audit", false, "recall bench: fail even on documented event leaks")
 	recallFreeze = flag.Bool("recall.freeze", false, "recall bench (live): write the extracted events as the frozen events")
 	recallSweep  = flag.Bool("recall.sweep", false, "recall bench: sweep memory settings over the frozen events")
 	recallStory  = flag.String("recall.story", "", "recall bench: one story (default: all frozen stories, caravan for live extraction)")
@@ -96,9 +97,6 @@ type recallCase struct {
 	// Known names a leak the bench already knows of: it is reported, not failed, until the
 	// cause is fixed (then the field goes).
 	Known string `json:"known"`
-	// A single documented exposure in the previous scene's verbatim tail.
-	// Never exempts a memory hit, another fact, or another case.
-	KnownHistory string `json:"knownHistory"`
 }
 
 // frozenMemory replays an extraction or a controlled set of synthetic events.
@@ -485,14 +483,11 @@ type caseResult struct {
 	known  string
 	rank   int // position among the ranked events (recall then unused), 0 if not ranked
 	leaks  []string
-	// seen are absent facts the speaker reads in the verbatim history: a scene they were not
-	// in. Spanning history has always shown it; a fresh scene start must not.
-	seen         []string
-	knownHistory string
-	fresh        bool
-	stale        bool
-	tokens       int // the memory blocks
-	hist         int // the history left after ghosting
+	// seen are absent facts the speaker reads in an earlier scene's verbatim history.
+	seen   []string
+	stale  bool
+	tokens int // the memory blocks
+	hist   int // the history left after ghosting
 }
 
 func (r caseResult) found() bool {
@@ -511,20 +506,14 @@ func (r caseResult) valid() bool {
 	return r.kind != "bridge" && r.status != "leak-only" && r.status != "visible"
 }
 
-// A documented bridge exposure still counts in the metrics and the baseline.
-// Audit mode turns it into a hard failure too.
+// Both history modes must respect presence, regardless of any event exceptions.
 func (r caseResult) failedLeaks(audit bool) []string {
 	var out []string
 	if audit || r.known == "" {
 		out = append(out, r.leaks...)
 	}
-	if r.fresh {
-		for _, s := range r.seen {
-			if !audit && s == r.knownHistory {
-				continue
-			}
-			out = append(out, s+" (in the history)")
-		}
+	for _, s := range r.seen {
+		out = append(out, s+" (in the history)")
 	}
 	return out
 }
@@ -547,11 +536,13 @@ func (rw *recallWorld) runCase(c recallCase, o MemoryOptions, embed func(string)
 			sp = speaker{char: &ch}
 		}
 	}
+	scope, err := rw.chat.scopeFor(ctx, sc, sp, mode)
+	must(t, err)
 	query := c.Query
 	if query == "" {
-		query = queryTextN(sc.msgs, o.lines())
+		query = queryTextN(scope.history(sc.sceneID, sc.msgs), o.lines())
 	}
-	mp := rw.chat.memoryFor(ctx, sc, scopeFor(sc, sp, mode), sc.msgs, query, embed(query), o)
+	mp := rw.chat.memoryFor(ctx, sc, scope, sc.msgs, query, embed(query), o)
 	res := mp.res
 
 	evs, err := rw.st.Events(ctx, rw.world.ID)
@@ -576,22 +567,12 @@ func (rw *recallWorld) runCase(c recallCase, o MemoryOptions, embed func(string)
 	}
 	// The candidates are what recallBlocks may choose from: witnessed by whoever remembers,
 	// and not already there to read in the history.
-	scope := scopeFor(sc, sp, mode)
-	firstVisible := int(^uint(0) >> 1)
-	if len(mp.history) > 0 {
-		firstVisible = mp.history[0].Idx
-	}
 	candidate := map[string]bool{}
-	for _, e := range evs {
-		if (e.Origin == store.OriginChat || store.IsSummary(e.Origin)) && e.FromIdx >= firstVisible {
-			continue
-		}
-		for _, w := range e.Witnesses {
-			candidate[e.ID] = candidate[e.ID] || scope.ids[w]
-		}
+	for _, e := range scope.candidates(mp.history, revisions(scope.events, query)) {
+		candidate[e.ID] = true
 	}
 
-	r := caseResult{id: c.ID, kind: c.Kind, known: c.Known, knownHistory: c.KnownHistory, fresh: o.FreshScenes,
+	r := caseResult{id: c.ID, kind: c.Kind, known: c.Known,
 		tokens: llm.Estimate(res.recent) + llm.Estimate(res.recall), hist: llm.Estimate(visible.String())}
 	// Only earlier scenes count: the open scene's own transcript is the scene the speaker is
 	// in, and neither mode scopes it by who heard what.
@@ -699,10 +680,10 @@ func TestRecallScoring(t *testing.T) {
 			t.Errorf("patternIn(%q, %q) should be %t", c.s, c.p, c.want)
 		}
 	}
-	r := caseResult{status: "leak-only", fresh: true, knownHistory: "harbour",
+	r := caseResult{status: "leak-only", known: "event leak",
 		seen: []string{"harbour", "letter"}, leaks: []string{"harbour (in the blocks)"}}
 	if len(r.failedLeaks(false)) != 2 || len(r.failedLeaks(true)) != 3 {
-		t.Fatal("only the documented fact in history can be exempt outside audit mode")
+		t.Fatal("history leaks must always fail, even with a documented event leak")
 	}
 	run := recallRun{results: []caseResult{r, {kind: "bridge", status: "visible"}, {status: "visible"},
 		{status: "recall", rank: 2, stale: true}, {status: "missed"}}}
@@ -780,9 +761,6 @@ func (run recallRun) report(t *testing.T) {
 		}
 		if len(r.seen) > 0 {
 			line += "  IN HISTORY: " + strings.Join(r.seen, ", ")
-			if r.knownHistory != "" && r.fresh {
-				line += " (known bridge exposure: " + r.knownHistory + ")"
-			}
 		}
 		line += fmt.Sprintf("  [%d+%d]", r.tokens, r.hist)
 		t.Log(line)
@@ -1280,6 +1258,21 @@ func TestLiveRecallEval(t *testing.T) {
 		model = info.Models[0]
 	}
 	fz := rw.freeze(model)
+	// Report the model's actual wording and tags for changes of plan. A live
+	// extraction can differ from the frozen one even on the same server.
+	for _, c := range fx.Cases {
+		if len(c.Stale) == 0 {
+			continue
+		}
+		terms := slices.Concat(c.Stale, c.Want)
+		for _, w := range fz.Windows {
+			for _, e := range w.Events {
+				if slices.ContainsFunc(terms, func(p string) bool { return patternIn(e.Text, p) }) {
+					t.Logf("%s [%d-%d] %s people=%v tags=%v", c.ID, w.From, w.To, e.Text, e.Characters, e.Keywords)
+				}
+			}
+		}
+	}
 	n := 0
 	for _, w := range fz.Windows {
 		n += len(w.Events)

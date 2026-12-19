@@ -162,6 +162,31 @@ func (s *Store) PresentIDs(ctx context.Context, sceneID string) ([]string, error
 	return out, rows.Err()
 }
 
+// WitnessedMessages returns just the indices a character was present for. A
+// character can leave and return several times, even within the scene's tail.
+func (s *Store) WitnessedMessages(ctx context.Context, worldID, characterID string, from, to int) (map[int]bool, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT m.idx FROM messages m
+		 WHERE m.world_id = ? AND m.idx BETWEEN ? AND ? AND EXISTS (
+		     SELECT 1 FROM scene_presence p WHERE p.scene_id = m.scene_id
+		     AND p.character_id = ? AND p.joined_idx <= m.idx
+		     AND (p.left_idx IS NULL OR p.left_idx > m.idx))`,
+		worldID, from, to, characterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := map[int]bool{}
+	for rows.Next() {
+		var idx int
+		if err := rows.Scan(&idx); err != nil {
+			return nil, err
+		}
+		seen[idx] = true
+	}
+	return seen, rows.Err()
+}
+
 // PresenceChanges lists the message counters at which anyone joined or left a scene, in
 // order: each is the index of the first message written after the change.
 func (s *Store) PresenceChanges(ctx context.Context, sceneID string) ([]int, error) {

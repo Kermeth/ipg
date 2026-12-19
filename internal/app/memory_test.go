@@ -197,6 +197,74 @@ func containsID(ids []string, id string) bool {
 	return false
 }
 
+func TestEarlierHistoryRespectsPresenceAndPrivateEvents(t *testing.T) {
+	f := newChatFixture(t)
+	ctx, id := f.ctx, f.world.ID
+	mira := f.npc(t, "Mira", "")
+	v, err := f.chat.View(ctx, id)
+	must(t, err)
+	line := func(text string) {
+		t.Helper()
+		_, err := f.st.AppendMessage(ctx, store.NewMessage{WorldID: id, SceneID: v.SceneID,
+			Role: store.RoleNarrator, Swipes: []string{text}})
+		must(t, err)
+	}
+	present := func(here bool) { must(t, f.st.SetPresence(ctx, id, v.SceneID, mira.ID, here)) }
+	line("Before arrival.")
+	present(true)
+	line("Outside the bridge.")
+	line("The tide rises.")
+	present(false)
+	line("The password is kingfisher.")
+	present(true)
+	line("The scouts whisper about a ruby.")
+	line("The gates open.")
+	_, err = f.st.StartScene(ctx, id, "")
+	must(t, err)
+	ls := NewLoreService(f.chat)
+	book, err := ls.CreateBook(ctx, id, "Secrets")
+	must(t, err)
+	_, err = ls.SaveEntry(ctx, id, store.LoreEntry{LorebookID: book.Books[0].Lorebook.ID, Enabled: true,
+		Keys: []string{"kingfisher"}, Content: "Meet at the boathouse."})
+	must(t, err)
+	preview := func(speaker string) string {
+		t.Helper()
+		p, err := f.chat.Preview(ctx, id, speaker)
+		must(t, err)
+		msgs, err := json.Marshal(p.Messages)
+		must(t, err)
+		return string(msgs)
+	}
+	for _, extracted := range []bool{false, true} {
+		if extracted {
+			_, err = f.st.SaveWindow(ctx, id, "", v.SceneID, 0, 3, nil)
+			must(t, err)
+			_, err = f.st.SaveWindow(ctx, id, "", v.SceneID, 4, 5, []store.NewEvent{
+				{SceneID: v.SceneID, FromIdx: 4, ToIdx: 5, Text: "A private ruby.", Witnesses: []string{v.PlayerID}},
+				{SceneID: v.SceneID, FromIdx: 4, ToIdx: 5, Text: "The gates opened.", Witnesses: []string{v.PlayerID, mira.ID}},
+			})
+			must(t, err)
+		}
+		for _, fresh := range []bool{false, true} {
+			o := defaultMemoryOptions()
+			o.FreshScenes = fresh
+			must(t, saveMemoryOptions(ctx, f.st, o))
+			p := preview(mira.ID)
+			d, err := NewMemoryService(f.chat).Debug(ctx, id, mira.ID, "")
+			must(t, err)
+			all := p + d.Query
+			if strings.Contains(all, "Before arrival") || strings.Contains(all, "kingfisher") || strings.Contains(all, "boathouse") ||
+				!strings.Contains(p, "tide rises") || !strings.Contains(p, "gates open") ||
+				extracted && strings.Contains(all, "ruby") || extracted && fresh && strings.Contains(p, "Outside the bridge") {
+				t.Errorf("extracted=%t fresh=%t query=%q prompt=%s", extracted, fresh, d.Query, p)
+			}
+			if n := preview(NarratorID); !strings.Contains(n, "kingfisher") || !strings.Contains(n, "ruby") {
+				t.Errorf("narrator lost the transition: %s", n)
+			}
+		}
+	}
+}
+
 func TestRecallIsWitnessScopedHybridAndGhosts(t *testing.T) {
 	f := newChatFixture(t)
 	mira, odo := fourExchanges(t, f)

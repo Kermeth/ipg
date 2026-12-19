@@ -7,6 +7,66 @@ import (
 	"testing"
 )
 
+func TestLocationInRecall(t *testing.T) {
+	if q := FTSQueryAt("old bell", 3, `West "Market" Gate`); q != `"bell" OR keywords:"West ""Market"" Gate"` {
+		t.Errorf("quoted place query = %s", q)
+	}
+	cands := map[string]Candidate{
+		"here":    {Here: true, Persist: true},
+		"away":    {Persist: true},
+		"passing": {Here: true},
+	}
+	got := Rank(cands, nil, []string{"away", "here", "passing"}, 1000, DefaultWeights())
+	if got[0].ID != "here" || got[0].Recency != 1 || find(got, "passing").Recency != find(got, "away").Recency {
+		t.Errorf("only lasting place memories should become timely again: %+v", got)
+	}
+}
+
+func TestUpdateTopics(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"La deuda de Tomás con la tabernera era de diez monedas.", "Tomás saldó su deuda con la tabernera."},
+		{"The council meeting was scheduled for noon.", "The council meeting was moved to dusk."},
+		{"La cita de Luz se fijó en el puerto.", "La cita de Luz se trasladó a la plaza."},
+	} {
+		a, old := UpdateTopic(pair[0], nil, nil)
+		b, new := UpdateTopic(pair[1], nil, nil)
+		if a != b || old || !new {
+			t.Errorf("expected a matching change for %v", pair)
+		}
+	}
+	for _, s := range []string{
+		"Elena plans to pay the tailor in full.", "Elena paid half the balance.", "Elena never paid the tailor in full.",
+		"The council meeting moved to dusk. The safe is open.", "The council meeting might be moved to dusk.",
+	} {
+		if topic, _ := UpdateTopic(s, nil, nil); topic != (Topic{}) {
+			t.Errorf("ambiguous statement %q should be left intact", s)
+		}
+	}
+}
+
+func TestMeetingChangeDoesNotRequireIdenticalTags(t *testing.T) {
+	first, change := UpdateTopic("Ana pidió a Luis que avisara del encuentro el martes en el puerto.", []string{"Ana", "Luis"}, []string{"puerto"})
+	later, moved := UpdateTopic("Ana cambió la ubicación de la cita del martes a la estación.", []string{"Luis", "Ana"}, []string{"cita", "estación"})
+	if first != later || change || !moved {
+		t.Fatal("participant order and missing time tags should not obscure the changed place")
+	}
+	// A live extraction used a possessive where the frozen one used an article.
+	if topic, moved := UpdateTopic("Ana cambia el lugar de su cita con Luis a la estación para el próximo martes.", []string{"Ana", "Luis"}, nil); topic != first || !moved {
+		t.Fatal("missed a change of meeting place")
+	}
+	for _, s := range []string{
+		"Ana cambió la cita del miércoles a la estación.",
+		"Ana cambió la cita del martes al jueves.",
+		"Ana no cambió la cita del martes.",
+		"Ana cambió el cartel del martes.",
+		"Ana cambió el cartel de la cita del martes.",
+	} {
+		if topic, moved := UpdateTopic(s, []string{"Ana", "Luis"}, nil); topic == first && moved {
+			t.Errorf("unrelated or ambiguous change: %s", s)
+		}
+	}
+}
+
 func TestRankFusesAndReranks(t *testing.T) {
 	cands := map[string]Candidate{
 		"a": {ID: "a", Importance: 2, ToIdx: 990},

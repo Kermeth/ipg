@@ -30,7 +30,10 @@ type Candidate struct {
 	ID         string
 	Importance int
 	Persist    bool
-	ToIdx      int
+	// Here is a keyword naming the current place. An older event explicitly
+	// tied to this place is timely again when the story reaches it.
+	Here  bool
+	ToIdx int
 }
 
 // Scored is a ranked event with the parts of its score, for the debug view.
@@ -83,6 +86,9 @@ func Rank(cands map[string]Candidate, dense, sparse []string, now int, w Weights
 			norm = s.RRF / best
 		}
 		s.Recency = Recency(now-c.ToIdx, w.HalfLife)
+		if c.Here && c.Persist {
+			s.Recency = 1
+		}
 		persist := 0.0
 		if c.Persist {
 			persist = 1

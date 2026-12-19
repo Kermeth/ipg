@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -533,8 +534,8 @@ func (s *ChatService) embedMissing(ctx context.Context, worldID string) error {
 // ghostFresh is ghost for a scene that starts from memory: the open scene's messages ghost as
 // ghost does, and earlier scenes' messages leave as soon as they are covered, whatever keep
 // says, except the last bridge story messages of the scene just before the open one.
-// Uncovered messages always stay, so a scene's opening, written before the background run
-// remembers the scene that ended, still reads how it ended.
+// Uncovered messages stay until the witness filter runs. This keeps continuity
+// at an opening written before the background run remembers the scene that ended.
 func ghostFresh(history []store.Message, covered func(int) bool, keep int, openScene string, bridge int) ([]store.Message, int) {
 	cut := len(history) - keep
 	// The bridge: the last story messages of the latest earlier scene.
@@ -598,13 +599,46 @@ func ghost(history []store.Message, covered func(int) bool, keep int) ([]store.M
 	return out, dropped
 }
 
-// recallScope is who is remembering: their witnessed events are the only candidates.
+// recallScope holds what the speaker may read from earlier scenes.
 type recallScope struct {
-	// ids are the characters whose memories count (the speaker, or for the narrator everyone
-	// present).
-	ids map[string]bool
-	// name is the rememberer, or "" for the narrator.
-	name string
+	name    string        // "" for the narrator
+	events  []store.Event // clean, witnessed, oldest first
+	earlier map[int]bool  // nil for the player and narrator
+}
+
+func (scope recallScope) history(openScene string, history []store.Message) []store.Message {
+	if scope.earlier == nil {
+		return history
+	}
+	out := make([]store.Message, 0, len(history))
+	for _, m := range history {
+		if m.SceneID == openScene || scope.earlier[m.Idx] {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// candidates omits events the speaker can already read in full. An earlier
+// scene can have gaps where they left or a conversation was private.
+func (scope recallScope) candidates(history []store.Message, replaced map[string]string) []store.Event {
+	end := make(map[int]int, len(history))
+	for i := len(history) - 1; i >= 0; i-- {
+		idx := history[i].Idx
+		end[idx] = max(idx, end[idx+1])
+	}
+	out := make([]store.Event, 0, len(scope.events))
+	for _, e := range scope.events {
+		if _, old := replaced[e.ID]; old {
+			continue
+		}
+		if last, ok := end[e.FromIdx]; ok && last >= e.ToIdx &&
+			(e.Origin == store.OriginChat || store.IsSummary(e.Origin)) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // RecallHit is one ranked event in a debug query.
@@ -636,25 +670,25 @@ type memoryPlan struct {
 func (s *ChatService) memoryFor(ctx context.Context, sc scene, scope recallScope, history []store.Message, query string, embed func() ([]float32, string), o MemoryOptions) memoryPlan {
 	var p memoryPlan
 	if o.FreshScenes {
-		p.history, p.ghosted = ghostFresh(history, coveredBy(sc.windows), o.KeepRecent, sc.sceneID, o.BridgeLines)
+		p.history, _ = ghostFresh(history, coveredBy(sc.windows), o.KeepRecent, sc.sceneID, o.BridgeLines)
 	} else {
-		p.history, p.ghosted = ghost(history, coveredBy(sc.windows), o.KeepRecent)
+		p.history, _ = ghost(history, coveredBy(sc.windows), o.KeepRecent)
 	}
-	firstVisible := int(^uint(0) >> 1)
-	if len(p.history) > 0 {
-		firstVisible = p.history[0].Idx
-	}
-	p.res = s.recallBlocks(ctx, sc, scope, query, embed, firstVisible, o)
+	// Choose the bridge before applying presence, so a missing line never
+	// pulls an older one (or even an older scene) into the bridge.
+	p.history = scope.history(sc.sceneID, p.history)
+	p.ghosted = len(history) - len(p.history)
+	p.res = s.recallBlocks(ctx, sc, scope, query, embed, p.history, o)
 	return p
 }
 
 // recallBlocks searches a scope's memories for what is relevant to query and renders the
-// recall and recent blocks. firstVisible is the oldest message index still in the prompt
-// verbatim: events entirely after it are already there to read.
-func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallScope, query string, embed func() ([]float32, string), firstVisible int, o MemoryOptions) recallResult {
+// recall and recent blocks.
+func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallScope, query string, embed func() ([]float32, string), history []store.Message, o MemoryOptions) recallResult {
 	res := recallResult{query: query}
-	evs, err := s.st.Events(ctx, sc.world.ID)
-	if err != nil || len(evs) == 0 {
+	replaced := revisions(scope.events, query)
+	mine := scope.candidates(history, replaced)
+	if len(mine) == 0 {
 		return res
 	}
 	now := 0
@@ -663,37 +697,8 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 	}
 	byID := map[string]store.Event{}
 	cands := map[string]memory.Candidate{}
-	// Events in a dirty window describe the old transcript. This also covers
-	// the temporary undo used to prompt a regeneration before we commit it.
-	dirty := map[string]bool{}
-	for _, w := range sc.windows {
-		if w.Dirty {
-			dirty[w.ID] = true
-		}
-	}
-	var mine []store.Event // witnessed and not visible, oldest first
-	for _, e := range evs {
-		if dirty[e.WindowID] {
-			continue
-		}
-		// An extracted event (or a scene's summary) entirely within the visible history is
-		// already there to read. Hand-written and off-screen events have no messages behind
-		// them, so they always count.
-		if (e.Origin == store.OriginChat || store.IsSummary(e.Origin)) && e.FromIdx >= firstVisible {
-			continue
-		}
-		witnessed := false
-		for _, w := range e.Witnesses {
-			witnessed = witnessed || scope.ids[w]
-		}
-		if !witnessed {
-			continue
-		}
+	for _, e := range mine {
 		byID[e.ID] = e
-		mine = append(mine, e)
-	}
-	if len(mine) == 0 {
-		return res
 	}
 	item := func(e store.Event) memory.Item {
 		return memory.Item{ID: e.ID, Text: e.Text, Ago: now - e.ToIdx, When: eventWhen(e, sc.world)}
@@ -789,14 +794,22 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 			res.hits = append(res.hits, RecallHit{Scored: memory.Scored{ID: e.ID}, Section: "pinned"})
 		}
 	}
+	place := ""
+	if sc.location != nil {
+		place = sc.location.Name
+	}
 	for _, e := range mine {
 		if !used[e.ID] {
-			cands[e.ID] = memory.Candidate{ID: e.ID, Importance: e.Importance, Persist: e.Persist, ToIdx: e.ToIdx}
+			here := place != "" && slices.ContainsFunc(e.Keywords, func(tag string) bool {
+				return strings.EqualFold(tag, place)
+			})
+			cands[e.ID] = memory.Candidate{ID: e.ID, Importance: e.Importance, Persist: e.Persist, Here: here, ToIdx: e.ToIdx}
 		}
 	}
 	pool := o.TopK * 4
-	res.fts = memory.FTSQuery(withRoles(query, sc.cast), 24)
+	res.fts = memory.FTSQueryAt(withRoles(query, sc.cast), 24, place)
 	sparse, _ := s.st.SearchEvents(ctx, sc.world.ID, res.fts, pool*4)
+	sparse = redirectHits(sparse, replaced)
 	var dense []string
 	if len(cands) > 0 {
 		if qv, model := embed(); qv != nil {
@@ -806,6 +819,7 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 		}
 	}
 	ranked := memory.Rank(cands, dense, sparse, now, o.rankWeights())
+	ranked = includeContext(ranked, mine, cands, sc.player.Name, o.TopK)
 	top := 0
 	for _, r := range ranked {
 		if top < o.TopK {
@@ -891,18 +905,62 @@ func queryTextN(history []store.Message, n int) string {
 
 // scopeFor is who remembers for a generation: the speaker, the player when writing for them,
 // or for the narrator everyone present.
-func scopeFor(sc scene, sp speaker, mode genMode) recallScope {
+func (s *ChatService) scopeFor(ctx context.Context, sc scene, sp speaker, mode genMode) (recallScope, error) {
+	var scope recallScope
+	var presenceErr error
+	ids := map[string]bool{sc.player.ID: true}
 	switch {
 	case mode == genImpersonate:
-		return recallScope{ids: map[string]bool{sc.player.ID: true}, name: sc.player.Name}
+		scope.name = sc.player.Name
 	case sp.char != nil:
-		return recallScope{ids: map[string]bool{sp.char.ID: true}, name: sp.char.Name}
+		scope.name = sp.char.Name
+		ids = map[string]bool{sp.char.ID: true}
+		// Only read presence for the loaded tail. On failure keep the open
+		// scene, but never assume the speaker heard an earlier conversation.
+		scope.earlier = map[int]bool{}
+		for i := len(sc.msgs) - 1; i >= 0; i-- {
+			if sc.msgs[i].SceneID != sc.sceneID {
+				seen, err := s.st.WitnessedMessages(ctx, sc.world.ID, sp.char.ID, sc.msgs[0].Idx, sc.msgs[i].Idx)
+				if err != nil {
+					presenceErr = err
+				} else {
+					scope.earlier = seen
+				}
+				break
+			}
+		}
+	default:
+		for _, c := range sc.present {
+			ids[c.ID] = true
+		}
 	}
-	ids := map[string]bool{sc.player.ID: true}
-	for _, c := range sc.present {
-		ids[c.ID] = true
+	events, err := s.st.Events(ctx, sc.world.ID)
+	if err != nil {
+		clear(scope.earlier)
+		return scope, err
 	}
-	return recallScope{ids: ids}
+	// Dirty windows describe the old transcript, including during regeneration.
+	dirty := map[string]bool{}
+	for _, w := range sc.windows {
+		if w.Dirty {
+			dirty[w.ID] = true
+		}
+	}
+	scope.events = events[:0]
+	for _, e := range events {
+		if slices.ContainsFunc(e.Witnesses, func(id string) bool { return ids[id] }) {
+			if !dirty[e.WindowID] {
+				scope.events = append(scope.events, e)
+			}
+		} else if len(scope.earlier) > 0 && e.WindowID != "" && e.ToIdx >= sc.msgs[0].Idx {
+			// A whisper may have fewer witnesses than its window. We don't
+			// know which line it came from. Offer only the witnessed events.
+			for i := max(e.FromIdx, sc.msgs[0].Idx); i <= min(e.ToIdx, sc.msgs[len(sc.msgs)-1].Idx); i++ {
+				delete(scope.earlier, i)
+			}
+		}
+	}
+	return scope, presenceErr
 }
 
 // embedBatchesPerRun bounds the embedding a background run does; "Embed missing now" has no limit.
