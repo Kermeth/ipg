@@ -90,11 +90,14 @@ type TrackerView struct {
 
 // trackerSnapshot is what a pass overwrote. Time and presence are undone from the delta.
 type trackerSnapshot struct {
-	TrackedIdx int                    `json:"trackedIdx"`
-	SceneID    string                 `json:"sceneId"`
-	States     []store.CharacterState `json:"states"`
-	Arrived    []string               `json:"arrived"` // character ids
-	Left       []string               `json:"left"`
+	TrackedIdx int `json:"trackedIdx"`
+	// A pass can read several lines. Older snapshots only identify the last
+	// message, via TrackerUpdate.MessageID.
+	ReadIDs []string               `json:"readIds,omitempty"`
+	SceneID string                 `json:"sceneId"`
+	States  []store.CharacterState `json:"states"`
+	Arrived []string               `json:"arrived"` // character ids
+	Left    []string               `json:"left"`
 	// Threads are the threads the pass changed, as they were; OpenedThreads the ones it opened.
 	Threads       []store.Thread `json:"threads,omitempty"`
 	OpenedThreads []string       `json:"openedThreads,omitempty"`
@@ -341,9 +344,12 @@ func (s *ChatService) UndoTrackers(ctx context.Context, worldID string) (Tracker
 	if len(ups) == 0 {
 		return TrackerView{}, apperr.New(apperr.CodeNothingToRetry, "no tracker pass to undo")
 	}
-	if err := s.undoPass(ctx, worldID, ups[0]); err != nil {
+	if err := s.st.Atomic(ctx, func(tx *store.Store) error {
+		return (&ChatService{st: tx}).undoPass(ctx, worldID, ups[0])
+	}); err != nil {
 		return TrackerView{}, codedStorageErr(err)
 	}
+	s.queue.report(EventTrackers, TrackersUpdated{WorldID: worldID})
 	return s.Trackers(ctx, worldID)
 }
 
@@ -360,10 +366,39 @@ func (s *ChatService) UpdateTrackers(ctx context.Context, worldID string) (Track
 	return s.Trackers(ctx, worldID)
 }
 
+// revisionChanges are published only once the replacement and its undo have committed.
+type revisionChanges struct {
+	places, trackers bool
+}
+
+// revise changes a message and invalidates what depended on it as one operation.
+// The callback only writes the replacement. No model work belongs in this transaction.
+func (s *ChatService) revise(ctx context.Context, m store.Message, write func(*store.Store) error) error {
+	var changes revisionChanges
+	err := s.st.Atomic(ctx, func(tx *store.Store) error {
+		local := ChatService{st: tx}
+		if err := local.retrack(ctx, m, &changes); err != nil {
+			return err
+		}
+		return write(tx)
+	})
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	if changes.places {
+		s.queue.report(EventMap, MapUpdated{WorldID: m.WorldID})
+	}
+	if changes.trackers {
+		s.queue.report(EventTrackers, TrackersUpdated{WorldID: m.WorldID})
+	}
+	return nil
+}
+
 // retrack undoes the latest pass when it read m, because m is about to change (a new swipe,
 // a continuation, an edit or a deletion). The next pass reads it again. Memory windows holding
 // m are marked for extraction again in the same breath.
-func (s *ChatService) retrack(ctx context.Context, worldID string, m store.Message) error {
+func (s *ChatService) retrack(ctx context.Context, m store.Message, changes *revisionChanges) error {
+	worldID := m.WorldID
 	if err := s.st.MarkWindowsDirty(ctx, worldID, m.Idx); err != nil {
 		return err
 	}
@@ -372,13 +407,23 @@ func (s *ChatService) retrack(ctx context.Context, worldID string, m store.Messa
 	if err := s.st.ClearPendingRoll(ctx, worldID); err != nil {
 		return err
 	}
-	if err := s.ungrow(ctx, worldID, m); err != nil {
+	if err := s.ungrow(ctx, worldID, m, changes); err != nil {
 		return err
 	}
 	ups, err := s.st.TrackerUpdates(ctx, worldID, 1)
-	if err != nil || len(ups) == 0 || ups[0].MessageID != m.ID {
+	if err != nil || len(ups) == 0 {
 		return err
 	}
+	if ups[0].MessageID != m.ID {
+		var snap trackerSnapshot
+		if err := json.Unmarshal([]byte(ups[0].Before), &snap); err != nil {
+			return err
+		}
+		if !slices.Contains(snap.ReadIDs, m.ID) {
+			return nil
+		}
+	}
+	changes.trackers = true
 	return s.undoPass(ctx, worldID, ups[0])
 }
 
@@ -437,11 +482,7 @@ func (s *ChatService) undoPass(ctx context.Context, worldID string, u store.Trac
 	if err := s.st.SetTrackedIdx(ctx, worldID, snap.TrackedIdx); err != nil {
 		return err
 	}
-	if err := s.st.DeleteTrackerUpdate(ctx, u.ID); err != nil {
-		return err
-	}
-	s.queue.report(EventTrackers, TrackersUpdated{WorldID: worldID})
-	return nil
+	return s.st.DeleteTrackerUpdate(ctx, u.ID)
 }
 
 // track is one tracker pass over the messages not yet read.
@@ -564,7 +605,16 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 	if err != nil {
 		return apperr.New(apperr.CodeLLMBadResponse, "%v", err)
 	}
-	if err := s.applyPass(ctx, sc, d, byName, threads, read, *lastRead); err != nil {
+	snap := trackerSnapshot{TrackedIdx: read, SceneID: sc.sceneID, States: []store.CharacterState{}}
+	for _, m := range fresh {
+		snap.ReadIDs = append(snap.ReadIDs, m.ID)
+	}
+	// A foreground turn may pre-empt this pass even during its writes. The
+	// changes, read cursor and undo record must all survive or all roll back.
+	if err := s.st.Atomic(ctx, func(tx *store.Store) error {
+		local := ChatService{st: tx}
+		return local.applyPass(ctx, sc, d, byName, threads, snap, *lastRead)
+	}); err != nil {
 		return codedStorageErr(err)
 	}
 	s.queue.report(EventTrackers, TrackersUpdated{WorldID: worldID})
@@ -583,8 +633,7 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 }
 
 // applyPass writes a pass's changes and records what they overwrote.
-func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerDelta, byName map[string]store.Character, threads threadInfo, read int, last store.Message) error {
-	snap := trackerSnapshot{TrackedIdx: read, SceneID: sc.sceneID, States: []store.CharacterState{}}
+func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerDelta, byName map[string]store.Character, threads threadInfo, snap trackerSnapshot, last store.Message) error {
 	// spotNow is where each person stands after the pass, by id, starting from what holds.
 	spotNow := map[string]string{}
 	for _, c := range append([]store.Character{sc.player}, sc.present...) {
@@ -667,7 +716,7 @@ func (s *ChatService) applyPass(ctx context.Context, sc scene, d prompt.TrackerD
 	if err := s.applySpots(ctx, sc, d, byName, spotNow, last, &snap); err != nil {
 		return err
 	}
-	if err := s.applyMoods(ctx, sc, moodNow, read, last.Idx, &snap); err != nil {
+	if err := s.applyMoods(ctx, sc, moodNow, snap.TrackedIdx, last.Idx, &snap); err != nil {
 		return err
 	}
 	if err := s.st.SetTrackedIdx(ctx, sc.world.ID, last.Idx); err != nil {

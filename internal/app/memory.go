@@ -663,8 +663,19 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 	}
 	byID := map[string]store.Event{}
 	cands := map[string]memory.Candidate{}
+	// Events in a dirty window describe the old transcript. This also covers
+	// the temporary undo used to prompt a regeneration before we commit it.
+	dirty := map[string]bool{}
+	for _, w := range sc.windows {
+		if w.Dirty {
+			dirty[w.ID] = true
+		}
+	}
 	var mine []store.Event // witnessed and not visible, oldest first
 	for _, e := range evs {
+		if dirty[e.WindowID] {
+			continue
+		}
 		// An extracted event (or a scene's summary) entirely within the visible history is
 		// already there to read. Hand-written and off-screen events have no messages behind
 		// them, so they always count.

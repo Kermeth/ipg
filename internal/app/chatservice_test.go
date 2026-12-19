@@ -20,10 +20,11 @@ import (
 // fakeModel is an OpenAI-compatible server whose streamed replies and pick answers are queued
 // by the test. It records every chat request.
 type fakeModel struct {
-	mu       sync.Mutex
-	replies  []string // streamed, one per streaming call
-	picks    []string // non-streamed answers, one per blocking call
-	requests []map[string]any
+	mu          sync.Mutex
+	replies     []string // streamed, one per streaming call
+	streamError bool     // fail after the first chunk
+	picks       []string // non-streamed answers, one per blocking call
+	requests    []map[string]any
 	// embedCalls counts embedding requests.
 	embedCalls int
 	// looks answer appearance calls, which are kept apart (in lookRequests) so the tests of
@@ -196,6 +197,7 @@ func (f *fakeModel) serve(t *testing.T) *httptest.Server {
 					text, f.picks = f.picks[0], f.picks[1:]
 				}
 			}
+			streamError := f.streamError
 			f.mu.Unlock()
 			if !stream {
 				out, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": text}}}})
@@ -209,6 +211,10 @@ func (f *fakeModel) serve(t *testing.T) *httptest.Server {
 				chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": part}}}})
 				fmt.Fprintf(w, "data: %s\n\n", chunk)
 				w.(http.Flusher).Flush()
+				if streamError {
+					fmt.Fprint(w, "data: {\"error\":{\"message\":\"stream interrupted\"}}\n\n")
+					return
+				}
 			}
 			fmt.Fprint(w, "data: [DONE]\n\n")
 		default:

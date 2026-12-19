@@ -202,9 +202,11 @@ threads, who is in the scene and who is elsewhere. The **Trackers** tab shows ev
 
 ![The Trackers tab](images/trackers.png)
 
-When you regenerate, continue, edit or delete a reply, the update that read it is undone
-first, so the state never keeps changes from a reply that is gone. Hand edits are never
-undone.
+When you change a message that the latest tracker update read, ipg undoes that update
+when it saves the change. Earlier updates stay in place. If Regenerate or Continue fails,
+the original reply and its effects stay in place. Pressing **Stop** keeps any new prose
+already written. If you stop before any prose arrives, the original reply stays as it was.
+Manual tracker edits are separate from automatic updates.
 
 **Open threads** are hooks you know about: rumours, promises, mysteries, threats. The tracker
 opens and closes them as the story goes, and you can add, resolve or drop them by hand.

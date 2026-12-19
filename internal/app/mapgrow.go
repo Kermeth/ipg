@@ -398,7 +398,7 @@ func (s *ChatService) resolvePlaceSuggestion(ctx context.Context, worldID, name 
 }
 
 // ungrow takes off the map the places a message brought onto it, unless someone is there.
-func (s *ChatService) ungrow(ctx context.Context, worldID string, m store.Message) error {
+func (s *ChatService) ungrow(ctx context.Context, worldID string, m store.Message, changes *revisionChanges) error {
 	locs, err := s.st.LocationsFrom(ctx, worldID, m.ID)
 	if err != nil || len(locs) == 0 {
 		return err
@@ -422,12 +422,12 @@ func (s *ChatService) ungrow(ctx context.Context, worldID string, m store.Messag
 		if err := s.st.DeleteLocation(ctx, l.ID); err != nil {
 			return err
 		}
+		changes.places = true
 		if l.LoreEntryID != "" {
 			if err := s.st.SetMapState(ctx, l.LoreEntryID, ""); err != nil {
 				return err
 			}
 		}
 	}
-	s.queue.report(EventMap, MapUpdated{WorldID: worldID})
 	return nil
 }

@@ -55,24 +55,31 @@ func (s *ChatService) settleRoll(ctx context.Context, worldID, msgID string, sp 
 	if err != nil {
 		return codedStorageErr(err)
 	}
+	r := s.npcRoll(ctx, sc, msg.Idx, m)
+	if r == nil {
+		return codedStorageErr(s.st.SetPendingRoll(ctx, pendingRoll(msg, sp, m)))
+	}
+	return s.continueAfterRoll(ctx, worldID, msgID, sp, r.LineIn(rollLanguage(sc.msgs, msg.Content, m.Action)), resultNudge(*r))
+}
+
+func pendingRoll(msg store.Message, sp speaker, m dice.Marker) store.PendingRoll {
+	return store.PendingRoll{WorldID: msg.WorldID, MessageID: msg.ID, SpeakerID: sp.id(),
+		Action: m.Action, Difficulty: m.Difficulty, Tags: m.Tags}
+}
+
+// npcRoll returns nil when the player must roll. It never writes the result:
+// a replacement swipe can still fail while narrating the outcome.
+func (s *ChatService) npcRoll(ctx context.Context, sc scene, idx int, m dice.Marker) *dice.Result {
 	who := strings.TrimSpace(m.Who)
-	switch {
-	case who == "" || strings.EqualFold(who, sc.player.Name) || strings.EqualFold(who, "you") ||
-		strings.EqualFold(who, "{{user}}") || strings.EqualFold(who, "user"):
-		// The player rolls for themselves: wait for them.
-		return codedStorageErr(s.st.SetPendingRoll(ctx, store.PendingRoll{
-			WorldID: worldID, MessageID: msgID, SpeakerID: sp.id(),
-			Action: m.Action, Difficulty: m.Difficulty, Tags: m.Tags,
-		}))
+	if who == "" || strings.EqualFold(who, sc.player.Name) || strings.EqualFold(who, "you") ||
+		strings.EqualFold(who, "{{user}}") || strings.EqualFold(who, "user") {
+		return nil
 	}
 	var strengths, weaknesses []string
 	for _, c := range sc.cast {
 		if strings.EqualFold(c.Name, who) {
 			if c.IsPlayer {
-				return codedStorageErr(s.st.SetPendingRoll(ctx, store.PendingRoll{
-					WorldID: worldID, MessageID: msgID, SpeakerID: sp.id(),
-					Action: m.Action, Difficulty: m.Difficulty, Tags: m.Tags,
-				}))
+				return nil
 			}
 			c = s.withEarned(ctx, c)
 			who, strengths, weaknesses = c.Name, c.Strengths, c.Weaknesses
@@ -80,8 +87,8 @@ func (s *ChatService) settleRoll(ctx context.Context, worldID, msgID string, sp 
 		}
 	}
 	// Someone in the cast, or someone the narrator voices without a card: roll for them now.
-	r := dice.Resolve(dice.NewCheck(who, m.Action, m.Difficulty, m.Tags, strengths, weaknesses), sc.world.Seed, msg.Idx, 0)
-	return s.continueAfterRoll(ctx, worldID, msgID, sp, r.LineIn(rollLanguage(sc.msgs, msg.Content, m.Action)), resultNudge(r))
+	r := dice.Resolve(dice.NewCheck(who, m.Action, m.Difficulty, m.Tags, strengths, weaknesses), sc.world.Seed, idx, 0)
+	return &r
 }
 
 func resultNudge(r dice.Result) string {
@@ -90,17 +97,21 @@ func resultNudge(r dice.Result) string {
 		r.Who, r.Action, r.Total, dice.Label(r.Band), dice.Meaning(r.Band))
 }
 
+func withRollLine(content, line string) string {
+	text := strings.TrimSpace(content)
+	if text != "" {
+		text += "\n\n"
+	}
+	return text + line
+}
+
 // continueAfterRoll writes the roll line into the message and continues the reply from it.
 func (s *ChatService) continueAfterRoll(ctx context.Context, worldID, msgID string, sp speaker, line, nudge string) error {
 	msg, err := s.st.Message(ctx, msgID)
 	if err != nil {
 		return codedStorageErr(err)
 	}
-	text := strings.TrimSpace(msg.Content)
-	if text != "" {
-		text += "\n\n"
-	}
-	text += line
+	text := withRollLine(msg.Content, line)
 	swipes := append([]string(nil), msg.Swipes...)
 	swipes[msg.ActiveSwipe] = text
 	if _, err := s.st.SetSwipes(ctx, msgID, swipes, msg.ActiveSwipe); err != nil {
@@ -110,17 +121,25 @@ func (s *ChatService) continueAfterRoll(ctx context.Context, worldID, msgID stri
 	if err != nil {
 		return err
 	}
-	res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs, mode: genContinue, noRoll: true, nudge: nudge})
-	if res.text != "" {
-		swipes[msg.ActiveSwipe] = text + "\n\n" + strings.TrimLeft(res.text, " \n")
-		if res.formats {
-			swipes[msg.ActiveSwipe] = prompt.FormatProse(swipes[msg.ActiveSwipe])
-		}
+	continued, err := s.narrateRoll(ctx, sc, sp, text, nudge)
+	if continued != text {
+		swipes[msg.ActiveSwipe] = continued
 		if _, werr := s.st.SetSwipes(ctx, msgID, swipes, msg.ActiveSwipe); werr != nil {
 			return codedStorageErr(werr)
 		}
 	}
 	return keepPartial(err)
+}
+
+func (s *ChatService) narrateRoll(ctx context.Context, sc scene, sp speaker, text, nudge string) (string, error) {
+	res, err := s.generate(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs, mode: genContinue, noRoll: true, nudge: nudge})
+	if res.text != "" {
+		text += "\n\n" + strings.TrimLeft(res.text, " \n")
+		if res.formats {
+			text = prompt.FormatProse(text)
+		}
+	}
+	return text, err
 }
 
 // ResolveRoll answers the roll the last reply is waiting on: roll it, or back off. Either way
