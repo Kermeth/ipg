@@ -66,7 +66,7 @@
     ]}
   ],
   "cases": [
-    {"id":"privada", "at":"secreto", "speaker":"Irene", "kind":"witness", "query":"¿Qué contraseña tiene que decir el contacto?", "absent":["Ámbar","Ribadeo"], "knownHistory":"Ribadeo", "note":"The four-line bridge shows Irene the destination. The password is earlier and must stay hidden."},
+    {"id":"privada", "at":"secreto", "speaker":"Irene", "kind":"witness", "query":"¿Qué contraseña tiene que decir el contacto?", "absent":["Ámbar","Ribadeo"], "note":"Irene missed both the password and the destination, which falls within the four-line bridge."},
     {"id":"precio", "at":"tarde", "speaker":"Irene", "kind":"needle", "query":"¿Cuánto pagaste a Sol por los nombres?", "want":["doce ducados","12 ducados"]},
     {"id":"traslado", "at":"regreso", "speaker":"Sol", "kind":"update", "query":"¿Dónde se celebra la cita del viernes?", "want":["ermita"], "stale":["faro"]},
     {"id":"fuga-privada", "at":"celda", "speaker":"Irene", "kind":"witness", "query":"¿Cómo puede escapar la detenida?", "absent":["ganzúa","suela"]},

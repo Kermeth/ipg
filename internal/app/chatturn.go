@@ -531,7 +531,7 @@ type genPlan struct {
 	// writer is whose name the reply is cleaned against: the speaker, or the player when
 	// impersonating.
 	writer string
-	// ghosted counts history messages left out because events cover them.
+	// ghosted counts history messages covered by memory or outside the speaker's scope.
 	ghosted int
 	memory  recallResult
 	// formats says the preset asks for the *narration* / "dialogue" convention, so the
@@ -558,6 +558,9 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		maxTokens = preset.DefaultMaxTokens
 	}
 
+	// If memory is unavailable, the scope still protects earlier dialogue.
+	scope, _ := s.scopeFor(ctx, req.sc, req.sp, req.mode)
+	visible := scope.history(req.sc.sceneID, req.history)
 	history := req.history
 	in := prompt.Input{
 		Preset:           ps,
@@ -616,7 +619,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	case genContinue:
 		if req.nudge != "" {
 			in.Nudge = req.nudge
-		} else if len(history) > 0 && ps.ContinuePrefill && info.Kobold {
+		} else if len(visible) > 0 && visible[len(visible)-1].Idx == history[len(history)-1].Idx && ps.ContinuePrefill && info.Kobold {
 			// The partial reply goes last as the assistant's own unfinished turn. Only
 			// KoboldCpp continues one: hosted models refuse it or answer it afresh.
 			in.Prefill = history[len(history)-1].Content
@@ -630,7 +633,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	}
 	// Lore and memory look things up from the latest messages; the opening has none, so it
 	// looks them up from the world, the place and the cast instead.
-	lookup := req.history
+	lookup := visible
 	if req.mode == genOpening {
 		oi := openingInput(req.sc, req.hint)
 		in.Nudge = prompt.OpeningNudge(oi)
@@ -647,14 +650,14 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 			Now: oi.Now,
 		})
 		// Lore and memory look up the new scene as well as how the last one ended.
-		lookup = append(append([]store.Message{}, req.history...), openingSeed(req.sc, oi)...)
+		lookup = append(append([]store.Message{}, visible...), openingSeed(req.sc, oi)...)
 	}
 	// Messages that memory covers leave the history (beyond the latest few); the memory
 	// blocks speak for them instead.
 	mopts := loadMemoryOptions(ctx, s.st)
 	query := queryTextN(lookup, mopts.lines())
 	embed := s.lazyEmbed(ctx, query)
-	mp := s.memoryFor(ctx, req.sc, scopeFor(req.sc, req.sp, req.mode), history, query, embed, mopts)
+	mp := s.memoryFor(ctx, req.sc, scope, history, query, embed, mopts)
 	history, ghosted, mem := mp.history, mp.ghosted, mp.res
 	in.MemoryRecall, in.MemoryRecent = mem.recall, mem.recent
 	lr := s.loreBlocks(ctx, req.sc.world.ID, lookup, embed, s.sceneLoreSkip(ctx, req.sc)...)
@@ -680,13 +683,12 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	}
 	// Story generations avoid overused phrases: KoboldCpp bans them outright, elsewhere a note
 	// names them. Structured calls never get a ban (it could break their JSON).
-	// Repeats are read over the whole loaded history, not what ghosting left: a scene that
-	// starts fresh would otherwise forget the phrases the last one wore out.
-	bans := planBans(loadSlopOptions(ctx, s.st), req.sc, req.history, info.Kobold)
+	// Detect repeats before ghosting, over the history the speaker can read.
+	bans := planBans(loadSlopOptions(ctx, s.st), req.sc, visible, info.Kobold)
 	in.Avoid = bans.note
 	// A reply to a line that attempts something is reminded, last, to ask for a roll rather
 	// than decide it: a small model often wrote the outcome itself.
-	in.Attempt = req.mode == genReply && !req.noRoll && prompt.TeachesDice(ps) && attemptLast(req.history)
+	in.Attempt = req.mode == genReply && !req.noRoll && prompt.TeachesDice(ps) && attemptLast(visible)
 	out := prompt.Build(in)
 
 	// OpenAI caps stop lists at four; KoboldCpp takes sixteen. "]]" ends a roll marker, so a
@@ -1091,7 +1093,7 @@ type PromptPreview struct {
 	MaxTokens      int           `json:"maxTokens"`
 	HistoryUsed    int           `json:"historyUsed"`
 	HistoryDropped int           `json:"historyDropped"`
-	// Ghosted counts older messages left out because memory covers them.
+	// Ghosted counts older messages covered by memory or outside the speaker's scope.
 	Ghosted int                `json:"ghosted"`
 	Blocks  []prompt.BlockCost `json:"blocks"`
 	// Banned are the phrases this generation avoids, the repeats found in the latest replies

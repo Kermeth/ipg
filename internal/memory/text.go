@@ -46,6 +46,19 @@ func FTSQuery(text string, max int) string {
 	return strings.Join(terms, " OR ")
 }
 
+// FTSQueryAt also looks for the place as a phrase in the keywords column.
+// Characters often describe a place without actually saying its name.
+func FTSQueryAt(text string, max int, place string) string {
+	q := FTSQuery(text, max)
+	if strings.TrimSpace(place) == "" {
+		return q
+	}
+	if q != "" {
+		q += " OR "
+	}
+	return q + `keywords:"` + strings.ReplaceAll(place, `"`, `""`) + `"`
+}
+
 // Item is an event as the prompt shows it.
 type Item struct {
 	ID   string

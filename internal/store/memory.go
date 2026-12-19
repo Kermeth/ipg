@@ -48,7 +48,11 @@ type Event struct {
 	// Witnesses are character ids.
 	Witnesses []string `json:"witnesses"`
 	CreatedAt int64    `json:"createdAt"`
+	edited    bool
 }
+
+// Edited reports whether a stored event has been rewritten by hand.
+func (e Event) Edited() bool { return e.edited }
 
 // NewEvent is an event to write. The store assigns the id.
 type NewEvent struct {
@@ -262,6 +266,7 @@ type EventEdit struct {
 }
 
 // UpdateEvent rewrites an event by hand. Its vector is dropped, so it is embedded again.
+// Keep the edit distinguishable even if it happens in the second the event was created.
 func (s *Store) UpdateEvent(ctx context.Context, id string, e EventEdit) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -269,7 +274,7 @@ func (s *Store) UpdateEvent(ctx context.Context, id string, e EventEdit) error {
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE events SET text = ?, kind = ?, importance = ?, persist = ?, pinned = ?, updated_at = ? WHERE id = ?`,
+		`UPDATE events SET text = ?, kind = ?, importance = ?, persist = ?, pinned = ?, updated_at = MAX(created_at + 1, ?) WHERE id = ?`,
 		e.Text, e.Kind, e.Importance, e.Persist, e.Pinned, time.Now().Unix(), id)
 	if err != nil {
 		return fmt.Errorf("updating event: %w", err)
@@ -307,7 +312,7 @@ func (s *Store) DeleteEvent(ctx context.Context, id string) error {
 
 const eventColumns = `e.id, e.world_id, COALESCE(e.window_id, ''), e.scene_id, e.location_id, e.from_idx,
 	e.to_idx, e.clock, e.kind, e.importance, e.text, e.characters, e.keywords, e.persist, e.pinned,
-	e.origin, e.created_at`
+	e.origin, e.created_at, e.updated_at > e.created_at`
 
 // Events lists a world's events oldest first, with their witnesses.
 func (s *Store) Events(ctx context.Context, worldID string) ([]Event, error) {
@@ -323,7 +328,7 @@ func (s *Store) Events(ctx context.Context, worldID string) ([]Event, error) {
 		var e Event
 		var chars, keys string
 		if err := rows.Scan(&e.ID, &e.WorldID, &e.WindowID, &e.SceneID, &e.LocationID, &e.FromIdx, &e.ToIdx,
-			&e.Clock, &e.Kind, &e.Importance, &e.Text, &chars, &keys, &e.Persist, &e.Pinned, &e.Origin, &e.CreatedAt); err != nil {
+			&e.Clock, &e.Kind, &e.Importance, &e.Text, &chars, &keys, &e.Persist, &e.Pinned, &e.Origin, &e.CreatedAt, &e.edited); err != nil {
 			return nil, err
 		}
 		e.Characters, e.Keywords = parseList(chars), parseList(keys)

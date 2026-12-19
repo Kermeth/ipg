@@ -28,6 +28,13 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   bm25 (`memory.FTSQuery`, quoted terms joined by OR) and cosine over the world's vectors
   (cached in `memoryEngine`, keyed by embedding model), fused by RRF and re-ranked
   (`memory.Rank`, VectFox weights). Without an embeddings model it is keyword search alone.
+  `FTSQueryAt` adds the current place as a quoted keyword phrase. A persistent event tagged
+  with that exact place gets full recency there. For `TopK` of at least four, `includeContext`
+  keeps the strongest eligible keyword match and can include one related fact beside it
+  within the existing limit. Both must be persistent, from the same extraction window,
+  of the same kind and about the same non-player character. Debug retains the original
+  scores. A companion found only by proximity has zero search ranks. There is still one
+  query embedding shared with lore.
   Vectors from another model count as missing and are re-embedded in the background
   (`embedBatchesPerRun` batches per run); "Embed missing now" / "Re-embed everything"
   (`MemoryService.Embed`) do it all at once with `embed.progress` events. Events and lore share
@@ -47,13 +54,24 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   decision; `BridgeLines`, default 4; a stored `false` keeps it off). `memoryFor` then uses
   `ghostFresh`: the open scene ghosts as `ghost` does, earlier scenes' messages leave as soon
   as a clean window covers them whatever `KeepRecent` says, except the last `BridgeLines`
-  story messages of the scene just before. Uncovered messages always stay, which is what
-  keeps a scene's opening (written before the background run that flushes and summarises the
-  ended scene) reading how the last one ended. Recall filters earlier events by witness.
-  The verbatim bridge can expose lines a speaker missed (see `marea/privada`). Measured: history
-  at scene starts ~550 tokens to ~100, found unchanged; bridge 0 or 2 lose cases; fresh mode
-  finds one more case with `ChapterBudget` 700. Repeated-phrase detection reads the unghosted
-  history in both modes.
+  story messages of the scene just before. An opening can still read the end of the last
+  scene while the background run is remembering it.
+- **Earlier dialogue follows presence in both modes.** `scopeFor` checks the speaker's
+  join and leave indices for the loaded tail. The bridge keeps its original cutoff.
+  Unheard lines leave gaps. If a window contains a private event, only its witnessed
+  events can stand in for the raw dialogue since extraction doesn't identify individual
+  lines. Until extraction finishes, presence is the only evidence available. Recall,
+  lore and repeated-phrase detection all use the scoped history. The open scene stays
+  shared. Narration and player impersonation keep their full history.
+- **Corrections affect only the current recall.** `memory.UpdateTopic` recognizes a
+  limited set of English and Spanish statements about debts paid in full and changes to
+  appointments. Repeated instructions require matching names and time, within a day of
+  story time. `revisions` checks for a later witnessed window, keeps pinned and edited
+  accounts and redirects keyword hits to the new event. For affected scenes, individual
+  events take the place of automatic summaries. A historical query such as “where was
+  the meeting originally?” makes the earlier accounts eligible again. This leaves the
+  transcript, events and summaries on disk intact. Unrecognized wording can still
+  retrieve both versions.
 - **Each ended scene gets a summary, an event of origin `summary`, witness-scoped like the
   rest** (`app/summary.go`, `prompt/summary.go`). The background step (`KindSummary`, after
   extraction, before meanwhile, `summariesPerRun` a run) takes the oldest ended scene that is
@@ -130,12 +148,13 @@ embeddings. Vectors are cached by model and text under the user cache directory.
 
 | Story | What it measures | Default keyword | Default hybrid |
 |---|---|---:|---:|
-| `caravan` | English travel story, real extraction, four separate continuity checks | 11/15 | 11/15 |
+| `caravan` | English travel story, real extraction, four separate continuity checks | 15/15 | 15/15 |
 | `marea` | Spanish dialogue, betrayal, a private code and a changed meeting place | 7/7 | 7/7 |
 | `voyage` | Controlled events, similar names and competing facts at 512 and 1,024 messages | 16/18 | 18/18 |
 
-These are frozen results with Qwen3-Embedding-0.6B-Q8_0 for hybrid search. The earlier
-15/19 for `caravan` included four visible bridges. `marea` uses five windows from one
+These are frozen results with Qwen3-Embedding-0.6B-Q8_0 for hybrid search. In `caravan`
+both modes previously retrieved 11/15. All four scene continuity checks still pass
+separately. `marea` uses five windows from one
 KoboldCpp extraction. All seven targets fit in recent events or summaries. `voyage` uses
 128 synthetic events and repeats the same questions twice, beyond the loaded history
 of the initial scene. Hybrid search recovered the payment in saffron from a question
@@ -143,16 +162,13 @@ about a spice both times. These scores measure availability in memory blocks, no
 the model uses the facts correctly.
 
 The baselines in `internal/app/testdata/recall` track each case's outcome. A `+stale`
-suffix means the memory blocks also contained an outdated fact. All six update checks
-showed old wording alongside the new information. A `+historyN` suffix counts forbidden
-phrases in earlier verbatim history. The leak total includes history and memory hits,
-including documented exposures. Spanning history exposures are reported only.
-
-**Known exposure.** In `marea/privada`, Irene reads “Ribadeo” in the four-line bridge
-despite missing the conversation. The `knownHistory` exception covers only that phrase
-in that case's raw history. It never exempts a memory hit. Add `'-recall.audit'` to
-reproduce the failure even with the exception. Remove it when the bridge is fixed.
-Two bridge lines avoided this exposure but reduced `caravan` continuity from 4/4 to 3/4.
+suffix means the memory blocks also contained outdated wording. All six update checks
+now pass. `caravan/update-meeting` checks the old meeting instructions specifically.
+`TestRevisedMeetingPreservesWarning` requires the still-relevant warning about the
+bridge and checks that the original plan remains retrievable. A `+historyN` suffix
+counts forbidden phrases in earlier verbatim history. Such exposures fail in both
+history modes, including before extraction. No witness cases are exempt. Use
+`'-recall.audit'` to fail even on any future documented event leaks.
 
 - Use `'-recall.story=marea'` to select one story. `'-recall.sweep'` compares memory settings
   and reports leaks without checking baselines.

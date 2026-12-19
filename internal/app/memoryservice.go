@@ -344,17 +344,17 @@ func (s *MemoryService) Debug(ctx context.Context, worldID, speakerID, query str
 		mode = genImpersonate
 	}
 	o := loadMemoryOptions(ctx, c.st)
-	if strings.TrimSpace(query) == "" {
-		query = queryTextN(sc.msgs, o.lines())
-	}
-	res := c.memoryFor(ctx, sc, scopeFor(sc, sp, mode), sc.msgs, query, c.lazyEmbed(ctx, query), o).res
-
-	evs, err := c.st.Events(ctx, worldID)
+	scope, err := c.scopeFor(ctx, sc, sp, mode)
 	if err != nil {
 		return DebugQuery{}, codedStorageErr(err)
 	}
+	if strings.TrimSpace(query) == "" {
+		query = queryTextN(scope.history(sc.sceneID, sc.msgs), o.lines())
+	}
+	res := c.memoryFor(ctx, sc, scope, sc.msgs, query, c.lazyEmbed(ctx, query), o).res
+
 	byID := map[string]store.Event{}
-	for _, e := range evs {
+	for _, e := range scope.events {
 		byID[e.ID] = e
 	}
 	names := map[string]string{}
