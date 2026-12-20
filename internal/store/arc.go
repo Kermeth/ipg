@@ -41,7 +41,8 @@ type ArcRow struct {
 	CharacterID string `json:"characterId"`
 	Kind        string `json:"kind"`
 	Text        string `json:"text"`
-	// AboutID is who an opinion is of.
+	// AboutID identifies the subject of an opinion, or the player for a
+	// change recording how this character now sees them.
 	AboutID   string `json:"aboutId"`
 	Closeness int    `json:"closeness"`
 	// Note is what an earned tag came from, in words (the roll).
@@ -171,6 +172,18 @@ type execer interface {
 // arc_passes.scene_id) and the reflections they wrote; the rest goes by cascade.
 func deleteArcPasses(ctx context.Context, ex execer, worldID, cond string, args ...any) error {
 	all := append([]any{worldID}, args...)
+	// If A was revised by B, then B by C, dropping B must leave A
+	// superseded until C goes too. Match both people, since a single pass
+	// can revise several views and retire unrelated changes at the cap.
+	if _, err := ex.ExecContext(ctx,
+		`UPDATE character_arc AS prior SET replaced_by = middle.replaced_by
+		 FROM character_arc AS middle
+		 WHERE middle.pass_id IN (SELECT id FROM arc_passes WHERE world_id = ? AND `+cond+`)
+		   AND middle.kind = 'change' AND middle.replaced_by IS NOT NULL
+		   AND prior.replaced_by = middle.pass_id AND prior.kind = 'change'
+		   AND prior.character_id = middle.character_id AND prior.about_id = middle.about_id`, all...); err != nil {
+		return fmt.Errorf("preserving later character views: %w", err)
+	}
 	if _, err := ex.ExecContext(ctx,
 		`DELETE FROM events WHERE arc_pass IN (SELECT id FROM arc_passes WHERE world_id = ? AND `+cond+`)`, all...); err != nil {
 		return fmt.Errorf("dropping stale reflections: %w", err)

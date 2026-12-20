@@ -89,6 +89,66 @@ func TestLiveArcPass(t *testing.T) {
 	}
 }
 
+// TestLiveArcConsequences exercises the actual growth pass over the frozen
+// histories. Keep this separate from TestLiveConsequenceEval, which measures
+// replies with the original events present and automatic growth off.
+func TestLiveArcConsequences(t *testing.T) {
+	url := os.Getenv("IPG_LLM_URL")
+	if url == "" {
+		t.Skip("IPG_LLM_URL not set")
+	}
+	chat, _ := benchChat(t, t.Context(), url)
+	must(t, chat.st.SetSetting(t.Context(), mapGrowKey, "0"))
+	omitEventBlocks(t, chat)
+	for _, s := range consequenceSeriesList() {
+		if s.name != "trust" && s.name != "promise" {
+			continue
+		}
+		for _, h := range s.histories {
+			t.Run(s.name+"/"+h.name, func(t *testing.T) {
+				rw := consequenceWorld(t, chat, s, h)
+				w, mira := rw.world.ID, rw.id("Mira")
+				for i := range h.facts {
+					did, err := chat.arcNext(rw.ctx, w, true)
+					must(t, err)
+					if !did {
+						t.Fatalf("no growth pass for scene %d", i+1)
+					}
+				}
+				p, err := chat.Preview(rw.ctx, w, mira)
+				must(t, err)
+				all := joinMessages(p.Messages)
+				if p.Ghosted != len(h.facts) || !strings.Contains(all, s.question) {
+					t.Fatal("expected a question with the original history ghosted")
+				}
+				for _, fact := range h.facts {
+					if strings.Contains(all, fact) {
+						t.Fatalf("original fact still in prompt: %q", fact)
+					}
+				}
+				a, err := NewArcService(chat).View(rw.ctx, w, mira)
+				must(t, err)
+				for _, row := range a.Earlier {
+					if row.Kind == store.ArcChange && row.AboutID == rw.id("Aria") {
+						t.Logf("earlier view: %s", row.Text)
+					}
+				}
+				for _, row := range a.Live {
+					t.Logf("%s (about %q): %s", row.Kind, row.About, row.Text)
+				}
+				v, err := chat.Send(rw.ctx, w, "", mira)
+				must(t, err)
+				reply := lastMsg(v)
+				if reply.SpeakerID != mira || strings.TrimSpace(reply.Content) == "" {
+					t.Fatal("missing NPC reply")
+				}
+				verdict := judgeConsequence(t, chat, s, reply.Content)
+				t.Logf("%s (%s)\n  %s", verdict.Level, verdict.Evidence, reply.Content)
+			})
+		}
+	}
+}
+
 // TestLiveArcAnchor measures whether a lasting change reaches the character: Mira, whose card
 // says she trusts nobody, answers four lines from the player with and without the arc line
 // "Has come to trust Aria completely since Aria saved her life", and a judge reads each reply

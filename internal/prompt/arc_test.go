@@ -212,6 +212,32 @@ func TestArcTowardFallsBackOnTheImpact(t *testing.T) {
 	}
 }
 
+func TestArcPlayerViewNeedsEvidence(t *testing.T) {
+	in := arcFixture()
+	// One line is about Bob without naming him. The other mentions him
+	// incidentally. An explicit link takes precedence over the name.
+	in.People[0].Lines = []ArcLine{
+		{Kind: ArcKindChange, Toward: true, Text: "Will never risk her life for a stranger."},
+		{Kind: ArcKindChange, Text: "Meets the Watch at Bob's tavern."},
+	}
+	msgs, _ := BuildArc(in)
+	if !strings.Contains(msgs[1].Content, "A1 (toward Bob)") {
+		t.Error("did not identify the existing view to the growth pass")
+	}
+	answer := `{"people":[{"name":"Aria","toward_player":{"text":"Will now risk her life in return.","cites":["E2"]}}]}`
+	if got := ParseArc(answer, in); len(got.People) != 0 {
+		t.Error("an event about Odo and Aria changed her view of Bob")
+	}
+	in.Events[1].Characters = append(in.Events[1].Characters, "Bob")
+	if got := ParseArc(answer, in); len(got.People) != 1 || got.People[0].Toward == nil || got.People[0].Toward.Replaces != 0 {
+		t.Errorf("a player named in the character list should count: %+v", got)
+	}
+	in.People[0].Lines[0].Pinned = true
+	if got := ParseArc(answer, in); len(got.People) != 0 {
+		t.Error("a pinned view got a competing update")
+	}
+}
+
 func TestTowardFromImpactInSpanish(t *testing.T) {
 	in := arcFixture()
 	aria := in.People[0]

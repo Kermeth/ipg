@@ -546,6 +546,9 @@ func (in Input) trackerBlock() string {
 		lines = append(lines, t)
 	}
 	if !in.anchorOn() {
+		if c := in.consequenceBlock(); c != "" {
+			lines = append(lines, c)
+		}
 		if p := in.positionsBlock(); p != "" {
 			lines = append(lines, p)
 		}
@@ -930,12 +933,28 @@ func CoreOf(c Character, ex func(string) string) string {
 // do not become the character. Small models follow the end of the prompt best.
 func (in Input) anchor(ex func(string) string) string {
 	var parts []string
-	for _, p := range []string{in.whoAnchor(ex), in.positionsBlock(), in.dressBlock(), in.avoidBlock()} {
+	for _, p := range []string{in.whoAnchor(ex), in.consequenceBlock(), in.positionsBlock(), in.dressBlock(), in.avoidBlock()} {
 		if p != "" {
 			parts = append(parts, p)
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// Keep the reminder independent of which memories were retrieved. Even a hint
+// that someone else witnessed something can give away a private event.
+func (in Input) consequenceBlock() string {
+	n, p := in.Speaker.Name, in.Player.Name
+	if in.Narrating || in.Impersonate || n == "" || p == "" || n == p {
+		return ""
+	}
+	return "[Answer from " + n + "'s own knowledge. A question about someone else's conversation doesn't put " +
+		n + " there. For details never learned, say plainly that you don't know. Don't invent a past exchange or a substitute answer.\n" +
+		"If " + n + " must decide whether to rely on " + p + ", follow their history in order. " +
+		"Let deeds change what " + n + " actually agrees to, in character. An unrepaired betrayal or broken promise " +
+		"is a reason to refuse the risk outright, even after an apology. Restitution may warrant a supervised trial. " +
+		"Give proven loyalty its due. Kept promises or repeated costly acts of repair earn real responsibility " +
+		"without extra conditions. Keep settled matters settled.]"
 }
 
 // whoAnchor restates who the speaker and the others are.
@@ -963,14 +982,19 @@ func (in Input) whoAnchor(ex func(string) string) string {
 		return b.String()
 	}
 	core := CoreOf(in.Speaker, ex)
-	if core == "" {
+	lately := joinLately(in.Speaker.Lately, ex, MaxArcLines)
+	if core == "" && lately == "" {
 		return ""
 	}
 	n := in.Speaker.Name
-	b.WriteString("[Who " + n + " is: " + core + "\n")
+	b.WriteString("[Who " + n + " is:")
+	if core != "" {
+		b.WriteString(" " + core)
+	}
+	b.WriteByte('\n')
 	grown := false
-	if t := joinLately(in.Speaker.Lately, ex, MaxArcLines); t != "" {
-		b.WriteString("Lately: " + t + "\n")
+	if lately != "" {
+		b.WriteString("Lately: " + lately + "\n")
 		grown = true
 	}
 	if w := ex(in.Speaker.Want); w != "" {

@@ -5,8 +5,8 @@ import "strings"
 // How the arc reaches the story prompt: the speaker's lasting changes and want ride in the
 // character anchor, after their core, so the anchor pulls them toward who they have become
 // instead of back to their card; others get their latest few. Opinions sit with the bonds.
-// What a character may know of another's arc is decided before the builder (a line shows only
-// to someone who witnessed one of its causes).
+// Before the builder, the app keeps views of the player private and filters
+// other characters' changes by the causes the speaker witnessed.
 
 // MaxOthersLately is how many lasting changes the anchor shows for someone not speaking.
 const MaxOthersLately = 2

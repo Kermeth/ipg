@@ -77,7 +77,28 @@ type ArcPerson struct {
 type ArcLine struct {
 	Kind   string // change, knack or scar
 	Text   string
-	Pinned bool
+	Pinned bool // protected from replacement, including hand edits
+	Toward bool // the character's current view of the player
+}
+
+// PlayerView returns the line a new toward_player would update. Older worlds
+// and captures have no marker, so keep the old name-based lookup for them.
+func (per ArcPerson) PlayerView(player string) int {
+	if player == "" || per.Player || len(per.Lines) == 0 {
+		return -1
+	}
+	for i := len(per.Lines) - 1; i >= 0; i-- {
+		if l := per.Lines[i]; l.Kind == ArcKindChange && l.Toward {
+			return i
+		}
+	}
+	re := nameRegexp(player)
+	for i := len(per.Lines) - 1; i >= 0; i-- {
+		if l := per.Lines[i]; l.Kind == ArcKindChange && (re.MatchString(l.Text) || strings.Contains(l.Text, "{{user}}")) {
+			return i
+		}
+	}
+	return -1
 }
 
 // ArcOpinion is one live opinion.
@@ -232,10 +253,13 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 			in.PlayerName + " than she admits.\"), never a retelling of the events. Only if it passed them by, \"nothing " +
 			"much\". Whenever it is more than nothing much, the fields after it must keep what lasts of it: " +
 			"toward_player, change or opinions.",
-		"- toward_player: how they now see " + in.PlayerName + ", if this scene changed it: one short sentence, present " +
-			"tense, without their own name (\"Has begun to trust " + in.PlayerName + ", though she hides it.\"). A bond they " +
-			"already have can still deepen, sour or turn, and a lasting change this scene has left out of date needs a " +
-			"new one. Else null.",
+		"- toward_player: what they now believe about " + in.PlayerName + " and how that guides future choices. " +
+			"Write one short present-tense sentence naming " + in.PlayerName + ". Never put a question or their next action here. " +
+			"A bond can still deepen, sour or turn. For trust, say what responsibility they will or won't give " +
+			in.PlayerName + " and why. An apology alone leaves a breach unresolved. Actual restitution can earn a limited " +
+			"second chance. Repeated loyalty under pressure can restore trust even after a betrayal. " +
+			"Replace their previous view in full, keeping any limits that still matter. Cite the events they saw involving " +
+			in.PlayerName + ". If their view hasn't changed, use null.",
 		"- change: any other lasting shift in who they are or how they see the world, one short sentence, present " +
 			"tense, without their name (\"No longer believes the Watch protects anyone.\"). Not something that happened " +
 			"(that is memory) and not a passing mood. If it updates one of their lasting changes, give its id in " +
@@ -307,10 +331,17 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 			u.WriteString("Bonds: " + strings.Join(per.Bonds, "; ") + "\n")
 		}
 		var changes, tags []string
+		view := per.PlayerView(in.PlayerName)
 		for i, l := range per.Lines {
 			id := idOf(lineIDs, p, i)
 			switch l.Kind {
 			case ArcKindChange:
+				if l.Text == "" {
+					continue // reserved by a later scene or another player character
+				}
+				if i == view {
+					id += " (toward " + in.PlayerName + ")"
+				}
 				changes = append(changes, id+". "+l.Text)
 			default:
 				tags = append(tags, id+" ("+l.Kind+") "+l.Text)
@@ -559,6 +590,10 @@ func ParseArc(answer string, in ArcInput) ArcResult {
 				if strings.HasPrefix(id, "E") {
 					if n, err := strconv.Atoi(id[1:]); err == nil && containsInt(per.Saw, n-1) {
 						evs = append(evs, n-1)
+					} else if c == rp.Toward {
+						// A public event alongside a private one cannot
+						// justify a conclusion drawn from both.
+						return nil, nil
 					}
 				} else if at, ok := rollIDs[id]; ok && at[0] == p {
 					rolls = append(rolls, at[1])
@@ -583,31 +618,27 @@ func ParseArc(answer string, in ArcInput) ArcResult {
 				live = append(live, l.Text)
 			}
 		}
-		if rp.Toward == nil && !per.Player {
+		// An incidental feeling may seed a first impression, never undo an
+		// established view. Only a deliberate update can supersede it.
+		view := per.PlayerView(in.PlayerName)
+		if rp.Toward == nil && !per.Player && view < 0 {
 			rp.Toward = in.towardFromImpact(rp.Impact, per)
 		}
-		if c := rp.Toward; c != nil && !per.Player {
-			// How they see the player replaces the latest unpinned change that names the player:
-			// Go decides, the model needs no ids for it.
+		if c := rp.Toward; c != nil && !per.Player && (view < 0 || !per.Lines[view].Pinned) {
 			evs, _ := cite(c)
-			rep, re := -1, nameRegexp(in.PlayerName)
-			for i, l := range per.Lines {
-				if l.Kind == ArcKindChange && !l.Pinned && (re.MatchString(l.Text) || strings.Contains(l.Text, "{{user}}")) {
-					rep = i
-				}
-			}
-			if t := clean(c, MaxArcText); t != "" && len(evs) > 0 && !SimilarThread(t, live) {
-				o.Toward = &ArcChange{ArcCited: ArcCited{Text: t, Events: evs}, Replaces: rep}
+			// A reversal can differ by one word ("no longer trusts"). Word
+			// overlap would discard precisely the changes that matter most.
+			t := clean(c, MaxArcText)
+			if t != "" && slices.ContainsFunc(evs, in.involvesPlayer) &&
+				!slices.ContainsFunc(live, func(old string) bool { return strings.EqualFold(old, t) }) {
+				o.Toward = &ArcChange{ArcCited: ArcCited{Text: t, Events: evs}, Replaces: view}
 				live = append(live, t)
 			}
 		}
 		if c := rp.Change; c != nil && !per.Player {
 			evs, _ := cite(c)
 			rep := lineRef(c.Replaces, lineIDs, p)
-			if rep >= 0 && (per.Lines[rep].Kind != ArcKindChange || per.Lines[rep].Pinned) {
-				rep = -1
-			}
-			if o.Toward != nil && rep == o.Toward.Replaces {
+			if rep >= 0 && (rep == view || per.Lines[rep].Kind != ArcKindChange || per.Lines[rep].Pinned) {
 				rep = -1
 			}
 			if t := clean(c, MaxArcText); t != "" && len(evs) > 0 && !SimilarThread(t, live) {
@@ -681,6 +712,12 @@ func arcList(answer string) ([]rawArcPerson, bool) {
 	return nil, false
 }
 
+func (in ArcInput) involvesPlayer(i int) bool {
+	e := in.Events[i]
+	return in.PlayerName != "" && (nameRegexp(in.PlayerName).MatchString(e.Text) ||
+		slices.ContainsFunc(e.Characters, func(n string) bool { return SameName(n, in.PlayerName) }))
+}
+
 // towardFromImpact salvages how someone now sees the player from their impact sentence when
 // the model left toward_player empty, which a small model often does after a null or two:
 // an impact naming the player ("She feels a grudging respect for Aria's courage") is that
@@ -709,13 +746,11 @@ func (in ArcInput) towardFromImpact(impact string, per ArcPerson) *rawArcCited {
 	}
 	c := &rawArcCited{Text: t}
 	for _, i := range per.Saw {
-		e := in.Events[i]
-		named := re.MatchString(e.Text)
-		for _, n := range e.Characters {
-			named = named || SameName(n, in.PlayerName)
-		}
-		if named && len(c.Cites) < 2 {
+		if in.involvesPlayer(i) {
 			c.Cites = append(c.Cites, fmt.Sprintf("E%d", i+1))
+			if len(c.Cites) == 2 {
+				break
+			}
 		}
 	}
 	return c

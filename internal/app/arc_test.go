@@ -1,10 +1,13 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"ipg/internal/llm"
+	"ipg/internal/preset"
+	"ipg/internal/prompt"
 	"ipg/internal/store"
 )
 
@@ -174,6 +177,194 @@ func TestArcPassReadsTheSceneAndFeedsTheAnchor(t *testing.T) {
 	}
 	if pv, _ := arcs.View(f.ctx, f.world.ID, player); len(pv.Live) != 0 {
 		t.Errorf("the accepted scar outlived its pass: %+v", pv.Live)
+	}
+}
+
+// Leave ghosting on but omit both event blocks. The only link to the
+// earlier scenes in the reply is the growth the arc passes saved.
+func omitEventBlocks(t *testing.T, chat *ChatService) {
+	t.Helper()
+	ps := NewPresetService(chat.st)
+	list, err := ps.List(t.Context())
+	must(t, err)
+	for _, row := range list {
+		if !row.Active {
+			continue
+		}
+		v, err := ps.Get(t.Context(), row.ID)
+		must(t, err)
+		v.Preset.Find(preset.MarkerMemoryRecent).Enabled = false
+		v.Preset.Find(preset.MarkerMemoryRecall).Enabled = false
+		_, err = ps.Save(t.Context(), row.ID, v.Preset)
+		must(t, err)
+		return
+	}
+	t.Fatal("no active preset")
+}
+
+func TestArcPlayerViewCarriesAcrossScenes(t *testing.T) {
+	f := newChatFixture(t)
+	omitEventBlocks(t, f.chat)
+	rw := consequenceWorld(t, f.chat, consequenceSeriesList()[0], consequenceHistory{
+		facts: []string{betrayal, apology, restitution},
+	})
+	w, mira, aria := rw.world.ID, rw.id("Mira"), rw.id("Aria")
+	arcs := NewArcService(f.chat)
+	// No name in the first view. Its meaning must survive even a later
+	// scene where the model mentions Aria by name in a passing feeling.
+	const refusal = "Refuses to share another address"
+	const trial = "Will let Aria help only under supervision"
+	f.model.picks = []string{
+		`{"people":[{"name":"Mira","toward_player":{"text":"` + refusal + `","cites":["E1"]}}]}`,
+		`{"people":[{"name":"Mira","impact":"She appreciates Aria's apology.","toward_player":null}]}`,
+		`{"people":[{"name":"Mira","toward_player":{"text":"` + trial + `","cites":["E1"]}}]}`,
+	}
+	check := func(want, cause string) ArcEntry {
+		t.Helper()
+		v, err := arcs.View(f.ctx, w, mira)
+		must(t, err)
+		if len(v.Live) != 1 || v.Live[0].Text != want || v.Live[0].AboutID != aria ||
+			!slices.Equal(v.Live[0].CauseTexts, []string{cause}) {
+			t.Fatalf("want %q caused by %q, got %+v", want, cause, v.Live)
+		}
+		p, err := f.chat.Preview(f.ctx, w, mira)
+		must(t, err)
+		all := joinMessages(p.Messages)
+		if !strings.Contains(all, "Lately: "+want) || strings.Contains(all, cause) {
+			t.Fatalf("view missing from Mira's next decision: %q", want)
+		}
+		return v.Live[0]
+	}
+	step := func() {
+		t.Helper()
+		did, err := f.chat.arcNext(f.ctx, w, true)
+		must(t, err)
+		if !did {
+			t.Fatal("expected to process an ended scene")
+		}
+	}
+	step()
+	first := check(refusal, betrayal)
+	step()
+	if check(refusal, betrayal).ID != first.ID {
+		t.Error("a passing feeling replaced the boundary")
+	}
+	step()
+	check(trial, restitution)
+	// A correction to the repair scene must bring the original view back.
+	must(t, f.st.MarkWindowsDirty(f.ctx, w, 2))
+	if check(refusal, betrayal).ID != first.ID {
+		t.Error("the original boundary did not return")
+	}
+	must(t, saveGrowthOptions(f.ctx, f.st, GrowthOptions{}))
+	p, err := f.chat.Preview(f.ctx, w, mira)
+	must(t, err)
+	if strings.Contains(joinMessages(p.Messages), refusal) {
+		t.Error("disabled growth supplied a saved view")
+	}
+}
+
+func TestArcPlayerViewStaysPrivateAndRespectsHandEdits(t *testing.T) {
+	f := newChatFixture(t)
+	_, mira, odo, _, _ := arcWorld(t, f)
+	w := f.world.ID
+	const view = "Will entrust the ledger only to a proven ally"
+	f.model.picks = []string{`{"people":[{"name":"Mira","toward_player":{"text":"` + view + `","cites":["E1"]}}]}`}
+	_, err := f.chat.arcNext(f.ctx, w, true)
+	must(t, err)
+	for _, id := range []string{mira, odo} {
+		p, err := f.chat.Preview(f.ctx, w, id)
+		must(t, err)
+		if strings.Contains(joinMessages(p.Messages), view) != (id == mira) {
+			t.Errorf("wrong visibility for %s", p.SpeakerName)
+		}
+	}
+	arcs := NewArcService(f.chat)
+	v, err := arcs.View(f.ctx, w, mira)
+	must(t, err)
+	if len(v.Live) != 1 {
+		t.Fatalf("missing view: %+v", v)
+	}
+	_, err = arcs.Save(f.ctx, w, v.Live[0].ID, ArcRowInput{Kind: store.ArcChange, Text: "Keeps the ledger locked."})
+	must(t, err)
+	sc, err := f.chat.load(f.ctx, w)
+	must(t, err)
+	spans, err := f.st.EndedScenes(f.ctx, w)
+	must(t, err)
+	p, err := f.chat.planArc(f.ctx, sc, spans[0], defaultGrowthOptions())
+	must(t, err)
+	out := prompt.ParseArc(`{"people":[{"name":"Mira","toward_player":{"text":"Shares everything.","cites":["E1"]}}]}`, p.in)
+	if len(out.People) != 0 {
+		t.Error("the model could override a hand-edited view")
+	}
+	must(t, f.st.SetPlayer(f.ctx, w, odo))
+	preview, err := f.chat.Preview(f.ctx, w, mira)
+	must(t, err)
+	if strings.Contains(joinMessages(preview.Messages), "Keeps the ledger locked") {
+		t.Error("Mira applied her view of the former player to Odo")
+	}
+}
+
+func TestArcEarlierSceneCannotUndoLaterView(t *testing.T) {
+	f := newChatFixture(t)
+	rw := consequenceWorld(t, f.chat, consequenceSeriesList()[0], consequenceHistory{facts: []string{betrayal, restitution}})
+	w, mira := rw.world.ID, rw.id("Mira")
+	spans, err := f.st.EndedScenes(f.ctx, w)
+	must(t, err)
+	const recent = "Will risk small favours again"
+	f.model.picks = []string{
+		`{"people":[{"name":"Mira","toward_player":{"text":"` + recent + `","cites":["E1"]}}]}`,
+		`{"people":[{"name":"Mira","toward_player":{"text":"Will never rely on Aria again.","cites":["E1"]}}]}`,
+	}
+	must(t, f.chat.readArc(f.ctx, w, spans[1]))
+	did, err := f.chat.arcNext(f.ctx, w, true)
+	must(t, err)
+	if !did {
+		t.Fatal("missed the earlier scene")
+	}
+	for _, m := range f.model.lastRequest()["messages"].([]any) {
+		if strings.Contains(m.(map[string]any)["content"].(string), recent) {
+			t.Fatal("the earlier scene learned of a later decision")
+		}
+	}
+	v, err := NewArcService(f.chat).View(f.ctx, w, mira)
+	must(t, err)
+	if len(v.Live) != 1 || v.Live[0].Text != recent {
+		t.Errorf("backfill changed the current view: %+v", v.Live)
+	}
+}
+
+func TestArcPlayerViewAtCapacity(t *testing.T) {
+	f := newChatFixture(t)
+	rw := consequenceWorld(t, f.chat, consequenceSeriesList()[0], consequenceHistory{facts: []string{betrayal, apology, restitution}})
+	w, mira := rw.world.ID, rw.id("Mira")
+	add := func(text string) store.NewArcRow {
+		return store.NewArcRow{CharacterID: mira, Kind: store.ArcChange, Text: text}
+	}
+	view := add("Keeps her address secret")
+	view.AboutID = rw.id("Aria")
+	pin := add("Avoids the docks")
+	pin.Pinned = true
+	_, err := f.st.SaveArcPass(f.ctx, w, store.ArcPassWrite{SceneID: rw.scenes["day0"],
+		Rows: []store.NewArcRow{view, pin, add("Works at night")}})
+	must(t, err)
+	for _, text := range []string{"Collects shells", "Feeds the gulls"} {
+		_, err = f.st.AddArcRow(f.ctx, w, add(text))
+		must(t, err)
+	}
+	f.model.picks = []string{
+		`{"people":[{"name":"Mira","change":{"text":"Values candour.","replaces":"A1","cites":["E1"]}}]}`,
+		`{"people":[{"name":"Mira","change":{"text":"Keeps two homes.","cites":["E1"]}}]}`,
+	}
+	for range 2 {
+		_, err := f.chat.arcNext(f.ctx, w, true)
+		must(t, err)
+	}
+	v, err := NewArcService(f.chat).View(f.ctx, w, mira)
+	must(t, err)
+	if len(v.Live) != prompt.MaxArcLines || len(v.Earlier) != 2 ||
+		v.Earlier[0].Text != "Works at night" || v.Earlier[1].Text != "Values candour." {
+		t.Fatalf("expected only automatic, unprotected changes to age out: %+v", v)
 	}
 }
 
