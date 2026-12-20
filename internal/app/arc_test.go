@@ -215,9 +215,9 @@ func TestArcPlayerViewCarriesAcrossScenes(t *testing.T) {
 	const refusal = "Refuses to share another address"
 	const trial = "Will let Aria help only under supervision"
 	f.model.picks = []string{
-		`{"people":[{"name":"Mira","toward_player":{"text":"` + refusal + `","cites":["E1"]}}]}`,
-		`{"people":[{"name":"Mira","impact":"She appreciates Aria's apology.","toward_player":null}]}`,
-		`{"people":[{"name":"Mira","toward_player":{"text":"` + trial + `","cites":["E1"]}}]}`,
+		`{"people":[{"name":"Mira","toward_player":{"basis":"breach","text":"` + refusal + `","cites":["E1"]}}]}`,
+		`{"people":[{"name":"Mira","impact":"She appreciates Aria's apology.","toward_player":{"basis":"assurance","text":"Trusts Aria again.","cites":["E1"]}}]}`,
+		`{"people":[{"name":"Mira","toward_player":{"basis":"amends","text":"` + trial + `","cites":["E1"]}}]}`,
 	}
 	check := func(want, cause string) ArcEntry {
 		t.Helper()
@@ -230,8 +230,15 @@ func TestArcPlayerViewCarriesAcrossScenes(t *testing.T) {
 		p, err := f.chat.Preview(f.ctx, w, mira)
 		must(t, err)
 		all := joinMessages(p.Messages)
-		if !strings.Contains(all, "Lately: "+want) || strings.Contains(all, cause) {
+		if !strings.Contains(all, "Lately: "+want) || !strings.Contains(all, "standing decision about Aria: "+want) {
 			t.Fatalf("view missing from Mira's next decision: %q", want)
+		}
+		if strings.Contains(all, "refuses that risk") != (want == refusal) ||
+			strings.Contains(all, "limited trial with a concrete safeguard") != (want == trial) {
+			t.Errorf("the decision guidance does not match %q", want)
+		}
+		if strings.Contains(all, cause) || strings.Contains(all, "Trusts Aria again.") {
+			t.Fatal("the reply received an original event or a discarded decision")
 		}
 		return v.Live[0]
 	}
@@ -247,7 +254,7 @@ func TestArcPlayerViewCarriesAcrossScenes(t *testing.T) {
 	first := check(refusal, betrayal)
 	step()
 	if check(refusal, betrayal).ID != first.ID {
-		t.Error("a passing feeling replaced the boundary")
+		t.Error("an apology replaced the boundary")
 	}
 	step()
 	check(trial, restitution)
@@ -261,6 +268,44 @@ func TestArcPlayerViewCarriesAcrossScenes(t *testing.T) {
 	must(t, err)
 	if strings.Contains(joinMessages(p.Messages), refusal) {
 		t.Error("disabled growth supplied a saved view")
+	}
+}
+
+func TestArcRepairContextIsSharedAndCannotBeCited(t *testing.T) {
+	for _, both := range []bool{false, true} {
+		f := newChatFixture(t)
+		fx := recallFixture{Player: "Aria", Cast: []recallCharacter{{Name: "Aria"}, {Name: "Mira"}, {Name: "Odo"}},
+			Places: []string{"Market"}, Scenes: []recallScene{
+				{Key: "loss", Place: "Market", Present: []string{"Mira", "Odo"}, Lines: []string{"Narrator: " + betrayal}},
+				{Key: "repair", Place: "Market", Present: []string{"Mira", "Odo"}, Lines: []string{"Narrator: " + restitution}},
+				{Key: "later", Place: "Market", Lines: []string{"Aria: Hello."}},
+			}}
+		fx.World.Name = "Port"
+		witnesses := []string{"Aria", "Mira"}
+		if both {
+			witnesses = append(witnesses, "Odo")
+		}
+		rw := newRecallWorld(t, f.ctx, f.chat, fx)
+		rw.play(rw.frozenCatchUp(&frozenMemory{Windows: []frozenWindow{
+			{Scene: "loss", From: 0, To: 0, Events: []frozenEvent{{Text: betrayal, Kind: "action", Importance: 8, Witnesses: witnesses}}},
+			{Scene: "repair", From: 1, To: 1, Events: []frozenEvent{{Text: restitution, Kind: "action", Importance: 8, Witnesses: []string{"Aria", "Mira", "Odo"}}}},
+		}}), nil)
+		f.model.picks = []string{`{"people":[{"name":"Mira","toward_player":{"basis":"breach","text":"Distrusts Aria.","cites":["E1"]}}]}`}
+		_, err := f.chat.arcNext(f.ctx, rw.world.ID, true)
+		must(t, err)
+		sc, err := f.chat.load(f.ctx, rw.world.ID)
+		must(t, err)
+		spans, err := f.st.EndedScenes(f.ctx, rw.world.ID)
+		must(t, err)
+		p, err := f.chat.planArc(f.ctx, sc, spans[1], defaultGrowthOptions())
+		must(t, err)
+		if len(p.in.People) != 2 || len(p.in.Events) != 1 || p.in.Events[0].Text != restitution {
+			t.Fatalf("wrong cast or citable events: %+v", p.in)
+		}
+		msgs, _ := prompt.BuildArc(p.in)
+		if strings.Contains(joinMessages(msgs), betrayal) != both {
+			t.Errorf("shared breach visibility incorrect when both witnessed=%t", both)
+		}
 	}
 }
 

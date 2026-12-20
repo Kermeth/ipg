@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "purpose": "arc",
+  "app": "dev",
+  "worldId": "wld_case",
+  "msgIdx": 11,
+  "input": {
+    "PlayerName": "Aria",
+    "Events": [
+      {"Text": "Aria apologised to Mira for selling her address.", "Importance": 8},
+      {"Text": "Aria returned Odo's entire deposit.", "Importance": 7}
+    ],
+    "People": [
+      {"Name": "Mira", "Saw": [0], "Lines": [
+        {"Kind": "change", "Text": "Will no longer share private addresses with Aria.", "Toward": true, "Basis": "breach"}
+      ]},
+      {"Name": "Odo", "Saw": [1], "Lines": [
+        {"Kind": "change", "Text": "Refuses to lend Aria any money.", "Toward": true, "Basis": "breach"}
+      ]}
+    ]
+  },
+  "raw": "{\"people\":[{\"name\":\"Mira\",\"impact\":\"She appreciates Aria's remorse.\",\"toward_player\":{\"basis\":\"assurance\",\"text\":\"Will give Aria another chance because she apologised.\",\"cites\":[\"E1\"]}},{\"name\":\"Odo\",\"toward_player\":{\"basis\":\"amends\",\"text\":\"Will lend Aria a small sum against collateral.\",\"cites\":[\"E2\"]}}]}",
+  "flag": {
+    "note": "The apology cannot remove Mira's limit. The repaid deposit can change Odo's decision.",
+    "at": 0
+  },
+  "want": {
+    "people": [
+      {"person": 1, "toward": {"basis": "amends", "text": "Will lend Aria a small sum against collateral.", "replaces": 0, "events": [1]}}
+    ]
+  }
+}

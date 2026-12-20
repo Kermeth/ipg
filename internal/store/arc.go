@@ -43,8 +43,11 @@ type ArcRow struct {
 	Text        string `json:"text"`
 	// AboutID identifies the subject of an opinion, or the player for a
 	// change recording how this character now sees them.
-	AboutID   string `json:"aboutId"`
-	Closeness int    `json:"closeness"`
+	AboutID string `json:"aboutId"`
+	// DecisionBasis is a prompt hint for player views only. The panel
+	// shows the character's own words and the events behind them.
+	DecisionBasis string `json:"-"`
+	Closeness     int    `json:"closeness"`
 	// Note is what an earned tag came from, in words (the roll).
 	Note string `json:"note"`
 	// PassID is the pass that wrote it, "" for the user's own.
@@ -62,15 +65,16 @@ func (r ArcRow) Live() bool { return r.ReplacedBy == "" && r.Status == ArcLive }
 
 // NewArcRow is an arc row to write.
 type NewArcRow struct {
-	CharacterID string
-	Kind        string
-	Text        string
-	AboutID     string
-	Closeness   int
-	Note        string
-	Status      string // "" is live
-	Pinned      bool
-	Causes      []string
+	CharacterID   string
+	Kind          string
+	Text          string
+	AboutID       string
+	DecisionBasis string
+	Closeness     int
+	Note          string
+	Status        string // "" is live
+	Pinned        bool
+	Causes        []string
 }
 
 // ArcRoll is one roll a pass read.
@@ -148,10 +152,10 @@ func insertArcRow(ctx context.Context, tx *sql.Tx, worldID, passID string, r New
 		r.Status = ArcLive
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO character_arc (id, world_id, character_id, kind, text, about_id, closeness, note, pass_id, status, pinned, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO character_arc (id, world_id, character_id, kind, text, about_id, closeness, note, pass_id, status, pinned, created_at, decision_basis)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, worldID, r.CharacterID, r.Kind, r.Text, nullable(r.AboutID), r.Closeness, r.Note, nullable(passID),
-		r.Status, r.Pinned, now); err != nil {
+		r.Status, r.Pinned, now, r.DecisionBasis); err != nil {
 		return "", fmt.Errorf("writing arc row: %w", err)
 	}
 	for _, e := range r.Causes {
@@ -221,7 +225,7 @@ func (s *Store) ArcPassScenes(ctx context.Context, worldID string) (map[string]b
 func (s *Store) ArcRows(ctx context.Context, worldID string) ([]ArcRow, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, character_id, kind, text, COALESCE(about_id, ''), closeness, note, COALESCE(pass_id, ''),
-		        COALESCE(replaced_by, ''), status, pinned, created_at
+		        COALESCE(replaced_by, ''), status, pinned, created_at, decision_basis
 		 FROM character_arc WHERE world_id = ? ORDER BY created_at, rowid`, worldID)
 	if err != nil {
 		return nil, fmt.Errorf("listing arc rows: %w", err)
@@ -232,7 +236,7 @@ func (s *Store) ArcRows(ctx context.Context, worldID string) ([]ArcRow, error) {
 	for rows.Next() {
 		var r ArcRow
 		if err := rows.Scan(&r.ID, &r.CharacterID, &r.Kind, &r.Text, &r.AboutID, &r.Closeness, &r.Note, &r.PassID,
-			&r.ReplacedBy, &r.Status, &r.Pinned, &r.CreatedAt); err != nil {
+			&r.ReplacedBy, &r.Status, &r.Pinned, &r.CreatedAt, &r.DecisionBasis); err != nil {
 			return nil, err
 		}
 		r.Causes = []string{}
@@ -295,11 +299,13 @@ func (s *Store) AddArcRow(ctx context.Context, worldID string, r NewArcRow) (str
 	return id, tx.Commit()
 }
 
-// EditArcRow changes a row by hand, which makes it the user's own.
+// EditArcRow makes the row the user's own. Pinning keeps the basis, but
+// rewritten text must not be steered by a decision the user just changed.
 func (s *Store) EditArcRow(ctx context.Context, id, text string, closeness int, pinned bool) error {
 	return s.affectOne(ctx, "editing arc row",
-		`UPDATE character_arc SET text = ?, closeness = ?, pinned = ?, pass_id = NULL WHERE id = ?`,
-		text, closeness, pinned, id)
+		`UPDATE character_arc SET decision_basis = CASE WHEN text = ? THEN decision_basis ELSE '' END,
+		 text = ?, closeness = ?, pinned = ?, pass_id = NULL WHERE id = ?`,
+		text, text, closeness, pinned, id)
 }
 
 // SetArcStatus answers an offer. Accepting may supersede rows (replace), in the name of the

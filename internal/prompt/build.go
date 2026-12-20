@@ -29,9 +29,13 @@ type Character struct {
 	// Lately are their lasting changes (the arc pass), as far as whoever this prompt is for
 	// may know them, most important first; Want is what they are after now. Opinions are what
 	// they now think of others (shown only for people present).
-	Lately   []string
-	Want     string
-	Opinions []Opinion
+	Lately []string
+	// PlayerView is the speaker's own standing decision about the current
+	// player. It is also part of Lately for the card and older presets.
+	PlayerView    string
+	DecisionBasis string
+	Want          string
+	Opinions      []Opinion
 }
 
 // Opinion is what one character now thinks of another.
@@ -941,20 +945,47 @@ func (in Input) anchor(ex func(string) string) string {
 	return strings.Join(parts, "\n")
 }
 
-// Keep the reminder independent of which memories were retrieved. Even a hint
-// that someone else witnessed something can give away a private event.
+// Only the speaker's own saved view can specialise this reminder. Never
+// infer a decision from events outside their witness scope.
 func (in Input) consequenceBlock() string {
 	n, p := in.Speaker.Name, in.Player.Name
 	if in.Narrating || in.Impersonate || n == "" || p == "" || n == p {
 		return ""
 	}
-	return "[Answer from " + n + "'s own knowledge. A question about someone else's conversation doesn't put " +
-		n + " there. For details never learned, say plainly that you don't know. Don't invent a past exchange or a substitute answer.\n" +
+	knowledge := "[Answer from " + n + "'s own knowledge. A question about someone else's conversation doesn't put " +
+		n + " there. For details never learned, say plainly that you don't know. Don't invent a past exchange or a substitute answer.\n"
+	card := in.Preset.Find(preset.MarkerCharDescription)
+	if view := in.exFor(in.Speaker)(in.Speaker.PlayerView); view != "" && (in.anchorOn() || (card != nil && card.Enabled)) {
+		return knowledge + n + "'s standing decision about " + p + ": " + view + "\n" +
+			"Apply this only when the choice involves similar stakes and no later deeds changed it. " +
+			in.decisionRule() + " Keep settled matters settled.]"
+	}
+	return knowledge +
 		"If " + n + " must decide whether to rely on " + p + ", follow their history in order. " +
 		"Let deeds change what " + n + " actually agrees to, in character. An unrepaired betrayal or broken promise " +
 		"is a reason to refuse the risk outright, even after an apology. Restitution may warrant a supervised trial. " +
 		"Give proven loyalty its due. Kept promises or repeated costly acts of repair earn real responsibility " +
 		"without extra conditions. Keep settled matters settled.]"
+}
+
+// Choose one instruction from the evidence behind the current view. An
+// unknown or older value leaves the meaning entirely to the saved text.
+func (in Input) decisionRule() string {
+	n, p := in.Speaker.Name, in.Player.Name
+	switch in.Speaker.DecisionBasis {
+	case "breach":
+		return "Trust was broken. If asked to put something valuable or someone's safety in " + p +
+			"'s hands again, " + n + " refuses that risk and retains control. A warning followed by handing it over would still be full trust."
+	case "amends":
+		return "The harm was repaired. If willing, " + n + " offers a limited trial with a concrete safeguard such as shared control or supervision. A warning alone offers no protection."
+	case "proof":
+		return p + " has demonstrated reliability. Let " + n + " entrust comparable responsibility to " + p +
+			" without inventing new hurdles, where consistent with the decision above."
+	case "assurance":
+		return "A promise expresses intent. Wait for follow-through before treating it as proof of reliability."
+	default:
+		return "Follow through in what " + n + " actually does. If the request crosses a limit, decline it or keep control."
+	}
 }
 
 // whoAnchor restates who the speaker and the others are.

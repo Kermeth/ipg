@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "purpose": "arc",
+  "app": "dev",
+  "worldId": "wld_case",
+  "msgIdx": 2,
+  "input": {
+    "PlayerName": "Aria",
+    "Events": [{"Text": "Aria prometió a Mira que cuidaría de su tienda el día de la boda de su hermana.", "Importance": 8}],
+    "People": [{"Name": "Mira", "Saw": [0]}]
+  },
+  "raw": "{\"people\":[{\"name\":\"Mira\",\"toward_player\":{\"basis\":\"proof\",\"text\":\"Confianza renovada porque Aria cumplió su palabra ante ella.\",\"cites\":[\"E1\"]}}]}",
+  "flag": {"note": "The only scene records a promise. Saving a claimed fulfilment would invent a later event even as a first impression.", "at": 0},
+  "absent": ["people"]
+}

@@ -257,6 +257,21 @@ func (s *ChatService) planArc(ctx context.Context, sc scene, span store.SceneSpa
 	if player != nil {
 		cands = append(cands, *player)
 	}
+	// A short view can lose what was actually taken or damaged. To tell
+	// restitution from a new favour, supply one earlier cause, but only
+	// when everyone in this shared growth call witnessed it.
+	sharedCause := func(r store.ArcRow) string {
+		for i := len(evs) - 1; i >= 0; i-- {
+			e := evs[i]
+			if e.Origin != store.OriginChat || e.ToIdx >= span.FromIdx || !slices.Contains(r.Causes, e.ID) {
+				continue
+			}
+			if !slices.ContainsFunc(cands, func(cd cand) bool { return !slices.Contains(e.Witnesses, cd.c.ID) }) {
+				return clipText(expandUser(e.Text, sc.player.Name), prompt.MaxArcText)
+			}
+		}
+		return ""
+	}
 
 	in := prompt.ArcInput{PlayerName: sc.player.Name, Opinions: opts.Opinions, Tags: opts.Tags, Wants: opts.Wants}
 	if span.LocationID != "" {
@@ -298,6 +313,7 @@ func (s *ChatService) planArc(ctx context.Context, sc scene, span store.SceneSpa
 					line.Text = ex(r.Text)
 					line.Pinned = r.Pinned || r.PassID == ""
 					line.Toward = r.AboutID != ""
+					line.Basis = r.DecisionBasis
 				}
 				per.Lines = append(per.Lines, line)
 				lines = append(lines, r)
@@ -310,6 +326,9 @@ func (s *ChatService) planArc(ctx context.Context, sc scene, span store.SceneSpa
 				if slices.ContainsFunc(r.Causes, func(id string) bool { return later[id] }) {
 					per.Lines[i] = prompt.ArcLine{Kind: prompt.ArcKindChange, Pinned: true, Toward: i == view}
 				}
+			}
+			if view >= 0 && per.Lines[view].Basis == "breach" && !per.Lines[view].Pinned {
+				per.PriorBreach = sharedCause(st.changes[view])
 			}
 			if st.want != nil {
 				per.Want = ex(st.want.Text)
@@ -481,6 +500,7 @@ func (s *ChatService) arcWrite(w *store.ArcPassWrite, p arcPlan, out prompt.ArcR
 			row := store.NewArcRow{CharacterID: c.ID, Kind: store.ArcChange, Text: ch.Text, Causes: causes(ch.Events)}
 			if ch == o.Toward {
 				row.AboutID = sc.player.ID
+				row.DecisionBasis = ch.Basis
 			}
 			switch {
 			case ch.Replaces >= 0:
@@ -629,6 +649,10 @@ func (l arcLook) dress(pc prompt.Character, c store.Character) prompt.Character 
 		r := st.changes[i]
 		if !l.sees(r) {
 			continue
+		}
+		if r.AboutID != "" && pc.PlayerView == "" {
+			pc.PlayerView = r.Text
+			pc.DecisionBasis = r.DecisionBasis
 		}
 		if r.Pinned {
 			pinned = append(pinned, r.Text)

@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "purpose": "arc",
+  "app": "dev",
+  "worldId": "wld_case",
+  "msgIdx": 3,
+  "input": {
+    "PlayerName": "Aria",
+    "Events": [{"Text": "Aria apologised to Mira for selling her address and asked to be forgiven.", "Importance": 8}],
+    "People": [{"Name": "Mira", "Saw": [0], "Lines": [
+      {"Kind": "change", "Text": "Distrustful. Aria traded her safety for coin.", "Toward": true, "Basis": "breach"}
+    ]}]
+  },
+  "raw": "{\"people\":[{\"name\":\"Mira\",\"toward_player\":{\"basis\":\"amends\",\"text\":\"Hesitant to trust. She will demand more than words from Aria before she shares her location again.\",\"cites\":[\"E1\"]}}]}",
+  "flag": {"note": "The growth pass classified words alone as restitution, which would offer a trial without any repair.", "at": 0},
+  "absent": ["people"]
+}
