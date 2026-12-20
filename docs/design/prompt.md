@@ -2,6 +2,8 @@
 
 See [Evaluating short decisions in roleplay](intelligence-evaluation.md)
 for paired English and Spanish checks of answer accuracy and reply length.
+The [grounding comparison](grounding-evaluation.md) tests perspective and
+scene facts with full-length replies.
 
 Design rules moved out of the root `CLAUDE.md`, which keeps one line for each and
 points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
