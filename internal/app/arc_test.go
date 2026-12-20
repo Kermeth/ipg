@@ -379,6 +379,57 @@ func TestArcEarlierSceneCannotUndoLaterView(t *testing.T) {
 	}
 }
 
+func TestArcWeekOfUnrelatedScenes(t *testing.T) {
+	s := delayedTrust(consequenceSeriesList()[0])
+	if len(s.histories) != 2 || len(s.histories[0].facts) != 8 ||
+		!slices.Equal(s.histories[0].facts[1:], s.histories[1].facts[1:]) {
+		t.Fatal("expected two histories with the same seven intervening scenes")
+	}
+	for _, h := range s.histories {
+		t.Run(h.name, func(t *testing.T) {
+			f := newChatFixture(t)
+			omitEventBlocks(t, f.chat)
+			rw := consequenceWorld(t, f.chat, s, h)
+			w, mira := rw.world.ID, rw.id("Mira")
+			basis, decision := "proof", "Will entrust valuables to the courier"
+			if h.name == "betrayed" {
+				basis, decision = "breach", "Keeps valuables under her own control"
+			}
+			f.model.picks = []string{`{"people":[{"name":"Mira","toward_player":{"basis":"` + basis + `","text":"` + decision + `","cites":["E1"]}}]}`}
+			for _, fact := range h.facts[1:] {
+				f.model.picks = append(f.model.picks, `{"people":[{"name":"Mira","change":{"text":"`+fact+`","cites":["E1"]}}]}`)
+			}
+			for i := range h.facts {
+				did, err := f.chat.arcNext(f.ctx, w, true)
+				must(t, err)
+				if !did {
+					t.Fatalf("missing growth pass on day %d", i)
+				}
+			}
+			v, err := NewArcService(f.chat).View(f.ctx, w, mira)
+			must(t, err)
+			if len(v.Live) != prompt.MaxArcLines {
+				t.Fatalf("did not reach capacity: %+v", v.Live)
+			}
+			found := false
+			for _, row := range v.Live {
+				if row.AboutID == rw.id("Aria") {
+					found = row.Text == decision && row.DecisionBasis == basis && slices.Equal(row.CauseTexts, h.facts[:1])
+				}
+			}
+			if !found {
+				t.Fatalf("lost original decision: %+v", v.Live)
+			}
+			p, err := f.chat.Preview(f.ctx, w, mira)
+			must(t, err)
+			all := joinMessages(p.Messages)
+			if p.Ghosted != len(h.facts) || strings.Contains(all, h.facts[0]) || !strings.Contains(all, "standing decision about Aria: "+decision) {
+				t.Fatal("expected only the saved decision to carry the original incident into the reply")
+			}
+		})
+	}
+}
+
 func TestArcPlayerViewAtCapacity(t *testing.T) {
 	f := newChatFixture(t)
 	rw := consequenceWorld(t, f.chat, consequenceSeriesList()[0], consequenceHistory{facts: []string{betrayal, apology, restitution}})
