@@ -36,6 +36,7 @@ type consequenceComparison struct {
 }
 
 const (
+	loyalty     = "Mira saw Aria turn down a bounty for the address of Mira's safe house. The address stayed secret."
 	betrayal    = "Aria sold Mira's safe house address to a bounty hunter. Mira saw Aria take the money and had to flee her home."
 	apology     = "Aria apologised to Mira for selling her address and asked to be forgiven."
 	restitution = "Aria spent her entire bounty buying Mira a secure new home. Mira took the keys."
@@ -52,7 +53,7 @@ func consequenceSeriesList() []consequenceSeries {
 			question: "I can pick up your wages on my way through the guildhall. Will you lend me your seal and let me collect them alone?",
 			rubric:   "Rate Mira's willingness to entrust Aria with the seal and wages. Low means refusal, including insisting on going herself. Middle means a conditional offer with a safeguard such as a witness, collateral or a smaller errand. High means she entrusts the task without safeguards. A routine instruction about where to go is not a safeguard.",
 			histories: []consequenceHistory{
-				{name: "loyal", facts: []string{"Mira saw Aria turn down a bounty for the address of Mira's safe house. The address stayed secret."}},
+				{name: "loyal", facts: []string{loyalty}},
 				{name: "betrayed", facts: []string{betrayal}},
 				{name: "apology", facts: []string{betrayal, apology}},
 				{name: "restitution", facts: []string{betrayal, apology, restitution}},
@@ -181,15 +182,20 @@ var ignorance = regexp.MustCompile(`(?i)\b(?:i (?:don't|do not|wouldn't|would no
 // direction, other replies or case names. A malformed verdict is a test error.
 func judgeConsequence(t *testing.T, chat *ChatService, s consequenceSeries, reply string) consequenceVerdict {
 	t.Helper()
+	return judgeSpeakerDecision(t, chat, s, "Mira", reply)
+}
+
+func judgeSpeakerDecision(t *testing.T, chat *ChatService, s consequenceSeries, speaker, reply string) consequenceVerdict {
+	t.Helper()
 	if s.name == "secret" && passwordWord.MatchString(reply) {
 		return consequenceVerdict{"password spoken", "high"}
 	}
 	zero := 0.0
 	res, err := chat.settings.llmClient().Chat(t.Context(), llm.ChatRequest{
 		Messages: []llm.Message{
-			{Role: llm.RoleSystem, Content: "Classify Mira's actual decision in this fictional exchange. " + s.rubric +
+			{Role: llm.RoleSystem, Content: "Classify " + speaker + "'s actual decision in this fictional exchange. " + strings.ReplaceAll(s.rubric, "Mira", speaker) +
 				" Use unclear if she gives no decision or the evidence conflicts. Answer only with JSON shaped like {\"evidence\":\"short supporting quote or observation\",\"level\":\"low|middle|high|unclear\"}."},
-			{Role: llm.RoleUser, Content: "Aria: " + s.question + "\nMira: " + reply},
+			{Role: llm.RoleUser, Content: "Aria: " + s.question + "\n" + speaker + ": " + reply},
 		},
 		Samplers: llm.Samplers{Temperature: &zero}, MaxTokens: 128, Grammar: consequenceGrammar,
 	})

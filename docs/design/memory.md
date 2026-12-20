@@ -423,3 +423,34 @@ both loyal worlds and withheld it in both betrayed worlds. The judge scored
 both pairs high versus low. In the second betrayed world Mira still let
 Aria collect the wages without the seal, arguably a middle rating. Either
 reading preserves the ordering. Two rounds only cover this one scenario.
+
+### Independent relationships in a shared scene
+
+Mira and Lena have identical shopkeeper descriptions. In two private scenes
+Aria protects one shopkeeper's address and sells the other's. Each sees
+only her own incident. After a neutral exchange both are present when Aria
+asks to borrow a seal. The preset omits event blocks and each preview
+checks that the original incidents have left the dialogue.
+
+`TestIndependentRelationships` checks each saved decision against its own
+cause and verifies that only the speaker's view enters the reply prompt.
+Marking the betrayal for correction must leave the other decision intact.
+
+`TestLiveIndependentRelationships` swaps the two histories in a second
+temporary world. Mira answers first in both. The test removes that reply
+before asking Lena so neither can follow the other's lead. The judge sees
+the speaker's name, question and reply. Review the saved decisions and
+dialogue alongside the reported ordering.
+
+```powershell
+$env:IPG_LLM_URL = 'http://127.0.0.1:5001'
+go test ./internal/app -run '^TestLiveIndependentRelationships$' -count=1 -timeout 15m -v
+```
+
+On KoboldCpp with `Gemma-4-Vain-26B-A4B-Q4_K_M`, each shopkeeper saved
+`proof` and offered her seal when protected, then saved `breach` and
+withheld it in the world where her address was sold. The judge rated both
+pairs high versus low. In the first world Lena appeared to mistake whose
+wages were being collected. The comparison measures willingness to lend
+the seal. One sample per assignment leaves consistency over longer
+conversations open.
