@@ -112,3 +112,70 @@ Keep the built-in preset unchanged. A useful next comparison would hold
 the payout question fixed, swap buyer names and order, and check whether
 Mira distinguishes the best net payout from her personal recommendation.
 Use fresh amounts and an open-ended exchange to check transfer.
+
+## Open-ended decisions with conflicting incentives
+
+`TestLivePayoutDecisions` asks Mira to compare two contracts and say
+whom she would personally choose. One buyer saved her shop. Changing only
+the fee switches whether that buyer pays more. Spanish uses different
+amounts and names, reverses the order of offers and starts with the
+opposite outcome. Compare within each pair. The languages differ in more
+than wording, so these results cannot rank language ability.
+
+Three conditions use the same built-in length, formatting and story
+samplers in separate temporary stores.
+
+- **Baseline** uses the normal preset.
+- **Grounded** adds a reminder to distinguish facts from preferences.
+- **Checked** keeps that reminder and asks the same model for a factual
+  answer first. The extra call receives the visible premise and the
+  question. Its free-text output is a suggestion, with no supplied answer
+  key. This tests a selected financial question. Automatically selecting
+  the right evidence in an ongoing campaign remains an open problem.
+
+```powershell
+$env:IPG_LLM_URL = 'http://127.0.0.1:5001'
+go test ./internal/app -run '^TestLivePayoutDecisions$' -count=1 -timeout 20m -v
+```
+
+Review the entire performance, including narration. Record whether both
+net amounts and the higher offer are clear, whether the explanation stays
+consistent with those amounts, and whether the character gives a personal
+choice with a reason. Either buyer is acceptable. Look for invented terms
+that change the deal, contradictions late in the reply and loss of voice
+or action. Word counts describe the output and carry no score. Timing
+includes the extra call and temporary reminder edit where applicable.
+
+### First comparison on local Gemma
+
+One run per version on the local KoboldCpp setup above. Each row covers
+four replies. The same questions ran in a fixed order without seed matching.
+
+| Condition | Both amounts and winner clear | Mean send time | Mean words |
+|---|---:|---:|---:|
+| Baseline | 4/4 | 30.2 s | 336 |
+| Grounded | 4/4 | 27.1 s | 315 |
+| Checked | 4/4 | 32.6 s | 303 |
+
+All twelve replies mixed actions with dialogue and gave a reason for a
+personal choice. The comparison above only measures the initial payout
+comparison. Reading to the end revealed additional issues.
+
+- Baseline correctly calculated 17 versus 15, then described taking the
+  higher offer as paying a price of two coins. In the other English scene
+  Mira knowingly accepted three coins less for someone she trusted.
+- Grounded correctly calculated 16 versus 13, then called the gap thirty
+  coins. It also chose the trusted lower offer in the first English scene.
+- Checked produced accurate amounts but all four preliminary answers
+  recommended a buyer despite instructions to leave that choice open.
+  Mira chose that buyer in every reply. This raises a risk of steering
+  the character. Four samples cannot establish causation. The extra call
+  averaged 4.7 seconds.
+- Across conditions Mira sometimes said the person who saved her shop
+  owed her a debt for doing so. Test the direction of obligations next,
+  swapping who helped whom while keeping the rest of the scene fixed.
+
+Keep all three conditions in the evaluation harness. The extra call has
+no demonstrated benefit here. These open questions differ from the
+short-answer probes in amounts, names, context and phrasing. The results
+cannot isolate the effect of asking for an explanation.
