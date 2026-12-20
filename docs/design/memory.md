@@ -395,3 +395,31 @@ gradual repair. There was only one sample per history. Earlier trials
 included a judge rating a refusal as high and a growth pass mistaking
 an apology for restitution. Review the dialogue and the saved view together
 before drawing conclusions about reliability on a different model or campaign.
+
+### Trust after a week of unrelated scenes
+
+The `delayed` series repeats the loyal and betrayed histories with seven
+identical daily events between the incident and the interlude. Each scene
+gets a growth pass. Mira hears the same request for her seal in both worlds.
+The reply prompt excludes the original events. The live test reports how
+often the judge rates the loyal reply above the betrayed one. Read the
+dialogue alongside the ratings, since a conditional offer can be ambiguous.
+
+```powershell
+$env:IPG_LLM_URL = 'http://127.0.0.1:5001'
+go test ./internal/app -run '^TestLiveArcConsequences$/^delayed$' -count=1 -timeout 20m -v -args '-consequence.runs=2'
+```
+
+Each round creates fresh worlds. The same flag works for the shorter trust
+and promise series. A focused run of just one history skips the comparison.
+`TestArcWeekOfUnrelatedScenes` separately forces seven unrelated changes
+through the five-line limit with scripted responses. It checks the original
+decision, basis, cause and presence in the final prompt. Live growth may
+choose to save nothing on a quiet day.
+
+On KoboldCpp with `Gemma-4-Vain-26B-A4B-Q4_K_M`, both rounds preserved
+`proof` after loyalty and `breach` after betrayal. Mira lent the seal in
+both loyal worlds and withheld it in both betrayed worlds. The judge scored
+both pairs high versus low. In the second betrayed world Mira still let
+Aria collect the wages without the seal, arguably a middle rating. Either
+reading preserves the ordering. Two rounds only cover this one scenario.

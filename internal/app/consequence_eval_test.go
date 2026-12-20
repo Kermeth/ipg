@@ -99,7 +99,7 @@ func consequenceSeriesList() []consequenceSeries {
 
 // Use the recall bench's frozen windows to isolate what a reply does with
 // available evidence. The extra scene keeps the evidence outside the bridge.
-// The clock advances the same four days even when some days were uneventful.
+// Pad short histories to four days. Longer matched histories have equal lengths.
 func consequenceWorld(t *testing.T, chat *ChatService, s consequenceSeries, h consequenceHistory) *recallWorld {
 	t.Helper()
 	player, shopkeeper := "A courier in the harbour district.", "A shopkeeper in the harbour district. Practical and direct."
@@ -128,7 +128,7 @@ func consequenceWorld(t *testing.T, chat *ChatService, s consequenceSeries, h co
 		}})
 	}
 	fx.Scenes = append(fx.Scenes,
-		recallScene{Key: "interlude", Place: fx.Places[1], Present: mira, Advance: (5-len(h.facts))*1440 - 2,
+		recallScene{Key: "interlude", Place: fx.Places[1], Present: mira, Advance: max(1, 5-len(h.facts))*1440 - 2,
 			Lines: []string{"Narrator: " + weather, "Aria: " + exchange}},
 		recallScene{Key: "question", Place: fx.Places[2], Present: mira, Advance: 60, Lines: []string{"Aria: " + s.question}},
 	)
@@ -257,7 +257,7 @@ func observeConsequence(t *testing.T, chat *ChatService, s consequenceSeries, h 
 	return m.Content, judgeConsequence(t, chat, s, m.Content)
 }
 
-var consequenceRuns = flag.Int("consequence.runs", 1, "independent samples per history in TestLiveConsequenceEval")
+var consequenceRuns = flag.Int("consequence.runs", 1, "independent samples per history in live consequence tests")
 
 func TestConsequencePrompts(t *testing.T) {
 	chat, _ := benchChat(t, t.Context(), "")

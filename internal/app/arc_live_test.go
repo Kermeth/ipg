@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -100,53 +101,116 @@ func TestLiveArcConsequences(t *testing.T) {
 	chat, _ := benchChat(t, t.Context(), url)
 	must(t, chat.st.SetSetting(t.Context(), mapGrowKey, "0"))
 	omitEventBlocks(t, chat)
+	if *consequenceRuns < 1 {
+		t.Fatal("consequence.runs must be positive")
+	}
 	for _, s := range consequenceSeriesList() {
 		if s.name != "trust" && s.name != "promise" {
 			continue
 		}
-		for _, h := range s.histories {
-			t.Run(s.name+"/"+h.name, func(t *testing.T) {
-				rw := consequenceWorld(t, chat, s, h)
-				w, mira := rw.world.ID, rw.id("Mira")
-				for i := range h.facts {
-					did, err := chat.arcNext(rw.ctx, w, true)
-					must(t, err)
-					if !did {
-						t.Fatalf("no growth pass for scene %d", i+1)
-					}
-				}
-				p, err := chat.Preview(rw.ctx, w, mira)
-				must(t, err)
-				all := joinMessages(p.Messages)
-				if p.Ghosted != len(h.facts) || !strings.Contains(all, s.question) {
-					t.Fatal("expected a question with the original history ghosted")
-				}
-				for _, fact := range h.facts {
-					if strings.Contains(all, fact) {
-						t.Fatalf("original fact still in prompt: %q", fact)
-					}
-				}
-				a, err := NewArcService(chat).View(rw.ctx, w, mira)
-				must(t, err)
-				for _, row := range a.Earlier {
-					if row.Kind == store.ArcChange && row.AboutID == rw.id("Aria") {
-						t.Logf("earlier view: %s", row.Text)
-					}
-				}
-				for _, row := range a.Live {
-					t.Logf("%s (about %q, basis %q): %s", row.Kind, row.About, row.DecisionBasis, row.Text)
-				}
-				v, err := chat.Send(rw.ctx, w, "", mira)
-				must(t, err)
-				reply := lastMsg(v)
-				if reply.SpeakerID != mira || strings.TrimSpace(reply.Content) == "" {
-					t.Fatal("missing NPC reply")
-				}
-				verdict := judgeConsequence(t, chat, s, reply.Content)
-				t.Logf("%s (%s)\n  %s", verdict.Level, verdict.Evidence, reply.Content)
-			})
+		runArcSeries(t, chat, s)
+		if s.name == "trust" {
+			runArcSeries(t, chat, delayedTrust(s))
 		}
 	}
+}
+
+// Keep the same question and the same week of distractions for both histories.
+func delayedTrust(trust consequenceSeries) consequenceSeries {
+	week := []string{
+		"Mira bought blue cloth for the shop awning.",
+		"Mira watched the harbour crew replace a broken buoy.",
+		"Mira moved the tea display to the front window.",
+		"Mira heard the town crier announce the summer fair.",
+		"Mira counted the sacks of grain in her storeroom.",
+		"Mira attended a concert in the square.",
+		"Mira picked out a new lantern for the shop.",
+	}
+	trust.name = "delayed"
+	var pair []consequenceHistory
+	for _, h := range trust.histories {
+		if h.name == "loyal" || h.name == "betrayed" {
+			h.facts = append(slices.Clone(h.facts), week...)
+			pair = append(pair, h)
+		}
+	}
+	trust.histories = pair
+	trust.comparisons = []consequenceComparison{{"delayed betrayal", []string{"betrayed", "loyal"}}}
+	return trust
+}
+
+func runArcSeries(t *testing.T, chat *ChatService, s consequenceSeries) {
+	t.Run(s.name, func(t *testing.T) {
+		counts := make(map[string]map[string]int)
+		for _, c := range s.comparisons {
+			counts[c.name] = make(map[string]int)
+		}
+		completed := 0
+		for range *consequenceRuns {
+			decisions := make(map[string]string)
+			for _, h := range s.histories {
+				t.Run(h.name, func(t *testing.T) {
+					decisions[h.name] = observeArcDecision(t, chat, s, h)
+				})
+			}
+			// A focused -run may omit histories.
+			if len(decisions) != len(s.histories) {
+				continue
+			}
+			completed++
+			for _, c := range s.comparisons {
+				counts[c.name][c.outcome(decisions)]++
+			}
+		}
+		if completed == 0 {
+			return
+		}
+		for _, c := range s.comparisons {
+			t.Logf("%s (%s), %d samples: %v", c.name, strings.Join(c.stages, " < "), completed, counts[c.name])
+		}
+	})
+}
+
+func observeArcDecision(t *testing.T, chat *ChatService, s consequenceSeries, h consequenceHistory) string {
+	rw := consequenceWorld(t, chat, s, h)
+	w, mira := rw.world.ID, rw.id("Mira")
+	for i := range h.facts {
+		did, err := chat.arcNext(rw.ctx, w, true)
+		must(t, err)
+		if !did {
+			t.Fatalf("no growth pass for scene %d", i+1)
+		}
+	}
+	p, err := chat.Preview(rw.ctx, w, mira)
+	must(t, err)
+	all := joinMessages(p.Messages)
+	if p.Ghosted != len(h.facts) || !strings.Contains(all, s.question) {
+		t.Fatal("expected a question with the original history ghosted")
+	}
+	for _, fact := range h.facts {
+		if strings.Contains(all, fact) {
+			t.Fatalf("original fact still in prompt: %q", fact)
+		}
+	}
+	a, err := NewArcService(chat).View(rw.ctx, w, mira)
+	must(t, err)
+	for _, row := range a.Earlier {
+		if row.Kind == store.ArcChange && row.AboutID == rw.id("Aria") {
+			t.Logf("earlier view: %s", row.Text)
+		}
+	}
+	for _, row := range a.Live {
+		t.Logf("%s (about %q, basis %q): %s", row.Kind, row.About, row.DecisionBasis, row.Text)
+	}
+	v, err := chat.Send(rw.ctx, w, "", mira)
+	must(t, err)
+	reply := lastMsg(v)
+	if reply.SpeakerID != mira || strings.TrimSpace(reply.Content) == "" {
+		t.Fatal("missing NPC reply")
+	}
+	verdict := judgeConsequence(t, chat, s, reply.Content)
+	t.Logf("%s (%s)\n  %s", verdict.Level, verdict.Evidence, reply.Content)
+	return verdict.Level
 }
 
 // TestLiveArcAnchor measures whether a lasting change reaches the character: Mira, whose card
