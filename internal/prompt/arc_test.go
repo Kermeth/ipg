@@ -217,14 +217,14 @@ func TestArcPlayerViewNeedsEvidence(t *testing.T) {
 	// One line is about Bob without naming him. The other mentions him
 	// incidentally. An explicit link takes precedence over the name.
 	in.People[0].Lines = []ArcLine{
-		{Kind: ArcKindChange, Toward: true, Text: "Will never risk her life for a stranger."},
+		{Kind: ArcKindChange, Toward: true, Text: "Will never risk her life for a stranger.", Basis: "breach"},
 		{Kind: ArcKindChange, Text: "Meets the Watch at Bob's tavern."},
 	}
 	msgs, _ := BuildArc(in)
-	if !strings.Contains(msgs[1].Content, "A1 (toward Bob)") {
+	if !strings.Contains(msgs[1].Content, "A1 (toward Bob) [previous basis: breach]") {
 		t.Error("did not identify the existing view to the growth pass")
 	}
-	answer := `{"people":[{"name":"Aria","toward_player":{"text":"Will now risk her life in return.","cites":["E2"]}}]}`
+	answer := `{"people":[{"name":"Aria","toward_player":{"basis":"proof","text":"Will now risk her life in return.","cites":["E2"]}}]}`
 	if got := ParseArc(answer, in); len(got.People) != 0 {
 		t.Error("an event about Odo and Aria changed her view of Bob")
 	}
@@ -235,6 +235,70 @@ func TestArcPlayerViewNeedsEvidence(t *testing.T) {
 	in.People[0].Lines[0].Pinned = true
 	if got := ParseArc(answer, in); len(got.People) != 0 {
 		t.Error("a pinned view got a competing update")
+	}
+}
+
+func TestArcDecisionBasis(t *testing.T) {
+	in := arcFixture()
+	update := func(basis string) *ArcChange {
+		answer := `{"people":[{"name":"Aria","toward_player":{"basis":"` + basis + `","text":"Will trust Bob with her life.","cites":["E1"]}}]}`
+		got := ParseArc(answer, in)
+		if len(got.People) == 0 {
+			return nil
+		}
+		return got.People[0].Toward
+	}
+	if first := update("assurance"); first == nil || first.Replaces != -1 {
+		t.Fatal("an assurance can shape a first impression")
+	}
+	in.People[0].Lines = []ArcLine{{Kind: ArcKindChange, Toward: true, Text: "Refuses to depend on Bob."}}
+	for _, basis := range []string{"assurance", " Assurance ", "unknown"} {
+		if got := update(basis); got != nil {
+			t.Errorf("allowed %q to replace an established view", basis)
+		}
+	}
+	// Older captures and providers may omit the field.
+	for _, basis := range []string{"breach", "amends", "proof", "other", ""} {
+		if got := update(basis); got == nil || got.Replaces != 0 {
+			t.Errorf("lost witnessed update for %q: %+v", basis, got)
+		}
+	}
+	in.People[0].Lines[0].Basis = "breach"
+	if got := update(""); got != nil {
+		t.Error("a missing basis erased an established breach")
+	}
+	in.People[0].Saw = []int{1}
+	if got := update("proof"); got != nil {
+		t.Error("classifying an event as proof bypassed the witness check")
+	}
+}
+
+func TestArcWordsAndDeeds(t *testing.T) {
+	in := ArcInput{PlayerName: "Jo Lee", Events: []ArcEvent{
+		{Text: "Jo Lee apologized for the lost parcel and promised to replace it."},
+		{Text: "Jo Lee se disculpó y pidió perdón."},
+		{Text: "Jo Lee prometió devolver el libro."},
+		{Text: "Jo Lee returned the parcel."},
+		{Text: "Jo Lee apologized and paid for the damages."},
+		{Text: "Jo Lee pidió perdón y devolvió el dinero."},
+		{Text: "Jo Lee apologised after replacing the glass."},
+		{Text: "Jo Lee promised to help. The next day she did."},
+		{Text: "Mira apologised to Jo Lee."},
+	}}
+	for _, basis := range []string{"proof", "amends"} {
+		for _, ids := range [][]int{{0}, {1}, {2}, {0, 1}} {
+			if !in.wordsAlone(basis, ids) {
+				t.Errorf("words alone %v counted as %q", ids, basis)
+			}
+		}
+		for _, ids := range [][]int{{0, 3}, {4}, {5}, {6}, {7}, {8}} {
+			if in.wordsAlone(basis, ids) {
+				t.Errorf("overrode a mixed or ambiguous account %v: %q", ids, basis)
+			}
+		}
+	}
+	if in.wordsAlone("breach", []int{0}) {
+		t.Error("the guard must not forgive a breach")
 	}
 }
 

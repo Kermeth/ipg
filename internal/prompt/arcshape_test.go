@@ -32,6 +32,14 @@ func TestArcShapeOnlyWhenAsked(t *testing.T) {
 	in.Shape = true
 	shaped, grammar2 := BuildArc(in)
 	sys := shaped[0].Content
+	if !strings.Contains(sys, `"toward_player": {"basis":`) || !strings.Contains(grammar, `"\"basis\":" ws basis`) {
+		t.Error("the shaped answer and grammar must both ask for the basis of a decision")
+	}
+	for _, basis := range []string{"breach", "assurance", "amends", "proof", "other"} {
+		if !strings.Contains(grammar, `\"`+basis+`\"`) || !strings.Contains(sys, basis+" =") {
+			t.Errorf("missing basis %q in grammar or rules", basis)
+		}
+	}
 	for _, want := range []string{`{"people": [{"name": "Odo"`, `"of": "Mira"`, `{"name": "Aria"`, `"cites": ["D1", "E1"]`, "Odo, Mira, Aria"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("shape lacks %q:\n%s", want, sys)

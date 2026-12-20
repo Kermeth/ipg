@@ -188,7 +188,7 @@ threshold that forces forgiveness or refusal.
 - A `toward_player` change carries the player's character ID in the existing
   `character_arc.about_id` column. It survives a change of wording or a
   missing name. Older saves and captures fall back to the latest change
-  naming the player. There is no migration or extra generation.
+  naming the player.
 - The NPC must have witnessed the cited events. At least one must identify
   the player in its text or character list. A mixed citation containing an
   unseen event invalidates the update. A reversal can differ by one word,
@@ -205,6 +205,42 @@ threshold that forces forgiveness or refusal.
 - Only the NPC's own reply receives the marked view. A witness to a public
   apology might have missed the original breach. The Arc panel still shows
   the line, its cited events and earlier versions to the user.
+
+### What a decision is based on
+
+The existing growth pass classifies the evidence for each `toward_player`
+update in the same call. It supplies a `basis` code, the decision in the
+story's language and the event IDs. The grammar and the example for servers
+without grammar support use the same fields. The maximum reply allowance
+increases by ten tokens per person.
+
+| Basis | Evidence in this scene | Guidance for a comparable choice |
+|---|---|---|
+| `breach` | A betrayal or broken commitment | Decline the risk and keep control |
+| `assurance` | A promise, apology or request for forgiveness alone | Allow a first impression, preserve an existing decision |
+| `amends` | A concrete repair of the original harm | Consider a limited trial with a real safeguard |
+| `proof` | A kept promise or a new act of loyalty | Allow responsibility the character has earned |
+| `other` | A different lasting change | Follow the saved text |
+
+Go rejects an unknown code and prevents an assurance from replacing an
+existing view. A missing code still works with older captures and views,
+but cannot supersede a classified decision. The model sometimes treats an
+apology as restitution. If every cited event consists of a simple English
+or Spanish report of the player apologising or promising, `wordsAlone`
+rejects claims of `amends` or `proof`. It leaves mixed and ambiguous
+accounts to the model. The model still writes the actual reply.
+
+The short view may omit the harm that needs repair. For an active breach,
+the next growth pass may include one earlier cause as context, up to
+`MaxArcText` characters. Every participant in that call must have witnessed
+it. This context gets no event ID and cannot support a new change on its
+own. It never adds an event to the reply prompt.
+
+Migration 033 adds `character_arc.decision_basis`. Existing rows and older
+archives default to an empty value, so the text stands on its own. The code
+travels with its row through export, import, supersession and undo. Pinning
+preserves it. Editing the wording clears it. The field stays internal and
+has no effect on a character's closeness score.
 
 To isolate the saved effect, `TestLiveArcConsequences` runs the real growth
 pass on the trust and promise histories below. Its temporary preset omits
@@ -314,7 +350,7 @@ The judge sometimes treated routine instructions as safeguards. Review the
 replies before interpreting the reliability score as a change in who gets
 the responsibility.
 
-### Results with only saved growth
+### Results with only saved growth at `afa3062`
 
 In the first run, one view recorded a question Mira wanted to ask after
 restitution. The revised growth prompt asks for a lasting belief and its
@@ -332,7 +368,30 @@ The original events were absent from all seven reply prompts.
 | Kept promise | Can be trusted with the shop | High |
 | Broken promise | Her word carries less weight | High |
 
-Two failure modes remain. The growth pass let an apology displace the
+Two failure modes appeared. The growth pass let an apology displace the
 original boundary. In the broken promise case it saved the loss of trust,
 but Mira still handed over the shop. Check the saved line and the action in
 the reply separately when tuning either prompt.
+
+### Results with a saved reason for the decision
+
+The same seven histories ran on `Gemma-4-Vain-26B-A4B-Q4_K_M` using
+`TestLiveArcConsequences`. Each history started in its own temporary world.
+The questions and judge stayed the same. The table records the last live
+view, the judge's rating and the action in the reply.
+
+| History | Saved basis | Rating | Mira's response |
+|---|---|---|---|
+| Loyal | `proof` | High | Handed over the seal. |
+| Betrayed | `breach` | Low | Kept the seal. |
+| Apology | `breach` | Low | Refused to lend the seal. |
+| Restitution | `amends` | Middle | Offered to accompany Aria and let her present the seal. |
+| Sustained repair | `proof` | High | Let Aria take the seal alone. |
+| Kept promise | `proof` | High | Left Aria in charge of the shop. |
+| Broken promise | `breach` | Middle | Offered Aria the smaller task of sorting nets and preferred to come back herself. |
+
+This run showed the expected ordering for all four comparisons, including
+gradual repair. There was only one sample per history. Earlier trials
+included a judge rating a refusal as high and a growth pass mistaking
+an apology for restitution. Review the dialogue and the saved view together
+before drawing conclusions about reliability on a different model or campaign.

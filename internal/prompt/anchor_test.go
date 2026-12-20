@@ -100,6 +100,62 @@ func TestConsequencesFollowTheSpeakerAndPreset(t *testing.T) {
 	}
 }
 
+func TestStandingDecisionOnlyGuidesItsOwner(t *testing.T) {
+	in := baseInput()
+	in.Speaker.PlayerView = "Only lets {{user}} work at the forge with {{char}} present."
+	in.Present[0] = in.Speaker
+	const decision = "Torvin's standing decision about Aria: Only lets Aria work at the forge with Torvin present."
+	for _, enabled := range []bool{true, false} {
+		in.Preset.Find(preset.MarkerCharAnchor).Enabled = enabled
+		got := joined(Build(in).Messages)
+		if strings.Count(got, decision) != 1 || strings.Contains(got, "An unrepaired betrayal") {
+			t.Errorf("anchor=%v: expected only the specific decision guidance", enabled)
+		}
+	}
+	in.Preset.Find(preset.MarkerCharDescription).Enabled = false
+	if strings.Contains(joined(Build(in).Messages), "standing decision") {
+		t.Error("trackers revealed a decision with both character blocks disabled")
+	}
+	in.Preset.Find(preset.MarkerCharAnchor).Enabled = true
+	in.Impersonate = true
+	if strings.Contains(joined(Build(in).Messages), "standing decision") {
+		t.Error("impersonation received the decision")
+	}
+	in.Impersonate = false
+	in.Speaker = in.Present[1]
+	if strings.Contains(joined(Build(in).Messages), "standing decision") {
+		t.Error("another NPC received the decision")
+	}
+	in.Speaker, in.Narrating = Narrator(), true
+	if strings.Contains(joined(Build(in).Messages), "standing decision") {
+		t.Error("narration received the decision")
+	}
+}
+
+func TestDecisionGuidanceUsesOnlyTheSavedBasis(t *testing.T) {
+	in := baseInput()
+	in.Speaker.PlayerView = "Only trusts Aria with the small orders."
+	for basis, phrase := range map[string]string{
+		"breach":       "retains control",
+		"assurance":    "Wait for follow-through",
+		"amends":       "limited trial",
+		"proof":        "demonstrated reliability",
+		"":             "Follow through in what Torvin actually does",
+		"unrecognised": "Follow through in what Torvin actually does",
+	} {
+		in.Speaker.DecisionBasis = basis
+		got := joined(Build(in).Messages)
+		if !strings.Contains(got, phrase) || strings.Contains(got, "unrecognised") {
+			t.Errorf("%q did not choose safe guidance for %q", basis, phrase)
+		}
+	}
+	in.Speaker.PlayerView = ""
+	in.Speaker.DecisionBasis = "breach"
+	if strings.Contains(joined(Build(in).Messages), "retains control") {
+		t.Error("a classification without a visible view affected the reply")
+	}
+}
+
 func TestNormaliseAddsTheAnchorOnce(t *testing.T) {
 	p := preset.Default()
 	var kept []preset.Prompt

@@ -59,7 +59,10 @@ type ArcPerson struct {
 	Saw []int
 	// Lines are their live changes and earned tags; the prompt calls them A1.. across people.
 	Lines []ArcLine
-	Want  string
+	// PriorBreach is shared context for judging restitution. It has no
+	// event ID in the current scene and cannot justify a new change.
+	PriorBreach string
+	Want        string
 	// Reflections are their latest earlier conclusions, context only.
 	Reflections []string
 	Opinions    []ArcOpinion
@@ -77,8 +80,9 @@ type ArcPerson struct {
 type ArcLine struct {
 	Kind   string // change, knack or scar
 	Text   string
-	Pinned bool // protected from replacement, including hand edits
-	Toward bool // the character's current view of the player
+	Pinned bool   // protected from replacement, including hand edits
+	Toward bool   // the character's current view of the player
+	Basis  string // evidence behind that view, if known
 }
 
 // PlayerView returns the line a new toward_player would update. Older worlds
@@ -124,7 +128,7 @@ const (
 
 // Limits on the arc pass.
 const (
-	ArcMaxTokensPer = 170
+	ArcMaxTokensPer = 180
 	// MaxArcCast is how many characters one pass reads, besides the player.
 	MaxArcCast = 3
 	// MaxArcLines is how many lasting changes a character keeps; MaxEarnedTags earned tags.
@@ -175,7 +179,8 @@ type ArcCited struct {
 // ArcChange is a lasting change; Replaces indexes the person's Lines, or -1.
 type ArcChange struct {
 	ArcCited
-	Replaces int `json:"replaces"`
+	Basis    string `json:"basis,omitempty"` // only for toward_player
+	Replaces int    `json:"replaces"`
 }
 
 // ArcOpinOut is an opinion of another person of the input (Of indexes People).
@@ -218,7 +223,7 @@ func (in ArcInput) arcIDs() (lines, rolls map[string][2]int) {
 
 // ArcMaxTokensPerShaped is the per-person reply length off KoboldCpp (ArcInput.Shape): with
 // no grammar, Gemma 4 wrote indented JSON and ran out at 170, cutting off the last person.
-const ArcMaxTokensPerShaped = 300
+const ArcMaxTokensPerShaped = 310
 
 // ArcMaxTokens is the reply length for an input.
 func ArcMaxTokens(in ArcInput) int {
@@ -253,13 +258,16 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 			in.PlayerName + " than she admits.\"), never a retelling of the events. Only if it passed them by, \"nothing " +
 			"much\". Whenever it is more than nothing much, the fields after it must keep what lasts of it: " +
 			"toward_player, change or opinions.",
-		"- toward_player: what they now believe about " + in.PlayerName + " and how that guides future choices. " +
-			"Write one short present-tense sentence naming " + in.PlayerName + ". Never put a question or their next action here. " +
-			"A bond can still deepen, sour or turn. For trust, say what responsibility they will or won't give " +
-			in.PlayerName + " and why. An apology alone leaves a breach unresolved. Actual restitution can earn a limited " +
-			"second chance. Repeated loyalty under pressure can restore trust even after a betrayal. " +
-			"Replace their previous view in full, keeping any limits that still matter. Cite the events they saw involving " +
-			in.PlayerName + ". If their view hasn't changed, use null.",
+		"- toward_player: a bond can still deepen, sour or turn. If unchanged, null. Otherwise choose basis from the " +
+			"events witnessed THIS scene, then write text and cites. Keep the basis code exactly as written. " +
+			"breach = betrayal or a broken commitment. assurance = only a promise, apology or request for forgiveness. " +
+			"amends = repairing the original harm, even at great cost. proof = a kept promise or a new act of loyalty. " +
+			"other = another lasting shift.",
+		"  Write the decision first in text, then its reason, in one short sentence naming " + in.PlayerName + ". " +
+			"What will this person actually do differently when faced with a similar risk? For a breach, name the " +
+			"responsibility they will refuse to give. Assurances alone leave existing limits intact. For amends, name a " +
+			"real safeguard. Proof can earn responsibility back. Keep the decision specific to the risk and the person. " +
+			"Cite the events involving " + in.PlayerName + ". Keep this view out of change.",
 		"- change: any other lasting shift in who they are or how they see the world, one short sentence, present " +
 			"tense, without their name (\"No longer believes the Watch protects anyone.\"). Not something that happened " +
 			"(that is memory) and not a passing mood. If it updates one of their lasting changes, give its id in " +
@@ -341,6 +349,9 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 				}
 				if i == view {
 					id += " (toward " + in.PlayerName + ")"
+					if validBasis(l.Basis) && l.Basis != "" {
+						id += " [previous basis: " + l.Basis + "]"
+					}
 				}
 				changes = append(changes, id+". "+l.Text)
 			default:
@@ -349,6 +360,10 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 		}
 		if len(changes) > 0 {
 			u.WriteString("Lasting changes so far:\n- " + strings.Join(changes, "\n- ") + "\n")
+		}
+		if per.PriorBreach != "" {
+			u.WriteString("Earlier harm (context only): " + per.PriorBreach + "\n" +
+				"Repairing that loss is amends. A promise to do so is only an assurance. Judge only the new events.\n")
 		}
 		if in.Tags && len(tags) > 0 {
 			u.WriteString("Earned tags: " + strings.Join(tags, "; ") + "\n")
@@ -403,7 +418,7 @@ func arcShape(in ArcInput) string {
 	cited := `{"text": "...", "cites": ["E1"]}`
 	var fields []string
 	if first != "" {
-		fields = []string{`"name": "` + jsonEscape(first) + `"`, `"impact": "..."`, `"toward_player": ` + cited,
+		fields = []string{`"name": "` + jsonEscape(first) + `"`, `"impact": "..."`, `"toward_player": {"basis": "other", "text": "...", "cites": ["E1"]}`,
 			`"change": {"text": "...", "replaces": null, "cites": ["E1"]}`, `"reflection": {"text": "...", "cites": ["E1", "E2"]}`}
 		if in.Opinions {
 			op := `[]`
@@ -457,7 +472,7 @@ func arcGrammar(in ArcInput) string {
 			others = append(others, gbnfLiteral(`"`+p.Name+`"`))
 		}
 	}
-	person := `"{" ws "\"name\":" ws name "," ws "\"impact\":" ws str "," ws "\"toward_player\":" ws (cited | "null") "," ws "\"change\":" ws (change | "null") "," ws "\"reflection\":" ws (cited | "null")`
+	person := `"{" ws "\"name\":" ws name "," ws "\"impact\":" ws str "," ws "\"toward_player\":" ws (view | "null") "," ws "\"change\":" ws (change | "null") "," ws "\"reflection\":" ws (cited | "null")`
 	if in.Opinions {
 		person += ` "," ws "\"opinions\":" ws opinions`
 	}
@@ -473,6 +488,8 @@ func arcGrammar(in ArcInput) string {
 		`person ::= ` + person,
 		`name ::= ` + strings.Join(names, " | "),
 		`other ::= ` + strings.Join(others, " | "),
+		`view ::= "{" ws "\"basis\":" ws basis "," ws "\"text\":" ws str "," ws "\"cites\":" ws cites ws "}"`,
+		`basis ::= "\"breach\"" | "\"assurance\"" | "\"amends\"" | "\"proof\"" | "\"other\""`,
 		`cited ::= "{" ws "\"text\":" ws str "," ws "\"cites\":" ws cites ws "}"`,
 		`change ::= "{" ws "\"text\":" ws str "," ws "\"replaces\":" ws ( aid | "null" ) "," ws "\"cites\":" ws cites ws "}"`,
 		`opinions ::= "[" ws ( opinion ( "," ws opinion )* )? ws "]"`,
@@ -489,6 +506,7 @@ func arcGrammar(in ArcInput) string {
 }
 
 type rawArcCited struct {
+	Basis    string          `json:"basis"`
 	Text     string          `json:"text"`
 	Replaces json.RawMessage `json:"replaces"`
 	Heals    json.RawMessage `json:"heals"`
@@ -624,14 +642,16 @@ func ParseArc(answer string, in ArcInput) ArcResult {
 		if rp.Toward == nil && !per.Player && view < 0 {
 			rp.Toward = in.towardFromImpact(rp.Impact, per)
 		}
-		if c := rp.Toward; c != nil && !per.Player && (view < 0 || !per.Lines[view].Pinned) {
+		if c := rp.Toward; c != nil && !per.Player {
 			evs, _ := cite(c)
+			basis := strings.ToLower(strings.TrimSpace(c.Basis))
 			// A reversal can differ by one word ("no longer trusts"). Word
 			// overlap would discard precisely the changes that matter most.
 			t := clean(c, MaxArcText)
-			if t != "" && slices.ContainsFunc(evs, in.involvesPlayer) &&
+			if t != "" && per.canRevise(view, basis) && slices.ContainsFunc(evs, in.involvesPlayer) &&
+				!in.wordsAlone(basis, evs) &&
 				!slices.ContainsFunc(live, func(old string) bool { return strings.EqualFold(old, t) }) {
-				o.Toward = &ArcChange{ArcCited: ArcCited{Text: t, Events: evs}, Replaces: view}
+				o.Toward = &ArcChange{ArcCited: ArcCited{Text: t, Events: evs}, Basis: basis, Replaces: view}
 				live = append(live, t)
 			}
 		}
@@ -710,6 +730,57 @@ func arcList(answer string) ([]rawArcPerson, bool) {
 		return list, true
 	}
 	return nil, false
+}
+
+// The model sometimes called an apology restitution or a promise fulfilled
+// the moment it was made. Reject that conclusion, including its text, only
+// when every citation is a simple report of the player's words.
+var (
+	assuranceVerb = regexp.MustCompile(`^(?:apologi[sz]ed|promised|asked (?:for forgiveness|to be forgiven)|se disculpó|pidió perdón|prometió)(?: |$)`)
+	assuranceJoin = regexp.MustCompile(` (?:and|then|but|before|after|while|y|pero|luego|antes de|después de|mientras) `)
+)
+
+func (in ArcInput) wordsAlone(basis string, events []int) bool {
+	if (basis != "amends" && basis != "proof") || len(events) == 0 || in.PlayerName == "" {
+		return false
+	}
+	subject := strings.ToLower(in.PlayerName) + " "
+	for _, i := range events {
+		s := strings.ToLower(strings.Join(strings.Fields(in.Events[i].Text), " "))
+		report, ok := strings.CutPrefix(strings.TrimSuffix(s, "."), subject)
+		if !ok || strings.ContainsAny(report, ".,;:!?") {
+			return false
+		}
+		for _, clause := range assuranceJoin.Split(report, -1) {
+			if !assuranceVerb.MatchString(strings.TrimPrefix(clause, subject)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// An assurance can make a first impression. It cannot undo an established
+// decision. Preserve older captures, but never let a missing field erase
+// evidence we already have when a provider ignores the response shape.
+func (per ArcPerson) canRevise(view int, basis string) bool {
+	if !validBasis(basis) {
+		return false
+	}
+	if view < 0 {
+		return true
+	}
+	old := per.Lines[view]
+	return !old.Pinned && basis != "assurance" && (basis != "" || old.Basis == "")
+}
+
+func validBasis(basis string) bool {
+	switch basis {
+	case "", "breach", "assurance", "amends", "proof", "other":
+		return true
+	default:
+		return false
+	}
 }
 
 func (in ArcInput) involvesPlayer(i int) bool {

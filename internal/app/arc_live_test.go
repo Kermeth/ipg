@@ -134,7 +134,7 @@ func TestLiveArcConsequences(t *testing.T) {
 					}
 				}
 				for _, row := range a.Live {
-					t.Logf("%s (about %q): %s", row.Kind, row.About, row.Text)
+					t.Logf("%s (about %q, basis %q): %s", row.Kind, row.About, row.DecisionBasis, row.Text)
 				}
 				v, err := chat.Send(rw.ctx, w, "", mira)
 				must(t, err)

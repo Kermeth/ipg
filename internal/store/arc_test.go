@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"testing"
 )
 
@@ -108,6 +110,81 @@ func TestArcCorrectingAnIntermediateView(t *testing.T) {
 	}
 	if rows := must(st.ArcRows(ctx, w.ID)); len(rows) != 1 || !rows[0].Live() {
 		t.Fatalf("expected the earliest surviving view after undo: %+v", rows)
+	}
+}
+
+func TestArcDecisionUpgrade(t *testing.T) {
+	// Build a temporary campaign with the schema from before decision_basis.
+	path := filepath.Join(t.TempDir(), "upgrade.db")
+	db := must(sql.Open("sqlite", path))
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	must(db.Exec(`PRAGMA foreign_keys = ON;
+		CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)`))
+	old := &Store{pool: db, db: db}
+	for _, m := range must(loadMigrations()) {
+		if m.version < 33 {
+			if err := old.apply(m); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	must(db.Exec(`INSERT INTO worlds (id, name, seed, created_at, updated_at) VALUES ('w', 'Port', 1, 0, 0);
+		INSERT INTO characters (id, world_id, name, is_player, created_at, updated_at)
+		 VALUES ('a', 'w', 'Aria', 1, 0, 0), ('m', 'w', 'Mira', 0, 0, 0);
+		INSERT INTO character_arc (id, world_id, character_id, about_id, kind, text, pinned, created_at)
+		 VALUES ('old', 'w', 'm', 'a', 'change', 'Requires collateral.', 1, 0)`))
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st := must(Open(path))
+	defer st.Close()
+	rows := must(st.ArcRows(t.Context(), "w"))
+	if len(rows) != 1 || rows[0].Text != "Requires collateral." || !rows[0].Pinned ||
+		rows[0].AboutID != "a" || rows[0].DecisionBasis != "" {
+		t.Fatalf("migration changed an existing view: %+v", rows)
+	}
+}
+
+func TestArcDecisionSurvivesImportAndPinning(t *testing.T) {
+	st := openTest(t)
+	ctx := t.Context()
+	w := newWorld(t, st)
+	aria := must(st.CreateCharacter(ctx, w.ID, CharacterFields{Name: "Aria"}, ""))
+	mira := must(st.CreateCharacter(ctx, w.ID, CharacterFields{Name: "Mira"}, ""))
+	if err := st.SetPlayer(ctx, w.ID, aria.ID); err != nil {
+		t.Fatal(err)
+	}
+	sc := must(st.OpenScene(ctx, w.ID))
+	const refusal = "Refuses to leave Aria in charge."
+	must(st.SaveArcPass(ctx, w.ID, ArcPassWrite{SceneID: sc.ID, Rows: []NewArcRow{
+		{CharacterID: mira.ID, Kind: ArcChange, AboutID: aria.ID, DecisionBasis: "breach", Text: refusal},
+	}}))
+	exported := must(st.ExportWorld(ctx, w.ID))
+	a := must(ParseArchive(must(MarshalArchive(exported))))
+	copyID := must(st.ImportWorld(ctx, a))
+	rows := must(st.ArcRows(ctx, copyID))
+	if len(rows) != 1 || rows[0].DecisionBasis != "breach" || rows[0].AboutID != must(st.Player(ctx, copyID)).ID {
+		t.Fatalf("lost the decision or its subject: %+v", rows)
+	}
+	id := rows[0].ID
+	if err := st.EditArcRow(ctx, id, refusal, 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(st.ArcRows(ctx, copyID))[0]; got.DecisionBasis != "breach" || !got.Pinned {
+		t.Fatalf("pinning erased the basis: %+v", got)
+	}
+	if err := st.EditArcRow(ctx, id, "Lets Aria run the shop alone.", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(st.ArcRows(ctx, copyID))[0]; got.DecisionBasis != "" || got.AboutID != rows[0].AboutID {
+		t.Fatalf("manual correction retained conflicting guidance or lost its subject: %+v", got)
+	}
+	// Older archives have the view but no basis column.
+	delete(a.Tables["character_arc"][0], "decision_basis")
+	old := must(st.ImportWorld(ctx, a))
+	if got := must(st.ArcRows(ctx, old))[0]; got.DecisionBasis != "" || got.Text != refusal {
+		t.Fatalf("old archive: %+v", got)
 	}
 }
 

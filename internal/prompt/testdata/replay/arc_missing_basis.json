@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "purpose": "arc",
+  "app": "dev",
+  "worldId": "wld_case",
+  "msgIdx": 14,
+  "input": {
+    "PlayerName": "Aria",
+    "Events": [{"Text": "Aria promised Lian she would return on time.", "Importance": 5}],
+    "People": [{"Name": "Lian", "Saw": [0], "Lines": [
+      {"Kind": "change", "Text": "Refuses to wait for Aria again.", "Toward": true, "Basis": "breach"}
+    ]}]
+  },
+  "raw": "{\"people\":[{\"name\":\"Lian\",\"toward_player\":\"Will gladly wait for Aria (E1).\"}]}",
+  "flag": {"note": "The provider supplied a cited string without the basis needed to revise a classified view.", "at": 0},
+  "absent": ["people"]
+}
