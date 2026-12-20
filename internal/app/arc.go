@@ -185,7 +185,12 @@ func (s *ChatService) planArc(ctx context.Context, sc scene, span store.SceneSpa
 		return p, codedStorageErr(err)
 	}
 	reflections := map[string][]string{}
+	later := map[string]bool{}
 	for _, e := range evs {
+		if e.FromIdx > span.ToIdx {
+			later[e.ID] = true
+			continue
+		}
 		if e.SceneID == span.ID && e.Origin == store.OriginChat {
 			p.events = append(p.events, e)
 		}
@@ -288,8 +293,23 @@ func (s *ChatService) planArc(ctx context.Context, sc scene, span store.SceneSpa
 				per.Bonds = append(per.Bonds, with+": "+ex(b.Bond))
 			}
 			for _, r := range st.changes {
-				per.Lines = append(per.Lines, prompt.ArcLine{Kind: prompt.ArcKindChange, Text: ex(r.Text), Pinned: r.Pinned})
+				line := prompt.ArcLine{Kind: prompt.ArcKindChange, Pinned: true}
+				if r.AboutID == "" || r.AboutID == sc.player.ID {
+					line.Text = ex(r.Text)
+					line.Pinned = r.Pinned || r.PassID == ""
+					line.Toward = r.AboutID != ""
+				}
+				per.Lines = append(per.Lines, line)
 				lines = append(lines, r)
+			}
+			// Reading a backlog or correcting an earlier scene must neither
+			// reveal nor undo a later decision. Reserve its slot without
+			// showing the text. Do the same for a different player character.
+			view := per.PlayerView(sc.player.Name)
+			for i, r := range st.changes {
+				if slices.ContainsFunc(r.Causes, func(id string) bool { return later[id] }) {
+					per.Lines[i] = prompt.ArcLine{Kind: prompt.ArcKindChange, Pinned: true, Toward: i == view}
+				}
 			}
 			if st.want != nil {
 				per.Want = ex(st.want.Text)
@@ -443,22 +463,38 @@ func (s *ChatService) arcWrite(w *store.ArcPassWrite, p arcPlan, out prompt.ArcR
 			}
 			w.Reflections = append(w.Reflections, e)
 		}
+		// Reserve explicit replacements before making room. Otherwise a
+		// first view at the cap could retire the line another change updates.
+		per := p.in.People[o.Person]
+		view := per.PlayerView(p.in.PlayerName)
+		var expendable []store.ArcRow
+		for i, old := range p.lines[o.Person] {
+			if old.Kind == store.ArcChange && i != view && !per.Lines[i].Pinned && (o.Change == nil || i != o.Change.Replaces) {
+				expendable = append(expendable, old)
+			}
+		}
 		live := len(st.changes)
 		for _, ch := range []*prompt.ArcChange{o.Toward, o.Change} {
 			if ch == nil {
 				continue
 			}
-			w.Rows = append(w.Rows, store.NewArcRow{CharacterID: c.ID, Kind: store.ArcChange, Text: ch.Text, Causes: causes(ch.Events)})
+			row := store.NewArcRow{CharacterID: c.ID, Kind: store.ArcChange, Text: ch.Text, Causes: causes(ch.Events)}
+			if ch == o.Toward {
+				row.AboutID = sc.player.ID
+			}
 			switch {
 			case ch.Replaces >= 0:
 				w.Replaces = append(w.Replaces, p.lines[o.Person][ch.Replaces].ID)
 			case live >= prompt.MaxArcLines:
-				if id := oldestUnpinned(st.changes, w.Replaces); id != "" {
-					w.Replaces = append(w.Replaces, id)
+				retire := oldestUnpinned(expendable, w.Replaces)
+				if retire == "" {
+					continue
 				}
+				w.Replaces = append(w.Replaces, retire)
 			default:
 				live++
 			}
+			w.Rows = append(w.Rows, row)
 		}
 		for _, op := range o.Opinions {
 			about := p.people[op.Of]
@@ -528,6 +564,7 @@ func (s *ChatService) offerCount(ctx context.Context, worldID string) int {
 type arcLook struct {
 	states map[string]arcState
 	names  map[string]string
+	player string
 	// known are the cause events the rememberer witnessed.
 	known map[string]bool
 	self  string // the speaker's id: their own lines need no witness
@@ -536,7 +573,7 @@ type arcLook struct {
 // loadArcLook reads the world's arc for one generation. viewer is who the prompt is for: the
 // speaker, or the player for the narrator and impersonation.
 func (s *ChatService) loadArcLook(ctx context.Context, sc scene, viewer, self string) arcLook {
-	look := arcLook{states: map[string]arcState{}, names: map[string]string{}, known: map[string]bool{}, self: self}
+	look := arcLook{states: map[string]arcState{}, names: map[string]string{}, known: map[string]bool{}, self: self, player: sc.player.ID}
 	if !loadGrowthOptions(ctx, s.st).On {
 		return look
 	}
@@ -560,9 +597,15 @@ func (s *ChatService) loadArcLook(ctx context.Context, sc scene, viewer, self st
 	return look
 }
 
-// sees reports whether the viewer may know of a row: their own, the user's own (no causes
-// recorded, written by hand), or one of its causes witnessed.
+// sees keeps the speaker's view of the current player private. Other rows
+// show to their owner and to viewers who witnessed a cause, or to everyone
+// when written by hand with no causes.
 func (l arcLook) sees(r store.ArcRow) bool {
+	// A view can carry forward an earlier breach even when the new cause
+	// is public. Witnessing the latest act alone doesn't reveal that history.
+	if r.Kind == store.ArcChange && r.AboutID != "" {
+		return r.CharacterID == l.self && r.AboutID == l.player
+	}
 	if r.CharacterID == l.self || len(r.Causes) == 0 {
 		return true
 	}
@@ -574,15 +617,14 @@ func (l arcLook) sees(r store.ArcRow) bool {
 	return false
 }
 
-// dress adds a character's arc to their prompt form: lasting changes (pinned first, then the
-// newest), want, opinions and earned tags. Tags always count (they are the dice's), the rest
-// only as far as the viewer may know.
+// dress adds lasting changes (pins, the speaker's view of the player, then
+// newest), want, opinions and earned tags. Tags always count for dice.
 func (l arcLook) dress(pc prompt.Character, c store.Character) prompt.Character {
 	st, ok := l.states[c.ID]
 	if !ok {
 		return pc
 	}
-	var pinned, rest []string
+	var pinned, view, rest []string
 	for i := len(st.changes) - 1; i >= 0; i-- {
 		r := st.changes[i]
 		if !l.sees(r) {
@@ -590,11 +632,13 @@ func (l arcLook) dress(pc prompt.Character, c store.Character) prompt.Character 
 		}
 		if r.Pinned {
 			pinned = append(pinned, r.Text)
+		} else if r.AboutID != "" {
+			view = append(view, r.Text)
 		} else {
 			rest = append(rest, r.Text)
 		}
 	}
-	pc.Lately = append(pinned, rest...)
+	pc.Lately = append(append(pinned, view...), rest...)
 	if st.want != nil && l.sees(*st.want) && c.ID == l.self {
 		pc.Want = st.want.Text
 	}

@@ -73,6 +73,33 @@ func TestAnchorForTheNarratorAndImpersonation(t *testing.T) {
 	}
 }
 
+func TestConsequencesFollowTheSpeakerAndPreset(t *testing.T) {
+	in := baseInput()
+	const reminder = "Answer from Torvin's own knowledge"
+	all := joined(Build(in).Messages)
+	if strings.Count(all, reminder) != 1 || strings.Index(all, reminder) < strings.Index(all, "Please?") {
+		t.Fatalf("missing or misplaced decision guidance:\n%s", all)
+	}
+	in.Preset.Find(preset.MarkerCharAnchor).Enabled = false
+	if got := joined(Build(in).Messages); strings.Count(got, reminder) != 1 {
+		t.Fatalf("missing tracker fallback:\n%s", got)
+	}
+	in.Preset.Find(preset.MarkerTrackers).Enabled = false
+	if strings.Contains(joined(Build(in).Messages), reminder) {
+		t.Error("disabled preset blocks still contributed guidance")
+	}
+	in = baseInput()
+	in.Impersonate = true
+	if strings.Contains(joined(Build(in).Messages), "own knowledge") {
+		t.Error("impersonation got the NPC's decision guidance")
+	}
+	in = baseInput()
+	in.Speaker, in.Narrating = Narrator(), true
+	if strings.Contains(joined(Build(in).Messages), "own knowledge") {
+		t.Error("narrator got the NPC's decision guidance")
+	}
+}
+
 func TestNormaliseAddsTheAnchorOnce(t *testing.T) {
 	p := preset.Default()
 	var kept []preset.Prompt

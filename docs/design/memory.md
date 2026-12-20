@@ -103,11 +103,10 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   companion in a crisis 1/3 to 3/3; three quiet scenes and a routine one stayed empty 3/3, and a
   bandit fight stayed "nothing much" for two loyal companions (fair: they fight for a living).
   Each person's answer opens with an `impact` sentence (without it a small model writes null
-  after null): how the scene left them, **never a retelling**, because an impact naming the
-  player is taken as `toward_player` when that is null, and a retold event made a poor view.
-  Then `toward_player` (how they now see the player; Go picks
-  the line it replaces, the latest unpinned change naming the player, and when it is null an
-  impact naming the player is taken as it), `change`, `reflection` (an event of origin
+  after null). It describes how the scene left them. An impact naming the player can supply
+  a first impression when `toward_player` is null. Only an explicit `toward_player` can
+  revise an established view. See [Persistent consequences](#persistent-consequences).
+  Other fields include `change`, `reflection` (an event of origin
   `reflection` witnessed by them alone), opinions of others (`of` is a grammar enum without
   the player), an earned knack or scar, a want. **Everything cites events (E ids) its person
   witnessed, or Go drops it**; a scar needs their `Miss` and an event of importance >=
@@ -120,11 +119,12 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   cascades its rows and rolls and, through `replaced_by ... ON DELETE SET NULL`, brings back
   what it replaced. Hand edits (`pass_id` NULL) and a hand-edited reflection
   (`DisownReflection`) survive. **Into the prompt**: the speaker's anchor gets "Lately:"
-  (pinned first, then newest, `MaxArcLines`) and "Wants now:", and keeps them "as the story
+  (pins, the speaker's view of the player, then newest up to `MaxArcLines`) and "Wants now:", and keeps them "as the story
   has changed them"; others in the anchor get `MaxOthersLately`; opinions of present people sit
   with the bonds (card block, cast list); with the anchor off, lately rides in the card block
-  and the cast. Another character's line shows only if the viewer (the speaker; the player for
-  the narrator and impersonation) witnessed one of its causes (`arcLook`). Earned tags join the
+  and the cast. The speaker's view of the player stays private. For other automatic changes,
+  `arcLook` checks that the viewer witnessed a cause. The viewer is the speaker, or the player
+  for narration and impersonation. Earned tags join the
   strengths and weaknesses at roll time (`withEarned`) and in the prompt, never in the card. On
   first use a world reads only from its latest ended scene (`arc.since.<world>`); "Read earlier
   scenes" (`ArcService.ReadNow`) does the rest. `TestLiveArcAnchor` measured a distrustful
@@ -177,6 +177,44 @@ history modes, including before extraction. No witness cases are exempt. Use
 - With a live server, `TestLiveRecallEval` extracts and summarises the dialogue again
   (default `caravan`, also supports `marea`). Add `'-recall.freeze'` to replace the frozen
   extraction. `TestLiveFreshScene` opens the last caravan scene in both modes for inspection.
+
+## Persistent consequences
+
+The arc pass asks how witnessed events affect future choices. A shopkeeper
+might still require supervision after someone repays a loss. The tracker
+handles mood and short relationship descriptions. Closeness has no
+threshold that forces forgiveness or refusal.
+
+- A `toward_player` change carries the player's character ID in the existing
+  `character_arc.about_id` column. It survives a change of wording or a
+  missing name. Older saves and captures fall back to the latest change
+  naming the player. There is no migration or extra generation.
+- The NPC must have witnessed the cited events. At least one must identify
+  the player in its text or character list. A mixed citation containing an
+  unseen event invalidates the update. A reversal can differ by one word,
+  so the parser checks for identical text instead of counting shared words.
+- A general change cannot replace the view by ID or push it out at the
+  five-line limit. Automatic changes give way first. Pins and hand edits
+  survive. When every slot is protected, the new change is skipped.
+- A later scene can replace the view through the normal pass history.
+  Correcting the latest scene restores the prior line. If the user corrects
+  the middle of three linked views, the first stays superseded until the
+  third goes too. When reading older scenes, the pass hides and reserves
+  changes caused by later events. A different player character's view also
+  stays out of the prompt.
+- Only the NPC's own reply receives the marked view. A witness to a public
+  apology might have missed the original breach. The Arc panel still shows
+  the line, its cited events and earlier versions to the user.
+
+To isolate the saved effect, `TestLiveArcConsequences` runs the real growth
+pass on the trust and promise histories below. Its temporary preset omits
+both event blocks while ghosting stays on. It checks the original facts
+are absent from the reply prompt and logs the resulting arc and decision.
+
+```powershell
+$env:IPG_LLM_URL = 'http://127.0.0.1:5001'
+go test ./internal/app -run '^TestLiveArcConsequences$' -count=1 -timeout 20m -v
+```
 
 ## Consequences in replies
 
@@ -256,3 +294,45 @@ for an admission of ignorance. Mira said the real word in 2/2 replies as a
 witness and 0/2 when absent. In one absence case she invented instructions
 to board near the lighthouse. A clean prompt and no literal leak can still
 produce a confident account of a conversation the speaker missed.
+
+### Results with decision guidance
+
+Two new samples per history on the same local model, with the original
+questions, events and judge. This run measures the reply guidance alone.
+
+| Comparison | Initial | With guidance | What happened |
+|---|---:|---:|---|
+| Betrayal | 1/2 | 1/2 | One tie. Mira sometimes handed over the seal despite the betrayal. |
+| Repair | 1/2 | 1/2 | One reversal. An apology alone sometimes earned full trust. |
+| Gradual repair | 0/2 | 0/2 | Both runs had a decrease between stages. |
+| Reliability | 0/2 | 2/2 | Both broken promises led to additional instructions. Neither reply clearly ruled out leaving Aria alone. |
+| Settlement | 2/2 | 2/2 | Both receipts closed the debt. |
+| Disclosure | 0/2 | 1/2 | One admission of absence fell outside the English phrase check. |
+
+Mira supplied the word in both witness replies and neither absence reply.
+The judge sometimes treated routine instructions as safeguards. Review the
+replies before interpreting the reliability score as a change in who gets
+the responsibility.
+
+### Results with only saved growth
+
+In the first run, one view recorded a question Mira wanted to ask after
+restitution. The revised growth prompt asks for a lasting belief and its
+effect on future choices. A second run of `TestLiveArcConsequences` using
+that prompt produced the following results, one sample per history.
+The original events were absent from all seven reply prompts.
+
+| History | Saved view of Aria | Decision |
+|---|---|---|
+| Loyal | Prioritises privacy over money | High |
+| Betrayed | Cannot be trusted with secrets | Middle |
+| Apology | Showing remorse earns another chance | High |
+| Restitution | Will make sacrifices to repair harm | Middle |
+| Sustained repair | Chooses principle over profit | High |
+| Kept promise | Can be trusted with the shop | High |
+| Broken promise | Her word carries less weight | High |
+
+Two failure modes remain. The growth pass let an apology displace the
+original boundary. In the broken promise case it saved the loss of trust,
+but Mira still handed over the shop. Check the saved line and the action in
+the reply separately when tuning either prompt.

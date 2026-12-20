@@ -78,6 +78,39 @@ func TestArcPassesReplaceAndUndo(t *testing.T) {
 	}
 }
 
+func TestArcCorrectingAnIntermediateView(t *testing.T) {
+	st := openTest(t)
+	ctx := t.Context()
+	w := newWorld(t, st)
+	aria := must(st.CreateCharacter(ctx, w.ID, CharacterFields{Name: "Aria"}, ""))
+	mira := must(st.CreateCharacter(ctx, w.ID, CharacterFields{Name: "Mira"}, ""))
+	var replaces []string
+	var scenes []string
+	for _, text := range []string{"Refuses any loan.", "Requires collateral.", "Lends freely again."} {
+		sc := must(st.StartScene(ctx, w.ID, ""))
+		scenes = append(scenes, sc.ID)
+		must(st.SaveArcPass(ctx, w.ID, ArcPassWrite{
+			SceneID: sc.ID, Replaces: replaces,
+			Rows: []NewArcRow{{CharacterID: mira.ID, Kind: ArcChange, AboutID: aria.ID, Text: text}},
+		}))
+		rows := must(st.ArcRows(ctx, w.ID))
+		replaces = []string{rows[len(rows)-1].ID}
+	}
+	if err := st.DeleteArcPass(ctx, w.ID, scenes[1]); err != nil {
+		t.Fatal(err)
+	}
+	rows := must(st.ArcRows(ctx, w.ID))
+	if len(rows) != 2 || rows[0].Live() || !rows[1].Live() {
+		t.Fatalf("correcting an intermediate scene revived a superseded view: %+v", rows)
+	}
+	if err := st.DeleteArcPass(ctx, w.ID, scenes[2]); err != nil {
+		t.Fatal(err)
+	}
+	if rows := must(st.ArcRows(ctx, w.ID)); len(rows) != 1 || !rows[0].Live() {
+		t.Fatalf("expected the earliest surviving view after undo: %+v", rows)
+	}
+}
+
 func TestArcOffersAndReset(t *testing.T) {
 	st := openTest(t)
 	ctx := context.Background()

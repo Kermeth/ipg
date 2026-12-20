@@ -41,6 +41,12 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   presets get it on load; switched off, it stays off. The present cast and `{{core}}` use the
   same line. `TestLiveDrift` measures drift with a judge call; the user plays at high
   temperature by choice, so drift is fought with context, never with samplers.
+- **NPC decisions draw on witnessed conduct.** `Input.consequenceBlock` asks the speaker
+  to weigh promises, breaches and subsequent repairs when deciding what to risk.
+  It reminds them to acknowledge gaps in their knowledge. The wording is independent
+  of retrieved facts so a private event cannot trigger a revealing hint. It rides with
+  the anchor, falling back to the trackers marker when the anchor is disabled.
+  Narration and impersonation omit it. See [persistent consequences](memory.md#persistent-consequences).
 - **A story generation ends on the story's language when it is not English**
   (`Input.languageRule`, `replyLanguage`). Nothing else in the story prompt names a language,
   and an English preset pulls a small model into English whatever the cards say (a Spanish

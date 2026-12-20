@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "purpose": "arc",
+  "app": "dev",
+  "worldId": "wld_case",
+  "msgIdx": 8,
+  "input": {
+    "PlayerName": "Aria",
+    "Events": [
+      {"Text": "Aria joked with Mira over dinner.", "Importance": 2},
+      {"Text": "Aria sold Odo's warehouse key to the smugglers.", "Importance": 9},
+      {"Text": "The watch abandoned the docks.", "Importance": 6}
+    ],
+    "People": [
+      {"Name": "Mira", "Saw": [0, 2], "Lines": [
+        {"Kind": "change", "Text": "Refuses to lend out her keys.", "Toward": true}
+      ]},
+      {"Name": "Odo", "Saw": [1], "Lines": [
+        {"Kind": "change", "Text": "Trusts Aria with the warehouse keys.", "Toward": true}
+      ]},
+      {"Name": "Ada", "Saw": [0, 2], "Lines": [
+        {"Kind": "change", "Text": "Trusts Aria to guard the docks."}
+      ]}
+    ]
+  },
+  "raw": "{\"people\":[{\"name\":\"Mira\",\"impact\":\"She enjoys Aria's company.\",\"toward_player\":null,\"change\":{\"text\":\"Fears the docks after dark.\",\"replaces\":\"A1\",\"cites\":[\"E3\"]}},{\"name\":\"Odo\",\"toward_player\":{\"text\":\"No longer trusts Aria with the warehouse keys.\",\"cites\":[\"E2\"]}},{\"name\":\"Ada\",\"toward_player\":{\"text\":\"Now fears Aria.\",\"cites\":[\"E1\",\"E2\"]}}]}",
+  "flag": {
+    "note": "Dinner and an unrelated change cannot erase Mira's boundary. Odo saw a betrayal that reverses his view in almost the same words. Ada missed it.",
+    "at": 0
+  },
+  "want": {
+    "people": [
+      {"person": 0, "change": {"text": "Fears the docks after dark.", "replaces": -1}},
+      {"person": 1, "toward": {"text": "No longer trusts Aria with the warehouse keys.", "replaces": 0, "events": [1]}}
+    ]
+  },
+  "absent": ["people.0.toward"]
+}

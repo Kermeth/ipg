@@ -211,8 +211,10 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	if in.Kinds.Relations {
 		charRules = append(charRules,
 			"  - mood: their mood now in one to three words, only if it changed (null otherwise).",
-			"  - relation: how they now regard "+in.PlayerName+" (only "+in.PlayerName+", never anyone else), two to four words, only if it changed (null otherwise; always null for "+in.PlayerName+").",
-			"  - closeness: change in warmth toward "+in.PlayerName+" from -2 to 2. Usually 0; only a real shift counts.")
+			"  - relation: how they now regard "+in.PlayerName+" (only "+in.PlayerName+", never anyone else), two to four words. "+
+				"Keep their existing view through passing moods and polite talk. Trust depends on what they saw done, including promises kept or broken. "+
+				"Return null if unchanged and always for "+in.PlayerName+".",
+			"  - closeness: change in warmth toward "+in.PlayerName+" from -2 to 2. Usually 0. Only a real shift counts.")
 	} else {
 		charRules = append(charRules, "  - mood and relation: null. closeness: 0.")
 	}
