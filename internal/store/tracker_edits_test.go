@@ -28,12 +28,15 @@ func TestStateEditArchiveCompatibility(t *testing.T) {
 	check(st.SetState(ctx, state))
 	_, err = st.AddThread(ctx, Thread{WorldID: w.ID, Text: "Check the tide", Origin: ThreadByHand})
 	check(err)
+	check(st.SetClock(ctx, w.ID, 660, "2026-03-15"))
+	check(st.AdvanceClock(ctx, w.ID, 30))
 	a, err := st.ExportWorld(ctx, w.ID)
 	check(err)
 	for _, legacy := range []bool{false, true} {
 		want := 1
 		if legacy {
 			want = 0
+			delete(a.Tables["worlds"][0], "clock_set_from")
 			for _, table := range []string{"character_state", "threads"} {
 				for _, row := range a.Tables[table] {
 					delete(row, "edited_from")
@@ -42,6 +45,13 @@ func TestStateEditArchiveCompatibility(t *testing.T) {
 		}
 		wid, err := st.ImportWorld(ctx, a)
 		check(err)
+		clockFrom, err := st.ClockSetFrom(ctx, wid)
+		check(err)
+		world, err := st.World(ctx, wid)
+		check(err)
+		if clockFrom != want || world.Clock != 690 || world.CalendarStart != "2026-03-15" {
+			t.Fatalf("legacy=%t clock from %d, world=%+v", legacy, clockFrom, world)
+		}
 		states, err := st.States(ctx, wid)
 		check(err)
 		threads, err := st.Threads(ctx, wid)

@@ -21,8 +21,10 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   records a row, even an empty one**, so `retrack` can undo the latest pass when a message
   it read changes. The snapshot's `ReadIDs` includes each new line the pass saw. Older
   snapshots identify only the last message via `TrackerUpdate.MessageID`. Time and
-  presence are undone from the delta, states from the snapshot. A pre-empted pass applies nothing and the next one rereads
-  what it missed. The prompt gets the state through the `trackers` marker under
+  presence are undone from the delta, states from the snapshot. An absolute
+  [clock setting](world.md) supersedes earlier time deltas, including on undo.
+  A pre-empted pass applies nothing and the next one rereads what it missed.
+  The prompt gets the state through the `trackers` marker under
   `prompt.StoryStateHeader`.
   **A failed revision leaves the original reply and its effects intact.** Regenerate uses
   `Store.Preview` to read the scene and threads with the old reply's effects undone, then

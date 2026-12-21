@@ -124,7 +124,19 @@ func (s *Store) DeleteWorld(ctx context.Context, id string) error {
 // SetClock sets a world's story time and calendar. The caller validates calendarStart.
 func (s *Store) SetClock(ctx context.Context, id string, minutes int, calendarStart string) error {
 	return s.affectOne(ctx, "setting clock",
-		`UPDATE worlds SET clock = ?, calendar_start = ? WHERE id = ?`, max(minutes, 0), calendarStart, id)
+		`UPDATE worlds SET clock = ?, calendar_start = ?, clock_set_from = message_counter WHERE id = ?`,
+		max(minutes, 0), calendarStart, id)
+}
+
+// ClockSetFrom is the first line after the last absolute clock setting.
+// Relative advances, including travel, leave the boundary alone.
+func (s *Store) ClockSetFrom(ctx context.Context, id string) (int, error) {
+	var idx int
+	err := s.db.QueryRowContext(ctx, `SELECT clock_set_from FROM worlds WHERE id = ?`, id).Scan(&idx)
+	if isNoRows(err) {
+		return 0, ErrNotFound
+	}
+	return idx, err
 }
 
 // AdvanceClock moves a world's story time on by minutes (never below zero).

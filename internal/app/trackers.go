@@ -11,6 +11,7 @@ import (
 	"ipg/internal/llm"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
+	"ipg/internal/world"
 )
 
 // Trackers are app state the model reads but never writes directly. After each reply a small
@@ -465,8 +466,14 @@ func (s *ChatService) undoPass(ctx context.Context, worldID string, u store.Trac
 		}
 	}
 	if d.Minutes > 0 {
-		if err := s.st.AdvanceClock(ctx, worldID, -d.Minutes); err != nil {
+		setFrom, err := s.st.ClockSetFrom(ctx, worldID)
+		if err != nil {
 			return err
+		}
+		if last.Idx >= setFrom {
+			if err := s.st.AdvanceClock(ctx, worldID, -d.Minutes); err != nil {
+				return err
+			}
 		}
 	}
 	open, err := s.st.OpenScene(ctx, worldID)
@@ -549,6 +556,14 @@ func (s *ChatService) trackNext(ctx context.Context, worldID string, kinds promp
 	}
 	first := pending[0]
 	cut := editBoundary(sc.states, ths, first.Idx, pending[len(pending)-1].Idx)
+	setFrom, err := s.st.ClockSetFrom(ctx, worldID)
+	if err != nil {
+		return false, codedStorageErr(err)
+	}
+	if first.Idx < setFrom {
+		cut = min(cut, setFrom)
+		kinds.Time = false
+	}
 	n := 1
 	for n < len(pending) && n < prompt.TrackerNewLines && pending[n].SceneID == first.SceneID && pending[n].Idx < cut {
 		n++
@@ -595,13 +610,21 @@ func (s *ChatService) trackNext(ctx context.Context, worldID string, kinds promp
 		kinds.Presence, kinds.Positions = false, false
 		sc.location = nil
 	}
-	if err := s.trackBatch(ctx, sc, read, before, kinds, ths); err != nil {
+	now := sc.clock.String()
+	if first.Idx < setFrom || closed {
+		// Avoid showing a later manual clock or calendar to an old scene.
+		now = ""
+		if first.Clock >= 0 {
+			now = world.At(first.Clock, "").String()
+		}
+	}
+	if err := s.trackBatch(ctx, sc, read, before, kinds, ths, now); err != nil {
 		return false, err
 	}
 	return more, nil
 }
 
-func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before []store.Message, kinds prompt.TrackerKinds, ths []store.Thread) error {
+func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before []store.Message, kinds prompt.TrackerKinds, ths []store.Thread, now string) error {
 	worldID := sc.world.ID
 	fresh := sc.msgs
 	lastRead := fresh[len(fresh)-1]
@@ -610,7 +633,7 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 	people := append([]store.Character{sc.player}, sc.present...)
 	in := prompt.TrackerInput{
 		PlayerName: sc.player.Name,
-		Now:        sc.clock.String(),
+		Now:        now,
 		Before:     toLines(before),
 		New:        toLines(fresh),
 		Kinds:      kinds,
@@ -695,6 +718,17 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 	// A foreground turn may pre-empt this pass even during its writes. The
 	// changes, read cursor and undo record must all survive or all roll back.
 	if err := s.st.Atomic(ctx, func(tx *store.Store) error {
+		// The clock panel can set an absolute time during the model call.
+		// Check again inside the same transaction that records the delta.
+		if d.Minutes > 0 {
+			setFrom, err := tx.ClockSetFrom(ctx, worldID)
+			if err != nil {
+				return err
+			}
+			if lastRead.Idx < setFrom {
+				d.Minutes = 0
+			}
+		}
 		local := ChatService{st: tx}
 		return local.applyPass(ctx, sc, d, byName, threads, snap, lastRead)
 	}); err != nil {
