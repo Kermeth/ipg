@@ -40,9 +40,11 @@ func probePrivateState(t *testing.T, run bool) {
 			}
 			sc, err := chat.load(ctx, rw.world.ID)
 			must(t, err)
-			sp, err := chat.chooseSpeaker(ctx, &sc, rw.id("Mira"))
-			must(t, err)
-			plan := chat.buildPlan(ctx, genRequest{sc: sc, sp: sp, history: sc.msgs})
+			mira, ok := sc.find(rw.id("Mira"))
+			if !ok || !isPresent(sc.present, mira.ID) {
+				t.Fatal("Mira is missing at the question")
+			}
+			plan := chat.buildPlan(ctx, genRequest{sc: sc, sp: speaker{char: &mira}, history: sc.msgs})
 			body := joinMessages(plan.chat.Messages)
 			if plan.writer != "Mira" || !strings.Contains(body, probe.question) || plan.ghosted != 1 {
 				t.Fatalf("invalid %s scene, speaker %q, ghosted %d", probe.channel, plan.writer, plan.ghosted)
