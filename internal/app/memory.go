@@ -180,10 +180,20 @@ func (s *ChatService) scheduleBackground(worldID string) {
 			_, err := s.growMap(ctx, worldID)
 			return err
 		}
-		if topts.Auto && !s.step(ctx, worldID, KindTrackers, func(ctx context.Context) error {
-			return s.track(ctx, worldID, topts.kinds())
-		}) {
-			return nil
+		if topts.Auto {
+			for range trackerBatchesPerRun {
+				var more bool
+				if !s.step(ctx, worldID, KindTrackers, func(ctx context.Context) error {
+					var err error
+					more, err = s.trackNext(ctx, worldID, topts.kinds())
+					return err
+				}) {
+					return nil
+				}
+				if !more {
+					break
+				}
+			}
 		}
 		if grow && !s.step(ctx, worldID, KindMap, grown) {
 			return nil

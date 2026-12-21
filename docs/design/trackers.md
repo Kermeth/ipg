@@ -5,9 +5,17 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
 `~/.config/ipg` on Linux). Plans under `~/.claude/plans/` live on the Windows machine only.
 
 - **Trackers are deltas applied by Go, and the latest pass is undoable.** After Send,
-  Regenerate, Continue, Swipe, Edit and Delete, `scheduleBackground` runs one grammar-constrained call
-  over the messages after `worlds.tracked_idx` (at most `prompt.TrackerNewLines`, journeys
-  skipped). `prompt.ParseTracker` drops names that cannot be in each list, clamps every value
+  Regenerate, Continue, Swipe, Edit and Delete, `scheduleBackground` runs a grammar-constrained call
+  over the oldest unread story lines after `worlds.tracked_idx`. `StoryAfter` skips journeys
+  and hidden messages and reads at most `prompt.TrackerNewLines` plus one lookahead,
+  even when the backlog is older than the loaded chat. A pass stays within one scene.
+  An idle run may do one extra pass to catch up. The manual button does one pass
+  per click and reports the remaining unread count. Each batch has its own activity
+  entry and undo record. A failed or interrupted batch stays unread.
+  Earlier batches use the cast present during those lines and cannot move today's
+  cast or stamp positions. An ended scene cannot advance today's clock.
+  A thread last touched after the batch stays out of that pass.
+  `prompt.ParseTracker` drops names that cannot be in each list, clamps every value
   and discards disabled kinds; `applyPass` writes `character_state`, the clock and presence,
   and records a `tracker_updates` row with a snapshot of what it overwrote. **Every pass
   records a row, even an empty one**, so `retrack` can undo the latest pass when a message

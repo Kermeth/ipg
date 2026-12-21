@@ -23,6 +23,9 @@ const trackerOptionsKey = "trackers.options"
 // trackerBefore is how many already-read lines the pass sees ahead of the new ones.
 const trackerBefore = 2
 
+// One extra catch-up pass when needed. Leave idle time for memory extraction.
+const trackerBatchesPerRun = 2
+
 // TrackerOptions says whether the pass runs after each reply and what it may change.
 type TrackerOptions struct {
 	Auto      bool `json:"auto"`
@@ -353,8 +356,8 @@ func (s *ChatService) UndoTrackers(ctx context.Context, worldID string) (Tracker
 	return s.Trackers(ctx, worldID)
 }
 
-// UpdateTrackers runs the tracker pass now, over whatever it has not read, while the user
-// waits. Unlike the automatic pass it runs even when automatic updates are off.
+// UpdateTrackers runs one undoable pass now, even when automatic updates are off.
+// The panel reports how many more lines are waiting.
 func (s *ChatService) UpdateTrackers(ctx context.Context, worldID string) (TrackerView, error) {
 	opts := loadTrackerOptions(ctx, s.st)
 	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
@@ -485,54 +488,90 @@ func (s *ChatService) undoPass(ctx context.Context, worldID string, u store.Trac
 	return s.st.DeleteTrackerUpdate(ctx, u.ID)
 }
 
-// track is one tracker pass over the messages not yet read.
+// track is one manual tracker pass.
 func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.TrackerKinds) error {
+	_, err := s.trackNext(ctx, worldID, kinds)
+	return err
+}
+
+// trackNext reads a bounded prefix from the cursor, even when the backlog
+// extends beyond the loaded chat. Only a committed pass can request another.
+func (s *ChatService) trackNext(ctx context.Context, worldID string, kinds prompt.TrackerKinds) (bool, error) {
 	sc, err := s.load(ctx, worldID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	read, err := s.st.TrackedIdx(ctx, worldID)
 	if err != nil {
-		return codedStorageErr(err)
+		return false, codedStorageErr(err)
 	}
-	var fresh, before []store.Message
-	var lastRead *store.Message
-	// sceneBegan: the open scene began with a system line (Travel, a new scene) that is among
-	// the messages not yet read. That line moved the clock itself, and the opening after it
-	// narrates the same time ("the next morning"): counting it again would skip it twice.
-	sceneBegan := false
-	for i := range sc.msgs {
-		m := sc.msgs[i]
-		if m.SceneID == sc.sceneID && (i == 0 || sc.msgs[i-1].SceneID != sc.sceneID) {
-			sceneBegan = m.Idx > read && m.Role == store.RoleSystem
+	pending, err := s.st.StoryAfter(ctx, worldID, read, prompt.TrackerNewLines+1)
+	if err != nil {
+		return false, codedStorageErr(err)
+	}
+	if len(pending) == 0 {
+		if last := lastIdx(sc.msgs); last > read {
+			return false, codedStorageErr(s.st.SetTrackedIdx(ctx, worldID, last))
 		}
-		if m.Idx <= read {
-			if m.Role != store.RoleSystem && !m.Hidden {
-				before = append(before, m)
-			}
+		return false, nil
+	}
+	first := pending[0]
+	n := 1
+	for n < len(pending) && n < prompt.TrackerNewLines && pending[n].SceneID == first.SceneID {
+		n++
+	}
+	sc.msgs = pending[:n]
+	more := n < len(pending)
+	prev, err := s.st.MessagesBefore(ctx, worldID, first.Idx, trackerBefore)
+	if err != nil {
+		return false, codedStorageErr(err)
+	}
+	var before []store.Message
+	for i, m := range prev {
+		if m.SceneID != first.SceneID {
 			continue
 		}
-		lastRead = &sc.msgs[i]
-		if m.Role != store.RoleSystem && !m.Hidden {
-			fresh = append(fresh, m)
+		if m.Role == store.RoleSystem && i == len(prev)-1 {
+			kinds.Time = false // Travel and scene openings already advanced the clock.
+		}
+		if remembered(m) {
+			before = append(before, m)
 		}
 	}
-	if lastRead == nil {
-		return nil
+
+	// A catch-up pass recovers durable changes for those present during the
+	// batch. Only a pass reaching the live end may move today's cast.
+	closed := first.SceneID != sc.sceneID
+	if more || closed {
+		ids, err := s.st.WitnessesInRange(ctx, worldID, first.Idx, sc.msgs[n-1].Idx)
+		if err != nil {
+			return false, codedStorageErr(err)
+		}
+		sc.present = nil
+		for _, c := range sc.cast {
+			if !c.IsPlayer && slices.Contains(ids, c.ID) {
+				sc.present = append(sc.present, c)
+			}
+		}
+		if closed {
+			sc.sceneID = first.SceneID
+			kinds.Time = false
+		}
+		// A movement applied now would change presence at today's counter.
+		// Don't stamp old spots onto the current map either.
+		kinds.Presence, kinds.Positions = false, false
+		sc.location = nil
 	}
-	if len(fresh) == 0 {
-		// Only journeys since the last pass: they moved time and people themselves.
-		return codedStorageErr(s.st.SetTrackedIdx(ctx, worldID, lastRead.Idx))
+	if err := s.trackBatch(ctx, sc, read, before, kinds); err != nil {
+		return false, err
 	}
-	if len(fresh) > prompt.TrackerNewLines {
-		fresh = fresh[len(fresh)-prompt.TrackerNewLines:]
-	}
-	if len(before) > trackerBefore {
-		before = before[len(before)-trackerBefore:]
-	}
-	if sceneBegan {
-		kinds.Time = false
-	}
+	return more, nil
+}
+
+func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before []store.Message, kinds prompt.TrackerKinds) error {
+	worldID := sc.world.ID
+	fresh := sc.msgs
+	lastRead := fresh[len(fresh)-1]
 
 	byName := map[string]store.Character{}
 	people := append([]store.Character{sc.player}, sc.present...)
@@ -569,7 +608,8 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 	}
 	var threads threadInfo
 	if kinds.Threads {
-		if threads, err = s.threadPassInput(ctx, worldID, &in); err != nil {
+		var err error
+		if threads, err = s.threadPassInput(ctx, worldID, lastRead.Idx, &in); err != nil {
 			return codedStorageErr(err)
 		}
 	}
@@ -613,7 +653,7 @@ func (s *ChatService) track(ctx context.Context, worldID string, kinds prompt.Tr
 	// changes, read cursor and undo record must all survive or all roll back.
 	if err := s.st.Atomic(ctx, func(tx *store.Store) error {
 		local := ChatService{st: tx}
-		return local.applyPass(ctx, sc, d, byName, threads, snap, *lastRead)
+		return local.applyPass(ctx, sc, d, byName, threads, snap, lastRead)
 	}); err != nil {
 		return codedStorageErr(err)
 	}

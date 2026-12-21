@@ -198,10 +198,19 @@ func TestMeanwhilePlantsARumourThatBecomesAThread(t *testing.T) {
 	if !strings.Contains(string(msgs), "A rumour that could reach You, only if it fits naturally: Rumour: smugglers meet at the docks after dark") {
 		t.Errorf("prompt lacks the rumour: %s", msgs)
 	}
+	// Manual tracking still has the tavern to read. A seed planted on the
+	// subsequent journey must not be visible to that pass, even by id.
+	f.model.picks = []string{`{"minutes":0,"characters":[],"arrived":[],"left":[],
+		"threads":{"heard":[{"id":"S1","note":"too early"}]}}`}
+	v, err := f.chat.UpdateTrackers(f.ctx, f.world.ID)
+	must(t, err)
+	if v.Unread != 2 || len(threadsWith(v, store.ThreadSeed)) != 1 || strings.Contains(f.model.lastPrompt(), "smugglers") {
+		t.Fatal("tavern pass reached a future rumour")
+	}
 	f.model.picks = []string{`{"minutes": 1, "characters": [], "arrived": [], "left": [],
 		"threads": {"opened": [{"text": "Smugglers meet at the docks after dark", "place": "Docks"}], "advanced": [], "closed": [],
 		"heard": [{"id": "S1", "note": "a sailor told you"}]}}`}
-	v, err := f.chat.UpdateTrackers(f.ctx, f.world.ID)
+	v, err = f.chat.UpdateTrackers(f.ctx, f.world.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

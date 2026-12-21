@@ -36,7 +36,7 @@ type threadInfo struct {
 }
 
 // threadPassInput fills the pass's threads, rumours and places.
-func (s *ChatService) threadPassInput(ctx context.Context, worldID string, in *prompt.TrackerInput) (threadInfo, error) {
+func (s *ChatService) threadPassInput(ctx context.Context, worldID string, through int, in *prompt.TrackerInput) (threadInfo, error) {
 	info := threadInfo{byID: map[string]store.Thread{}, placeID: map[string]string{}}
 	ths, err := s.st.Threads(ctx, worldID)
 	if err != nil {
@@ -53,6 +53,10 @@ func (s *ChatService) threadPassInput(ctx context.Context, worldID string, in *p
 		in.Places = append(in.Places, l.Name)
 	}
 	for _, t := range ths {
+		// Catch-up must not resolve a thread or hear a rumour from the future.
+		if t.TouchedIdx > through {
+			continue
+		}
 		ref := prompt.ThreadRef{ID: t.ID, Text: t.Text, Note: t.Note, Place: name[t.LocationID]}
 		switch t.Status {
 		case store.ThreadOpen:

@@ -538,6 +538,14 @@ func (s *Store) CountMessages(ctx context.Context, worldID string) (int, error) 
 	return n, err
 }
 
+// StoryAfter returns the oldest unread story lines, using the same exclusions
+// as CountStoryAfter. Gaps and journeys don't consume the limit.
+func (s *Store) StoryAfter(ctx context.Context, worldID string, after, limit int) ([]Message, error) {
+	return s.messagesArgs(ctx,
+		`SELECT `+messageColumns+` FROM messages WHERE world_id = ? AND idx > ?
+		 AND role <> 'system' AND hidden = 0 ORDER BY idx LIMIT ?`, worldID, after, limit)
+}
+
 // CountStoryAfter counts the story messages (not journeys, not hidden) after an index.
 func (s *Store) CountStoryAfter(ctx context.Context, worldID string, after int) (int, error) {
 	var n int
