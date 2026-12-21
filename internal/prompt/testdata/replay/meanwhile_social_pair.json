@@ -1,0 +1,54 @@
+{
+  "v": 1,
+  "purpose": "meanwhile",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Aria",
+    "Characters": [
+      {
+        "Name": "Mira",
+        "Where": "Workshop"
+      },
+      {
+        "Name": "Odo",
+        "Where": "Workshop"
+      }
+    ],
+    "Social": true,
+    "Shared": [
+      "Mira caught Odo damaging the tools."
+    ],
+    "Excluded": [
+      "Aria",
+      "Bea"
+    ]
+  },
+  "raw": "{\"events\":[{\"text\":\"Mira caught Odo damaging the tools.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":8,\"persist\":true},{\"text\":\"Mira asked Odo to meet Bea.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":8,\"persist\":true},{\"text\":\"Mira watched Odo count the tools.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Odo\"],\"importance\":8,\"persist\":true},{\"text\":\"Mira watched Odo count the tools.\",\"characters\":[\"Mira\",\"Odo\",\"a stranger\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":8,\"persist\":true},{\"text\":\"Mira watched Odo count the tools.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":8,\"persist\":true},{\"text\":\"Odo approached Mira.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":8,\"persist\":true}],\"moves\":[{\"name\":\"Odo\",\"to\":\"Tower\"}],\"rumour\":{\"text\":\"The secret is out.\"}}",
+  "flag": {
+    "note": "Keep one new interaction that both participants witnessed. An absent person cannot act or witness it.",
+    "at": 0
+  },
+  "want": {
+    "events": [
+      {
+        "text": "Mira watched Odo count the tools.",
+        "characters": [
+          "Mira",
+          "Odo"
+        ],
+        "witnesses": [
+          "Mira",
+          "Odo"
+        ],
+        "importance": 5,
+        "persist": false
+      }
+    ]
+  },
+  "absent": [
+    "moves",
+    "rumour"
+  ]
+}

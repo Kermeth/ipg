@@ -36,6 +36,8 @@ type MeanwhileInput struct {
 	Excluded []string `json:",omitempty"`
 	// Shared contains only facts witnessed by every possible reader.
 	Shared []string `json:",omitempty"`
+	// Social follows up one shared incident with two co-located participants.
+	Social bool `json:",omitempty"`
 	// Places are where characters may move to (the player's place excluded).
 	Places []string
 	// Rumour asks for one rumour that could reach the player: a story seed. Threads are the
@@ -78,9 +80,12 @@ const (
 	MaxOffstage        = 5
 )
 
-// MaxTokens bounds a single request. A private action needs at most one event.
+// Focused requests describe a single step and cannot move people or seed rumours.
+func (in MeanwhileInput) Focused() bool { return in.Goal != "" || in.Social }
+
+// MaxTokens bounds a single request.
 func (in MeanwhileInput) MaxTokens() int {
-	if in.Goal != "" {
+	if in.Focused() {
 		return 240
 	}
 	return MeanwhileMaxTokens
@@ -89,12 +94,21 @@ func (in MeanwhileInput) MaxTokens() int {
 // Limit the possible audience before building a request and again when
 // accepting the answer. A malformed private pass can only stand still.
 func (in MeanwhileInput) scoped() MeanwhileInput {
-	if in.Goal != "" {
-		in.Rumour, in.Threads, in.RumourPlaces = false, nil, nil
-		in.Places, in.PlayerWhere = nil, ""
-		if len(in.Characters) != 1 {
-			in.Goal, in.Characters, in.Shared = "", nil, nil
-		}
+	if !in.Focused() {
+		return in
+	}
+	in.Rumour, in.Threads, in.RumourPlaces = false, nil, nil
+	in.Places, in.PlayerWhere = nil, ""
+	ok := len(in.Characters) == 1
+	if in.Social {
+		people := in.Characters
+		ok = in.Goal == "" && len(in.Shared) == 1 && len(people) == 2 &&
+			people[0].Where != "" && people[0].Where == people[1].Where &&
+			!strings.EqualFold(people[0].Name, people[1].Name) &&
+			len(people[0].Recent) == 0 && len(people[1].Recent) == 0
+	}
+	if !ok {
+		in.Goal, in.Social, in.Characters, in.Shared = "", false, nil, nil
 	}
 	return in
 }
@@ -129,6 +143,16 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 			"Skip repeated or impossible steps. If there is no useful step, return {\"events\":[],\"moves\":[]}.",
 		}
 	}
+	if in.Social {
+		first, second := in.Characters[0].Name, in.Characters[1].Name
+		rules = []string{
+			"Write one off-screen interaction between " + first + " and " + second + " at their shared location. Return JSON.",
+			"Both remember the incident below. Choose a small new gesture, choice or precaution by one toward the other that follows from what happened. Make the effect on their behaviour visible. Keep future decisions open.",
+			"Use only these two people. No travel, dialogue, secret thoughts, irreversible outcomes, new promises, injuries, transfers of property or contact with " + in.PlayerName + ".",
+			"events: one short sentence in past tense, third person, naming both people, " + inLanguage(lang, "in the language of the incident") + ". List both as characters and witnesses. importance: 1 to 5. persist: false. moves: empty.",
+			"Skip repetition. If there is no plausible new interaction, return {\"events\":[],\"moves\":[]}.",
+		}
+	}
 	if len(in.Characters) == 0 {
 		rules[0] = "You run the world off-screen in a roleplay while " + in.PlayerName + " is elsewhere. Nobody from the cast is away, so events and moves stay empty."
 	}
@@ -139,7 +163,7 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 				"text: one short line that says what kind it is, like \"Rumour: a monster stalks the lake shore\". "+
 				"place: one of the listed places it concerns, or \"\". It must not repeat an open thread.",
 			"If too little time passed for anything to happen, events and moves may be empty, but always give a rumour.")
-	} else if in.Goal == "" {
+	} else if !in.Focused() {
 		rules = append(rules, "If too little time passed for anything to happen, answer {\"events\":[],\"moves\":[]}.")
 	}
 	if in.Shape {
@@ -215,6 +239,9 @@ func meanwhileShape(in MeanwhileInput) string {
 	name := "..."
 	if len(in.Characters) > 0 {
 		name = jsonEscape(in.Characters[0].Name)
+		if in.Social {
+			name += `", "` + jsonEscape(in.Characters[1].Name)
+		}
 	}
 	move := ""
 	if len(in.Places) > 0 && len(in.Characters) > 0 {
@@ -253,7 +280,7 @@ func meanwhileGrammar(in MeanwhileInput) string {
 	if len(names) == 0 {
 		events = `events ::= "[" ws "]"`
 	}
-	if in.Goal != "" {
+	if in.Focused() {
 		events = `events ::= "[" ws event? ws "]"`
 	}
 	var extra []string
@@ -268,11 +295,17 @@ func meanwhileGrammar(in MeanwhileInput) string {
 			`rplace ::= ` + strings.Join(places, " | "),
 		}
 	}
+	event := `event ::= "{" ws "\"text\":" ws str "," ws "\"characters\":" ws strs "," ws "\"witnesses\":" ws cnames "," ws "\"importance\":" ws imp "," ws "\"persist\":" ws bool ws "}"`
+	cnames := `cnames ::= "[" ws ( cname ( "," ws cname )* )? ws "]"`
+	if in.Social {
+		event = strings.Replace(event, "strs", "cnames", 1)
+		cnames = `cnames ::= "[" ws ` + lits(names[:1]) + ` ws "," ws ` + lits(names[1:]) + ` ws "]"`
+	}
 	return strings.Join(append([]string{
 		root,
 		events,
-		`event ::= "{" ws "\"text\":" ws str "," ws "\"characters\":" ws strs "," ws "\"witnesses\":" ws cnames "," ws "\"importance\":" ws imp "," ws "\"persist\":" ws bool ws "}"`,
-		`cnames ::= "[" ws ( cname ( "," ws cname )* )? ws "]"`,
+		event,
+		cnames,
 		`cname ::= ` + orNever(lits(names)),
 		moves,
 		`imp ::= "10" | [1-9]`,
@@ -360,12 +393,15 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 		if len(ev.Witnesses) == 0 || !in.permits(ev, e.Characters, e.Witnesses) {
 			continue
 		}
-		if in.Goal != "" {
-			c := in.Characters[0]
-			if !namedIn(text, c.Name) || containsFold(c.Recent, text) || strings.EqualFold(text, in.Goal) {
+		if in.Focused() {
+			if containsFold(in.Shared, text) || containsFold(in.Characters[0].Recent, text) || strings.EqualFold(text, in.Goal) {
 				continue
 			}
-			ev.Characters, ev.Witnesses = []string{c.Name}, []string{c.Name}
+			ev.Characters, ev.Witnesses = nil, nil
+			for _, c := range in.Characters {
+				ev.Characters = append(ev.Characters, c.Name)
+				ev.Witnesses = append(ev.Witnesses, c.Name)
+			}
 			ev.Importance, ev.Persist = min(ev.Importance, 5), false
 			out.Events = append(out.Events, ev)
 			break
@@ -405,15 +441,37 @@ func (in MeanwhileInput) permits(e MeanwhileEvent, actors, witnesses []string) b
 			return false
 		}
 	}
-	if in.Goal == "" {
+	// A general pass may list people at different places. Never join
+	// their memories based on a mention, even if they move later.
+	if len(e.Witnesses) > 1 {
+		place := ""
+		for _, c := range in.Characters {
+			if !containsFold(e.Witnesses, c.Name) {
+				continue
+			}
+			if c.Where == "" || (place != "" && c.Where != place) {
+				return false
+			}
+			place = c.Where
+		}
+	}
+	if !in.Focused() {
 		return true
 	}
 	if namedIn(e.Text, in.PlayerName) {
 		return false
 	}
+	for _, c := range in.Characters {
+		if !namedIn(e.Text, c.Name) {
+			return false
+		}
+		if in.Social && (!containsFold(actors, c.Name) || !containsFold(witnesses, c.Name)) {
+			return false
+		}
+	}
 	for _, names := range [][]string{actors, witnesses} {
 		for _, name := range names {
-			if !strings.EqualFold(strings.TrimSpace(name), in.Characters[0].Name) {
+			if !containsFold(e.Witnesses, strings.TrimSpace(name)) {
 				return false
 			}
 		}

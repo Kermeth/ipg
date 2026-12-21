@@ -20,8 +20,8 @@ type meanwhilePlan struct {
 }
 
 // planMeanwhile chooses the audience before selecting any private context.
-// One pass can produce either an owner's action or ordinary world activity.
-// Both share the same scene mark, generation budget and idle queue.
+// The private, social and ordinary variants share the same scene mark,
+// generation budget and idle queue.
 func (s *ChatService) planMeanwhile(ctx context.Context, sc scene, markClock int) (meanwhilePlan, error) {
 	var plan meanwhilePlan
 	w := sc.world
@@ -56,15 +56,12 @@ func (s *ChatService) planMeanwhile(ctx context.Context, sc scene, markClock int
 	}
 	events = slices.DeleteFunc(events, func(e store.Event) bool { return dirty[e.WindowID] })
 	if in.Elapsed != "" && len(away) > 0 {
-		actor, goal, err := s.offstageGoal(ctx, w.ID, away, events)
+		away, err = s.chooseOffstage(ctx, w.ID, away, events, &plan)
 		if err != nil {
 			return plan, err
 		}
-		if goal != "" {
-			away, in.Goal = []store.Character{actor}, goal
-		}
 	}
-	if in.Goal == "" {
+	if !in.Focused() {
 		in.Rumour, in.Threads, err = s.wantSeed(ctx, w.ID)
 		if err != nil {
 			return plan, err
@@ -93,10 +90,14 @@ func (s *ChatService) planMeanwhile(ctx context.Context, sc scene, markClock int
 		// If another location has the same name, a proposed move could
 		// resolve to the player's scene even when its ID was excluded.
 		if placeCount[strings.ToLower(l.Name)] != 1 {
+			if !in.Focused() {
+				// Equal display names do not prove co-location.
+				delete(places, l.ID)
+			}
 			continue
 		}
 		plan.placeID[strings.ToLower(l.Name)] = l.ID
-		if in.Goal == "" && l.ID != sc.open.LocationID {
+		if !in.Focused() && l.ID != sc.open.LocationID {
 			in.Places = append(in.Places, l.Name)
 		}
 		if in.Rumour {
@@ -126,7 +127,9 @@ func (s *ChatService) planMeanwhile(ctx context.Context, sc scene, markClock int
 	}
 	if len(away) > 0 {
 		plan.audience = audience
-		plan.evidence = meanwhileFacts(events, audience)
+		if !in.Social {
+			plan.evidence = meanwhileFacts(events, audience)
+		}
 		var recent []string
 		for _, e := range plan.evidence {
 			recent = append(recent, clipText(e.Text, prompt.MaxEventText))
@@ -142,17 +145,43 @@ func (s *ChatService) planMeanwhile(ctx context.Context, sc scene, markClock int
 
 // Rotate independently of recent mentions. Otherwise a private action
 // could keep putting its own author back at the front of the list.
-func (s *ChatService) offstageGoal(ctx context.Context, worldID string, away []store.Character, events []store.Event) (store.Character, string, error) {
-	opts := loadGrowthOptions(ctx, s.st)
-	if !opts.On || !opts.Wants {
-		return store.Character{}, "", nil
-	}
-	wants, err := s.st.LiveWants(ctx, worldID)
+func (s *ChatService) chooseOffstage(ctx context.Context, worldID string, away []store.Character, events []store.Event, p *meanwhilePlan) ([]store.Character, error) {
+	n, err := s.st.EndedSceneCount(ctx, worldID)
 	if err != nil {
-		return store.Character{}, "", err
+		return nil, err
 	}
+	turn := max(0, n-1)
+	// Reserve every other transition for ordinary activity and rumours.
+	if turn%2 != 0 {
+		return away, nil
+	}
+	round := turn / 2
+	pair, incident := socialIncident(away, events)
+	// When both have work, alternate who gets the one generation.
+	if incident == nil || round%2 == 0 {
+		opts := loadGrowthOptions(ctx, s.st)
+		if opts.On && opts.Wants {
+			wants, err := s.st.LiveWants(ctx, worldID)
+			if err != nil {
+				return nil, err
+			}
+			if actor, goal := offstageGoal(away, events, wants, round); goal != "" {
+				p.input.Goal = goal
+				return []store.Character{actor}, nil
+			}
+		}
+	}
+	if incident != nil {
+		p.input.Social = true
+		p.evidence = []store.Event{*incident}
+		return pair, nil
+	}
+	return away, nil
+}
+
+func offstageGoal(away []store.Character, events []store.Event, wants map[string]string, round int) (store.Character, string) {
 	if len(wants) == 0 {
-		return store.Character{}, "", nil
+		return store.Character{}, ""
 	}
 	// A step can change the situation without proving the goal is complete.
 	// Wait for new witnessed story evidence before pursuing it again. Other
@@ -175,19 +204,50 @@ func (s *ChatService) offstageGoal(ctx context.Context, worldID string, away []s
 		}
 	}
 	if len(owners) == 0 {
-		return store.Character{}, "", nil
+		return store.Character{}, ""
 	}
-	n, err := s.st.EndedSceneCount(ctx, worldID)
-	if err != nil {
-		return store.Character{}, "", err
+	actor := owners[round%len(owners)]
+	return actor, clipText(wants[actor.ID], prompt.MaxWantText)
+}
+
+// socialIncident picks a recent witnessed change between two direct
+// participants, using their IDs and actual location before any movement.
+// A later interaction closes the earlier one for this pair only.
+func socialIncident(away []store.Character, events []store.Event) ([]store.Character, *store.Event) {
+	if len(away) < 2 {
+		return nil, nil
 	}
-	// Leave every other transition for ordinary activity and rumours.
-	turn := max(0, n-1)
-	if turn%2 != 0 {
-		return store.Character{}, "", nil
+	byName := map[string]store.Character{}
+	for _, c := range away {
+		if c.LocationID != "" {
+			byName[strings.ToLower(c.Name)] = c
+		}
 	}
-	actor := owners[(turn/2)%len(owners)]
-	return actor, clipText(wants[actor.ID], prompt.MaxWantText), nil
+	seen := map[[2]string]bool{}
+	for i := len(events) - 1; i >= 0; i-- {
+		e := &events[i]
+		if len(e.Characters) != 2 || (e.Kind != "relationship" && e.Kind != "conflict") {
+			continue
+		}
+		a, b := byName[strings.ToLower(e.Characters[0])], byName[strings.ToLower(e.Characters[1])]
+		if a.ID == "" || b.ID == "" || a.ID == b.ID || a.LocationID != b.LocationID {
+			continue
+		}
+		if !slices.Contains(e.Witnesses, a.ID) || !slices.Contains(e.Witnesses, b.ID) {
+			continue
+		}
+		key := [2]string{min(a.ID, b.ID), max(a.ID, b.ID)}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if (e.Origin != store.OriginChat && e.Origin != store.OriginManual) || e.Importance < 5 ||
+			!prompt.NamedIn(e.Text, a.Name) || !prompt.NamedIn(e.Text, b.Name) {
+			continue
+		}
+		return []store.Character{a, b}, e
+	}
+	return nil, nil
 }
 
 // meanwhileFacts takes the latest events all potential readers witnessed.

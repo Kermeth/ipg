@@ -139,6 +139,8 @@ func (s *ChatService) applyMeanwhile(ctx context.Context, sc scene, m prompt.Mea
 	kind := "other"
 	if plan.input.Goal != "" {
 		kind = "action"
+	} else if plan.input.Social {
+		kind = "relationship"
 	}
 	worldID, at := sc.world.ID, max(0, lastIdx(sc.msgs))
 	for _, e := range m.Events {

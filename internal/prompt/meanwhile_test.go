@@ -54,12 +54,21 @@ func TestParseMeanwhileKeepsActors(t *testing.T) {
 		{"text": "Mira traded a rusted ring for silver.", "characters": [], "witnesses": ["Odo"], "importance": 6, "persist": false},
 		{"text": "The barkeep whispered nervously.", "characters": ["Odo"], "witnesses": ["Mira"], "importance": 4, "persist": false}],
 		"moves": []}`
-	m, err := ParseMeanwhile(answer, meanwhileInput())
+	in := meanwhileInput()
+	in.Characters[1].Where = in.Characters[0].Where
+	m, err := ParseMeanwhile(answer, in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(m.Events) != 2 || strings.Join(m.Events[0].Witnesses, ",") != "Odo,Mira" || strings.Join(m.Events[1].Witnesses, ",") != "Mira,Odo" {
 		t.Errorf("events = %+v", m.Events)
+	}
+	for _, where := range []string{"", "Temple"} {
+		in.Characters[1].Where = where
+		m, err := ParseMeanwhile(answer, in)
+		if err != nil || len(m.Events) != 0 {
+			t.Errorf("shared an event across locations (Mira at %q): %+v %v", where, m.Events, err)
+		}
 	}
 }
 

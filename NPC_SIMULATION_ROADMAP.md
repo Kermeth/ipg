@@ -1,0 +1,172 @@
+# IPG NPC simulation handoff · 21 December 2026
+
+**Resume at task 1 on `feature/npc-social-consequences`.** The social work
+is a draft. The last verified stopping point is `feature/npc-autonomy`.
+Read `CLAUDE.md` and [off-screen actions](docs/design/offstage.md) first.
+The earlier architecture review is in [MORNING_REPORT.md](MORNING_REPORT.md).
+
+## Local branches, in order
+
+| Branch | State |
+|---|---|
+| `feature/agent-architecture` · `7ce1d5f` | Base for this work, including the earlier changes to knowledge and background processing. |
+| `feature/meanwhile-reliability` · `541b56f` | Verified. Events, witnesses, search entries, moves, replacement rumour and completion marker commit together. Interruptions and failed writes leave a retry possible. |
+| `feature/npc-autonomy` · `1d80ccc` | Verified candidate. A single absent NPC can act on its current private want. Only its owner sees the goal. The next step waits for fresh witnessed chat or manual evidence. |
+| `feature/npc-social-consequences` | Unfinished work stacked on `1d80ccc`. Review with `git diff 1d80ccc..HEAD`. Keep isolated until verified. |
+
+Both `main` and the local reference to `origin/main` were at `1303df1`.
+No merge, push or executable build. All work is local. A different machine
+will need the local branches or a patch. Leave the existing untracked
+`AGENTS.md` alone.
+
+## Constraints for whoever continues
+
+- Use local feature branches and local commits only. No merging, pushing,
+  destructive commands, personal saves, saved credentials or paid endpoints.
+  Use synthetic campaigns in temporary SQLite databases. Live comparisons
+  are optional and limited to KoboldCpp on `http://127.0.0.1:5001`.
+- One shared model queue. At most one bounded off-screen generation per
+  processed scene change, never one per NPC. Foreground play preempts it.
+  Keep HTTP outside SQLite transactions. No second model or verifier.
+- Preserve expressive dialogue, player decisions and lasting consequences.
+  No branching checkpoints, new HUD, forced disclosure or automatic
+  relationship scores. The current goal stays open after a step.
+- Every structured guard change needs a curated replay. Keep the existing
+  capture purpose. Follow the repository's scoped Go commands below.
+
+## What the evidence supports
+
+On both verified branches the internal tests, vet, strict recall, strict
+replay and eight repetitions of focused tests passed. Four of five injected
+save failures left partial state before the fix. All five now roll back
+cleanly. The tests also interrupt HTTP and cancel a save in progress.
+
+The final solo comparison used Gemma 4 Vain 26B A4B Q4_K_M under KoboldCpp,
+16k context, requested seeds 277882, 278891 and 279900. There were 45 calls
+across five scenarios with two opposing goals and a neutral control each.
+
+- In 12/12 object choices Mira acted on the requested item. In 12/12
+  same-object choices the effect matched the requested direction, judged
+  by reading the actions. She made a gate quieter or harder to open and
+  posted or hid a letter. All 15 ordinary neutral controls were quiet.
+  The neutral prompt also differs in instructions and output allowance.
+- When the contract required the player's decision, 4/6 goal requests
+  stayed quiet. Two invented extra paperwork. None signed or rejected
+  the contract for the player.
+- An earlier repeated-action trial drifted from a lantern to an unrelated
+  basket. This led to the one-step rule. Two final six-transition runs
+  kept the private step bounded. Ordinary rumours still repeated and
+  Gemma invented materials. These are small synthetic tests, with no
+  evidence yet of a broad improvement in long campaigns.
+
+Local ignored logs under `.agent-lab/` include `goalFinal.out`,
+`directionFinal.out` and `goalProgressFinal.out`. They are optional.
+The test cases are committed in `internal/app/offstage_eval_test.go`.
+Use `-offstage.start=6` and `-offstage.runs=3` to request the same seeds.
+
+## Remaining work in small independent tasks
+
+### 1. Verify the social draft offline
+
+Start here. Run the focused and replay commands below. Inspect
+`internal/app/meanwhile_plan.go`, `internal/app/meanwhile.go` and
+`internal/prompt/meanwhile.go`. The draft selects one incident involving
+two named, co-located absent NPCs who both witnessed it. It requires a
+chat or manual relationship/conflict event of importance at least five.
+An accepted follow-up is one `meanwhile` memory of kind `relationship`.
+
+The first focused run exposed an old test expecting a cross-location
+witness. The fixture now gives the actors a common location and checks
+separate and unknown places explicitly. The final draft needs a fresh
+test run. Review the two new `meanwhile_*` replay files and the shaped
+response path for servers without grammar enforcement.
+
+**Done when** malformed pairs, a missing witness, an absent third actor,
+mixed private goals, travel, rumour injection and repeated source text
+cannot produce unwanted effects. Check the ordinary pass too.
+
+### 2. Test the actual campaign write and scheduling
+
+Add a small `internal/app/social_test.go` using `meanwhileFixture`.
+Put Mira and Odo at the market and the player at the docks. Give a third
+NPC a private marker. Use a shared breach and a newer reconciliation.
+
+- Inspect the final request. It should contain the one shared incident
+  and no private want, journal entry or unshared memory.
+- Assert one bounded call, one event for exactly those two IDs at the
+  original location, no player or third witness, no move or rumour, and
+  no relationship score, inventory or goal mutation.
+- Change a witness, location, character or source while the call is in
+  flight. Test rollback, retry, dirty windows and same-scene re-entry.
+- Confirm an accepted event cannot feed itself, older incidents cannot
+  override a reconciliation, and two independent pairs remain separate.
+  Check how empty answers and very old incidents behave. Review whether
+  alternating private, social and ordinary turns delays useful actions.
+
+**Done when** all of this holds through real service calls and temporary
+SQLite, including repeated runs.
+
+### 3. Decide whether the social prompt earns its place
+
+A pilot was started before the pause. Check `.agent-lab/socialPilot.out`
+if available. The comparison lives in `internal/app/social_eval_test.go`.
+Read the actual sentences for trust, caution, attribution, repetition and
+invented outcomes. Compare the focused and ordinary prompts with exactly
+the same histories. Count quiet and rejected responses separately.
+Record latency and examples. If the ordinary pass is equally good, keep
+the privacy and location fixes separate from the experimental prompt.
+No model-as-judge.
+
+### 4. Prove continuity on reunion before adding another prompt
+
+Use a separate local branch after task 2. Test immediate reunion and a
+delayed reunion after enough unrelated memories to overflow the recent
+block. Compare what Mira, Odo, a bystander, narrator and impersonated
+player actually receive in `buildPlan`. Cover fresh and spanning history.
+A shared event belongs to its witnesses. The player can learn through
+subsequent dialogue. Check that the normal writer still has room to talk.
+
+If ordinary recall already supplies the event, keep it. If the delayed
+case demonstrably drops it, try reserving space for one relevant witnessed
+event in the existing recent budget on the returning NPC's first reply.
+Respect disabled memory, avoid duplicates and rerun strict recall.
+Evaluate paired replies with and without the witnessed event. Score
+correct attribution, continuity, unsupported disclosure and dialogue
+separately. Avoid scripting the character's answer.
+
+### 5. Finish review
+
+Run the full checks below. Document the selected behavior, measured
+limits, rejected experiments, local commits and recommendation in
+`NPC_SIMULATION_REPORT.md`. Review the cumulative diff against `7ce1d5f`.
+Leave unproven changes on their own branches. Repetitive ordinary rumours
+are a later, separate issue.
+
+## Commands from the repository root
+
+```powershell
+$env:IPG_LLM_URL = ''
+$env:IPG_REPLAY = ''
+go test ./internal/app ./internal/prompt -run '^Test(Meanwhile|ParseMeanwhile|BuildMeanwhile|Offstage|Social|Reunion)' -count=1 -timeout 2m
+go test ./internal/prompt -run '^TestReplay$' -count=1 -v -args '-replay.strict'
+go test ./internal/app -run '^TestRecallEval$' -count=1 -args '-recall.strict'
+go test ./internal/... -count=1 -timeout 4m
+go vet ./internal/...
+go test ./internal/app -run '^Test(Meanwhile|Offstage|Social|Reunion)' -count=8 -timeout 5m
+```
+
+For the optional social comparison, run one live test at a time.
+
+```powershell
+$env:IPG_LLM_URL = 'http://127.0.0.1:5001'
+go test ./internal/app -run '^TestLiveOffstageSocial$' -count=1 -v -timeout 20m -args '-offstage.runs=3'
+$env:IPG_LLM_URL = ''
+```
+
+## Small assignment for Claude
+
+> Read CLAUDE.md and NPC_SIMULATION_ROADMAP.md. Do only task 1 on the
+> existing local social branch. Use synthetic offline tests. Keep the
+> draft intact, fix demonstrable issues and record the results locally.
+> No live model calls, merge, push, personal saves or destructive actions.
+> Stop after task 1 with a short summary.
