@@ -180,21 +180,22 @@ seeds with the focused and the ordinary prompt, on identical inputs. All
 
 | | Focused (social) | Ordinary |
 |---|---|---|
-| Wrote a new interaction | **0/12** | 6/12 (all six breach samples) |
-| Restated or paraphrased the incident | **12/12** | 6/12 (all six good samples) |
-| Direction matched the history | n/a (nothing new) | 6/6 breach: a lecture, a reprimand, supervision, a confrontation |
+| Wrote a new interaction | **0/12** | 3/12 (the three `workshop` breach samples) |
+| Retold or replayed the incident | **12/12** | 9/12 (all good samples, all `mercado` breach samples) |
+| Direction matched the history | n/a (nothing new) | 3/3 new ones: two lectures, one supervised repair |
 | Named or involved the player, or a third person | 0 | 0 |
 | Latency | mean 7.2 s (5.7 to 7.9) | mean 8.5 s (6.4 to 12.1) |
 
 Every focused answer retold the incident. Some were near-verbatim, such
 as "Mira caught Odo hiding damage to the borrowed tools, and Odo admitted
 he had lied about it.", or "Mira descubrió que Odo había manipulado la
-recaudación del puesto." for the same seed in all three runs. The parser
+recaudación del puesto." on all three seeds. The parser
 accepted them because only an exact match counts as repetition, so a
 focused pass would have stored a duplicate memory at importance 2 to 4.
-The ordinary pass produced real consequences after a breach. Examples:
+The ordinary pass wrote real consequences only in `workshop`, such as
 "Mira reprimanded Odo for his dishonesty and assigned him the task of
-repairing the damaged tools under strict supervision." and "Mira confrontó
+repairing the damaged tools under strict supervision." In `mercado` it
+replayed the discovery and confession, as in "Mira confrontó
 a Odo tras descubrir una discrepancia en el dinero de la caja." After a
 good history, both prompts mostly retold it. The ordinary pass also tended
 to persist these restatements at importance 5 to 7. Some ordinary breach
@@ -210,6 +211,44 @@ Recommendation: keep the privacy and location work, but do not ship the
 focused prompt as it stands. Either turn social selection off on this
 branch, or redraft the prompt, add a restatement guard to the parser with
 curated replays from these samples, and run a fresh live comparison.
+
+**Correction and live redraft, 21 December 2026.** The table above first
+credited the ordinary pass with 6/12 new interactions. On a closer read
+its three `mercado` breach answers replay the discovery and confession as
+if for the first time, so the count is 3/12.
+
+The focused prompt was redrafted: the incident is labelled as over and
+not to be retold, and the request asks for one later, different action.
+The parser now drops a follow-up that `SimilarThread` matches to its
+incident. That check flags 12/12 focused pilot answers, and two curated
+replays cover it. Two live runs on the same model used the pilot's seeds
+(start 0) and three fresh ones (start 3). The unchanged ordinary prompt
+reproduced its 12 pilot answers exactly on the pilot's seeds.
+
+| Both runs, 24 samples each | Focused, redrafted | Ordinary |
+|---|---|---|
+| Wrote a new interaction | **24/24** | 6/24 (`workshop` breach only) |
+| Retold or replayed the incident | 0/24 | 18/24 |
+| Quiet, rejected or filtered | 0 | 0 |
+| Good history: warm or trusting | 12/12 | 12/12, but retold |
+| Breach: clearly cautious | **4/12** | 12/12, half of it replayed |
+| Mean latency | 6.7 s | 9.3 s |
+
+The redraft fixes retelling but not direction. After a breach, only 4/12
+answers show clear caution, such as "watched Odo closely" or "bajo su
+supervisión". Seven are neutral, and one hands the key to the till to the
+person who stole from it. In all 24 answers Mira leaves or hands Odo
+something, so the actions are formulaic, and Odo never makes amends. One
+gives him a bag of coins to guard, close to the forbidden transfers.
+The new guard never fired live, so the prompt made the difference.
+
+Limits: two synthetic cases, six seeds, one model, and one reader who knew
+which prompt wrote each answer.
+
+Recommendation: keep the redraft and the guard, but do not ship social
+selection yet. Next, make the direction follow the incident and vary who
+acts, then repeat this comparison on seeds not used so far (start 6) with
+at least one new case, so the prompt is not tuned to these two.
 
 ### 4. Prove continuity on reunion before adding another prompt
 

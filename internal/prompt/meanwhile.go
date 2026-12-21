@@ -146,11 +146,12 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 	if in.Social {
 		first, second := in.Characters[0].Name, in.Characters[1].Name
 		rules = []string{
-			"Write one off-screen interaction between " + first + " and " + second + " at their shared location. Return JSON.",
-			"Both remember the incident below. Choose a small new gesture, choice or precaution by one toward the other that follows from what happened. Make the effect on their behaviour visible. Keep future decisions open.",
+			"Write what happened next between " + first + " and " + second + " at their shared location, after the earlier incident and before now. Return JSON.",
+			"The incident is over and both already remember it. Never retell, summarise or rephrase it, and never repeat its discovery, confession or apology.",
+			"Write one later, different action by one of them toward the other that shows how the incident changed their behaviour: more trust or more caution, a check, a favour, a precaution or a small amends. Keep future decisions open.",
 			"Use only these two people. No travel, dialogue, secret thoughts, irreversible outcomes, new promises, injuries, transfers of property or contact with " + in.PlayerName + ".",
 			"events: one short sentence in past tense, third person, naming both people, " + inLanguage(lang, "in the language of the incident") + ". List both as characters and witnesses. importance: 1 to 5. persist: false. moves: empty.",
-			"Skip repetition. If there is no plausible new interaction, return {\"events\":[],\"moves\":[]}.",
+			"If nothing new would plausibly happen, return {\"events\":[],\"moves\":[]}.",
 		}
 	}
 	if len(in.Characters) == 0 {
@@ -203,7 +204,10 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 			u.WriteString("    recently: " + r + "\n")
 		}
 	}
-	if len(in.Shared) > 0 {
+	if in.Social {
+		u.WriteString("\nThe earlier incident (both remember it; do not retell it):\n")
+		u.WriteString("- " + in.Shared[0] + "\n")
+	} else if len(in.Shared) > 0 {
 		u.WriteString("\nWhat everyone here witnessed:\n")
 		for _, fact := range in.Shared {
 			u.WriteString("- " + fact + "\n")
@@ -394,7 +398,8 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 			continue
 		}
 		if in.Focused() {
-			if containsFold(in.Shared, text) || containsFold(in.Characters[0].Recent, text) || strings.EqualFold(text, in.Goal) {
+			// A social follow-up that retells its incident adds nothing new.
+			if SimilarThread(text, in.Shared) || containsFold(in.Characters[0].Recent, text) || strings.EqualFold(text, in.Goal) {
 				continue
 			}
 			ev.Characters, ev.Witnesses = nil, nil
