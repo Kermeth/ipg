@@ -198,6 +198,14 @@ func containsID(ids []string, id string) bool {
 }
 
 func TestEarlierHistoryRespectsPresenceAndPrivateEvents(t *testing.T) {
+	checkWitnessHistory(t, true)
+}
+
+func TestOpenSceneRespectsPresenceAndPrivateEvents(t *testing.T) {
+	checkWitnessHistory(t, false)
+}
+
+func checkWitnessHistory(t *testing.T, changeScene bool) {
 	f := newChatFixture(t)
 	ctx, id := f.ctx, f.world.ID
 	mira := f.npc(t, "Mira", "")
@@ -219,8 +227,10 @@ func TestEarlierHistoryRespectsPresenceAndPrivateEvents(t *testing.T) {
 	present(true)
 	line("The scouts whisper about a ruby.")
 	line("The gates open.")
-	_, err = f.st.StartScene(ctx, id, "")
-	must(t, err)
+	if changeScene {
+		_, err = f.st.StartScene(ctx, id, "")
+		must(t, err)
+	}
 	ls := NewLoreService(f.chat)
 	book, err := ls.CreateBook(ctx, id, "Secrets")
 	must(t, err)
@@ -255,12 +265,20 @@ func TestEarlierHistoryRespectsPresenceAndPrivateEvents(t *testing.T) {
 			all := p + d.Query
 			if strings.Contains(all, "Before arrival") || strings.Contains(all, "kingfisher") || strings.Contains(all, "boathouse") ||
 				!strings.Contains(p, "tide rises") || !strings.Contains(p, "gates open") ||
-				extracted && strings.Contains(all, "ruby") || extracted && fresh && strings.Contains(p, "Outside the bridge") {
+				extracted && strings.Contains(all, "ruby") || changeScene && extracted && fresh && strings.Contains(p, "Outside the bridge") {
 				t.Errorf("extracted=%t fresh=%t query=%q prompt=%s", extracted, fresh, d.Query, p)
 			}
 			if n := preview(NarratorID); !strings.Contains(n, "kingfisher") || !strings.Contains(n, "ruby") {
 				t.Errorf("narrator lost the transition: %s", n)
 			}
+		}
+	}
+	if !changeScene {
+		line("The guard tells Mira to say kingfisher.")
+		p := preview(mira.ID)
+		if !strings.Contains(p, "say kingfisher") || !strings.Contains(p, "boathouse") ||
+			strings.Contains(p, "password is") || strings.Contains(p, "ruby") {
+			t.Errorf("expected the retelling and its lore without the original private lines: %s", p)
 		}
 	}
 }

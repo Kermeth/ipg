@@ -56,13 +56,14 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   as a clean window covers them whatever `KeepRecent` says, except the last `BridgeLines`
   story messages of the scene just before. An opening can still read the end of the last
   scene while the background run is remembering it.
-- **Earlier dialogue follows presence in both modes.** `scopeFor` checks the speaker's
+- **Dialogue follows presence in both modes, including the open scene.** `scopeFor` checks the speaker's
   join and leave indices for the loaded tail. The bridge keeps its original cutoff.
   Unheard lines leave gaps. If a window contains a private event, only its witnessed
   events can stand in for the raw dialogue since extraction doesn't identify individual
   lines. Until extraction finishes, presence is the only evidence available. Recall,
-  lore and repeated-phrase detection all use the scoped history. The open scene stays
-  shared. Narration and player impersonation keep their full history.
+  lore and repeated-phrase detection all use the scoped history. A character who
+  returns can hear a retelling without gaining access to the original conversation.
+  Narration and player impersonation keep their full history.
 - **Corrections affect only the current recall.** `memory.UpdateTopic` recognizes a
   limited set of English and Spanish statements about debts paid in full and changes to
   appointments. Repeated instructions require matching names and time, within a day of

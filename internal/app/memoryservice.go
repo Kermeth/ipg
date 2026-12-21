@@ -349,7 +349,7 @@ func (s *MemoryService) Debug(ctx context.Context, worldID, speakerID, query str
 		return DebugQuery{}, codedStorageErr(err)
 	}
 	if strings.TrimSpace(query) == "" {
-		query = queryTextN(scope.history(sc.sceneID, sc.msgs), o.lines())
+		query = queryTextN(scope.history(sc.msgs), o.lines())
 	}
 	res := c.memoryFor(ctx, sc, scope, sc.msgs, query, c.lazyEmbed(ctx, query), o).res
 

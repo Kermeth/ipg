@@ -599,20 +599,20 @@ func ghost(history []store.Message, covered func(int) bool, keep int) ([]store.M
 	return out, dropped
 }
 
-// recallScope holds what the speaker may read from earlier scenes.
+// recallScope holds what the speaker may read across the loaded scenes.
 type recallScope struct {
-	name    string        // "" for the narrator
-	events  []store.Event // clean, witnessed, oldest first
-	earlier map[int]bool  // nil for the player and narrator
+	name   string        // "" for the narrator
+	events []store.Event // clean, witnessed, oldest first
+	seen   map[int]bool  // nil for the player and narrator
 }
 
-func (scope recallScope) history(openScene string, history []store.Message) []store.Message {
-	if scope.earlier == nil {
+func (scope recallScope) history(history []store.Message) []store.Message {
+	if scope.seen == nil {
 		return history
 	}
 	out := make([]store.Message, 0, len(history))
 	for _, m := range history {
-		if m.SceneID == openScene || scope.earlier[m.Idx] {
+		if scope.seen[m.Idx] {
 			out = append(out, m)
 		}
 	}
@@ -676,7 +676,7 @@ func (s *ChatService) memoryFor(ctx context.Context, sc scene, scope recallScope
 	}
 	// Choose the bridge before applying presence, so a missing line never
 	// pulls an older one (or even an older scene) into the bridge.
-	p.history = scope.history(sc.sceneID, p.history)
+	p.history = scope.history(p.history)
 	p.ghosted = len(history) - len(p.history)
 	p.res = s.recallBlocks(ctx, sc, scope, query, embed, p.history, o)
 	return p
@@ -915,18 +915,15 @@ func (s *ChatService) scopeFor(ctx context.Context, sc scene, sp speaker, mode g
 	case sp.char != nil:
 		scope.name = sp.char.Name
 		ids = map[string]bool{sp.char.ID: true}
-		// Only read presence for the loaded tail. On failure keep the open
-		// scene, but never assume the speaker heard an earlier conversation.
-		scope.earlier = map[int]bool{}
-		for i := len(sc.msgs) - 1; i >= 0; i-- {
-			if sc.msgs[i].SceneID != sc.sceneID {
-				seen, err := s.st.WitnessedMessages(ctx, sc.world.ID, sp.char.ID, sc.msgs[0].Idx, sc.msgs[i].Idx)
-				if err != nil {
-					presenceErr = err
-				} else {
-					scope.earlier = seen
-				}
-				break
+		// Presence spans the entire loaded tail, including gaps in the open
+		// scene. An empty map fails closed if presence cannot be read.
+		scope.seen = map[int]bool{}
+		if n := len(sc.msgs); n > 0 {
+			seen, err := s.st.WitnessedMessages(ctx, sc.world.ID, sp.char.ID, sc.msgs[0].Idx, sc.msgs[n-1].Idx)
+			if err != nil {
+				presenceErr = err
+			} else {
+				scope.seen = seen
 			}
 		}
 	default:
@@ -936,7 +933,7 @@ func (s *ChatService) scopeFor(ctx context.Context, sc scene, sp speaker, mode g
 	}
 	events, err := s.st.Events(ctx, sc.world.ID)
 	if err != nil {
-		clear(scope.earlier)
+		clear(scope.seen)
 		return scope, err
 	}
 	// Dirty windows describe the old transcript, including during regeneration.
@@ -952,11 +949,11 @@ func (s *ChatService) scopeFor(ctx context.Context, sc scene, sp speaker, mode g
 			if !dirty[e.WindowID] {
 				scope.events = append(scope.events, e)
 			}
-		} else if len(scope.earlier) > 0 && e.WindowID != "" && e.ToIdx >= sc.msgs[0].Idx {
+		} else if len(scope.seen) > 0 && e.WindowID != "" && e.ToIdx >= sc.msgs[0].Idx {
 			// A whisper may have fewer witnesses than its window. We don't
 			// know which line it came from. Offer only the witnessed events.
 			for i := max(e.FromIdx, sc.msgs[0].Idx); i <= min(e.ToIdx, sc.msgs[len(sc.msgs)-1].Idx); i++ {
-				delete(scope.earlier, i)
+				delete(scope.seen, i)
 			}
 		}
 	}
