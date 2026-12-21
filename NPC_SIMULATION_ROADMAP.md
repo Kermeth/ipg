@@ -171,6 +171,46 @@ Record latency and examples. If the ordinary pass is equally good, keep
 the privacy and location fixes separate from the experimental prompt.
 No model-as-judge.
 
+**Status, 21 December 2026: read offline. The focused prompt does not
+earn its place yet.** The pilot covers 24 samples from Gemma through
+KoboldCpp. There were two cases (`workshop` in English and `mercado` in
+Spanish), each with a good history and a breach. Each history ran three
+seeds with the focused and the ordinary prompt, on identical inputs. All
+24 parsed. None was quiet, rejected or filtered.
+
+| | Focused (social) | Ordinary |
+|---|---|---|
+| Wrote a new interaction | **0/12** | 6/12 (all six breach samples) |
+| Restated or paraphrased the incident | **12/12** | 6/12 (all six good samples) |
+| Direction matched the history | n/a (nothing new) | 6/6 breach: a lecture, a reprimand, supervision, a confrontation |
+| Named or involved the player, or a third person | 0 | 0 |
+| Latency | mean 7.2 s (5.7 to 7.9) | mean 8.5 s (6.4 to 12.1) |
+
+Every focused answer retold the incident. Some were near-verbatim, such
+as "Mira caught Odo hiding damage to the borrowed tools, and Odo admitted
+he had lied about it.", or "Mira descubrió que Odo había manipulado la
+recaudación del puesto." for the same seed in all three runs. The parser
+accepted them because only an exact match counts as repetition, so a
+focused pass would have stored a duplicate memory at importance 2 to 4.
+The ordinary pass produced real consequences after a breach. Examples:
+"Mira reprimanded Odo for his dishonesty and assigned him the task of
+repairing the damaged tools under strict supervision." and "Mira confrontó
+a Odo tras descubrir una discrepancia en el dinero de la caja." After a
+good history, both prompts mostly retold it. The ordinary pass also tended
+to persist these restatements at importance 5 to 7. Some ordinary breach
+answers added a second line that re-narrated the confession, which is
+another form of restatement.
+
+Limits: two cases, three seeds, one model, all measured before the task 1
+and task 2 fixes. Those fixes change selection, not the prompt or parser
+used here. The pilot does not inform the ordinary pass's rule on unknown
+locations, because every pilot input placed both people.
+
+Recommendation: keep the privacy and location work, but do not ship the
+focused prompt as it stands. Either turn social selection off on this
+branch, or redraft the prompt, add a restatement guard to the parser with
+curated replays from these samples, and run a fresh live comparison.
+
 ### 4. Prove continuity on reunion before adding another prompt
 
 Use a separate local branch after task 2. Test immediate reunion and a
