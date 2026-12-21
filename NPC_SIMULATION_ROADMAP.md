@@ -250,6 +250,37 @@ selection yet. Next, make the direction follow the incident and vary who
 acts, then repeat this comparison on seeds not used so far (start 6) with
 at least one new case, so the prompt is not tuned to these two.
 
+**Final round and decision, 21 December 2026: social selection is off.**
+The prompt was redrafted once more. Go alternates who acts, and the
+answer judges the incident (`trust`, `cause`) before the event. It was
+tuned on the two old cases and an old seed, then frozen. The final run
+used unused seeds (start 6) and a new case, `lighthouse`. The bar was set
+before that run.
+
+| Focused, 36 samples | Bar | Result |
+|---|---|---|
+| Breach: fits the incident | at least 15/18 | at most 15/18, two of them borderline |
+| Breach: opposite direction | 0 | **3/18, fails** |
+| Good history: fits | at least 15/18 | 17/18 |
+| Retold the incident | at most 1/36 | 0/36 |
+
+With the wronged person acting, breach answers fitted 9/9, including the
+new case. With the person at fault acting, all three `lighthouse` answers
+judged that trust "grew", and Bram, who had slept through his watch, let
+Tessa work alone. Objects still change hands in 32/36 answers. Mean
+latency was 9.0 s against 9.3 s for the ordinary pass, whose answers
+still mostly retold the incident.
+
+Letting only the wronged person act looks promising, but that idea came
+from these results. It needs its own bar, unused seeds (start 9) and
+another new case. Go also does not know who was at fault. One model and
+one reader who knew the prompts, as before.
+
+**Unknown locations: the rule stays.** The ordinary request no longer
+invites conversations that the parser would drop. It is unchanged when
+everybody listed shares a place. How well the model follows the new
+wording for people who are apart has not been measured live.
+
 ### 4. Prove continuity on reunion before adding another prompt
 
 Use a separate local branch after task 2. Test immediate reunion and a

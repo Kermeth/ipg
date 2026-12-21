@@ -78,7 +78,7 @@ func TestBuildMeanwhileSocial(t *testing.T) {
 			t.Errorf("request contains %q:\n%s", leak, all)
 		}
 	}
-	for _, want := range []string{`events ::= "[" ws event? ws "]"`, `"\"characters\":" ws cnames`,
+	for _, want := range []string{`root ::= "{" ws "\"trust\":" ws ( "\"hurt\"" | "\"grew\"" ) "," ws "\"cause\":" ws cname`, `events ::= "[" ws event? ws "]"`, `"\"characters\":" ws cnames`,
 		`cnames ::= "[" ws "\"Mira\"" ws "," ws "\"Odo\"" ws "]"`, `moves ::= "[" ws "]"`} {
 		if !strings.Contains(grammar, want) {
 			t.Errorf("grammar lacks %q:\n%s", want, grammar)
@@ -124,6 +124,34 @@ func TestParseMeanwhileSocial(t *testing.T) {
 		}
 		if got != tc.want {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// The ordinary request invites company only where permits could keep it.
+func TestBuildMeanwhileCompany(t *testing.T) {
+	const among, same, alone = "conversations among themselves", "conversations between people at the same place", "each event involves and names only one of them"
+	for name, tc := range map[string]struct {
+		where []string
+		want  string
+	}{
+		"together":    {[]string{"Market", "Market"}, among},
+		"some":        {[]string{"Market", "Market", "Docks"}, same},
+		"pair and ?":  {[]string{"Market", "Market", ""}, same},
+		"apart":       {[]string{"Market", "Docks"}, alone},
+		"unknown":     {[]string{"", ""}, alone},
+		"one unknown": {[]string{"Market", ""}, alone},
+		"single":      {[]string{"Market"}, ""},
+	} {
+		in := MeanwhileInput{PlayerName: "Aria"}
+		for i, w := range tc.where {
+			in.Characters = append(in.Characters, Offstage{Name: []string{"Mira", "Odo", "Bea"}[i], Where: w})
+		}
+		msgs, _ := BuildMeanwhile(in)
+		for _, line := range []string{among, same, alone} {
+			if strings.Contains(msgs[0].Content, line) != (line == tc.want) {
+				t.Errorf("%s: %q present=%t\n%s", name, line, line != tc.want, msgs[0].Content)
+			}
 		}
 	}
 }

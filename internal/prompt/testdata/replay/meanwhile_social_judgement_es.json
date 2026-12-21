@@ -1,0 +1,56 @@
+{
+  "v": 1,
+  "purpose": "meanwhile",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Aria",
+    "Characters": [
+      {
+        "Name": "Mira",
+        "Where": "Mercado"
+      },
+      {
+        "Name": "Odo",
+        "Where": "Mercado"
+      }
+    ],
+    "Social": true,
+    "Shared": [
+      "Mira sorprendió a Odo escondiendo parte de la recaudación. Odo admitió ante Mira que había alterado las cuentas."
+    ],
+    "Excluded": [
+      "Aria",
+      "Bea"
+    ]
+  },
+  "raw": "{ \"trust\": \"hurt\", \"cause\": \"Odo\", \"events\": [ { \"text\": \"Mira le entregó a Odo la hoja de cuentas para que la anotara, pero lo observó fijamente mientras él sostenía la pluma.\", \"characters\": [\"Mira\", \"Odo\"], \"witnesses\": [\"Mira\", \"Odo\"], \"importance\": 3, \"persist\": false } ], \"moves\": [] }",
+  "flag": {
+    "note": "The answer judges the incident before the event. The judgement is only there to steer the event and never reaches the result.",
+    "at": 0
+  },
+  "want": {
+    "events": [
+      {
+        "text": "Mira le entregó a Odo la hoja de cuentas para que la anotara, pero lo observó fijamente mientras él sostenía la pluma.",
+        "characters": [
+          "Mira",
+          "Odo"
+        ],
+        "witnesses": [
+          "Mira",
+          "Odo"
+        ],
+        "importance": 3,
+        "persist": false
+      }
+    ]
+  },
+  "absent": [
+    "moves",
+    "rumour",
+    "trust",
+    "cause"
+  ]
+}

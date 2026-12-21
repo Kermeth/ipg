@@ -52,10 +52,30 @@ witness gets the off-screen event as story evidence. Telling someone else
 about it can form a new witnessed event. The Memory editor remains an
 author's view of all events.
 
+An event shared by several people is kept only when all of them are listed
+at the same known place. A character sent out of a scene has no place, so
+without a map nobody can share an off-screen event. The request follows
+the same rule: it invites conversations only between people who are
+together, and otherwise asks for events about one person each.
+
 These checks limit information flow and app state. They cannot prove that
 prose follows a goal, respects the duration or avoids an invented fact.
 Named participants are easier to check than pronouns, aliases and implied
 decisions. A private action remains a generated interpretation.
+
+## Social follow-ups (switched off)
+
+`socialFollowUps` in `meanwhile_plan.go` is false. When on, an even
+transition can follow up one serious incident between two absent people
+who both witnessed it and share a place. Go picks the incident and
+alternates who acts. The model judges the incident first (`trust`,
+`cause`), then writes one event. Nothing reads that judgement back. A
+follow-up that retells its incident is dropped. A newer event between
+the two closes the older one, even while it waits for extraction.
+
+It is off because the person at fault can act as if trust had grown. The
+counts are in `NPC_SIMULATION_ROADMAP.md`, task 3. Turn it on only after
+a live comparison on unused seeds and a new case shows that is fixed.
 
 ## Verification
 

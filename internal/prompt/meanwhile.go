@@ -37,6 +37,7 @@ type MeanwhileInput struct {
 	// Shared contains only facts witnessed by every possible reader.
 	Shared []string `json:",omitempty"`
 	// Social follows up one shared incident with two co-located participants.
+	// The first of the two characters is the one who acts.
 	Social bool `json:",omitempty"`
 	// Places are where characters may move to (the player's place excluded).
 	Places []string
@@ -113,6 +114,28 @@ func (in MeanwhileInput) scoped() MeanwhileInput {
 	return in
 }
 
+// company words the ordinary pass's rule about people meeting. permits drops
+// an event shared by people whose known places differ, so the model is not
+// asked for one that could never be kept.
+func (in MeanwhileInput) company() (together, apart string) {
+	at, most := map[string]int{}, 0
+	for _, c := range in.Characters {
+		if c.Where != "" {
+			at[c.Where]++
+			most = max(most, at[c.Where])
+		}
+	}
+	switch {
+	case len(in.Characters) < 2:
+		return "", ""
+	case most == len(in.Characters):
+		return "conversations among themselves, ", ""
+	case most > 1:
+		return "conversations between people at the same place, ", " Only people listed at the same place can share an event."
+	}
+	return "", " They are apart, so each event involves and names only one of them."
+}
+
 // BuildMeanwhile assembles the call and its grammar.
 func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 	in = in.scoped()
@@ -122,10 +145,11 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 		texts = append(texts, c.Recent...)
 	}
 	lang := StoryLanguage(append(texts, in.WorldDescription)...)
+	together, apart := in.company()
 	rules := []string{
 		"You run the world off-screen in a roleplay while " + in.PlayerName + " is elsewhere. Say what the characters below did in the meantime, as JSON.",
-		"Keep it small and plausible: errands, work, conversations among themselves, plans moving forward, consequences of what they recently saw. " +
-			"Stay true to who they are and to what they know. Nothing involves " + in.PlayerName + " directly; they are not there.",
+		"Keep it small and plausible: errands, work, " + together + "plans moving forward, consequences of what they recently saw. " +
+			"Stay true to who they are and to what they know. Nothing involves " + in.PlayerName + " directly; they are not there." + apart,
 		"- events: 0 to 4. text: one or two sentences, past tense, third person, with names. characters: who is involved. " +
 			"witnesses: which of the listed characters saw it happen (at least the ones who did it). importance: 1 to 10. persist: true if it will matter for a long time.",
 		"- moves: characters who went somewhere else, to one of the listed places. Empty if nobody moved.",
@@ -146,12 +170,14 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 	if in.Social {
 		first, second := in.Characters[0].Name, in.Characters[1].Name
 		rules = []string{
-			"Write what happened next between " + first + " and " + second + " at their shared location, after the earlier incident and before now. Return JSON.",
+			"Write what happened next between " + first + " and " + second + " at their shared location, after the earlier incident and before now: one action by " + first + " toward " + second + ". Return JSON.",
 			"The incident is over and both already remember it. Never retell, summarise or rephrase it, and never repeat its discovery, confession or apology.",
-			"Write one later, different action by one of them toward the other that shows how the incident changed their behaviour: more trust or more caution, a check, a favour, a precaution or a small amends. Keep future decisions open.",
+			"trust: what the incident did to the trust between them, \"hurt\" or \"grew\". cause: who caused that. Decide both before writing the event.",
+			"If trust was hurt and " + second + " is the cause, " + first + " now limits, checks or refuses something " + second + " used to do freely. If trust was hurt and " + first + " is the cause, " + first + " accepts a check or puts part of the damage right. If trust grew, " + first + " gives " + second + " more freedom, credit or help than before.",
+			"Make the action concrete and tied to this incident. A reader who sees only your sentence should be able to tell whether trust grew or was hurt. Do not just leave or hand over an object. Keep the matter open.",
 			"Use only these two people. No travel, dialogue, secret thoughts, irreversible outcomes, new promises, injuries, transfers of property or contact with " + in.PlayerName + ".",
 			"events: one short sentence in past tense, third person, naming both people, " + inLanguage(lang, "in the language of the incident") + ". List both as characters and witnesses. importance: 1 to 5. persist: false. moves: empty.",
-			"If nothing new would plausibly happen, return {\"events\":[],\"moves\":[]}.",
+			"If nothing new would plausibly happen, leave events empty.",
 		}
 	}
 	if len(in.Characters) == 0 {
@@ -256,6 +282,9 @@ func meanwhileShape(in MeanwhileInput) string {
 		shape += `, "rumour": {"text": "...", "place": ""}`
 	}
 	shape += `}`
+	if in.Social {
+		shape = `{"trust": "hurt", "cause": "` + jsonEscape(in.Characters[1].Name) + `", ` + shape[1:]
+	}
 	return "Answer with one JSON object of exactly this shape, the same keys in the same order (the values here are only placeholders):\n" +
 		shape + "\n- moves is a list of objects, one per person who moved, never an object keyed by name. " +
 		"importance is a plain whole number; persist is true or false without quotes."
@@ -303,6 +332,9 @@ func meanwhileGrammar(in MeanwhileInput) string {
 	cnames := `cnames ::= "[" ws ( cname ( "," ws cname )* )? ws "]"`
 	if in.Social {
 		event = strings.Replace(event, "strs", "cnames", 1)
+		// The judgement comes first so that the action follows from it.
+		// Nothing reads it back: it is the model's opinion, not app state.
+		root = `root ::= "{" ws "\"trust\":" ws ( "\"hurt\"" | "\"grew\"" ) "," ws "\"cause\":" ws cname "," ws "\"events\":" ws events "," ws "\"moves\":" ws moves ws "}"`
 		cnames = `cnames ::= "[" ws ` + lits(names[:1]) + ` ws "," ws ` + lits(names[1:]) + ` ws "]"`
 	}
 	return strings.Join(append([]string{

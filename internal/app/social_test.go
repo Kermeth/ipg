@@ -36,6 +36,9 @@ type socialWorld struct {
 // and a newer reconciliation.
 func newSocialWorld(t *testing.T) *socialWorld {
 	t.Helper()
+	was := socialFollowUps
+	socialFollowUps = true
+	t.Cleanup(func() { socialFollowUps = was })
 	f, ids, mira, v := meanwhileFixture(t)
 	ctx, id := f.ctx, f.world.ID
 	m := NewMapService(f.st, f.chat.queue)
@@ -207,6 +210,25 @@ func TestSocialPassWritesOneSharedFollowUp(t *testing.T) {
 	w.travel(t, "Docks")
 	if in := offstagePlan(t, w.chatFixture); in.Social {
 		t.Errorf("incident reused: %+v", in)
+	}
+}
+
+// Follow-ups ship switched off: the same world gets the ordinary pass.
+func TestSocialFollowUpsAreOff(t *testing.T) {
+	if socialFollowUps {
+		t.Fatal("social follow-ups are on by default")
+	}
+	w := newSocialWorld(t)
+	socialFollowUps = false
+	in := offstagePlan(t, w.chatFixture)
+	if in.Focused() || len(in.Characters) != 3 {
+		t.Fatalf("plan = %+v", in)
+	}
+	body := joinMessages(meanwhileRequest(in).Messages)
+	for _, leak := range []string{beaSecret, miraPrivate, playerNote} {
+		if strings.Contains(body, leak) {
+			t.Errorf("ordinary request exposed %q", leak)
+		}
 	}
 }
 

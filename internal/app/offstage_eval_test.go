@@ -58,7 +58,11 @@ func sampleMeanwhile(t *testing.T, chat *ChatService, in prompt.MeanwhileInput, 
 	}
 	b, err := json.Marshal(m)
 	must(t, err)
-	t.Logf("sample %s seed=%d ms=%d finish=%s parsed=%t kept=%s", label, seed, time.Since(start).Milliseconds(), res.FinishReason, perr == nil, b)
+	took := time.Since(start).Milliseconds()
+	if in.Social {
+		t.Logf("raw %s seed=%d %s", label, seed, strings.Join(strings.Fields(res.Text), " "))
+	}
+	t.Logf("sample %s seed=%d ms=%d finish=%s parsed=%t kept=%s", label, seed, took, res.FinishReason, perr == nil, b)
 	return m
 }
 

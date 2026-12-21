@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"ipg/internal/store"
@@ -101,5 +102,23 @@ func TestSocialIncidentNewerEventsCloseOlderOnes(t *testing.T) {
 		if got := pairOf(socialIncident(socialCast(), tc.events, nil)); got != tc.want {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
 		}
+	}
+}
+
+// Whoever the incident names first would otherwise act every time.
+func TestSocialActorsTakeTurns(t *testing.T) {
+	w := newSocialWorld(t)
+	var order []string
+	for range 4 {
+		in := offstagePlan(t, w.chatFixture)
+		if !in.Social {
+			t.Fatalf("no social turn: %+v", in)
+		}
+		order = append(order, in.Characters[0].Name)
+		w.travel(t, "Tavern")
+		w.travel(t, "Docks")
+	}
+	if got := strings.Join(order, " "); got != "Odo Odo Mira Mira" {
+		t.Errorf("actors = %s", got)
 	}
 }

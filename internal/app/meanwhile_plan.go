@@ -11,6 +11,11 @@ import (
 	"ipg/internal/world"
 )
 
+// socialFollowUps lets a pass follow up one incident between two absent
+// people. It is off: in the last live comparison the person at fault acted
+// as if trust had grown (docs/design/offstage.md). Tests turn it on.
+var socialFollowUps = false
+
 type meanwhilePlan struct {
 	input    prompt.MeanwhileInput
 	byName   map[string]store.Character
@@ -159,7 +164,11 @@ func (s *ChatService) chooseOffstage(ctx context.Context, worldID string, away [
 		return away, nil
 	}
 	round := turn / 2
-	pair, incident := socialIncident(away, pending, dirty)
+	var pair []store.Character
+	var incident *store.Event
+	if socialFollowUps {
+		pair, incident = socialIncident(away, pending, dirty)
+	}
 	// When both have work, alternate who gets the one generation.
 	if incident == nil || round%2 == 0 {
 		opts := loadGrowthOptions(ctx, s.st)
@@ -176,6 +185,10 @@ func (s *ChatService) chooseOffstage(ctx context.Context, worldID string, away [
 	}
 	if incident != nil {
 		p.input.Social = true
+		// Go picks who acts. Left to itself the model always used the same one.
+		if round/2%2 == 1 {
+			slices.Reverse(pair)
+		}
 		p.evidence = []store.Event{*incident}
 		return pair, nil
 	}
