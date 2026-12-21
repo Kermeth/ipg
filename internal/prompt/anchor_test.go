@@ -21,6 +21,41 @@ func TestCoreOfUsesTheCardOrDerivesIt(t *testing.T) {
 	}
 }
 
+func TestPrivateWantOnSparseCard(t *testing.T) {
+	const phrase = "to repay Aria for the forge"
+	for _, tc := range []struct {
+		label                                     string
+		anchor, description, impersonate, narrate bool
+		want                                      int
+	}{
+		{"want alone", true, true, false, false, 1},
+		{"anchor alone", true, false, false, false, 1},
+		{"card fallback", false, true, false, false, 1},
+		{"both disabled", false, false, false, false, 0},
+		{"impersonation", true, true, true, false, 0},
+		{"impersonation without anchor", false, true, true, false, 0},
+		{"narration", true, true, false, true, 0},
+		{"narration without anchor", false, true, false, true, 0},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			in := baseInput()
+			in.Speaker = Character{ID: "chr_t", Name: "Torvin", Want: "to repay {{user}} for the forge"}
+			in.Present[0] = in.Speaker
+			in.Present[1].Want = "to buy the orchard"
+			in.Preset.Find(preset.MarkerCharAnchor).Enabled = tc.anchor
+			in.Preset.Find(preset.MarkerCharDescription).Enabled = tc.description
+			in.Impersonate, in.Narrating = tc.impersonate, tc.narrate
+			body := joined(Build(in).Messages)
+			if strings.Count(body, phrase) != tc.want || strings.Contains(body, "buy the orchard") {
+				t.Errorf("expected %d copies of own goal and no one else's, saw %d", tc.want, strings.Count(body, phrase))
+			}
+			if !tc.anchor && strings.Contains(body, "Who Torvin is:") {
+				t.Error("fallback re-enabled the anchor")
+			}
+		})
+	}
+}
+
 func TestAnchorComesAfterTheHistory(t *testing.T) {
 	in := baseInput()
 	in.Speaker.Core = "the smith of Saltmarsh; brusque, proud; speaks in grunts"

@@ -438,8 +438,13 @@ func (in Input) marker(id string, ex func(string) string) string {
 		if t := in.bondLines(sp, ex); t != "" {
 			d = strings.TrimSpace(d + "\n\n" + t)
 		}
-		if t := joinLately(sp.Lately, ex, MaxArcLines); t != "" && !in.anchorOn() {
-			d = strings.TrimSpace(d + "\n\nHow the story has changed " + sp.Name + ": " + t + ".")
+		if !in.anchorOn() {
+			if t := joinLately(sp.Lately, ex, MaxArcLines); t != "" {
+				d = strings.TrimSpace(d + "\n\nHow the story has changed " + sp.Name + ": " + t + ".")
+			}
+			if w := ex(sp.Want); w != "" && !in.Narrating && !in.Impersonate {
+				d = strings.TrimSpace(d + "\n\nWants now: " + w)
+			}
 		}
 		if t := in.opinionLines(sp, ex); t != "" {
 			d = strings.TrimSpace(d + "\n\n" + t)
@@ -1014,7 +1019,8 @@ func (in Input) whoAnchor(ex func(string) string) string {
 	}
 	core := CoreOf(in.Speaker, ex)
 	lately := joinLately(in.Speaker.Lately, ex, MaxArcLines)
-	if core == "" && lately == "" {
+	want := ex(in.Speaker.Want)
+	if core == "" && lately == "" && want == "" {
 		return ""
 	}
 	n := in.Speaker.Name
@@ -1028,8 +1034,8 @@ func (in Input) whoAnchor(ex func(string) string) string {
 		b.WriteString("Lately: " + lately + "\n")
 		grown = true
 	}
-	if w := ex(in.Speaker.Want); w != "" {
-		b.WriteString("Wants now: " + w + "\n")
+	if want != "" {
+		b.WriteString("Wants now: " + want + "\n")
 		grown = true
 	}
 	b.WriteString("Write " + n + " as exactly this person: their role, what they know and believe, what they want, " +
