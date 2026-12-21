@@ -54,9 +54,12 @@ func (s *ChatService) planMeanwhile(ctx context.Context, sc scene, markClock int
 			dirty[win.ID] = true
 		}
 	}
+	// Pending re-extraction is not evidence, but it can still settle an
+	// older incident.
+	pending := slices.Clone(events)
 	events = slices.DeleteFunc(events, func(e store.Event) bool { return dirty[e.WindowID] })
 	if in.Elapsed != "" && len(away) > 0 {
-		away, err = s.chooseOffstage(ctx, w.ID, away, events, &plan)
+		away, err = s.chooseOffstage(ctx, w.ID, away, events, pending, dirty, &plan)
 		if err != nil {
 			return plan, err
 		}
@@ -145,7 +148,7 @@ func (s *ChatService) planMeanwhile(ctx context.Context, sc scene, markClock int
 
 // Rotate independently of recent mentions. Otherwise a private action
 // could keep putting its own author back at the front of the list.
-func (s *ChatService) chooseOffstage(ctx context.Context, worldID string, away []store.Character, events []store.Event, p *meanwhilePlan) ([]store.Character, error) {
+func (s *ChatService) chooseOffstage(ctx context.Context, worldID string, away []store.Character, events, pending []store.Event, dirty map[string]bool, p *meanwhilePlan) ([]store.Character, error) {
 	n, err := s.st.EndedSceneCount(ctx, worldID)
 	if err != nil {
 		return nil, err
@@ -156,7 +159,7 @@ func (s *ChatService) chooseOffstage(ctx context.Context, worldID string, away [
 		return away, nil
 	}
 	round := turn / 2
-	pair, incident := socialIncident(away, events)
+	pair, incident := socialIncident(away, pending, dirty)
 	// When both have work, alternate who gets the one generation.
 	if incident == nil || round%2 == 0 {
 		opts := loadGrowthOptions(ctx, s.st)
@@ -214,7 +217,8 @@ func offstageGoal(away []store.Character, events []store.Event, wants map[string
 // participants, using their IDs and actual location before any movement.
 // A later interaction closes the earlier one for this pair only, even when
 // it involved more people: a reconciliation the player joined still counts.
-func socialIncident(away []store.Character, events []store.Event) ([]store.Character, *store.Event) {
+// An event in a dirty window closes its pairs but never qualifies itself.
+func socialIncident(away []store.Character, events []store.Event, dirty map[string]bool) ([]store.Character, *store.Event) {
 	if len(away) < 2 {
 		return nil, nil
 	}
@@ -249,7 +253,7 @@ func socialIncident(away []store.Character, events []store.Event) ([]store.Chara
 				}
 			}
 		}
-		if !fresh || len(e.Characters) != 2 || len(involved) != 2 {
+		if !fresh || dirty[e.WindowID] || len(e.Characters) != 2 || len(involved) != 2 {
 			continue
 		}
 		a, b := involved[0], involved[1]

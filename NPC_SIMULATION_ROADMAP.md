@@ -134,6 +134,32 @@ NPC a private marker. Use a shared breach and a newer reconciliation.
 **Done when** all of this holds through real service calls and temporary
 SQLite, including repeated runs.
 
+**Status, 21 December 2026: done offline.** `internal/app/social_test.go`
+covers all of the above through `ChatService.meanwhile` and temporary
+SQLite. The request holds only the newest shared incident. A pass makes
+one 240-token call and writes one `relationship` event, witnessed by
+exactly the pair, at their location. Apart from the events tables and the
+mark, every table keeps its row count, and the characters and wants are
+unchanged. Only the pair recalls the event. Re-entering the same scene
+spends nothing. Six kinds of edit made during the call discard the answer:
+a witness, the text, a deletion, a location, presence and a rename. A
+failed witness insert rolls back fully, including search, and a retry
+succeeds. Two pairs take turns without seeing each other.
+
+One defect was fixed. While a reconciliation sat in a dirty window, the
+older breach became the incident again, and its follow-up would then
+close the pair for good. A dirty event now closes its pairs but never
+qualifies as an incident itself.
+
+Measured behaviour, kept as it is:
+- With a private goal waiting, the schedule ran goal, ordinary, social,
+  ordinary. A social incident can wait up to three transitions.
+- An empty answer leaves the incident open, so it is offered again on the
+  next social transition. A pair that never gets a usable answer spends
+  every other even transition on it. Age never closes an incident: one
+  followed by 30 newer ordinary events was still chosen. Consider a limit
+  on retries or age if task 3 shows frequent empty answers.
+
 ### 3. Decide whether the social prompt earns its place
 
 A pilot was started before the pause. Check `.agent-lab/socialPilot.out`

@@ -39,7 +39,7 @@ func pairOf(pair []store.Character, e *store.Event) string {
 
 func TestSocialIncidentChoosesOneWitnessedPair(t *testing.T) {
 	breach := socialEvent("breach", "Odo broke his promise to Mira.", []string{"Odo", "Mira"}, []string{"mira", "odo", "player"})
-	got := pairOf(socialIncident(socialCast(), []store.Event{breach}))
+	got := pairOf(socialIncident(socialCast(), []store.Event{breach}, nil))
 	if got != "breach:odo,mira" {
 		t.Fatalf("got %q", got)
 	}
@@ -66,11 +66,11 @@ func TestSocialIncidentChoosesOneWitnessedPair(t *testing.T) {
 	} {
 		e := breach
 		mutate(&e)
-		if got := pairOf(socialIncident(socialCast(), []store.Event{e})); got != "" {
+		if got := pairOf(socialIncident(socialCast(), []store.Event{e}, nil)); got != "" {
 			t.Errorf("%s: picked %q", name, got)
 		}
 	}
-	if got := pairOf(socialIncident(socialCast()[:1], []store.Event{breach})); got != "" {
+	if got := pairOf(socialIncident(socialCast()[:1], []store.Event{breach}, nil)); got != "" {
 		t.Errorf("a lone NPC picked %q", got)
 	}
 }
@@ -98,7 +98,7 @@ func TestSocialIncidentNewerEventsCloseOlderOnes(t *testing.T) {
 		"newest qualifying incident":         {[]store.Event{docks, breach}, "breach:odo,mira"},
 		"a later breach reopens after peace": {[]store.Event{reconcile, breach}, "breach:odo,mira"},
 	} {
-		if got := pairOf(socialIncident(socialCast(), tc.events)); got != tc.want {
+		if got := pairOf(socialIncident(socialCast(), tc.events, nil)); got != tc.want {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
 		}
 	}
