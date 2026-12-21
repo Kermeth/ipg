@@ -64,6 +64,16 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   lore and repeated-phrase detection all use the scoped history. A character who
   returns can hear a retelling without gaining access to the original conversation.
   Narration and player impersonation keep their full history.
+- **Direct questions get a focused keyword search.** When the last line of a
+  multi-line query contains a question mark, the best eligible SQLite match
+  for that line takes first place in the keyword results. The broader search
+  still supplies context and embeddings use the full query. This uses the
+  existing recall slots and adds no model calls. Only the question line
+  determines historical intent in this case, so an earlier “Antes de salir”
+  does not revive a superseded meeting place.
+  `TestContextRelevance` checks the final prompts for Tess's fear of water
+  and Sol's revised meeting. Keyword search alone still misses Voyage's
+  “correspondence” question about letters sold for saffron at both checkpoints.
 - **Corrections affect only the current recall.** `memory.UpdateTopic` recognizes a
   limited set of English and Spanish statements about debts paid in full and changes to
   appointments. Repeated instructions require matching names and time, within a day of

@@ -8,11 +8,21 @@ import (
 	"ipg/internal/store"
 )
 
+// A direct question can change the subject. Earlier lines still supply
+// context, but their time words shouldn't turn it into a historical query.
+func recallFocus(query string) string {
+	last := strings.TrimSpace(query[strings.LastIndexByte(query, '\n')+1:])
+	if strings.Contains(last, "?") {
+		return last
+	}
+	return query
+}
+
 // revisions is local to one speaker and one query. Only a change they
 // witnessed in a strictly later window can replace an earlier account.
 // Both versions remain in the journal and available for historical queries.
 func revisions(events []store.Event, query string) map[string]string {
-	if memory.Historical(query) {
+	if memory.Historical(recallFocus(query)) {
 		return nil
 	}
 	latest := map[memory.Topic]store.Event{}
