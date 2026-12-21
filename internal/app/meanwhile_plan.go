@@ -212,7 +212,8 @@ func offstageGoal(away []store.Character, events []store.Event, wants map[string
 
 // socialIncident picks a recent witnessed change between two direct
 // participants, using their IDs and actual location before any movement.
-// A later interaction closes the earlier one for this pair only.
+// A later interaction closes the earlier one for this pair only, even when
+// it involved more people: a reconciliation the player joined still counts.
 func socialIncident(away []store.Character, events []store.Event) ([]store.Character, *store.Event) {
 	if len(away) < 2 {
 		return nil, nil
@@ -226,23 +227,34 @@ func socialIncident(away []store.Character, events []store.Event) ([]store.Chara
 	seen := map[[2]string]bool{}
 	for i := len(events) - 1; i >= 0; i-- {
 		e := &events[i]
-		if len(e.Characters) != 2 || (e.Kind != "relationship" && e.Kind != "conflict") {
+		if e.Kind != "relationship" && e.Kind != "conflict" {
 			continue
 		}
-		a, b := byName[strings.ToLower(e.Characters[0])], byName[strings.ToLower(e.Characters[1])]
-		if a.ID == "" || b.ID == "" || a.ID == b.ID || a.LocationID != b.LocationID {
+		// The away characters this event involved who also witnessed it.
+		var involved []store.Character
+		for _, name := range e.Characters {
+			c, ok := byName[strings.ToLower(strings.TrimSpace(name))]
+			if ok && slices.Contains(e.Witnesses, c.ID) &&
+				!slices.ContainsFunc(involved, func(x store.Character) bool { return x.ID == c.ID }) {
+				involved = append(involved, c)
+			}
+		}
+		fresh := false
+		for x := range involved {
+			for y := x + 1; y < len(involved); y++ {
+				a, b := involved[x].ID, involved[y].ID
+				key := [2]string{min(a, b), max(a, b)}
+				if !seen[key] {
+					seen[key], fresh = true, true
+				}
+			}
+		}
+		if !fresh || len(e.Characters) != 2 || len(involved) != 2 {
 			continue
 		}
-		if !slices.Contains(e.Witnesses, a.ID) || !slices.Contains(e.Witnesses, b.ID) {
-			continue
-		}
-		key := [2]string{min(a.ID, b.ID), max(a.ID, b.ID)}
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		if (e.Origin != store.OriginChat && e.Origin != store.OriginManual) || e.Importance < 5 ||
-			!prompt.NamedIn(e.Text, a.Name) || !prompt.NamedIn(e.Text, b.Name) {
+		a, b := involved[0], involved[1]
+		if a.LocationID != b.LocationID || (e.Origin != store.OriginChat && e.Origin != store.OriginManual) ||
+			e.Importance < 5 || !prompt.NamedIn(e.Text, a.Name) || !prompt.NamedIn(e.Text, b.Name) {
 			continue
 		}
 		return []store.Character{a, b}, e

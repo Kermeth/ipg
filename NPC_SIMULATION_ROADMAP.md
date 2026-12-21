@@ -85,6 +85,34 @@ response path for servers without grammar enforcement.
 mixed private goals, travel, rumour injection and repeated source text
 cannot produce unwanted effects. Check the ordinary pass too.
 
+**Status, 21 December 2026: done offline.** The fresh run of the draft
+passed. One defect was found and fixed in `socialIncident`. A newer
+reconciliation that involved a third person, usually the player, did not
+close the pair's older breach, so the pass could still act on a grudge
+that was already settled. Any newer relationship or conflict event that
+both witnessed now closes the pair, whatever its size. Only events with
+exactly two people still qualify as an incident. The tests are in
+`internal/app/social_incident_test.go` and
+`internal/prompt/meanwhile_social_test.go`. They cover the selector,
+malformed scopes falling back to an empty pass, the parser and the grammar
+and shape. All checks in the Commands section passed, including eight
+repetitions. The fix is in the planner, not the parser, so it needs no
+replay case.
+
+Left for later tasks:
+- The ordinary pass now drops any event with several witnesses when one
+  of them has an unknown location. Characters sent out of a scene have no
+  location, so in a world without a map, or among unplaced NPCs, the
+  ordinary pass can no longer record conversations among them. This is
+  safer for privacy, but the ordinary prompt still asks for such
+  conversations. Decide in task 3.
+- Repetition is caught only when the text matches the incident exactly,
+  ignoring case. A paraphrase gets through, but it is still a single
+  bounded event.
+- An empty answer leaves the incident open, so the same incident is
+  offered again on the next eligible transition. Incidents have no age
+  limit. Measure both in task 2.
+
 ### 2. Test the actual campaign write and scheduling
 
 Add a small `internal/app/social_test.go` using `meanwhileFixture`.
