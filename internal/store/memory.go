@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -193,19 +192,16 @@ func (s *Store) SkipTo(ctx context.Context, worldID string, idx int) error {
 
 // AddEvent writes one event outside any window (by hand, or from the meanwhile pass).
 func (s *Store) AddEvent(ctx context.Context, worldID string, e NewEvent) (string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-	defer tx.Rollback()
-	id, err := insertEvent(ctx, tx, worldID, "", e, time.Now().Unix())
-	if err != nil {
-		return "", err
-	}
-	return id, tx.Commit()
+	var id string
+	err := s.Atomic(ctx, func(tx *Store) error {
+		var err error
+		id, err = insertEvent(ctx, tx.db, worldID, "", e, time.Now().Unix())
+		return err
+	})
+	return id, err
 }
 
-func insertEvent(ctx context.Context, tx *sql.Tx, worldID, windowID string, e NewEvent, now int64) (string, error) {
+func insertEvent(ctx context.Context, tx execer, worldID, windowID string, e NewEvent, now int64) (string, error) {
 	id, err := newID(prefixEvent)
 	if err != nil {
 		return "", err
@@ -233,7 +229,7 @@ func insertEvent(ctx context.Context, tx *sql.Tx, worldID, windowID string, e Ne
 	return id, nil
 }
 
-func writeWitnesses(ctx context.Context, tx *sql.Tx, eventID string, ids []string) error {
+func writeWitnesses(ctx context.Context, tx execer, eventID string, ids []string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM event_witnesses WHERE event_id = ?`, eventID); err != nil {
 		return err
 	}

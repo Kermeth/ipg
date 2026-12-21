@@ -145,14 +145,20 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   scenes" (`ArcService.ReadNow`) does the rest. `TestLiveArcAnchor` measured a distrustful
   card answering with trust 0/4 alone and 4/4 with one arc line; `prompt.TestLiveArcPrompt`
   reruns kept arc captures (`IPG_ARC_CASES`) for prompt tuning.
-- **Meanwhile runs once per scene, as the last model call of the background run.** The
-  background order is: tracker pass, extraction (which flushes the ended scene), meanwhile,
-  embedding (events and lore). `worlds.meanwhile_scene` is the scene it last ran for; the
-  first run only marks the scene so the next has a "since". It shows the model up to
-  `prompt.MaxOffstage` absent characters (most recently involved first) with their latest
-  witnessed events, and writes `origin = meanwhile` events witnessed only by them. Moves may go
-  anywhere **except the player's location**: nobody walks into the scene off-screen. It runs
-  only with memory's background mode on.
+- **Meanwhile runs at most once per scene change when automatic memory and Meanwhile
+  are enabled.** It follows extraction, summaries and arc updates. Lorebook processing
+  and embedding may still follow it. The first run records the scene and story clock
+  without generating. Later passes can show up to `prompt.MaxOffstage` absent characters
+  and record `origin = meanwhile` events. Moves exclude the player's location.
+  The model call runs outside the SQLite transaction. One transaction then checks that
+  the scene is still open and the prior mark still matches, writes the events with
+  their witnesses and search entries, moves the cast, replaces any unheard rumour and
+  advances the scene and clock mark. Only a commit updates the cache and signals the UI.
+  A stopped call or failed save leaves the pass eligible for the next idle run. A
+  completed, unreadable answer counts as a quiet scene to avoid repeated generation.
+  `TestMeanwhileAtomicRetry` injects write failures, including the final mark.
+  `TestMeanwhilePreemption` and `TestMeanwhileCancelDuringSave` cover both sides of the
+  model call.
 
 ## Recall evaluation
 
