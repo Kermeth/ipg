@@ -558,9 +558,9 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		maxTokens = preset.DefaultMaxTokens
 	}
 
-	// If memory is unavailable, the scope still protects earlier dialogue.
+	// If memory is unavailable, the scope still protects unwitnessed dialogue.
 	scope, _ := s.scopeFor(ctx, req.sc, req.sp, req.mode)
-	visible := scope.history(req.sc.sceneID, req.history)
+	visible := scope.history(req.history)
 	history := req.history
 	in := prompt.Input{
 		Preset:           ps,

@@ -540,7 +540,7 @@ func (rw *recallWorld) runCase(c recallCase, o MemoryOptions, embed func(string)
 	must(t, err)
 	query := c.Query
 	if query == "" {
-		query = queryTextN(scope.history(sc.sceneID, sc.msgs), o.lines())
+		query = queryTextN(scope.history(sc.msgs), o.lines())
 	}
 	mp := rw.chat.memoryFor(ctx, sc, scope, sc.msgs, query, embed(query), o)
 	res := mp.res
@@ -574,17 +574,8 @@ func (rw *recallWorld) runCase(c recallCase, o MemoryOptions, embed func(string)
 
 	r := caseResult{id: c.ID, kind: c.Kind, known: c.Known,
 		tokens: llm.Estimate(res.recent) + llm.Estimate(res.recall), hist: llm.Estimate(visible.String())}
-	// Only earlier scenes count: the open scene's own transcript is the scene the speaker is
-	// in, and neither mode scopes it by who heard what.
-	var earlier strings.Builder
-	for _, m := range mp.history {
-		if m.SceneID != sc.sceneID {
-			earlier.WriteString(m.Content)
-			earlier.WriteByte('\n')
-		}
-	}
 	for _, p := range c.Absent {
-		if patternIn(earlier.String(), p) {
+		if patternIn(visible.String(), p) {
 			r.seen = append(r.seen, p)
 		}
 	}
