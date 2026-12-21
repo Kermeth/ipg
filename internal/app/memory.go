@@ -310,7 +310,10 @@ func (s *ChatService) extractNext(ctx context.Context, worldID string, flush boo
 	}
 	// Unread messages come from the store: when extraction falls behind they may be older
 	// than anything a turn loads, and none may be skipped.
-	pending, err := s.st.MessagesAfter(ctx, worldID, cursor, pendingRead)
+	// Look one row ahead. A run of manual rolls can fill an entire read
+	// with fewer than eight story lines. Once another row exists, close
+	// that prefix so extraction cannot get stuck rereading it forever.
+	pending, err := s.st.MessagesAfter(ctx, worldID, cursor, pendingRead+1)
 	if err != nil {
 		return false, codedStorageErr(err)
 	}
@@ -331,7 +334,7 @@ func (s *ChatService) extractNext(ctx context.Context, worldID string, flush boo
 		if m.SceneID != sceneID || lines == windowSize {
 			break
 		}
-		if len(win) > 0 && changedBetween(changes, win[0].Idx, m.Idx) {
+		if len(win) == pendingRead || len(win) > 0 && changedBetween(changes, win[0].Idx, m.Idx) {
 			cut = true
 			break
 		}
