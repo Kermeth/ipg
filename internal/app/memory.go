@@ -452,6 +452,19 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 	if len(before) > extractContext {
 		before = before[len(before)-extractContext:]
 	}
+	// An extractor can turn a previous private exchange into an event
+	// shared by everyone here. Include only the continuous suffix all
+	// today's witnesses could have heard. The player sees all story lines.
+	for i := len(before) - 1; i >= 0 && len(witnessIDs) > 1; i-- {
+		seen, err := s.st.LineWitnesses(ctx, before[i])
+		if err != nil {
+			return codedStorageErr(err)
+		}
+		if slices.ContainsFunc(witnessIDs[1:], func(id string) bool { return !seen[id] }) {
+			before = before[i+1:]
+			break
+		}
+	}
 	in.Context = toLines(before)
 	if in.Where, err = s.whereWas(ctx, sceneID, from, to, present); err != nil {
 		return codedStorageErr(err)

@@ -488,6 +488,35 @@ func (s *Store) WitnessesInRange(ctx context.Context, worldID string, from, to i
 	return out, rows.Err()
 }
 
+// LineWitnesses reports the NPCs allowed to read m as raw context. A
+// whisper may be only one part of a window, but we have no per-line
+// attribution within it. As for a story reply, require every event.
+func (s *Store) LineWitnesses(ctx context.Context, m Message) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT p.character_id FROM scene_presence p
+		 WHERE p.scene_id = ? AND p.joined_idx <= ? AND (p.left_idx IS NULL OR p.left_idx > ?)
+		 AND NOT EXISTS (
+		     SELECT 1 FROM events e
+		     WHERE e.world_id = ? AND e.window_id IS NOT NULL AND e.to_idx >= ? AND e.from_idx <= ?
+		     AND NOT EXISTS (
+		         SELECT 1 FROM event_witnesses w
+		         WHERE w.event_id = e.id AND w.character_id = p.character_id))`,
+		m.SceneID, m.Idx, m.Idx, m.WorldID, m.Idx, m.Idx)
+	if err != nil {
+		return nil, fmt.Errorf("reading line witnesses: %w", err)
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		seen[id] = true
+	}
+	return seen, rows.Err()
+}
+
 // Suggestion is somebody or somewhere the story mentioned with no card or map entry.
 type Suggestion struct {
 	ID string `json:"id"`

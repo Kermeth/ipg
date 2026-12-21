@@ -19,6 +19,16 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   So `ParseExtract` decodes leniently (`prompt/loose.go`: quoted numbers, "yes", a string for
   a list, bare names for mentions; each event on its own), since one wrong type once lost a
   whole window off KoboldCpp. Off KoboldCpp, `ExtractInput.Shape` also states the shape.
+- **The preceding lines of an extraction must be shared.** New events can become visible
+  to everyone in the new window. The optional two earlier lines therefore stop at the most
+  recent line any of those NPCs missed. `LineWitnesses` checks presence for that message
+  and all events covering it, including a whisper recorded in a prior window. People who
+  left do not constrain the new audience. Companions may keep shared context across a
+  scene boundary. This can leave a pronoun unresolved. It cannot infer a whisper that
+  was never recorded, undo an existing disclosure or isolate free text within a line.
+  `TestExtractionContextByWitness` checks actual prompt inputs before and after the
+  extraction. `TestLiveExtractionBoundary` examines new events and the next writer's view
+  on the local server with the same connection opt-in as `TestLivePrivateState`.
 - **Recall runs on every generation, inside `buildPlan`** (so the preview shows it). Ghosting
   first: messages covered by clean windows and older than `KeepRecent` leave the history.
   Candidates are events the rememberer witnessed (the speaker; for the narrator, the player
