@@ -21,8 +21,7 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   records a row, even an empty one**, so `retrack` can undo the latest pass when a message
   it read changes. The snapshot's `ReadIDs` includes each new line the pass saw. Older
   snapshots identify only the last message via `TrackerUpdate.MessageID`. Time and
-  presence are undone from the delta, states from the snapshot. Hand edits (`SaveState`) are
-  not passes and are never undone. A pre-empted pass applies nothing and the next one rereads
+  presence are undone from the delta, states from the snapshot. A pre-empted pass applies nothing and the next one rereads
   what it missed. The prompt gets the state through the `trackers` marker under
   `prompt.StoryStateHeader`.
   **A failed revision leaves the original reply and its effects intact.** Regenerate uses
@@ -32,6 +31,18 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   a provider error discards it. `revise` commits the message change, pending roll, tracker
   undo, map changes and memory invalidation together. Only then are updates announced.
   Applying a tracker pass also commits its changes, read cursor and undo record together.
+  **Corrections made in the tracker panel survive undo and catch-up.** Migration 034
+  adds `edited_from` to `character_state` and `threads`. Each changed field records the
+  next message counter. A position and its spot count as one field, as do an outfit and
+  its garments. The inventory is one list. A thread is one entry. A pass ends before
+  crossing a correction, even across a gap in the transcript. Older passes omit the
+  corrected fields from their requests, discard proposed changes to them and retain the
+  current values during undo. A later turn can change them normally. Rewriting an old
+  line keeps its index and respects the same correction. The boundaries travel in
+  world archives and stay out of story text, undo snapshots and the screen's data.
+  Existing rows start at zero because the origin of earlier edits is unknown.
+  An inventory records what someone carries. It gives no proof of ownership or
+  visibility to another person.
   **Off KoboldCpp the grammar binds nothing**, and a hosted model (Gemma 4 on OpenRouter)
   wrote every person's changes without `"name"`, so all were dropped. When the server is not
   KoboldCpp, `TrackerInput.Shape` adds the exact answer shape with the pass's own names and

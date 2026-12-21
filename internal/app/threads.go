@@ -32,16 +32,12 @@ type ThreadInput struct {
 type threadInfo struct {
 	byID    map[string]store.Thread
 	placeID map[string]string // lower-cased name -> location id
-	open    []store.Thread    // every open thread, for the cap
+	later   []string          // compare for duplicates without showing them to the model
 }
 
 // threadPassInput fills the pass's threads, rumours and places.
-func (s *ChatService) threadPassInput(ctx context.Context, worldID string, through int, in *prompt.TrackerInput) (threadInfo, error) {
+func (s *ChatService) threadPassInput(ctx context.Context, worldID string, ths []store.Thread, through int, in *prompt.TrackerInput) (threadInfo, error) {
 	info := threadInfo{byID: map[string]store.Thread{}, placeID: map[string]string{}}
-	ths, err := s.st.Threads(ctx, worldID)
-	if err != nil {
-		return info, err
-	}
 	locs, err := s.st.Locations(ctx, worldID)
 	if err != nil {
 		return info, err
@@ -54,13 +50,13 @@ func (s *ChatService) threadPassInput(ctx context.Context, worldID string, throu
 	}
 	for _, t := range ths {
 		// Catch-up must not resolve a thread or hear a rumour from the future.
-		if t.TouchedIdx > through {
+		if t.TouchedIdx > through || t.EditedFrom > through {
+			info.later = append(info.later, t.Text)
 			continue
 		}
 		ref := prompt.ThreadRef{ID: t.ID, Text: t.Text, Note: t.Note, Place: name[t.LocationID]}
 		switch t.Status {
 		case store.ThreadOpen:
-			info.open = append(info.open, t)
 			if len(in.Threads) < prompt.MaxOpenThreads {
 				in.Threads = append(in.Threads, ref)
 				info.byID[t.ID] = t
@@ -135,7 +131,7 @@ func (s *ChatService) applyThreads(ctx context.Context, worldID string, d prompt
 	}
 	var open []store.Thread
 	for _, t := range ths {
-		if t.Status == store.ThreadOpen {
+		if t.Status == store.ThreadOpen && t.TouchedIdx <= at && t.EditedFrom <= at {
 			open = append(open, t)
 		}
 	}
@@ -162,13 +158,30 @@ func fadeOverCap(open []store.Thread) []store.Thread {
 }
 
 // undoThreads restores what a pass changed in the threads.
-func (s *ChatService) undoThreads(ctx context.Context, snap trackerSnapshot) error {
+func (s *ChatService) undoThreads(ctx context.Context, worldID string, snap trackerSnapshot, through int) error {
+	if len(snap.Threads)+len(snap.OpenedThreads) == 0 {
+		return nil
+	}
+	live, err := s.st.Threads(ctx, worldID)
+	if err != nil {
+		return err
+	}
+	restore := make(map[string]bool, len(live))
+	for _, t := range live {
+		restore[t.ID] = t.EditedFrom <= through
+	}
 	for _, t := range snap.Threads {
+		if !restore[t.ID] {
+			continue
+		}
 		if err := s.st.SetThread(ctx, t); err != nil && err != store.ErrNotFound {
 			return err
 		}
 	}
 	for _, id := range snap.OpenedThreads {
+		if !restore[id] {
+			continue
+		}
 		if err := s.st.DeleteThread(ctx, id); err != nil && err != store.ErrNotFound {
 			return err
 		}
@@ -342,7 +355,7 @@ func (s *ChatService) SaveThread(ctx context.Context, worldID, threadID string, 
 		return TrackerView{}, err
 	}
 	t.Text, t.Note = text, clipText(in.Note, prompt.MaxThreadNote)
-	if err := s.st.SetThread(ctx, t); err != nil {
+	if err := s.st.SetEditedThread(ctx, t); err != nil {
 		return TrackerView{}, codedStorageErr(err)
 	}
 	return s.Trackers(ctx, worldID)
@@ -376,7 +389,7 @@ func (s *ChatService) SetThreadStatus(ctx context.Context, worldID, threadID, st
 		t.ClosedIdx = at
 	}
 	t.Status, t.TouchedIdx = status, at
-	if err := s.st.SetThread(ctx, t); err != nil {
+	if err := s.st.SetEditedThread(ctx, t); err != nil {
 		return TrackerView{}, codedStorageErr(err)
 	}
 	return s.Trackers(ctx, worldID)

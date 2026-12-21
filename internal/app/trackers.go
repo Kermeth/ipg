@@ -316,20 +316,23 @@ func (s *ChatService) SaveState(ctx context.Context, worldID, characterID string
 			}
 		}
 	}
-	if pos != visiblePosition(cur, sc.sceneID, sc.joined) || spot != visibleSpot(cur, sc.sceneID, sc.joined) {
-		next, err := s.st.NextIdx(ctx, worldID)
-		if err != nil {
-			return TrackerView{}, codedStorageErr(err)
-		}
-		st.Position, st.PositionScene, st.PositionIdx, st.Spot = pos, sc.sceneID, next, spot
-		if _, err := addSpots(ctx, s.st, sc.location, spot); err != nil {
-			return TrackerView{}, codedStorageErr(err)
-		}
-	}
 	if gs := cleanGarments(in.Garments); len(gs) > 0 {
 		st = withGarments(st, gs, sc.sceneID)
 	}
-	if err := s.st.SetState(ctx, st); err != nil {
+	if err := s.st.Atomic(ctx, func(tx *store.Store) error {
+		next, err := tx.NextIdx(ctx, worldID)
+		if err != nil {
+			return err
+		}
+		if pos != visiblePosition(cur, sc.sceneID, sc.joined) || spot != visibleSpot(cur, sc.sceneID, sc.joined) {
+			st.Position, st.PositionScene, st.PositionIdx, st.Spot = pos, sc.sceneID, next, spot
+			if _, err := addSpots(ctx, tx, sc.location, spot); err != nil {
+				return err
+			}
+		}
+		st.EditedFrom = editedFrom(cur, st, sc.sceneID, next)
+		return tx.SetEditedState(ctx, st)
+	}); err != nil {
 		return TrackerView{}, codedStorageErr(err)
 	}
 	return s.Trackers(ctx, worldID)
@@ -438,10 +441,25 @@ func (s *ChatService) undoPass(ctx context.Context, worldID string, u store.Trac
 	if err := json.Unmarshal([]byte(u.Before), &snap); err != nil {
 		return err
 	}
-	if err := s.undoThreads(ctx, snap); err != nil {
+	// A later journey can advance the cursor without a tracker pass.
+	// Compare corrections against the last line the pass actually read.
+	last, err := s.st.Message(ctx, u.MessageID)
+	if err != nil && err != store.ErrNotFound {
+		return err
+	}
+	if err == store.ErrNotFound {
+		last.Idx = snap.TrackedIdx + 1
+	}
+	if err := s.undoThreads(ctx, worldID, snap, last.Idx); err != nil {
+		return err
+	}
+	states, err := s.st.States(ctx, worldID)
+	if err != nil {
 		return err
 	}
 	for _, st := range snap.States {
+		cur := states[st.CharacterID]
+		st = keepEdits(st, cur, cur.EditedFrom, last.Idx)
 		if err := s.st.SetState(ctx, st); err != nil && err != store.ErrNotFound {
 			return err
 		}
@@ -468,6 +486,13 @@ func (s *ChatService) undoPass(ctx context.Context, worldID string, u store.Trac
 		}
 	}
 	if snap.LocationID != "" {
+		// If a manual correction named a spot after this pass, its position
+		// and the place's list of spots need to stay in agreement.
+		for _, spot := range editedSpots(states, snap.SceneID, last.Idx) {
+			if !slices.Contains(snap.LocationSpots, spot) && len(snap.LocationSpots) < prompt.MaxSpots {
+				snap.LocationSpots = append(snap.LocationSpots, spot)
+			}
+		}
 		if err := s.st.SetSpots(ctx, snap.LocationID, snap.LocationSpots); err != nil && err != store.ErrNotFound {
 			return err
 		}
@@ -515,9 +540,17 @@ func (s *ChatService) trackNext(ctx context.Context, worldID string, kinds promp
 		}
 		return false, nil
 	}
+	var ths []store.Thread
+	if kinds.Threads {
+		ths, err = s.st.Threads(ctx, worldID)
+		if err != nil {
+			return false, codedStorageErr(err)
+		}
+	}
 	first := pending[0]
+	cut := editBoundary(sc.states, ths, first.Idx, pending[len(pending)-1].Idx)
 	n := 1
-	for n < len(pending) && n < prompt.TrackerNewLines && pending[n].SceneID == first.SceneID {
+	for n < len(pending) && n < prompt.TrackerNewLines && pending[n].SceneID == first.SceneID && pending[n].Idx < cut {
 		n++
 	}
 	sc.msgs = pending[:n]
@@ -562,13 +595,13 @@ func (s *ChatService) trackNext(ctx context.Context, worldID string, kinds promp
 		kinds.Presence, kinds.Positions = false, false
 		sc.location = nil
 	}
-	if err := s.trackBatch(ctx, sc, read, before, kinds); err != nil {
+	if err := s.trackBatch(ctx, sc, read, before, kinds, ths); err != nil {
 		return false, err
 	}
 	return more, nil
 }
 
-func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before []store.Message, kinds prompt.TrackerKinds) error {
+func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before []store.Message, kinds prompt.TrackerKinds, ths []store.Thread) error {
 	worldID := sc.world.ID
 	fresh := sc.msgs
 	lastRead := fresh[len(fresh)-1]
@@ -596,9 +629,13 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 			}
 		}
 	}
+	// Hide later corrections in the historical request. Applying the pass
+	// still needs the actual state.
 	for _, c := range people {
 		byName[c.Name] = c
-		in.Present = append(in.Present, trackedChar(c, sc))
+		st := stateOf(sc.states, c.ID)
+		before := keepEdits(st, store.CharacterState{}, st.EditedFrom, lastRead.Idx)
+		in.Present = append(in.Present, trackedState(c, sc, before))
 	}
 	for _, c := range sc.cast {
 		if !c.IsPlayer && !isPresent(sc.present, c.ID) {
@@ -609,7 +646,7 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 	var threads threadInfo
 	if kinds.Threads {
 		var err error
-		if threads, err = s.threadPassInput(ctx, worldID, lastRead.Idx, &in); err != nil {
+		if threads, err = s.threadPassInput(ctx, worldID, ths, lastRead.Idx, &in); err != nil {
 			return codedStorageErr(err)
 		}
 	}
@@ -644,6 +681,12 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 	noted(ctx, func(n *ActivityEntry) { n.Capture, n.MsgIdx = capture.Tracker, lastRead.Idx })
 	if err != nil {
 		return apperr.New(apperr.CodeLLMBadResponse, "%v", err)
+	}
+	d.Characters = respectEdits(d.Characters, byName, sc.states, lastRead.Idx)
+	if len(threads.later) > 0 {
+		d.Threads.Opened = slices.DeleteFunc(d.Threads.Opened, func(t prompt.NewThread) bool {
+			return prompt.SimilarThread(t.Text, threads.later)
+		})
 	}
 	snap := trackerSnapshot{TrackedIdx: read, SceneID: sc.sceneID, States: []store.CharacterState{}}
 	for _, m := range fresh {
@@ -789,7 +832,7 @@ func (s *ChatService) applySpots(ctx context.Context, sc scene, d prompt.Tracker
 	}
 	at := map[string]string{}
 	for _, c := range sc.cast {
-		if spot := spotNow[c.ID]; spot != "" {
+		if spot := spotNow[c.ID]; spot != "" && sc.states[c.ID].EditedFrom.Position <= last.Idx {
 			at[c.Name] = spot
 		}
 	}
@@ -813,7 +856,7 @@ func (s *ChatService) applySpots(ctx context.Context, sc scene, d prompt.Tracker
 // the message keeps the face it was said with. Undone with the pass.
 func (s *ChatService) applyMoods(ctx context.Context, sc scene, moodNow map[string]string, read, last int, snap *trackerSnapshot) error {
 	for _, m := range sc.msgs {
-		if m.Idx <= read || m.Idx > last || m.SpeakerID == "" {
+		if m.Idx <= read || m.Idx > last || m.SpeakerID == "" || sc.states[m.SpeakerID].EditedFrom.Mood > last {
 			continue
 		}
 		mood := moodNow[m.SpeakerID]
@@ -833,7 +876,10 @@ func (s *ChatService) applyMoods(ctx context.Context, sc scene, moodNow map[stri
 
 // trackedChar is a character's state as the prompt package sees it.
 func trackedChar(c store.Character, sc scene) prompt.TrackedChar {
-	st := stateOf(sc.states, c.ID)
+	return trackedState(c, sc, stateOf(sc.states, c.ID))
+}
+
+func trackedState(c store.Character, sc scene, st store.CharacterState) prompt.TrackedChar {
 	return prompt.TrackedChar{
 		Name:      c.Name,
 		IsPlayer:  c.IsPlayer,

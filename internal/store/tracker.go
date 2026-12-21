@@ -27,6 +27,19 @@ type CharacterState struct {
 	// written in, where the garments that came off show. Outfit is then derived from them.
 	Garments      []Garment `json:"garments"`
 	GarmentsScene string    `json:"garmentsScene"`
+	// Not part of the tracker snapshot. Undo always uses the live boundaries.
+	EditedFrom StateEdits `json:"-"`
+}
+
+// StateEdits holds the first message index that can change each corrected
+// field. Zero permits all messages, including on pre-existing campaigns.
+type StateEdits struct {
+	Inventory int `json:"inventory,omitempty"`
+	Outfit    int `json:"outfit,omitempty"`
+	Position  int `json:"position,omitempty"`
+	Mood      int `json:"mood,omitempty"`
+	Relation  int `json:"relation,omitempty"`
+	Closeness int `json:"closeness,omitempty"`
 }
 
 // Garment is one piece of clothing: state is worn, open or off; where says where an "off"
@@ -41,7 +54,7 @@ type Garment struct {
 func (s *Store) States(ctx context.Context, worldID string) (map[string]CharacterState, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT cs.character_id, cs.outfit, cs.inventory, cs.mood, cs.relation, cs.closeness,
-		     cs.position, cs.position_scene, cs.position_idx, cs.spot, cs.garments, cs.garments_scene
+		     cs.position, cs.position_scene, cs.position_idx, cs.spot, cs.garments, cs.garments_scene, cs.edited_from
 		 FROM character_state cs JOIN characters c ON c.id = cs.character_id
 		 WHERE c.world_id = ?`, worldID)
 	if err != nil {
@@ -51,10 +64,15 @@ func (s *Store) States(ctx context.Context, worldID string) (map[string]Characte
 	out := map[string]CharacterState{}
 	for rows.Next() {
 		var st CharacterState
-		var inv, garments string
+		var inv, garments, edits string
 		if err := rows.Scan(&st.CharacterID, &st.Outfit, &inv, &st.Mood, &st.Relation, &st.Closeness,
-			&st.Position, &st.PositionScene, &st.PositionIdx, &st.Spot, &garments, &st.GarmentsScene); err != nil {
+			&st.Position, &st.PositionScene, &st.PositionIdx, &st.Spot, &garments, &st.GarmentsScene, &edits); err != nil {
 			return nil, err
+		}
+		if edits != "{}" {
+			if err := json.Unmarshal([]byte(edits), &st.EditedFrom); err != nil {
+				return nil, fmt.Errorf("reading state edits: %w", err)
+			}
 		}
 		if json.Unmarshal([]byte(garments), &st.Garments) != nil || st.Garments == nil {
 			st.Garments = []Garment{}
@@ -67,8 +85,8 @@ func (s *Store) States(ctx context.Context, worldID string) (map[string]Characte
 	return out, rows.Err()
 }
 
-// SetState writes a character's tracked state whole, or ErrNotFound when the character
-// does not exist.
+// SetState writes tracked fields, leaving the user's edit boundaries intact.
+// It returns ErrNotFound when the character does not exist.
 func (s *Store) SetState(ctx context.Context, st CharacterState) error {
 	if st.Inventory == nil {
 		st.Inventory = []string{}
@@ -97,6 +115,21 @@ func (s *Store) SetState(ctx context.Context, st CharacterState) error {
 		return fmt.Errorf("writing state: %w", err)
 	}
 	return nil
+}
+
+// SetEditedState commits a manual correction with its field boundaries.
+func (s *Store) SetEditedState(ctx context.Context, st CharacterState) error {
+	return s.Atomic(ctx, func(tx *Store) error {
+		if err := tx.SetState(ctx, st); err != nil {
+			return err
+		}
+		b, err := json.Marshal(st.EditedFrom)
+		if err != nil {
+			return err
+		}
+		return tx.affectOne(ctx, "recording state edits",
+			`UPDATE character_state SET edited_from = ? WHERE character_id = ?`, string(b), st.CharacterID)
+	})
 }
 
 // TrackedIdx is the last message index the tracker pass has read (-1 for none).
