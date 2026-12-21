@@ -168,21 +168,43 @@ func (sp speaker) role() string {
 func (s *ChatService) Send(ctx context.Context, worldID, text, addressee string) (ChatView, error) {
 	text = strings.TrimSpace(text)
 	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
-		// Saying something else is moving on from a roll the reply asked for.
-		if err := s.st.ClearPendingRoll(ctx, worldID); err != nil {
-			return codedStorageErr(err)
-		}
 		sc, err := s.load(ctx, worldID)
 		if err != nil {
 			return err
 		}
-		if text != "" {
-			if _, err := s.st.AppendMessage(ctx, store.NewMessage{
+		var sp speaker
+		if addressee != "" && addressee != NarratorID {
+			c, ok := sc.find(addressee)
+			if !ok || c.IsPlayer {
+				return apperr.New(apperr.CodeNotFound, "no such character to address")
+			}
+			sp.char = &c
+		}
+		// The join takes the index of the line about to be posted. Keep them
+		// together so a failed post cannot move a character or consume a roll.
+		arriving := sp.char != nil && !isPresent(sc.present, addressee)
+		err = s.st.Atomic(ctx, func(tx *store.Store) error {
+			if err := tx.ClearPendingRoll(ctx, worldID); err != nil {
+				return err
+			}
+			if arriving {
+				if err := joinScene(ctx, tx, worldID, sc.open, addressee); err != nil {
+					return err
+				}
+			}
+			if text == "" {
+				return nil
+			}
+			_, err := tx.AppendMessage(ctx, store.NewMessage{
 				WorldID: worldID, SceneID: sc.sceneID, Role: store.RolePlayer,
 				SpeakerID: sc.player.ID, SpeakerName: sc.player.Name, Swipes: []string{text},
-			}); err != nil {
-				return codedStorageErr(err)
-			}
+			})
+			return err
+		})
+		if err != nil {
+			return codedStorageErr(err)
+		}
+		if text != "" || arriving {
 			// Reload so the speaker pick sees the line it is judging.
 			if sc, err = s.load(ctx, worldID); err != nil {
 				return err
@@ -201,9 +223,8 @@ func (s *ChatService) Send(ctx context.Context, worldID, text, addressee string)
 				return err
 			}
 		}
-		sp, err := s.chooseSpeaker(ctx, &sc, addressee)
-		if err != nil {
-			return err
+		if addressee == "" {
+			sp = s.chooseSpeaker(ctx, sc)
 		}
 		return s.reply(ctx, worldID, sp)
 	})
@@ -214,29 +235,13 @@ func (s *ChatService) Send(ctx context.Context, worldID, text, addressee string)
 	return s.View(ctx, worldID)
 }
 
-// chooseSpeaker resolves who answers, reloading the scene if somebody had to join it.
-func (s *ChatService) chooseSpeaker(ctx context.Context, sc *scene, addressee string) (speaker, error) {
-	switch addressee {
-	case NarratorID:
-		return speaker{}, nil
-	case "":
-		if len(sc.present) == 0 {
-			return speaker{}, nil
-		}
-		s.queue.stage(sc.world.ID, StagePicking)
-		return s.pick(ctx, *sc), nil
+// chooseSpeaker resolves an automatic turn once the new line and cast are available.
+func (s *ChatService) chooseSpeaker(ctx context.Context, sc scene) speaker {
+	if len(sc.present) == 0 {
+		return speaker{}
 	}
-	c, ok := sc.find(addressee)
-	if !ok || c.IsPlayer {
-		return speaker{}, apperr.New(apperr.CodeNotFound, "no such character to address")
-	}
-	if !isPresent(sc.present, c.ID) {
-		if err := joinScene(ctx, s.st, sc.world.ID, sc.open, c.ID); err != nil {
-			return speaker{}, codedStorageErr(err)
-		}
-		sc.present = append(sc.present, c)
-	}
-	return speaker{char: &c}, nil
+	s.queue.stage(sc.world.ID, StagePicking)
+	return s.pick(ctx, sc)
 }
 
 func isPresent(present []store.Character, id string) bool {
@@ -340,11 +345,7 @@ func (s *ChatService) Regenerate(ctx context.Context, worldID string) (ChatView,
 			if err != nil {
 				return err
 			}
-			sp, err := s.chooseSpeaker(runCtx, &sc, "")
-			if err != nil {
-				return err
-			}
-			return s.reply(runCtx, worldID, sp)
+			return s.reply(runCtx, worldID, s.chooseSpeaker(runCtx, sc))
 		}
 		// Read the scene as it was before the reply, then release the
 		// connection and keep the original world intact while streaming.

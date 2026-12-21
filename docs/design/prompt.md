@@ -10,7 +10,11 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
 `~/.config/ipg` on Linux). Plans under `~/.claude/plans/` live on the Windows machine only.
 
 - **Who answers:** an explicit addressee (clicked face, `@Name`, or `"narrator"`) wins and
-  skips the pick, and addressing someone absent brings them into the scene. With nobody
+  skips the pick, and addressing someone absent brings them into the scene.
+  An explicit arrival is recorded at the index of the player's line, in the same
+  transaction. The speaker hears that line on both the first reply and a retry.
+  Earlier missed dialogue stays private. An invalid addressee leaves the
+  transcript and pending roll alone. With nobody
   present it is the narrator. Otherwise one short grammar-constrained pick call
   (`prompt.BuildPick`), which falls back to the narrator on any failure.
 - **Characters talk among themselves only when asked.** A normal turn is one reply. "Let them

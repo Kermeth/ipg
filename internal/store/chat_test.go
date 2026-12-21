@@ -16,6 +16,40 @@ func newWorld(t *testing.T, st *Store) World {
 	return w
 }
 
+func TestAppendMessageSharesPresenceTransaction(t *testing.T) {
+	st := openTest(t)
+	ctx := t.Context()
+	w := newWorld(t, st)
+	sc, err := st.OpenScene(ctx, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := st.CreateCharacter(ctx, w.ID, CharacterFields{Name: "Mira"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("cancel turn")
+	err = st.Atomic(ctx, func(tx *Store) error {
+		if err := tx.SetPresence(ctx, w.ID, sc.ID, c.ID, true); err != nil {
+			return err
+		}
+		if _, err := tx.AppendMessage(ctx, NewMessage{WorldID: w.ID, SceneID: sc.ID,
+			Role: RoleNarrator, Swipes: []string{"Mira?"}}); err != nil {
+			return err
+		}
+		return stop
+	})
+	if !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	if next, err := st.NextIdx(ctx, w.ID); err != nil || next != 0 {
+		t.Fatalf("rolled back counter = %d, err = %v", next, err)
+	}
+	if ids, err := st.PresentIDs(ctx, sc.ID); err != nil || len(ids) != 0 {
+		t.Fatalf("rolled back presence = %v, err = %v", ids, err)
+	}
+}
+
 func TestCharacterRoundTripAndOnePlayer(t *testing.T) {
 	st := openTest(t)
 	ctx := context.Background()
