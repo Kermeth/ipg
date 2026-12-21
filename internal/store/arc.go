@@ -221,6 +221,27 @@ func (s *Store) ArcPassScenes(ctx context.Context, worldID string) (map[string]b
 	return out, rows.Err()
 }
 
+// LiveWants reads just the active goal per owner, in the same order as
+// ArcRows. A long-running world can have many unrelated changes and causes.
+func (s *Store) LiveWants(ctx context.Context, worldID string) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT character_id, text FROM character_arc
+		WHERE world_id = ? AND kind = ? AND status = ? AND replaced_by IS NULL ORDER BY created_at, rowid`,
+		worldID, ArcWant, ArcLive)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	wants := map[string]string{}
+	for rows.Next() {
+		var owner, text string
+		if err := rows.Scan(&owner, &text); err != nil {
+			return nil, err
+		}
+		wants[owner] = text
+	}
+	return wants, rows.Err()
+}
+
 // ArcRows lists a world's arc rows, oldest first, with their causes.
 func (s *Store) ArcRows(ctx context.Context, worldID string) ([]ArcRow, error) {
 	rows, err := s.db.QueryContext(ctx,

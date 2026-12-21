@@ -176,8 +176,8 @@ func TestMeanwhileRumour(t *testing.T) {
 	if !strings.Contains(grammar, `"\"rumour\":" ws rumour`) || !strings.Contains(grammar, `rplace ::= "\"\"" | "\"Market\"" | "\"Docks\""`) {
 		t.Errorf("grammar = %s", grammar)
 	}
-	if !strings.Contains(msgs[1].Content, "do not repeat them):\n- Rumour: a monster stalks the lake shore") {
-		t.Errorf("prompt = %s", msgs[1].Content)
+	if strings.Contains(msgs[1].Content, "monster stalks") {
+		t.Errorf("a shared NPC prompt included a journal entry: %s", msgs[1].Content)
 	}
 	m, _ := ParseMeanwhile(`{"events":[],"moves":[],"rumour":{"text":"News: smugglers use the docks at night","place":"docks"}}`, in)
 	if m.Rumour == nil || m.Rumour.Place != "Docks" {
@@ -195,8 +195,11 @@ func TestMeanwhileRumour(t *testing.T) {
 	}
 
 	// Nobody away: events stay empty by grammar, and the rumour is still asked for.
-	in = MeanwhileInput{PlayerName: "Aria", Rumour: true}
+	in = MeanwhileInput{PlayerName: "Aria", Rumour: true, Threads: in.Threads}
 	msgs, grammar = BuildMeanwhile(in)
+	if !strings.Contains(msgs[1].Content, "do not repeat them):\n- Rumour: a monster stalks the lake shore") {
+		t.Errorf("rumour-only prompt = %s", msgs[1].Content)
+	}
 	if !strings.Contains(grammar, `events ::= "[" ws "]"`) || !strings.Contains(msgs[0].Content, "Nobody from the cast is away") {
 		t.Errorf("no-one-away call: %s\n%s", msgs[0].Content, grammar)
 	}

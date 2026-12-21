@@ -17,7 +17,7 @@ be chosen after the preview transaction ends.
 | Source | NPC | Player impersonation | Narrator |
 |---|---|---|---|
 | Raw story | Presence windows, private-event cuts | Player transcript | Player transcript |
-| Recalled events | Own witnesses | Player witnesses | Player and those present |
+| Recalled events | Own witnesses | Player witnesses | Player and those present, with off-screen events limited to the player’s own witnesses |
 | Current place, clothing, positions, visible cast | Shared | Shared | Shared |
 | Inventory, mood, relation, closeness | Own | Own | Player and present cast |
 | Open journal and notes | Omitted | Included | Included |
@@ -30,6 +30,9 @@ without causes stay with their owner. A witnessed incident may explain a
 change in another person, but their opinion of it is still their own.
 The character's private view of the player also depends on the identity
 of the current player. An accepted earned tag always counts in dice checks.
+A private off-screen action belongs to its witnesses. Bringing them into a scene
+does not hand the narrator their report. A spoken disclosure can become a new
+witnessed fact. See [off-screen actions](offstage.md).
 The state panel, tracker pass, scene suggestion tools and card editor keep
 their own access rules. In particular a player-authored want can still
 inspire a scene suggestion.

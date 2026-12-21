@@ -1,0 +1,249 @@
+package app
+
+import (
+	"context"
+	"slices"
+	"sort"
+	"strings"
+
+	"ipg/internal/prompt"
+	"ipg/internal/store"
+	"ipg/internal/world"
+)
+
+type meanwhilePlan struct {
+	input    prompt.MeanwhileInput
+	byName   map[string]store.Character
+	placeID  map[string]string
+	audience []string
+	evidence []store.Event
+}
+
+// planMeanwhile chooses the audience before selecting any private context.
+// One pass can produce either an owner's action or ordinary world activity.
+// Both share the same scene mark, generation budget and idle queue.
+func (s *ChatService) planMeanwhile(ctx context.Context, sc scene, markClock int) (meanwhilePlan, error) {
+	var plan meanwhilePlan
+	w := sc.world
+	in := &plan.input
+	in.WorldName, in.WorldDescription, in.PlayerName, in.Now = w.Name, w.Description, sc.player.Name, sc.clock.String()
+	if markClock >= 0 && w.Clock > markClock {
+		in.Elapsed = world.Duration(w.Clock - markClock)
+	}
+	names := map[string]int{}
+	for _, c := range sc.cast {
+		names[strings.ToLower(c.Name)]++
+	}
+	var away []store.Character
+	for _, c := range sc.cast {
+		if c.IsPlayer || isPresent(sc.present, c.ID) || c.LocationID != "" && c.LocationID == sc.open.LocationID {
+			continue
+		}
+		// A name in a model answer must resolve to exactly one character.
+		if c.Name != "" && names[strings.ToLower(c.Name)] == 1 {
+			away = append(away, c)
+		}
+	}
+	events, err := s.st.Events(ctx, w.ID)
+	if err != nil {
+		return plan, err
+	}
+	dirty := map[string]bool{}
+	for _, win := range sc.windows {
+		if win.Dirty {
+			dirty[win.ID] = true
+		}
+	}
+	events = slices.DeleteFunc(events, func(e store.Event) bool { return dirty[e.WindowID] })
+	if in.Elapsed != "" && len(away) > 0 {
+		actor, goal, err := s.offstageGoal(ctx, w.ID, away, events)
+		if err != nil {
+			return plan, err
+		}
+		if goal != "" {
+			away, in.Goal = []store.Character{actor}, goal
+		}
+	}
+	if in.Goal == "" {
+		in.Rumour, in.Threads, err = s.wantSeed(ctx, w.ID)
+		if err != nil {
+			return plan, err
+		}
+		lastSeen := map[string]int{}
+		for _, e := range events {
+			for _, id := range e.Witnesses {
+				lastSeen[id] = max(lastSeen[id], e.ToIdx+1)
+			}
+		}
+		sort.SliceStable(away, func(i, j int) bool { return lastSeen[away[i].ID] > lastSeen[away[j].ID] })
+		away = away[:min(len(away), prompt.MaxOffstage)]
+	}
+	locs, err := s.st.Locations(ctx, w.ID)
+	if err != nil {
+		return plan, err
+	}
+	places := map[string]string{}
+	placeCount := map[string]int{}
+	plan.placeID = map[string]string{}
+	for _, l := range locs {
+		places[l.ID] = l.Name
+		placeCount[strings.ToLower(l.Name)]++
+	}
+	for _, l := range locs {
+		// If another location has the same name, a proposed move could
+		// resolve to the player's scene even when its ID was excluded.
+		if placeCount[strings.ToLower(l.Name)] != 1 {
+			continue
+		}
+		plan.placeID[strings.ToLower(l.Name)] = l.ID
+		if in.Goal == "" && l.ID != sc.open.LocationID {
+			in.Places = append(in.Places, l.Name)
+		}
+		if in.Rumour {
+			in.RumourPlaces = append(in.RumourPlaces, l.Name)
+		}
+	}
+
+	plan.byName = map[string]store.Character{}
+	var audience []string
+	for _, c := range away {
+		plan.byName[c.Name] = c
+		audience = append(audience, c.ID)
+		in.Characters = append(in.Characters, prompt.Offstage{
+			Name: c.Name, Description: c.Description, Where: places[c.LocationID],
+		})
+	}
+	for _, c := range sc.cast {
+		if !slices.Contains(audience, c.ID) {
+			in.Excluded = append(in.Excluded, c.Name)
+		}
+	}
+	// A rumour can reach the player. A model asked to generate one can
+	// only read evidence the player also knows. The parser can still check
+	// a proposed rumour against journal text omitted from the request.
+	if in.Rumour {
+		audience = append(audience, sc.player.ID)
+	}
+	if len(away) > 0 {
+		plan.audience = audience
+		plan.evidence = meanwhileFacts(events, audience)
+		var recent []string
+		for _, e := range plan.evidence {
+			recent = append(recent, clipText(e.Text, prompt.MaxEventText))
+		}
+		if len(away) == 1 {
+			in.Characters[0].Recent = recent
+		} else {
+			in.Shared = recent
+		}
+	}
+	return plan, nil
+}
+
+// Rotate independently of recent mentions. Otherwise a private action
+// could keep putting its own author back at the front of the list.
+func (s *ChatService) offstageGoal(ctx context.Context, worldID string, away []store.Character, events []store.Event) (store.Character, string, error) {
+	opts := loadGrowthOptions(ctx, s.st)
+	if !opts.On || !opts.Wants {
+		return store.Character{}, "", nil
+	}
+	wants, err := s.st.LiveWants(ctx, worldID)
+	if err != nil {
+		return store.Character{}, "", err
+	}
+	if len(wants) == 0 {
+		return store.Character{}, "", nil
+	}
+	// A step can change the situation without proving the goal is complete.
+	// Wait for new witnessed story evidence before pursuing it again. Other
+	// generated developments cannot keep advancing the goal by themselves.
+	acted := map[string]bool{}
+	for _, e := range events {
+		for _, id := range e.Witnesses {
+			switch {
+			case e.Origin == store.OriginMeanwhile && e.Kind == "action":
+				acted[id] = true
+			case e.Origin == store.OriginChat || e.Origin == store.OriginManual:
+				delete(acted, id)
+			}
+		}
+	}
+	var owners []store.Character
+	for _, c := range away {
+		if !acted[c.ID] && strings.TrimSpace(wants[c.ID]) != "" {
+			owners = append(owners, c)
+		}
+	}
+	if len(owners) == 0 {
+		return store.Character{}, "", nil
+	}
+	n, err := s.st.EndedSceneCount(ctx, worldID)
+	if err != nil {
+		return store.Character{}, "", err
+	}
+	// Leave every other transition for ordinary activity and rumours.
+	turn := max(0, n-1)
+	if turn%2 != 0 {
+		return store.Character{}, "", nil
+	}
+	actor := owners[(turn/2)%len(owners)]
+	return actor, clipText(wants[actor.ID], prompt.MaxWantText), nil
+}
+
+// meanwhileFacts takes the latest events all potential readers witnessed.
+// A mention in the text or the characters list is never evidence of presence.
+func meanwhileFacts(events []store.Event, audience []string) []store.Event {
+	var facts []store.Event
+	for i := len(events) - 1; i >= 0 && len(facts) < meanwhileRecent; i-- {
+		e := events[i]
+		if !slices.ContainsFunc(audience, func(id string) bool { return !slices.Contains(e.Witnesses, id) }) {
+			facts = append(facts, e)
+		}
+	}
+	slices.Reverse(facts)
+	return facts
+}
+
+// current runs under the write transaction. Changing the player or
+// editing a card, goal or memory can happen while the model is thinking.
+func (p meanwhilePlan) current(ctx context.Context, tx *store.Store, sc scene) (bool, error) {
+	player, err := tx.Player(ctx, sc.world.ID)
+	if err != nil || player.ID != sc.player.ID || player.Name != sc.player.Name {
+		return false, err
+	}
+	present, err := tx.PresentIDs(ctx, sc.sceneID)
+	if err != nil {
+		return false, err
+	}
+	for _, then := range p.byName {
+		now, err := tx.Character(ctx, then.ID)
+		if err == store.ErrNotFound {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if now.IsPlayer || slices.Contains(present, now.ID) || now.Name != then.Name ||
+			now.LocationID != then.LocationID || now.Description != then.Description {
+			return false, nil
+		}
+	}
+	for _, e := range p.evidence {
+		if ok, err := tx.EventStillKnown(ctx, e.ID, e.Text, p.audience); err != nil || !ok {
+			return false, err
+		}
+	}
+	if p.input.Goal != "" {
+		opts := loadGrowthOptions(ctx, tx)
+		if !opts.On || !opts.Wants {
+			return false, nil
+		}
+		wants, err := tx.LiveWants(ctx, sc.world.ID)
+		if err != nil {
+			return false, err
+		}
+		actor := p.byName[p.input.Characters[0].Name]
+		return clipText(wants[actor.ID], prompt.MaxWantText) == p.input.Goal, nil
+	}
+	return true, nil
+}

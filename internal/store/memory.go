@@ -362,6 +362,27 @@ func parseList(s string) []string {
 	return out
 }
 
+// EventStillKnown checks one piece of evidence immediately before saving
+// an answer based on it. An edit, a dirty window or a removed witness makes
+// the old wording unsafe to use.
+func (s *Store) EventStillKnown(ctx context.Context, id, text string, witnesses []string) (bool, error) {
+	if len(witnesses) == 0 {
+		return false, nil
+	}
+	args := []any{id, text}
+	for _, witness := range witnesses {
+		args = append(args, witness)
+	}
+	args = append(args, len(witnesses))
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM events e LEFT JOIN memory_windows w ON e.window_id = w.id
+		WHERE e.id = ? AND e.text = ? AND COALESCE(w.dirty,0)=0
+		 AND (SELECT COUNT(*) FROM event_witnesses ew WHERE ew.event_id=e.id
+		      AND ew.character_id IN (`+marks(len(witnesses))+`))=?)`, args...).Scan(&ok)
+	return ok, err
+}
+
 // SearchEvents runs an FTS5 query over a world's events, best match first.
 func (s *Store) SearchEvents(ctx context.Context, worldID, query string, limit int) ([]string, error) {
 	if strings.TrimSpace(query) == "" {

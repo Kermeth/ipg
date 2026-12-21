@@ -971,6 +971,11 @@ func (s *ChatService) scopeFor(ctx context.Context, sc scene, sp speaker, mode g
 	}
 	scope.events = events[:0]
 	for _, e := range events {
+		// Meeting an NPC again does not establish that the player learned
+		// what happened in their absence. They can still tell the story.
+		if e.Origin == store.OriginMeanwhile && sp.char == nil && !slices.Contains(e.Witnesses, sc.player.ID) {
+			continue
+		}
 		if slices.ContainsFunc(e.Witnesses, func(id string) bool { return ids[id] }) {
 			if !dirty[e.WindowID] {
 				scope.events = append(scope.events, e)

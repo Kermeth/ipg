@@ -310,6 +310,14 @@ func (s *Store) MeanwhileMark(ctx context.Context, worldID string) (string, int,
 	return scene, clock, err
 }
 
+// EndedSceneCount provides a stable rotation for idle work, including
+// scenes without messages. Retrying an interrupted pass keeps the same turn.
+func (s *Store) EndedSceneCount(ctx context.Context, worldID string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM scenes WHERE world_id = ? AND ended_at IS NOT NULL`, worldID).Scan(&n)
+	return n, err
+}
+
 // SetMeanwhileMark records that the meanwhile pass ran for a scene at a clock.
 func (s *Store) SetMeanwhileMark(ctx context.Context, worldID, sceneID string, clock int) error {
 	return s.affectOne(ctx, "marking meanwhile",

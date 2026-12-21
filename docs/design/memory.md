@@ -145,8 +145,8 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   scenes" (`ArcService.ReadNow`) does the rest. `TestLiveArcAnchor` measured a distrustful
   card answering with trust 0/4 alone and 4/4 with one arc line; `prompt.TestLiveArcPrompt`
   reruns kept arc captures (`IPG_ARC_CASES`) for prompt tuning.
-- **Meanwhile runs at most once per scene change when automatic memory and Meanwhile
-  are enabled.** It follows extraction, summaries and arc updates. Lorebook processing
+- **Meanwhile commits at most one update per scene when automatic memory and
+  Meanwhile are enabled.** It follows extraction, summaries and arc updates. Lorebook processing
   and embedding may still follow it. The first run records the scene and story clock
   without generating. Later passes can show up to `prompt.MaxOffstage` absent characters
   and record `origin = meanwhile` events. Moves exclude the player's location.
@@ -158,7 +158,8 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   completed, unreadable answer counts as a quiet scene to avoid repeated generation.
   `TestMeanwhileAtomicRetry` injects write failures, including the final mark.
   `TestMeanwhilePreemption` and `TestMeanwhileCancelDuringSave` cover both sides of the
-  model call.
+  model call. See [off-screen actions](offstage.md) for private goals and the checks
+  on what a shared request can read.
 
 ## Recall evaluation
 

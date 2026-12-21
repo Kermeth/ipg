@@ -30,6 +30,12 @@ type MeanwhileInput struct {
 	// Elapsed is how much story time passed since the last pass, in words, or "".
 	Elapsed    string
 	Characters []Offstage
+	// Goal is one absent character's current private want. Only a solo pass
+	// may use it. Excluded names are for validation only, never prompt text.
+	Goal     string   `json:",omitempty"`
+	Excluded []string `json:",omitempty"`
+	// Shared contains only facts witnessed by every possible reader.
+	Shared []string `json:",omitempty"`
 	// Places are where characters may move to (the player's place excluded).
 	Places []string
 	// Rumour asks for one rumour that could reach the player: a story seed. Threads are the
@@ -72,9 +78,31 @@ const (
 	MaxOffstage        = 5
 )
 
+// MaxTokens bounds a single request. A private action needs at most one event.
+func (in MeanwhileInput) MaxTokens() int {
+	if in.Goal != "" {
+		return 240
+	}
+	return MeanwhileMaxTokens
+}
+
+// Limit the possible audience before building a request and again when
+// accepting the answer. A malformed private pass can only stand still.
+func (in MeanwhileInput) scoped() MeanwhileInput {
+	if in.Goal != "" {
+		in.Rumour, in.Threads, in.RumourPlaces = false, nil, nil
+		in.Places, in.PlayerWhere = nil, ""
+		if len(in.Characters) != 1 {
+			in.Goal, in.Characters, in.Shared = "", nil, nil
+		}
+	}
+	return in
+}
+
 // BuildMeanwhile assembles the call and its grammar.
 func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
-	var texts []string
+	in = in.scoped()
+	texts := append([]string{in.Goal}, in.Shared...)
 	for _, c := range in.Characters {
 		texts = append(texts, c.Description)
 		texts = append(texts, c.Recent...)
@@ -90,6 +118,17 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 		"Write the events and the rumour " + inLanguage(lang, "in the language their recent events are written in") +
 			". Names and places stay exactly as written.",
 	}
+	if in.Goal != "" {
+		name := in.Characters[0].Name
+		rules = []string{
+			"Write one small off-screen development by " + name + " alone, in the current place. Return JSON.",
+			"First check whether real progress is possible alone. If the next step depends on another person's decision, permission or presence, return {\"events\":[],\"moves\":[]}. Leave out busywork and waiting.",
+			"Choose one feasible action whose effect directly advances this specific goal. Consider what the character is trying to enable or prevent. Use the established facts and available materials. Cover the elapsed time and name the visible result. Keep the final outcome open.",
+			"Describe only what " + name + " did. Skip mere preparation, thoughts, travel, new possessions, injuries, other people's actions and contact with " + in.PlayerName + ".",
+			"events: one short sentence in past tense, third person, naming " + name + ", " + inLanguage(lang, "in the language of the recent events") + ". Only " + name + " in characters and witnesses. importance: 1 to 5. persist: false. moves: empty.",
+			"Skip repeated or impossible steps. If there is no useful step, return {\"events\":[],\"moves\":[]}.",
+		}
+	}
 	if len(in.Characters) == 0 {
 		rules[0] = "You run the world off-screen in a roleplay while " + in.PlayerName + " is elsewhere. Nobody from the cast is away, so events and moves stay empty."
 	}
@@ -100,7 +139,7 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 				"text: one short line that says what kind it is, like \"Rumour: a monster stalks the lake shore\". "+
 				"place: one of the listed places it concerns, or \"\". It must not repeat an open thread.",
 			"If too little time passed for anything to happen, events and moves may be empty, but always give a rumour.")
-	} else {
+	} else if in.Goal == "" {
 		rules = append(rules, "If too little time passed for anything to happen, answer {\"events\":[],\"moves\":[]}.")
 	}
 	if in.Shape {
@@ -140,6 +179,15 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 			u.WriteString("    recently: " + r + "\n")
 		}
 	}
+	if len(in.Shared) > 0 {
+		u.WriteString("\nWhat everyone here witnessed:\n")
+		for _, fact := range in.Shared {
+			u.WriteString("- " + fact + "\n")
+		}
+	}
+	if in.Goal != "" {
+		u.WriteString("\nPrivate goal of " + in.Characters[0].Name + ": " + in.Goal + "\n")
+	}
 	if len(in.Places) > 0 && len(in.Characters) > 0 {
 		u.WriteString("\nPlaces they can go: " + strings.Join(in.Places, ", ") + "\n")
 	}
@@ -147,7 +195,7 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 		if len(in.RumourPlaces) > 0 {
 			u.WriteString("\nPlaces a rumour may concern: " + strings.Join(in.RumourPlaces, ", ") + "\n")
 		}
-		if len(in.Threads) > 0 {
+		if len(in.Characters) == 0 && len(in.Threads) > 0 {
 			u.WriteString("\nOpen threads " + in.PlayerName + " already knows (do not repeat them):\n")
 			for _, t := range in.Threads {
 				u.WriteString("- " + t + "\n")
@@ -205,6 +253,9 @@ func meanwhileGrammar(in MeanwhileInput) string {
 	if len(names) == 0 {
 		events = `events ::= "[" ws "]"`
 	}
+	if in.Goal != "" {
+		events = `events ::= "[" ws event? ws "]"`
+	}
 	var extra []string
 	if in.Rumour {
 		root = `root ::= "{" ws "\"events\":" ws events "," ws "\"moves\":" ws moves "," ws "\"rumour\":" ws rumour ws "}"`
@@ -236,6 +287,7 @@ func meanwhileGrammar(in MeanwhileInput) string {
 // listed characters, and always include the listed characters it involves or names; an event
 // with none is dropped. Moves must name a listed character and a listed place.
 func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
+	in = in.scoped()
 	s := strings.TrimSpace(answer)
 	s = strings.TrimPrefix(s, "```json")
 	s = strings.TrimPrefix(s, "```")
@@ -305,8 +357,18 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 				pick([]string{c.Name})
 			}
 		}
-		if len(ev.Witnesses) == 0 {
+		if len(ev.Witnesses) == 0 || !in.permits(ev, e.Characters, e.Witnesses) {
 			continue
+		}
+		if in.Goal != "" {
+			c := in.Characters[0]
+			if !namedIn(text, c.Name) || containsFold(c.Recent, text) || strings.EqualFold(text, in.Goal) {
+				continue
+			}
+			ev.Characters, ev.Witnesses = []string{c.Name}, []string{c.Name}
+			ev.Importance, ev.Persist = min(ev.Importance, 5), false
+			out.Events = append(out.Events, ev)
+			break
 		}
 		out.Events = append(out.Events, ev)
 		if len(out.Events) == MaxMeanwhileEvents {
@@ -332,4 +394,29 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 		}
 	}
 	return out, nil
+}
+
+// permits rejects attempts to act for the player, a present character or
+// another absent character outside this pass. Name checks cannot establish
+// the meaning of free prose.
+func (in MeanwhileInput) permits(e MeanwhileEvent, actors, witnesses []string) bool {
+	for _, name := range in.Excluded {
+		if namedIn(e.Text, name) || containsFold(actors, name) || containsFold(witnesses, name) {
+			return false
+		}
+	}
+	if in.Goal == "" {
+		return true
+	}
+	if namedIn(e.Text, in.PlayerName) {
+		return false
+	}
+	for _, names := range [][]string{actors, witnesses} {
+		for _, name := range names {
+			if !strings.EqualFold(strings.TrimSpace(name), in.Characters[0].Name) {
+				return false
+			}
+		}
+	}
+	return true
 }

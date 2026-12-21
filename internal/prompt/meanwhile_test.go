@@ -62,3 +62,55 @@ func TestParseMeanwhileKeepsActors(t *testing.T) {
 		t.Errorf("events = %+v", m.Events)
 	}
 }
+
+func TestMeanwhileSoloScope(t *testing.T) {
+	in := MeanwhileInput{PlayerName: "Aria", PlayerWhere: "Secret base", Goal: "repair the lighthouse lamp",
+		Characters: []Offstage{{Name: "Mira", Where: "Workshop", Recent: []string{"Mira unpacked the lamp."}}},
+		Excluded:   []string{"Aria", "Odo"}, Rumour: true, Threads: []string{"find the password"},
+		Places: []string{"Tower"}, RumourPlaces: []string{"Tower"}}
+	for _, shaped := range []bool{false, true} {
+		in.Shape = shaped
+		msgs, g := BuildMeanwhile(in)
+		all := msgs[0].Content + msgs[1].Content + g
+		for _, private := range []string{"Secret base", "password", "Tower", "Odo", "rumour"} {
+			if strings.Contains(all, private) {
+				t.Errorf("private pass leaked %q", private)
+			}
+		}
+		if strings.Count(all, in.Goal) != 1 || !strings.Contains(all, "Mira unpacked") ||
+			!strings.Contains(g, "event?") || in.MaxTokens() >= MeanwhileMaxTokens {
+			t.Errorf("missing scoped action: %s", all)
+		}
+		if strings.Contains(all, "exactly this shape") != shaped {
+			t.Errorf("shape=%t", shaped)
+		}
+	}
+	in.Characters = append(in.Characters, Offstage{Name: "Odo"})
+	msgs, _ := BuildMeanwhile(in)
+	if strings.Contains(msgs[1].Content, in.Goal) {
+		t.Fatal("multiple owners got a private goal")
+	}
+	m, err := ParseMeanwhile(`{"events":[{"text":"Mira took a step."}],"moves":[{"name":"Mira","to":"Tower"}],"rumour":{"text":"x"}}`, in)
+	if err != nil || len(m.Events)+len(m.Moves) > 0 || m.Rumour != nil {
+		t.Fatalf("invalid scope produced effects: %+v %v", m, err)
+	}
+}
+
+func TestParseMeanwhileSoloScope(t *testing.T) {
+	in := MeanwhileInput{PlayerName: "Aria", Goal: "repair the lamp", Excluded: []string{"Odo"},
+		Characters: []Offstage{{Name: "Mira", Recent: []string{"Mira unpacked the lamp."}}}}
+	for _, item := range []string{
+		`{"text":"Mira unpacked the lamp.","characters":["Mira"]}`,
+		`{"text":"Mira called for Odo.","characters":["Mira"]}`,
+		`{"text":"Mira told Aria to leave.","characters":["Mira"]}`,
+		`{"text":"Mira packed the lamp.","characters":["Mira","a thief"]}`,
+		`{"text":"Mira packed the lamp.","witnesses":["odo"]}`,
+		`{"text":"Someone took the lamp.","witnesses":["Mira"]}`,
+		`{"text":"Mirabel left the workshop.","characters":["Mira"]}`,
+	} {
+		m, err := ParseMeanwhile(`{"events":[`+item+`],"moves":[]}`, in)
+		if err != nil || len(m.Events) != 0 {
+			t.Errorf("accepted %s: %+v %v", item, m, err)
+		}
+	}
+}

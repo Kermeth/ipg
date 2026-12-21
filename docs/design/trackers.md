@@ -94,8 +94,10 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   entries have no witnesses. See [knowledge by writer](knowledge-scope.md). These hooks go
   under `ThreadsHeader` in the `trackers` marker.
   **Seeds** come from the meanwhile pass: while fewer than `SeedBelow` threads are open and
-  `TrackerOptions.Seeds` is on, it also asks for one `rumour` (it then runs even with nobody
-  away), and a new seed replaces any unheard one. Hand edits (`AddThread`, `SaveThread`,
+  `TrackerOptions.Seeds` is on, an ordinary update also asks for one `rumour`
+  (it can run with nobody away). A new seed replaces any unheard one. A [private
+  action](offstage.md) leaves that seed alone. With NPCs in the request, Go checks
+  the proposed rumour against open threads without including their text in the prompt. Hand edits (`AddThread`, `SaveThread`,
   `SetThreadStatus`, `DeleteThread`) are not passes and are never undone.
 - **Positions are tracker state that hold for one presence** (`character_state.position`,
   kind `Positions`). The pass writes a short phrase (spot, posture, who they are beside) per

@@ -1,0 +1,45 @@
+{
+  "v": 1,
+  "purpose": "meanwhile",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Aria",
+    "Characters": [
+      {
+        "Name": "Mira",
+        "Where": "Market"
+      }
+    ],
+    "Places": [
+      "Tower",
+      "Market"
+    ],
+    "Excluded": [
+      "Aria",
+      "Odo"
+    ]
+  },
+  "raw": "{\"events\":[{\"text\":\"Mira met Odo at the market.\",\"characters\":[\"Mira\"],\"witnesses\":[\"Mira\"]},{\"text\":\"Mira spoke to a sailor.\",\"characters\":[\"Mira\"],\"witnesses\":[\"Mira\",\"Odo\"]},{\"text\":\"Mira adjusted a sail.\",\"characters\":[\"Mira\"],\"witnesses\":[\"Mira\"]}],\"moves\":[{\"name\":\"Mira\",\"to\":\"Docks\"},{\"name\":\"Mira\",\"to\":\"Tower\"}]}",
+  "flag": {
+    "note": "A character left out of the request cannot become an actor or a witness. Ambiguous map names are not destinations.",
+    "at": 0
+  },
+  "want": {
+    "events": [
+      {
+        "text": "Mira adjusted a sail.",
+        "witnesses": [
+          "Mira"
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "name": "Mira",
+        "to": "Tower"
+      }
+    ]
+  }
+}
