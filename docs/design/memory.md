@@ -121,12 +121,13 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   what it replaced. Hand edits (`pass_id` NULL) and a hand-edited reflection
   (`DisownReflection`) survive. **Into the prompt**: the speaker's anchor gets "Lately:"
   (pins, the speaker's view of the player, then newest up to `MaxArcLines`) and "Wants now:", and keeps them "as the story
-  has changed them"; others in the anchor get `MaxOthersLately`; opinions of present people sit
-  with the bonds (card block, cast list); with the anchor off, lately rides in the card block
-  and the cast. The speaker's view of the player stays private. For other automatic changes,
-  `arcLook` checks that the viewer witnessed a cause. The viewer is the speaker, or the player
-  for narration and impersonation. Earned tags join the
-  strengths and weaknesses at roll time (`withEarned`) and in the prompt, never in the card. On
+  has changed them". Others in the anchor get `MaxOthersLately`. With the anchor off, lately
+  rides in the card block and the cast. The speaker's opinions of present people sit with
+  their bonds. Opinions, wants and the speaker's view of the player stay private. For
+  other automatic changes and earned tags, `arcLook` checks that a different viewer witnessed
+  every cited event. The viewer is the speaker, or the player for narration and impersonation.
+  Earned tags always join the strengths and weaknesses at roll time (`withEarned`). See
+  [knowledge by writer](knowledge-scope.md) for the distinction between state and disclosure. On
   first use a world reads only from its latest ended scene (`arc.since.<world>`); "Read earlier
   scenes" (`ArcService.ReadNow`) does the rest. `TestLiveArcAnchor` measured a distrustful
   card answering with trust 0/4 alone and 4/4 with one arc line; `prompt.TestLiveArcPrompt`

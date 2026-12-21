@@ -86,9 +86,11 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   or mark a seed `heard` (seed → open). `ParseTracker` maps ids back to app ids and drops
   openings that repeat a listed thread (`SimilarThread`). Past `MaxOpenThreads`, the thread
   touched longest ago fades. All of it is in the pass's snapshot (`Threads`,
-  `OpenedThreads`), so `retrack`/undo restores it like the rest. The story prompt gets up to
-  `PromptThreads` open threads (the current place's first) and one seed, appended to the
-  `trackers` marker under `ThreadsHeader`, which says they are hooks, never orders.
+  `OpenedThreads`), so `retrack`/undo restores it like the rest. Narration gets up to
+  `PromptThreads` open threads (the current place's first) and one seed. Player impersonation
+  gets the open threads alone. NPCs rely on witnessed events and dialogue because journal
+  entries have no witnesses. See [knowledge by writer](knowledge-scope.md). These hooks go
+  under `ThreadsHeader` in the `trackers` marker.
   **Seeds** come from the meanwhile pass: while fewer than `SeedBelow` threads are open and
   `TrackerOptions.Seeds` is on, it also asks for one `rumour` (it then runs even with nobody
   away), and a new seed replaces any unheard one. Hand edits (`AddThread`, `SaveThread`,

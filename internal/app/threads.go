@@ -227,18 +227,18 @@ func promptThreads(ths []store.Thread, here string) ([]prompt.ThreadRef, *prompt
 	return out, seed
 }
 
-// threadsBlock renders the threads for a generation's prompt.
-func (s *ChatService) threadsBlock(ctx context.Context, sc scene) string {
+// Read the thread snapshot before a regeneration preview rolls back. The
+// actual writer determines which parts can enter the prompt.
+func (s *ChatService) sceneThreads(ctx context.Context, sc scene) ([]prompt.ThreadRef, *prompt.ThreadRef) {
 	ths, err := s.st.Threads(ctx, sc.world.ID)
 	if err != nil || len(ths) == 0 {
-		return ""
+		return nil, nil
 	}
 	here := ""
 	if sc.location != nil {
 		here = sc.location.ID
 	}
-	open, seed := promptThreads(ths, here)
-	return prompt.ThreadBlock(open, seed, sc.player.Name)
+	return promptThreads(ths, here)
 }
 
 // plantSeed stores the rumour the meanwhile pass planted, replacing any older seed that never

@@ -56,11 +56,26 @@ type scene struct {
 
 type trackerContext struct {
 	notHere []string
-	threads string
+	open    []prompt.ThreadRef
+	rumour  *prompt.ThreadRef
 }
 
 func (s *ChatService) trackerContext(ctx context.Context, sc scene) *trackerContext {
-	return &trackerContext{notHere: s.notHere(ctx, sc), threads: s.threadsBlock(ctx, sc)}
+	open, rumour := s.sceneThreads(ctx, sc)
+	return &trackerContext{notHere: s.notHere(ctx, sc), open: open, rumour: rumour}
+}
+
+// Hooks belong to the player's journal. There is no witness list on a
+// thread or its edits. NPCs instead learn from dialogue and witnessed events.
+func (tc *trackerContext) threadsFor(actor string, player store.Character) string {
+	switch actor {
+	case "":
+		return prompt.ThreadBlock(tc.open, tc.rumour, player.Name)
+	case player.ID:
+		return prompt.ThreadBlock(tc.open, nil, player.Name)
+	default:
+		return ""
+	}
 }
 
 func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
@@ -575,9 +590,15 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		// continuation or a roll's outcome that ends on the speaker's own line.
 		EndOnUser: !info.Kobold,
 	}
-	tracked := []prompt.TrackedChar{trackedChar(req.sc.player, req.sc)}
+	// During impersonation sp is the previous speaker for card macros, but
+	// the character whose knowledge matters is the player.
+	actor := req.sp.id()
+	if req.mode == genImpersonate {
+		actor = req.sc.player.ID
+	}
+	tracked := []prompt.TrackedChar{storyTracker(req.sc.player, req.sc, actor)}
 	for _, c := range req.sc.present {
-		tracked = append(tracked, trackedChar(c, req.sc))
+		tracked = append(tracked, storyTracker(c, req.sc, actor))
 	}
 	// While clothes are changing (something open or off), what everyone wears rides at depth
 	// 0 with the positions, where small models follow it, and the trackers block leaves it out.
@@ -605,7 +626,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 			}
 		}
 	}
-	if th := tc.threads; th != "" {
+	if th := tc.threadsFor(actor, req.sc.player); th != "" {
 		in.Trackers = strings.TrimSpace(in.Trackers + "\n" + th)
 	}
 	if l := req.sc.location; l != nil {

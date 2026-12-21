@@ -618,7 +618,7 @@ func (s *ChatService) loadArcLook(ctx context.Context, sc scene, viewer, self st
 }
 
 // sees keeps the speaker's view of the current player private. Other rows
-// show to their owner and to viewers who witnessed a cause, or to everyone
+// show to their owner and to viewers who witnessed every cause, or to everyone
 // when written by hand with no causes.
 func (l arcLook) sees(r store.ArcRow) bool {
 	// A view can carry forward an earlier breach even when the new cause
@@ -626,15 +626,20 @@ func (l arcLook) sees(r store.ArcRow) bool {
 	if r.Kind == store.ArcChange && r.AboutID != "" {
 		return r.CharacterID == l.self && r.AboutID == l.player
 	}
-	if r.CharacterID == l.self || len(r.Causes) == 0 {
+	if r.CharacterID == l.self {
 		return true
 	}
+	if len(r.Causes) == 0 {
+		return r.PassID == "" || (l.self == "" && r.CharacterID == l.player)
+	}
+	// The text may combine several events. A single shared cause does
+	// not make the others safe to disclose.
 	for _, e := range r.Causes {
-		if l.known[e] {
-			return true
+		if !l.known[e] {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // dress adds lasting changes (pins, the speaker's view of the player, then
@@ -663,22 +668,29 @@ func (l arcLook) dress(pc prompt.Character, c store.Character) prompt.Character 
 		}
 	}
 	pc.Lately = append(append(pinned, view...), rest...)
-	if st.want != nil && l.sees(*st.want) && c.ID == l.self {
-		pc.Want = st.want.Text
-	}
-	for _, o := range st.opinions {
-		if n := l.names[o.AboutID]; n != "" && l.sees(o) {
-			pc.Opinions = append(pc.Opinions, prompt.Opinion{Of: n, Text: o.Text})
+	// Watching the same incident does not tell another writer what its
+	// owner now thinks or wants. Scene suggestions use sees separately.
+	if c.ID == l.self {
+		if st.want != nil {
+			pc.Want = st.want.Text
+		}
+		for _, o := range st.opinions {
+			if n := l.names[o.AboutID]; n != "" {
+				pc.Opinions = append(pc.Opinions, prompt.Opinion{Of: n, Text: o.Text})
+			}
 		}
 	}
-	str, weak := earnedTags(st)
+	str, weak := earnedTags(st, l.sees)
 	pc.Strengths = append(append([]string{}, pc.Strengths...), str...)
 	pc.Weaknesses = append(append([]string{}, pc.Weaknesses...), weak...)
 	return pc
 }
 
-func earnedTags(st arcState) (strengths, weaknesses []string) {
+func earnedTags(st arcState, visible func(store.ArcRow) bool) (strengths, weaknesses []string) {
 	for _, r := range st.tags {
+		if visible != nil && !visible(r) {
+			continue
+		}
 		if r.Kind == store.ArcKnack {
 			strengths = append(strengths, r.Text)
 		} else {
@@ -698,7 +710,7 @@ func (s *ChatService) withEarned(ctx context.Context, c store.Character) store.C
 	if err != nil {
 		return c
 	}
-	str, weak := earnedTags(arcStates(rows)[c.ID])
+	str, weak := earnedTags(arcStates(rows)[c.ID], nil)
 	c.Strengths = append(append([]string{}, c.Strengths...), str...)
 	c.Weaknesses = append(append([]string{}, c.Weaknesses...), weak...)
 	return c

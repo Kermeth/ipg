@@ -874,6 +874,19 @@ func (s *ChatService) applyMoods(ctx context.Context, sc scene, moodNow map[stri
 	return nil
 }
 
+// storyTracker leaves appearance and position visible. The inventory may
+// contain concealed objects, and free-text moods and relationships can give
+// away private information. Only the owner and narrator get those fields.
+// The state update pass still reads trackedChar directly.
+func storyTracker(c store.Character, sc scene, actor string) prompt.TrackedChar {
+	t := trackedChar(c, sc)
+	if actor != "" && actor != c.ID {
+		t.Inventory = nil
+		t.Mood, t.Relation, t.Closeness = "", "", 0
+	}
+	return t
+}
+
 // trackedChar is a character's state as the prompt package sees it.
 func trackedChar(c store.Character, sc scene) prompt.TrackedChar {
 	return trackedState(c, sc, stateOf(sc.states, c.ID))
