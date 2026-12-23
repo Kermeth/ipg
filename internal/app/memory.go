@@ -630,6 +630,10 @@ type recallScope struct {
 	name   string        // "" for the narrator
 	events []store.Event // clean, witnessed, oldest first
 	seen   map[int]bool  // nil for the player and narrator
+	// back is set for a present NPC: what they may have to tell on returning.
+	back *reunion
+	// owed is the event with its own line in the recent block, or "" (see reunion).
+	owed string
 }
 
 func (scope recallScope) history(history []store.Message) []store.Message {
@@ -678,9 +682,11 @@ type RecallHit struct {
 // recallResult is the two memory blocks and how they were made.
 type recallResult struct {
 	recall, recent string
-	query, fts     string
-	dense          bool
-	hits           []RecallHit
+	// news closes the prompt of a returning NPC's first reply (see reunion).
+	news       string
+	query, fts string
+	dense      bool
+	hits       []RecallHit
 }
 
 // memoryPlan is what memory does to one generation: the history left after ghosting and
@@ -704,6 +710,8 @@ func (s *ChatService) memoryFor(ctx context.Context, sc scene, scope recallScope
 	// pulls an older one (or even an older scene) into the bridge.
 	p.history = scope.history(p.history)
 	p.ghosted = len(history) - len(p.history)
+	// Read before ghosting: an answer they gave long ago in this scene still counts.
+	scope.owed = scope.back.event(scope.events, history)
 	p.res = s.recallBlocks(ctx, sc, scope, query, embed, p.history, o)
 	return p
 }
@@ -800,6 +808,18 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 	left := o.RecentBudget
 	if chapterBlock != "" {
 		left -= llm.Estimate(chapterBlock) + 1
+	}
+	// News closes the prompt. Anywhere in this block a model passed over it.
+	if i := slices.IndexFunc(mine, func(e store.Event) bool { return scope.owed != "" && e.ID == scope.owed }); i >= 0 {
+		line := newsLine(scope.name, sc.player.Name, mine[i].Text)
+		if cost := llm.Estimate(line) + 1; cost <= left {
+			res.news = line
+			left -= cost
+			used[scope.owed] = true
+			res.hits = append(res.hits, RecallHit{Scored: memory.Scored{ID: scope.owed}, Section: "recent"})
+			recent = slices.DeleteFunc(recent, func(e store.Event) bool { return e.ID == scope.owed })
+			items = slices.DeleteFunc(items, func(it memory.Item) bool { return it.ID == scope.owed })
+		}
 	}
 	var kept int
 	res.recent, kept = memory.RenderRecent(heading, items, left, llm.Estimate)
@@ -944,6 +964,7 @@ func (s *ChatService) scopeFor(ctx context.Context, sc scene, sp speaker, mode g
 		// Presence spans the entire loaded tail, including gaps in the open
 		// scene. An empty map fails closed if presence cannot be read.
 		scope.seen = map[int]bool{}
+		scope.back = s.reunionOf(ctx, sc, sp.char.ID)
 		if n := len(sc.msgs); n > 0 {
 			seen, err := s.st.WitnessedMessages(ctx, sc.world.ID, sp.char.ID, sc.msgs[0].Idx, sc.msgs[n-1].Idx)
 			if err != nil {

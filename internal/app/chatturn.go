@@ -681,7 +681,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	embed := s.lazyEmbed(ctx, query)
 	mp := s.memoryFor(ctx, req.sc, scope, history, query, embed, mopts)
 	history, ghosted, mem := mp.history, mp.ghosted, mp.res
-	in.MemoryRecall, in.MemoryRecent = mem.recall, mem.recent
+	in.MemoryRecall, in.MemoryRecent, in.News = mem.recall, mem.recent, mem.news
 	lr := s.loreBlocks(ctx, req.sc.world.ID, lookup, embed, s.sceneLoreSkip(ctx, req.sc)...)
 	in.LoreBefore, in.LoreAfter = lr.before, lr.after
 	in.History = toLines(history)
