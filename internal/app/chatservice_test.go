@@ -406,8 +406,14 @@ func TestPickChoosesWhoAnswers(t *testing.T) {
 func TestAddressingSomeoneAbsentBringsThemIn(t *testing.T) {
 	f := newChatFixture(t)
 	torvin := f.npc(t, "Torvin", "")
+	view, err := f.chat.View(f.ctx, f.world.ID)
+	must(t, err)
+	secret, err := f.st.AppendMessage(f.ctx, store.NewMessage{WorldID: f.world.ID, SceneID: view.SceneID,
+		Role: store.RoleNarrator, Swipes: []string{"The private password is gannet."}})
+	must(t, err)
 	f.model.replies = []string{"Torvin grunts."}
-	v, err := f.chat.Send(f.ctx, f.world.ID, "Torvin!", torvin.ID)
+	const call = "Torvin, where is the dinghy?"
+	v, err := f.chat.Send(f.ctx, f.world.ID, call, torvin.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,6 +424,38 @@ func TestAddressingSomeoneAbsentBringsThemIn(t *testing.T) {
 	}
 	if len(f.model.requests) != 1 {
 		t.Errorf("an addressed turn should skip the pick: %d requests", len(f.model.requests))
+	}
+	if p := f.model.lastPrompt(); !strings.Contains(p, call) || strings.Contains(p, "gannet") {
+		t.Errorf("arrival must hear the call and nothing earlier: %s", p)
+	}
+	last := lastMsg(v)
+	seen, err := f.st.WitnessedMessages(f.ctx, f.world.ID, torvin.ID, secret.Idx, last.Idx)
+	must(t, err)
+	if seen[secret.Idx] || !seen[last.Idx-1] || !seen[last.Idx] {
+		t.Errorf("witnesses after arrival: %v", seen)
+	}
+	f.model.replies = []string{"Torvin points to the beach."}
+	_, err = f.chat.Regenerate(f.ctx, f.world.ID)
+	must(t, err)
+	if p := f.model.lastPrompt(); !strings.Contains(p, call) || strings.Contains(p, "gannet") {
+		t.Errorf("regeneration lost the arrival boundary: %s", p)
+	}
+}
+
+func TestInvalidAddresseeDoesNotPostPlayerLine(t *testing.T) {
+	f := newChatFixture(t)
+	v, err := f.chat.View(f.ctx, f.world.ID)
+	must(t, err)
+	for _, id := range []string{"unknown-character", v.PlayerID} {
+		_, err := f.chat.Send(f.ctx, f.world.ID, "Lost at sea.", id)
+		if apperr.CodeOf(err) != apperr.CodeNotFound {
+			t.Fatalf("invalid address %q: %v", id, err)
+		}
+	}
+	next, err := f.st.NextIdx(f.ctx, f.world.ID)
+	must(t, err)
+	if next != 0 || len(f.model.requests) != 0 {
+		t.Errorf("invalid address advanced counter to %d or called the model", next)
 	}
 }
 

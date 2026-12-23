@@ -14,11 +14,24 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   made the newcomer witness what was said before they came (the recall bench caught it). The
   extractor may only narrow witnesses. `retrack` marks
   windows holding a changed message dirty, and dirty windows are re-extracted first, in place.
+  A read looks one row beyond its 64-row cap. If more rows are waiting, that cap
+  also completes a short window. A run of manual rolls alone advances the cursor
+  without inference. A prefix with story is extracted before the next row is read.
   Until then, recall skips those windows' events and ghosting keeps their raw messages.
   An unparseable extraction saves an **empty** window rather than blocking every later one.
   So `ParseExtract` decodes leniently (`prompt/loose.go`: quoted numbers, "yes", a string for
   a list, bare names for mentions; each event on its own), since one wrong type once lost a
   whole window off KoboldCpp. Off KoboldCpp, `ExtractInput.Shape` also states the shape.
+- **The preceding lines of an extraction must be shared.** New events can become visible
+  to everyone in the new window. The optional two earlier lines therefore stop at the most
+  recent line any of those NPCs missed. `LineWitnesses` checks presence for that message
+  and all events covering it, including a whisper recorded in a prior window. People who
+  left do not constrain the new audience. Companions may keep shared context across a
+  scene boundary. This can leave a pronoun unresolved. It cannot infer a whisper that
+  was never recorded, undo an existing disclosure or isolate free text within a line.
+  `TestExtractionContextByWitness` checks actual prompt inputs before and after the
+  extraction. `TestLiveExtractionBoundary` examines new events and the next writer's view
+  on the local server with the same connection opt-in as `TestLivePrivateState`.
 - **Recall runs on every generation, inside `buildPlan`** (so the preview shows it). Ghosting
   first: messages covered by clean windows and older than `KeepRecent` leave the history.
   Candidates are events the rememberer witnessed (the speaker; for the narrator, the player
@@ -121,24 +134,32 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   what it replaced. Hand edits (`pass_id` NULL) and a hand-edited reflection
   (`DisownReflection`) survive. **Into the prompt**: the speaker's anchor gets "Lately:"
   (pins, the speaker's view of the player, then newest up to `MaxArcLines`) and "Wants now:", and keeps them "as the story
-  has changed them"; others in the anchor get `MaxOthersLately`; opinions of present people sit
-  with the bonds (card block, cast list); with the anchor off, lately rides in the card block
-  and the cast. The speaker's view of the player stays private. For other automatic changes,
-  `arcLook` checks that the viewer witnessed a cause. The viewer is the speaker, or the player
-  for narration and impersonation. Earned tags join the
-  strengths and weaknesses at roll time (`withEarned`) and in the prompt, never in the card. On
+  has changed them". Others in the anchor get `MaxOthersLately`. With the anchor off, lately
+  rides in the card block and the cast. The speaker's opinions of present people sit with
+  their bonds. Opinions, wants and the speaker's view of the player stay private. For
+  other automatic changes and earned tags, `arcLook` checks that a different viewer witnessed
+  every cited event. The viewer is the speaker, or the player for narration and impersonation.
+  Earned tags always join the strengths and weaknesses at roll time (`withEarned`). See
+  [knowledge by writer](knowledge-scope.md) for the distinction between state and disclosure. On
   first use a world reads only from its latest ended scene (`arc.since.<world>`); "Read earlier
   scenes" (`ArcService.ReadNow`) does the rest. `TestLiveArcAnchor` measured a distrustful
   card answering with trust 0/4 alone and 4/4 with one arc line; `prompt.TestLiveArcPrompt`
   reruns kept arc captures (`IPG_ARC_CASES`) for prompt tuning.
-- **Meanwhile runs once per scene, as the last model call of the background run.** The
-  background order is: tracker pass, extraction (which flushes the ended scene), meanwhile,
-  embedding (events and lore). `worlds.meanwhile_scene` is the scene it last ran for; the
-  first run only marks the scene so the next has a "since". It shows the model up to
-  `prompt.MaxOffstage` absent characters (most recently involved first) with their latest
-  witnessed events, and writes `origin = meanwhile` events witnessed only by them. Moves may go
-  anywhere **except the player's location**: nobody walks into the scene off-screen. It runs
-  only with memory's background mode on.
+- **Meanwhile commits at most one update per scene when automatic memory and
+  Meanwhile are enabled.** It follows extraction, summaries and arc updates. Lorebook processing
+  and embedding may still follow it. The first run records the scene and story clock
+  without generating. Later passes can show up to `prompt.MaxOffstage` absent characters
+  and record `origin = meanwhile` events. Moves exclude the player's location.
+  The model call runs outside the SQLite transaction. One transaction then checks that
+  the scene is still open and the prior mark still matches, writes the events with
+  their witnesses and search entries, moves the cast, replaces any unheard rumour and
+  advances the scene and clock mark. Only a commit updates the cache and signals the UI.
+  A stopped call or failed save leaves the pass eligible for the next idle run. A
+  completed, unreadable answer counts as a quiet scene to avoid repeated generation.
+  `TestMeanwhileAtomicRetry` injects write failures, including the final mark.
+  `TestMeanwhilePreemption` and `TestMeanwhileCancelDuringSave` cover both sides of the
+  model call. See [off-screen actions](offstage.md) for private goals and the checks
+  on what a shared request can read.
 
 ## Recall evaluation
 

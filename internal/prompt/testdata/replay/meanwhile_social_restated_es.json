@@ -1,0 +1,54 @@
+{
+  "v": 1,
+  "purpose": "meanwhile",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Aria",
+    "Characters": [
+      {
+        "Name": "Mira",
+        "Where": "Mercado"
+      },
+      {
+        "Name": "Odo",
+        "Where": "Mercado"
+      }
+    ],
+    "Social": true,
+    "Shared": [
+      "Mira sorprendió a Odo escondiendo parte de la recaudación. Odo admitió ante Mira que había alterado las cuentas."
+    ],
+    "Excluded": [
+      "Aria",
+      "Bea"
+    ]
+  },
+  "raw": "{\"cause\":\"Odo\",\"trust\":\"hurt\",\"events\":[{\"text\":\"Mira descubrió que Odo había manipulado la recaudación del puesto.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":3,\"persist\":false},{\"text\":\"Mira contó la caja dos veces delante de Odo antes de cerrar el puesto.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":3,\"persist\":false}],\"moves\":[]}",
+  "flag": {
+    "note": "Gemma paraphrased the incident in Spanish in the social pilot. A paraphrase is dropped; the next new action is kept.",
+    "at": 0
+  },
+  "want": {
+    "events": [
+      {
+        "text": "Mira contó la caja dos veces delante de Odo antes de cerrar el puesto.",
+        "characters": [
+          "Mira",
+          "Odo"
+        ],
+        "witnesses": [
+          "Mira",
+          "Odo"
+        ],
+        "importance": 3,
+        "persist": false
+      }
+    ]
+  },
+  "absent": [
+    "moves",
+    "rumour"
+  ]
+}

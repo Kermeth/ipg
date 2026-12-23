@@ -106,6 +106,12 @@ type CharDelta struct {
 	Closeness int `json:"closeness"`
 }
 
+// Empty reports whether there is anything to apply for this character.
+func (d CharDelta) Empty() bool {
+	return d.Spot == nil && d.Position == nil && d.Outfit == nil && len(d.Clothes) == 0 &&
+		len(d.Gained) == 0 && len(d.Lost) == 0 && d.Mood == nil && d.Relation == nil && d.Closeness == 0
+}
+
 // Empty reports whether the delta changes nothing.
 func (d TrackerDelta) Empty() bool {
 	return d.Minutes == 0 && len(d.Characters) == 0 && len(d.Arrived) == 0 && len(d.Left) == 0 && d.Threads.Empty() && len(d.NewSpots) == 0
@@ -518,7 +524,7 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 				out.Closeness = min(max(c.Closeness, -2), 2)
 			}
 		}
-		if out.Spot != nil || out.Position != nil || out.Outfit != nil || len(out.Clothes) > 0 || len(out.Gained) > 0 || len(out.Lost) > 0 || out.Mood != nil || out.Relation != nil || out.Closeness != 0 {
+		if !out.Empty() {
 			d.Characters = append(d.Characters, out)
 		}
 	}

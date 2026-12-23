@@ -5,17 +5,26 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
 `~/.config/ipg` on Linux). Plans under `~/.claude/plans/` live on the Windows machine only.
 
 - **Trackers are deltas applied by Go, and the latest pass is undoable.** After Send,
-  Regenerate, Continue, Swipe, Edit and Delete, `scheduleBackground` runs one grammar-constrained call
-  over the messages after `worlds.tracked_idx` (at most `prompt.TrackerNewLines`, journeys
-  skipped). `prompt.ParseTracker` drops names that cannot be in each list, clamps every value
+  Regenerate, Continue, Swipe, Edit and Delete, `scheduleBackground` runs a grammar-constrained call
+  over the oldest unread story lines after `worlds.tracked_idx`. `StoryAfter` skips journeys
+  and hidden messages and reads at most `prompt.TrackerNewLines` plus one lookahead,
+  even when the backlog is older than the loaded chat. A pass stays within one scene.
+  An idle run may do one extra pass to catch up. The manual button does one pass
+  per click and reports the remaining unread count. Each batch has its own activity
+  entry and undo record. A failed or interrupted batch stays unread.
+  Earlier batches use the cast present during those lines and cannot move today's
+  cast or stamp positions. An ended scene cannot advance today's clock.
+  A thread last touched after the batch stays out of that pass.
+  `prompt.ParseTracker` drops names that cannot be in each list, clamps every value
   and discards disabled kinds; `applyPass` writes `character_state`, the clock and presence,
   and records a `tracker_updates` row with a snapshot of what it overwrote. **Every pass
   records a row, even an empty one**, so `retrack` can undo the latest pass when a message
   it read changes. The snapshot's `ReadIDs` includes each new line the pass saw. Older
   snapshots identify only the last message via `TrackerUpdate.MessageID`. Time and
-  presence are undone from the delta, states from the snapshot. Hand edits (`SaveState`) are
-  not passes and are never undone. A pre-empted pass applies nothing and the next one rereads
-  what it missed. The prompt gets the state through the `trackers` marker under
+  presence are undone from the delta, states from the snapshot. An absolute
+  [clock setting](world.md) supersedes earlier time deltas, including on undo.
+  A pre-empted pass applies nothing and the next one rereads what it missed.
+  The prompt gets the state through the `trackers` marker under
   `prompt.StoryStateHeader`.
   **A failed revision leaves the original reply and its effects intact.** Regenerate uses
   `Store.Preview` to read the scene and threads with the old reply's effects undone, then
@@ -24,6 +33,18 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   a provider error discards it. `revise` commits the message change, pending roll, tracker
   undo, map changes and memory invalidation together. Only then are updates announced.
   Applying a tracker pass also commits its changes, read cursor and undo record together.
+  **Corrections made in the tracker panel survive undo and catch-up.** Migration 034
+  adds `edited_from` to `character_state` and `threads`. Each changed field records the
+  next message counter. A position and its spot count as one field, as do an outfit and
+  its garments. The inventory is one list. A thread is one entry. A pass ends before
+  crossing a correction, even across a gap in the transcript. Older passes omit the
+  corrected fields from their requests, discard proposed changes to them and retain the
+  current values during undo. A later turn can change them normally. Rewriting an old
+  line keeps its index and respects the same correction. The boundaries travel in
+  world archives and stay out of story text, undo snapshots and the screen's data.
+  Existing rows start at zero because the origin of earlier edits is unknown.
+  An inventory records what someone carries. It gives no proof of ownership or
+  visibility to another person.
   **Off KoboldCpp the grammar binds nothing**, and a hosted model (Gemma 4 on OpenRouter)
   wrote every person's changes without `"name"`, so all were dropped. When the server is not
   KoboldCpp, `TrackerInput.Shape` adds the exact answer shape with the pass's own names and
@@ -67,12 +88,16 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   or mark a seed `heard` (seed → open). `ParseTracker` maps ids back to app ids and drops
   openings that repeat a listed thread (`SimilarThread`). Past `MaxOpenThreads`, the thread
   touched longest ago fades. All of it is in the pass's snapshot (`Threads`,
-  `OpenedThreads`), so `retrack`/undo restores it like the rest. The story prompt gets up to
-  `PromptThreads` open threads (the current place's first) and one seed, appended to the
-  `trackers` marker under `ThreadsHeader`, which says they are hooks, never orders.
+  `OpenedThreads`), so `retrack`/undo restores it like the rest. Narration gets up to
+  `PromptThreads` open threads (the current place's first) and one seed. Player impersonation
+  gets the open threads alone. NPCs rely on witnessed events and dialogue because journal
+  entries have no witnesses. See [knowledge by writer](knowledge-scope.md). These hooks go
+  under `ThreadsHeader` in the `trackers` marker.
   **Seeds** come from the meanwhile pass: while fewer than `SeedBelow` threads are open and
-  `TrackerOptions.Seeds` is on, it also asks for one `rumour` (it then runs even with nobody
-  away), and a new seed replaces any unheard one. Hand edits (`AddThread`, `SaveThread`,
+  `TrackerOptions.Seeds` is on, an ordinary update also asks for one `rumour`
+  (it can run with nobody away). A new seed replaces any unheard one. A [private
+  action](offstage.md) leaves that seed alone. With NPCs in the request, Go checks
+  the proposed rumour against open threads without including their text in the prompt. Hand edits (`AddThread`, `SaveThread`,
   `SetThreadStatus`, `DeleteThread`) are not passes and are never undone.
 - **Positions are tracker state that hold for one presence** (`character_state.position`,
   kind `Positions`). The pass writes a short phrase (spot, posture, who they are beside) per

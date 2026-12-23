@@ -1,0 +1,54 @@
+{
+  "v": 1,
+  "purpose": "meanwhile",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Aria",
+    "Characters": [
+      {
+        "Name": "Mira",
+        "Where": "Workshop"
+      },
+      {
+        "Name": "Odo",
+        "Where": "Workshop"
+      }
+    ],
+    "Social": true,
+    "Shared": [
+      "Mira caught Odo hiding damage to the borrowed tools. Odo admitted to Mira that he had lied about it."
+    ],
+    "Excluded": [
+      "Aria",
+      "Bea"
+    ]
+  },
+  "raw": "{\"cause\":\"Odo\",\"trust\":\"hurt\",\"events\":[{\"text\":\"Mira caught Odo hiding damage to the borrowed tools, and Odo admitted to Mira that he had lied about it.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":3,\"persist\":false},{\"text\":\"Mira checked every tool Odo returned before she signed it back in.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":3,\"persist\":false}],\"moves\":[]}",
+  "flag": {
+    "note": "Gemma retold the incident almost word for word in the social pilot. A retelling is dropped; the next new action is kept.",
+    "at": 0
+  },
+  "want": {
+    "events": [
+      {
+        "text": "Mira checked every tool Odo returned before she signed it back in.",
+        "characters": [
+          "Mira",
+          "Odo"
+        ],
+        "witnesses": [
+          "Mira",
+          "Odo"
+        ],
+        "importance": 3,
+        "persist": false
+      }
+    ]
+  },
+  "absent": [
+    "moves",
+    "rumour"
+  ]
+}

@@ -242,19 +242,23 @@ func TestBackgroundWorkIsLogged(t *testing.T) {
 	mo.Auto, mo.Meanwhile = true, false
 	saveMemoryOptions(f.ctx, f.st, mo)
 
-	// One run: the tracker pass changes something, then a full window is remembered.
+	// One run: eight unread lines, then two more, then memory extraction.
 	f.model.replies = []string{"Rain."}
 	f.model.picks = []string{
 		`{"minutes": 10, "characters": [{"name": "Mira", "mood": "tense"}], "arrived": [], "left": []}`,
+		noTrackerChanges,
 		extraction,
 	}
 	f.chat.Send(f.ctx, f.world.ID, "Wait.", NarratorID)
 	f.chat.queue.idle()
 	v, _ := f.chat.Activity(f.ctx, f.world.ID)
-	if len(v.Entries) != 3 {
+	if len(v.Entries) != 4 {
 		t.Fatalf("entries = %+v", v.Entries)
 	}
-	emb, mem, trk := v.Entries[0], v.Entries[1], v.Entries[2] // newest first
+	emb, mem, extra, trk := v.Entries[0], v.Entries[1], v.Entries[2], v.Entries[3] // newest first
+	if extra.Kind != KindTrackers || extra.Code != "trackersTime" || extra.M != 2 || extra.MsgIdx != 9 || trk.MsgIdx != 7 {
+		t.Errorf("tracker batch boundaries: %+v %+v", trk, extra)
+	}
 	if trk.Kind != KindTrackers || trk.Code != "trackersChanged" || trk.N != 1 || trk.M != 10 || trk.Status != "done" {
 		t.Errorf("tracker entry = %+v", trk)
 	}

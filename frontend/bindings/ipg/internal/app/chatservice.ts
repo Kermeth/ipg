@@ -490,8 +490,8 @@ export function UndoTrackers(worldID: string): $CancellablePromise<$models.Track
 }
 
 /**
- * UpdateTrackers runs the tracker pass now, over whatever it has not read, while the user
- * waits. Unlike the automatic pass it runs even when automatic updates are off.
+ * UpdateTrackers runs one undoable pass now, even when automatic updates are off.
+ * The panel reports how many more lines are waiting.
  */
 export function UpdateTrackers(worldID: string): $CancellablePromise<$models.TrackerView> {
     return $Call.ByID(2080898074, worldID);

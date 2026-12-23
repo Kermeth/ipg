@@ -97,6 +97,14 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   only formats. Every message records the clock it was written at (`messages.clock`, -1 when
   older than the clock). The prompt gets it through the `trackers` marker ("[Story state]":
   time, place, who is here) and the location marker carries the description and the ways on.
+  Setting an absolute time records the next story index in `worlds.clock_set_from`
+  (migration 035). A tracker working through older lines uses their recorded
+  time, omits the current calendar and cannot charge minutes. Undo skips the
+  old minutes too. Setting the time is allowed during a tracker call, so the
+  pass checks again within its write transaction. Relative jumps and travel
+  add to the clock and preserve this boundary. As before, jumps below zero
+  stop at day one. Older worlds and archives have no record of prior manual
+  time settings and start at a boundary of zero.
 - **Example worlds ship as specs, built on request** (`app/examples.go`,
   `internal/app/examples/<id>.json`, optional portraits in `examples/<id>/`). Not exported
   archives: a spec stays easy to edit and cannot drift with the schema. `WorldService.Examples`

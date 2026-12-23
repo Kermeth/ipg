@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"sort"
 	"strings"
 
 	"ipg/internal/apperr"
@@ -10,7 +9,6 @@ import (
 	"ipg/internal/llm"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
-	"ipg/internal/world"
 )
 
 // StageMeanwhile is the stage shown while the off-screen world moves.
@@ -34,83 +32,22 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 	if mark == sc.sceneID {
 		return false, nil
 	}
-	done := func() error { return codedStorageErr(s.st.SetMeanwhileMark(ctx, worldID, sc.sceneID, sc.world.Clock)) }
+	done := func() error {
+		_, err := s.commitMeanwhile(ctx, sc, mark, nil)
+		return err
+	}
 	if mark == "" {
 		return false, done()
 	}
 
-	evs, err := s.st.Events(ctx, worldID)
+	plan, err := s.planMeanwhile(ctx, sc, markClock)
 	if err != nil {
 		return false, codedStorageErr(err)
 	}
-	locs, err := s.st.Locations(ctx, worldID)
-	if err != nil {
-		return false, codedStorageErr(err)
-	}
-	placeName := map[string]string{}
-	placeID := map[string]string{}
-	for _, l := range locs {
-		placeName[l.ID] = l.Name
-		placeID[strings.ToLower(l.Name)] = l.ID
-	}
-
-	// Who is away: everyone but the player and the present, the most recently involved first.
-	lastSeen := map[string]int{}
-	recent := map[string][]string{}
-	for _, e := range evs {
-		for _, w := range e.Witnesses {
-			lastSeen[w] = max(lastSeen[w], e.ToIdx+1)
-			recent[w] = append(recent[w], e.Text)
-		}
-	}
-	var away []store.Character
-	for _, c := range sc.cast {
-		if !c.IsPlayer && !isPresent(sc.present, c.ID) {
-			away = append(away, c)
-		}
-	}
-	seed, openThreads, err := s.wantSeed(ctx, worldID)
-	if err != nil {
-		return false, codedStorageErr(err)
-	}
-	if len(away) == 0 && !seed {
+	in := plan.input
+	if len(in.Characters) == 0 && !in.Rumour {
 		return false, done()
 	}
-	sort.SliceStable(away, func(i, j int) bool { return lastSeen[away[i].ID] > lastSeen[away[j].ID] })
-	if len(away) > prompt.MaxOffstage {
-		away = away[:prompt.MaxOffstage]
-	}
-
-	in := prompt.MeanwhileInput{
-		WorldName: sc.world.Name, WorldDescription: sc.world.Description, PlayerName: sc.player.Name,
-		Now: sc.clock.String(),
-	}
-	if markClock >= 0 && sc.world.Clock > markClock {
-		in.Elapsed = world.Duration(sc.world.Clock - markClock)
-	}
-	if sc.location != nil {
-		in.PlayerWhere = sc.location.Name
-	}
-	byName := map[string]store.Character{}
-	for _, c := range away {
-		byName[c.Name] = c
-		r := recent[c.ID]
-		if len(r) > meanwhileRecent {
-			r = r[len(r)-meanwhileRecent:]
-		}
-		in.Characters = append(in.Characters, prompt.Offstage{
-			Name: c.Name, Description: c.Description, Where: placeName[c.LocationID], Recent: r,
-		})
-	}
-	for _, l := range locs {
-		if sc.location == nil || l.ID != sc.location.ID {
-			in.Places = append(in.Places, l.Name)
-		}
-		if seed {
-			in.RumourPlaces = append(in.RumourPlaces, l.Name)
-		}
-	}
-	in.Rumour, in.Threads = seed, openThreads
 
 	client := s.settings.llmClient()
 	if client == nil {
@@ -121,11 +58,8 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 		in.Shape = true
 	}
 	s.queue.stage(worldID, StageMeanwhile)
-	msgs, grammar := prompt.BuildMeanwhile(in)
-	t := 0.8
-	res, err := client.Chat(ctx, llm.ChatRequest{Purpose: capture.Meanwhile,
-		Messages: msgs, MaxTokens: prompt.MeanwhileMaxTokens, Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar,
-	})
+	req := meanwhileRequest(in)
+	res, err := client.Chat(ctx, req)
 	if err != nil {
 		return true, err
 	}
@@ -135,13 +69,80 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 	// An unreadable answer still marks the scene: the world simply stood still this time.
 	m, perr := prompt.ParseMeanwhile(res.Text, in)
 
-	at := 0
-	if n := len(sc.msgs); n > 0 {
-		at = sc.msgs[n-1].Idx
-	}
 	s.capture(capture.Record{Purpose: capture.Meanwhile, WorldID: worldID, MsgIdx: lastIdx(sc.msgs),
-		Messages: msgs, Grammar: grammar}, in, res.Text, m, perr)
+		Messages: req.Messages, Grammar: req.Grammar}, in, res.Text, m, perr)
 	noted(ctx, func(n *ActivityEntry) { n.Capture, n.MsgIdx = capture.Meanwhile, lastIdx(sc.msgs) })
+	saved, err := s.commitMeanwhile(ctx, sc, mark, func(local *ChatService) error {
+		valid, err := plan.current(ctx, local.st, sc)
+		if err != nil {
+			return err
+		}
+		if !valid {
+			// A hand edit overtook a completed request. Count a quiet scene
+			// instead of applying stale work or spending another generation.
+			m = prompt.Meanwhile{}
+			return nil
+		}
+		return local.applyMeanwhile(ctx, sc, m, plan)
+	})
+	if err != nil || !saved {
+		return true, err
+	}
+	s.mem.invalidate(worldID)
+	if m.Rumour != nil {
+		s.queue.report(EventTrackers, TrackersUpdated{WorldID: worldID})
+	}
+	noted(ctx, func(n *ActivityEntry) {
+		n.Code, n.N, n.M = "meanwhile", len(m.Events), len(m.Moves)
+		if m.Rumour != nil {
+			n.Code = "meanwhileRumour"
+		}
+	})
+	s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
+	return true, nil
+}
+
+// commitMeanwhile publishes one complete pass. Never hold the one database
+// connection over a model call. A late answer for a closed or already processed
+// scene has no effects, including no notifications.
+func (s *ChatService) commitMeanwhile(ctx context.Context, sc scene, since string, apply func(*ChatService) error) (bool, error) {
+	saved := false
+	err := s.st.Atomic(ctx, func(tx *store.Store) error {
+		mark, _, err := tx.MeanwhileMark(ctx, sc.world.ID)
+		if err != nil || mark != since || mark == sc.sceneID {
+			return err
+		}
+		current, err := tx.Scene(ctx, sc.sceneID)
+		if err != nil || current.EndedAt != nil || current.LocationID != sc.open.LocationID {
+			return err
+		}
+		if apply != nil {
+			if err := apply(&ChatService{st: tx}); err != nil {
+				return err
+			}
+		}
+		if err := tx.SetMeanwhileMark(ctx, sc.world.ID, sc.sceneID, sc.world.Clock); err != nil {
+			return err
+		}
+		saved = true
+		return ctx.Err()
+	})
+	if err != nil && ctx.Err() != nil {
+		return false, apperr.New(apperr.CodeLLMAborted, "meanwhile stopped")
+	}
+	return saved && err == nil, codedStorageErr(err)
+}
+
+// applyMeanwhile runs inside commitMeanwhile with only its scoped store.
+func (s *ChatService) applyMeanwhile(ctx context.Context, sc scene, m prompt.Meanwhile, plan meanwhilePlan) error {
+	byName, placeID := plan.byName, plan.placeID
+	kind := "other"
+	if plan.input.Goal != "" {
+		kind = "action"
+	} else if plan.input.Social {
+		kind = "relationship"
+	}
+	worldID, at := sc.world.ID, max(0, lastIdx(sc.msgs))
 	for _, e := range m.Events {
 		var wit []string
 		loc := ""
@@ -154,38 +155,31 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 			}
 		}
 		if _, err := s.st.AddEvent(ctx, worldID, store.NewEvent{
-			LocationID: loc, FromIdx: at, ToIdx: at, Clock: sc.world.Clock, Kind: "other",
+			LocationID: loc, FromIdx: at, ToIdx: at, Clock: sc.world.Clock, Kind: kind,
 			Importance: e.Importance, Text: e.Text, Characters: e.Characters, Persist: e.Persist,
 			Origin: store.OriginMeanwhile, Witnesses: wit,
 		}); err != nil {
-			return true, codedStorageErr(err)
+			return err
 		}
 	}
 	for _, mv := range m.Moves {
 		c, ok := byName[mv.Name]
 		to, ok2 := placeID[strings.ToLower(mv.To)]
-		if ok && ok2 {
+		if ok && ok2 && to != sc.open.LocationID {
 			if err := s.st.SetCharacterLocation(ctx, c.ID, to); err != nil {
-				return true, codedStorageErr(err)
+				return err
 			}
 		}
 	}
 	if m.Rumour != nil {
-		if err := s.plantSeed(ctx, worldID, *m.Rumour, placeID, at); err != nil {
-			return true, codedStorageErr(err)
-		}
-		s.queue.report(EventTrackers, TrackersUpdated{WorldID: worldID})
+		return s.plantSeed(ctx, worldID, *m.Rumour, placeID, at)
 	}
-	if err := done(); err != nil {
-		return true, err
-	}
-	noted(ctx, func(n *ActivityEntry) {
-		n.Code, n.N, n.M = "meanwhile", len(m.Events), len(m.Moves)
-		if m.Rumour != nil {
-			n.Code = "meanwhileRumour"
-		}
-	})
-	s.mem.invalidate(worldID)
-	s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
-	return true, nil
+	return nil
+}
+
+func meanwhileRequest(in prompt.MeanwhileInput) llm.ChatRequest {
+	msgs, grammar := prompt.BuildMeanwhile(in)
+	t := 0.8
+	return llm.ChatRequest{Purpose: capture.Meanwhile, Messages: msgs, MaxTokens: in.MaxTokens(),
+		Samplers: llm.Samplers{Temperature: &t}, Grammar: grammar}
 }

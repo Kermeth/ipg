@@ -289,6 +289,19 @@ func nullable(s string) any {
 // AppendMessage writes the next message in a world, taking the next index from the world's
 // counter in the same transaction.
 func (s *Store) AppendMessage(ctx context.Context, in NewMessage) (Message, error) {
+	var m Message
+	err := s.Atomic(ctx, func(tx *Store) error {
+		var err error
+		m, err = tx.appendMessage(ctx, in)
+		return err
+	})
+	if err != nil {
+		return Message{}, err
+	}
+	return m, nil
+}
+
+func (s *Store) appendMessage(ctx context.Context, in NewMessage) (Message, error) {
 	if len(in.Swipes) == 0 {
 		return Message{}, fmt.Errorf("message has no text")
 	}
@@ -301,13 +314,8 @@ func (s *Store) AppendMessage(ctx context.Context, in NewMessage) (Message, erro
 	}
 	swipes, _ := json.Marshal(in.Swipes)
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Message{}, err
-	}
-	defer tx.Rollback()
 	var idx int
-	if err := tx.QueryRowContext(ctx,
+	if err := s.db.QueryRowContext(ctx,
 		`UPDATE worlds SET message_counter = message_counter + 1, updated_at = ? WHERE id = ?
 		 RETURNING message_counter - 1`, time.Now().Unix(), in.WorldID).Scan(&idx); err != nil {
 		if isNoRows(err) {
@@ -315,16 +323,13 @@ func (s *Store) AppendMessage(ctx context.Context, in NewMessage) (Message, erro
 		}
 		return Message{}, fmt.Errorf("advancing counter: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx,
+	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO messages (id, world_id, scene_id, idx, role, speaker_id, speaker_name, content,
 		     swipes, active_swipe, reasoning, clock, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT clock FROM worlds WHERE id = ?), ?)`,
 		id, in.WorldID, in.SceneID, idx, in.Role, nullable(in.SpeakerID), in.SpeakerName,
 		in.Swipes[in.ActiveSwipe], string(swipes), in.ActiveSwipe, in.Reasoning, in.WorldID, time.Now().Unix()); err != nil {
 		return Message{}, fmt.Errorf("writing message: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return Message{}, err
 	}
 	return s.Message(ctx, id)
 }
@@ -531,6 +536,14 @@ func (s *Store) CountMessages(ctx context.Context, worldID string) (int, error) 
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE world_id = ?`, worldID).Scan(&n)
 	return n, err
+}
+
+// StoryAfter returns the oldest unread story lines, using the same exclusions
+// as CountStoryAfter. Gaps and journeys don't consume the limit.
+func (s *Store) StoryAfter(ctx context.Context, worldID string, after, limit int) ([]Message, error) {
+	return s.messagesArgs(ctx,
+		`SELECT `+messageColumns+` FROM messages WHERE world_id = ? AND idx > ?
+		 AND role <> 'system' AND hidden = 0 ORDER BY idx LIMIT ?`, worldID, after, limit)
 }
 
 // CountStoryAfter counts the story messages (not journeys, not hidden) after an index.

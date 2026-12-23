@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -193,19 +192,16 @@ func (s *Store) SkipTo(ctx context.Context, worldID string, idx int) error {
 
 // AddEvent writes one event outside any window (by hand, or from the meanwhile pass).
 func (s *Store) AddEvent(ctx context.Context, worldID string, e NewEvent) (string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-	defer tx.Rollback()
-	id, err := insertEvent(ctx, tx, worldID, "", e, time.Now().Unix())
-	if err != nil {
-		return "", err
-	}
-	return id, tx.Commit()
+	var id string
+	err := s.Atomic(ctx, func(tx *Store) error {
+		var err error
+		id, err = insertEvent(ctx, tx.db, worldID, "", e, time.Now().Unix())
+		return err
+	})
+	return id, err
 }
 
-func insertEvent(ctx context.Context, tx *sql.Tx, worldID, windowID string, e NewEvent, now int64) (string, error) {
+func insertEvent(ctx context.Context, tx execer, worldID, windowID string, e NewEvent, now int64) (string, error) {
 	id, err := newID(prefixEvent)
 	if err != nil {
 		return "", err
@@ -233,7 +229,7 @@ func insertEvent(ctx context.Context, tx *sql.Tx, worldID, windowID string, e Ne
 	return id, nil
 }
 
-func writeWitnesses(ctx context.Context, tx *sql.Tx, eventID string, ids []string) error {
+func writeWitnesses(ctx context.Context, tx execer, eventID string, ids []string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM event_witnesses WHERE event_id = ?`, eventID); err != nil {
 		return err
 	}
@@ -366,6 +362,27 @@ func parseList(s string) []string {
 	return out
 }
 
+// EventStillKnown checks one piece of evidence immediately before saving
+// an answer based on it. An edit, a dirty window or a removed witness makes
+// the old wording unsafe to use.
+func (s *Store) EventStillKnown(ctx context.Context, id, text string, witnesses []string) (bool, error) {
+	if len(witnesses) == 0 {
+		return false, nil
+	}
+	args := []any{id, text}
+	for _, witness := range witnesses {
+		args = append(args, witness)
+	}
+	args = append(args, len(witnesses))
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM events e LEFT JOIN memory_windows w ON e.window_id = w.id
+		WHERE e.id = ? AND e.text = ? AND COALESCE(w.dirty,0)=0
+		 AND (SELECT COUNT(*) FROM event_witnesses ew WHERE ew.event_id=e.id
+		      AND ew.character_id IN (`+marks(len(witnesses))+`))=?)`, args...).Scan(&ok)
+	return ok, err
+}
+
 // SearchEvents runs an FTS5 query over a world's events, best match first.
 func (s *Store) SearchEvents(ctx context.Context, worldID, query string, limit int) ([]string, error) {
 	if strings.TrimSpace(query) == "" {
@@ -486,6 +503,35 @@ func (s *Store) WitnessesInRange(ctx context.Context, worldID string, from, to i
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// LineWitnesses reports the NPCs allowed to read m as raw context. A
+// whisper may be only one part of a window, but we have no per-line
+// attribution within it. As for a story reply, require every event.
+func (s *Store) LineWitnesses(ctx context.Context, m Message) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT p.character_id FROM scene_presence p
+		 WHERE p.scene_id = ? AND p.joined_idx <= ? AND (p.left_idx IS NULL OR p.left_idx > ?)
+		 AND NOT EXISTS (
+		     SELECT 1 FROM events e
+		     WHERE e.world_id = ? AND e.window_id IS NOT NULL AND e.to_idx >= ? AND e.from_idx <= ?
+		     AND NOT EXISTS (
+		         SELECT 1 FROM event_witnesses w
+		         WHERE w.event_id = e.id AND w.character_id = p.character_id))`,
+		m.SceneID, m.Idx, m.Idx, m.WorldID, m.Idx, m.Idx)
+	if err != nil {
+		return nil, fmt.Errorf("reading line witnesses: %w", err)
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		seen[id] = true
+	}
+	return seen, rows.Err()
 }
 
 // Suggestion is somebody or somewhere the story mentioned with no card or map entry.

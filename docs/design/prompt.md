@@ -10,7 +10,11 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
 `~/.config/ipg` on Linux). Plans under `~/.claude/plans/` live on the Windows machine only.
 
 - **Who answers:** an explicit addressee (clicked face, `@Name`, or `"narrator"`) wins and
-  skips the pick, and addressing someone absent brings them into the scene. With nobody
+  skips the pick, and addressing someone absent brings them into the scene.
+  An explicit arrival is recorded at the index of the player's line, in the same
+  transaction. The speaker hears that line on both the first reply and a retry.
+  Earlier missed dialogue stays private. An invalid addressee leaves the
+  transcript and pending roll alone. With nobody
   present it is the narrator. Otherwise one short grammar-constrained pick call
   (`prompt.BuildPick`), which falls back to the narrator on any failure.
 - **Characters talk among themselves only when asked.** A normal turn is one reply. "Let them
@@ -44,7 +48,11 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   and every other present character's, or for the narrator who is who; impersonation has none.
   `Preset.Normalise` inserts it after the chat history when missing, so stored and imported
   presets get it on load; switched off, it stays off. The present cast and `{{core}}` use the
-  same line. `TestLiveDrift` measures drift with a judge call; the user plays at high
+  same line. A speaker's current want is enough to anchor even a card with no
+  description, core or changes. When the anchor is disabled the speaker's own
+  want can appear in the enabled character description. Narration, impersonation
+  and other people in the cast receive no private want. Turning off both markers
+  suppresses it. `TestLiveDrift` measures drift with a judge call; the user plays at high
   temperature by choice, so drift is fought with context, never with samplers.
 - **NPC decisions draw on witnessed conduct.** `Input.consequenceBlock` reminds the
   speaker to acknowledge gaps in their knowledge. When the speaker has a saved

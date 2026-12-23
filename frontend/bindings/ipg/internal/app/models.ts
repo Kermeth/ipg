@@ -109,7 +109,8 @@ export interface ArcEntry {
     "text": string;
 
     /**
-     * AboutID is who an opinion is of.
+     * AboutID identifies the subject of an opinion, or the player for a
+     * change recording how this character now sees them.
      */
     "aboutId": string;
     "closeness": number;
@@ -1278,7 +1279,7 @@ export interface PromptPreview {
     "historyDropped": number;
 
     /**
-     * Ghosted counts older messages left out because memory covers them.
+     * Ghosted counts older messages covered by memory or outside the speaker's scope.
      */
     "ghosted": number;
     "blocks": prompt$0.BlockCost[] | null;

@@ -39,14 +39,16 @@ type Thread struct {
 	ClosedIdx  int    `json:"closedIdx"`
 	CreatedAt  int64  `json:"createdAt"`
 	UpdatedAt  int64  `json:"updatedAt"`
+	// First message that may update a hand edit. Never copied into undo snapshots.
+	EditedFrom int `json:"-"`
 }
 
-const threadColumns = `id, world_id, text, note, status, origin, location_id, opened_idx, touched_idx, closed_idx, created_at, updated_at`
+const threadColumns = `id, world_id, text, note, status, origin, location_id, opened_idx, touched_idx, closed_idx, created_at, updated_at, edited_from`
 
 func scanThread(row interface{ Scan(...any) error }) (Thread, error) {
 	var t Thread
 	var loc sql.NullString
-	err := row.Scan(&t.ID, &t.WorldID, &t.Text, &t.Note, &t.Status, &t.Origin, &loc, &t.OpenedIdx, &t.TouchedIdx, &t.ClosedIdx, &t.CreatedAt, &t.UpdatedAt)
+	err := row.Scan(&t.ID, &t.WorldID, &t.Text, &t.Note, &t.Status, &t.Origin, &loc, &t.OpenedIdx, &t.TouchedIdx, &t.ClosedIdx, &t.CreatedAt, &t.UpdatedAt, &t.EditedFrom)
 	t.LocationID = loc.String
 	return t, err
 }
@@ -99,12 +101,18 @@ func (s *Store) AddThread(ctx context.Context, t Thread) (Thread, error) {
 	if t.Origin == "" {
 		t.Origin = ThreadFromStory
 	}
+	if t.Origin == ThreadByHand {
+		t.EditedFrom, err = s.NextIdx(ctx, t.WorldID)
+		if err != nil {
+			return Thread{}, err
+		}
+	}
 	now := time.Now().UnixNano()
 	t.CreatedAt, t.UpdatedAt = now, now
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO threads (`+threadColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO threads (`+threadColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ID, t.WorldID, t.Text, t.Note, t.Status, t.Origin, nullable(t.LocationID),
-		t.OpenedIdx, t.TouchedIdx, t.ClosedIdx, t.CreatedAt, t.UpdatedAt); err != nil {
+		t.OpenedIdx, t.TouchedIdx, t.ClosedIdx, t.CreatedAt, t.UpdatedAt, t.EditedFrom); err != nil {
 		if strings.Contains(err.Error(), "FOREIGN KEY") {
 			return Thread{}, ErrNotFound
 		}
@@ -113,13 +121,24 @@ func (s *Store) AddThread(ctx context.Context, t Thread) (Thread, error) {
 	return t, nil
 }
 
-// SetThread writes a thread's fields whole (everything but its id, world and creation time).
+// SetThread updates a thread without moving its hand-edit boundary.
 func (s *Store) SetThread(ctx context.Context, t Thread) error {
+	return s.setThread(ctx, t, false)
+}
+
+// SetEditedThread protects the current entry from earlier passes and their undo.
+func (s *Store) SetEditedThread(ctx context.Context, t Thread) error {
+	return s.setThread(ctx, t, true)
+}
+
+func (s *Store) setThread(ctx context.Context, t Thread, edited bool) error {
 	err := s.affectOne(ctx, "writing thread",
 		`UPDATE threads SET text = ?, note = ?, status = ?, origin = ?, location_id = ?, opened_idx = ?,
-		     touched_idx = ?, closed_idx = ?, updated_at = ? WHERE id = ?`,
+		     touched_idx = ?, closed_idx = ?, updated_at = ?,
+		     edited_from = CASE WHEN ? THEN (SELECT message_counter FROM worlds WHERE id = threads.world_id)
+		                        ELSE edited_from END WHERE id = ?`,
 		t.Text, t.Note, t.Status, t.Origin, nullable(t.LocationID), t.OpenedIdx, t.TouchedIdx, t.ClosedIdx,
-		time.Now().UnixNano(), t.ID)
+		time.Now().UnixNano(), edited, t.ID)
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 		return ErrNotFound
 	}

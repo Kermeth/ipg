@@ -40,6 +40,16 @@ func TestMemoryWindowsEventsAndSearch(t *testing.T) {
 	if idx, _ := st.ExtractedIdx(ctx, w.ID); idx != 3 {
 		t.Errorf("extracted idx = %d", idx)
 	}
+	// Both were present at index 3, but Odo missed one of the window's
+	// events. Another dialogue cannot give him the raw lines indirectly.
+	lines, err := st.MessagesBetween(ctx, w.ID, 3, 3)
+	if err != nil || len(lines) != 1 {
+		t.Fatalf("reading line: %v, %v", lines, err)
+	}
+	heard, err := st.LineWitnesses(ctx, lines[0])
+	if err != nil || !heard[mira.ID] || heard[odo.ID] || len(heard) != 1 {
+		t.Fatalf("line witnesses = %v, %v", heard, err)
+	}
 	evs, _ := st.Events(ctx, w.ID)
 	if len(evs) != 2 || len(evs[0].Witnesses) != 1 || !evs[0].Persist || evs[0].Keywords[1] != "chapel" {
 		t.Fatalf("events = %+v", evs)

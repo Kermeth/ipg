@@ -73,6 +73,59 @@ func TestExtractionRecordsWitnessesAndSuggestions(t *testing.T) {
 	}
 }
 
+// A long series of manual rolls can fill a whole read without filling
+// a story window. Neither the early story nor the following one may stall.
+func TestExtractionAcrossSystemBacklog(t *testing.T) {
+	for _, initial := range []bool{false, true} {
+		t.Run(fmt.Sprintf("startsWithStory=%t", initial), func(t *testing.T) {
+			f := newChatFixture(t)
+			ctx, id := f.ctx, f.world.ID
+			v, err := f.chat.View(ctx, id)
+			must(t, err)
+			add := func(role, line string) {
+				_, err := f.st.AppendMessage(ctx, store.NewMessage{WorldID: id, SceneID: v.SceneID, Role: role, Swipes: []string{line}})
+				must(t, err)
+			}
+			for i := range pendingRead {
+				if initial && i == 0 {
+					add(store.RoleNarrator, "The gate opens.")
+				} else {
+					add(store.RoleSystem, "A manual roll.")
+				}
+			}
+			run := func(want bool, cursor, calls int) {
+				t.Helper()
+				did, err := f.chat.extractNext(ctx, id, false)
+				must(t, err)
+				got, err := f.st.ExtractedIdx(ctx, id)
+				must(t, err)
+				if did != want || got != cursor || len(f.model.requests) != calls {
+					t.Fatalf("did=%t, cursor=%d, calls=%d, want %t/%d/%d", did, got, len(f.model.requests), want, cursor, calls)
+				}
+			}
+			f.model.picks = []string{`{"events":[]}`, `{"events":[]}`}
+			run(false, -1, 0) // The open tail still has room for story.
+			for i := range windowSize {
+				add(store.RoleNarrator, fmt.Sprintf("Rider %d arrives.", i))
+			}
+			calls := 0
+			if initial {
+				calls++
+			}
+			run(true, pendingRead-1, calls)
+			if initial && (!strings.Contains(f.model.lastPrompt(), "The gate opens.") || strings.Contains(f.model.lastPrompt(), "Rider 0 arrives.")) {
+				t.Fatal("first window lost a line or read ahead")
+			}
+			last := pendingRead + windowSize - 1
+			run(true, last, calls+1)
+			if p := f.model.lastPrompt(); !strings.Contains(p, "Rider 0 arrives.") || !strings.Contains(p, fmt.Sprintf("Rider %d arrives.", windowSize-1)) {
+				t.Fatal("next story window incomplete")
+			}
+			run(false, last, calls+1)
+		})
+	}
+}
+
 // A window never spans a change of presence: Mira, arriving after message 3, witnesses
 // nothing said before she came, and Odo, leaving after message 5, nothing said after.
 func TestWindowsSplitAtPresenceChanges(t *testing.T) {

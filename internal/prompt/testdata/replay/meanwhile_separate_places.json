@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "purpose": "meanwhile",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Aria",
+    "Characters": [
+      {
+        "Name": "Mira",
+        "Where": "Market"
+      },
+      {
+        "Name": "Odo",
+        "Where": "Tower"
+      }
+    ],
+    "Places": [
+      "Market",
+      "Tower"
+    ]
+  },
+  "raw": "{\"events\":[{\"text\":\"Mira watched Odo count the tools.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":8,\"persist\":true}],\"moves\":[{\"name\":\"Odo\",\"to\":\"Market\"}]}",
+  "flag": {
+    "note": "The proposed movement happens after the event. Nobody witnessed an event from across town.",
+    "at": 0
+  },
+  "want": {
+    "moves": [
+      {
+        "name": "Odo",
+        "to": "Market"
+      }
+    ]
+  },
+  "absent": [
+    "events"
+  ]
+}

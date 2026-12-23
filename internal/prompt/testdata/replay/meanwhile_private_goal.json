@@ -1,0 +1,49 @@
+{
+  "v": 1,
+  "purpose": "meanwhile",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Varra",
+    "PlayerName": "Aria",
+    "Characters": [
+      {
+        "Name": "Mira",
+        "Where": "Workshop",
+        "Recent": [
+          "Mira chose a spool of thread."
+        ]
+      }
+    ],
+    "Goal": "prepare the kite for the fair",
+    "Excluded": [
+      "Odo",
+      "Aria"
+    ]
+  },
+  "raw": "{\"events\":[{\"text\":\"Mira paid Aria for help.\",\"characters\":[\"Mira\"],\"witnesses\":[\"Mira\"],\"importance\":9,\"persist\":true},{\"text\":\"Mira left.\",\"characters\":[\"Mira\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":9,\"persist\":true},{\"text\":\"Mira chose a spool of thread.\",\"characters\":[\"Mira\"],\"witnesses\":[\"Mira\"],\"importance\":9,\"persist\":true},{\"text\":\"Mira stitched the edge of the kite.\",\"characters\":[\"Mira\"],\"witnesses\":[\"Mira\"],\"importance\":9,\"persist\":true},{\"text\":\"Mira finished the kite.\",\"characters\":[\"Mira\"],\"witnesses\":[\"Mira\"],\"importance\":9,\"persist\":true}],\"moves\":[{\"name\":\"Mira\",\"to\":\"Tower\"}],\"rumour\":{\"text\":\"The secret is out.\"}}",
+  "flag": {
+    "note": "Only one modest action for the owner. Drop absent actors, copied facts, uninvited witnesses, extra actions, travel and gossip.",
+    "at": 0
+  },
+  "want": {
+    "events": [
+      {
+        "text": "Mira stitched the edge of the kite.",
+        "characters": [
+          "Mira"
+        ],
+        "witnesses": [
+          "Mira"
+        ],
+        "importance": 5,
+        "persist": false
+      }
+    ]
+  },
+  "absent": [
+    "moves",
+    "rumour"
+  ]
+}

@@ -180,10 +180,20 @@ func (s *ChatService) scheduleBackground(worldID string) {
 			_, err := s.growMap(ctx, worldID)
 			return err
 		}
-		if topts.Auto && !s.step(ctx, worldID, KindTrackers, func(ctx context.Context) error {
-			return s.track(ctx, worldID, topts.kinds())
-		}) {
-			return nil
+		if topts.Auto {
+			for range trackerBatchesPerRun {
+				var more bool
+				if !s.step(ctx, worldID, KindTrackers, func(ctx context.Context) error {
+					var err error
+					more, err = s.trackNext(ctx, worldID, topts.kinds())
+					return err
+				}) {
+					return nil
+				}
+				if !more {
+					break
+				}
+			}
 		}
 		if grow && !s.step(ctx, worldID, KindMap, grown) {
 			return nil
@@ -300,7 +310,10 @@ func (s *ChatService) extractNext(ctx context.Context, worldID string, flush boo
 	}
 	// Unread messages come from the store: when extraction falls behind they may be older
 	// than anything a turn loads, and none may be skipped.
-	pending, err := s.st.MessagesAfter(ctx, worldID, cursor, pendingRead)
+	// Look one row ahead. A run of manual rolls can fill an entire read
+	// with fewer than eight story lines. Once another row exists, close
+	// that prefix so extraction cannot get stuck rereading it forever.
+	pending, err := s.st.MessagesAfter(ctx, worldID, cursor, pendingRead+1)
 	if err != nil {
 		return false, codedStorageErr(err)
 	}
@@ -321,7 +334,7 @@ func (s *ChatService) extractNext(ctx context.Context, worldID string, flush boo
 		if m.SceneID != sceneID || lines == windowSize {
 			break
 		}
-		if len(win) > 0 && changedBetween(changes, win[0].Idx, m.Idx) {
+		if len(win) == pendingRead || len(win) > 0 && changedBetween(changes, win[0].Idx, m.Idx) {
 			cut = true
 			break
 		}
@@ -441,6 +454,19 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 	}
 	if len(before) > extractContext {
 		before = before[len(before)-extractContext:]
+	}
+	// An extractor can turn a previous private exchange into an event
+	// shared by everyone here. Include only the continuous suffix all
+	// today's witnesses could have heard. The player sees all story lines.
+	for i := len(before) - 1; i >= 0 && len(witnessIDs) > 1; i-- {
+		seen, err := s.st.LineWitnesses(ctx, before[i])
+		if err != nil {
+			return codedStorageErr(err)
+		}
+		if slices.ContainsFunc(witnessIDs[1:], func(id string) bool { return !seen[id] }) {
+			before = before[i+1:]
+			break
+		}
 	}
 	in.Context = toLines(before)
 	if in.Where, err = s.whereWas(ctx, sceneID, from, to, present); err != nil {
@@ -945,6 +971,11 @@ func (s *ChatService) scopeFor(ctx context.Context, sc scene, sp speaker, mode g
 	}
 	scope.events = events[:0]
 	for _, e := range events {
+		// Meeting an NPC again does not establish that the player learned
+		// what happened in their absence. They can still tell the story.
+		if e.Origin == store.OriginMeanwhile && sp.char == nil && !slices.Contains(e.Witnesses, sc.player.ID) {
+			continue
+		}
 		if slices.ContainsFunc(e.Witnesses, func(id string) bool { return ids[id] }) {
 			if !dirty[e.WindowID] {
 				scope.events = append(scope.events, e)
