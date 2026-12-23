@@ -69,6 +69,14 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   as a clean window covers them whatever `KeepRecent` says, except the last `BridgeLines`
   story messages of the scene just before. An opening can still read the end of the last
   scene while the background run is remembering it.
+- **A returning NPC's first reply can bring up one off-screen event** (`app/reunion.go`,
+  `prompt.Input.News`). It picks one `meanwhile` event they shared with someone since they
+  last left a scene: a social step first, then importance, then the latest. A step they
+  took alone may be a private goal and is never offered. **The line closes the prompt**: in
+  the recent block, even on its own line, the writer passed over it (1/6 replies, against
+  6/6 at the end). Its cost comes out of `RecentBudget`. It is gone once they have spoken,
+  and the narrator, the player and people who were not there never get it. The counts are
+  in `NPC_SIMULATION_ROADMAP.md`, task 4.
 - **Dialogue follows presence in both modes, including the open scene.** `scopeFor` checks the speaker's
   join and leave indices for the loaded tail. The bridge keeps its original cutoff.
   Unheard lines leave gaps. If a window contains a private event, only its witnessed

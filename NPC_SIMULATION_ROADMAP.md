@@ -328,6 +328,40 @@ Evaluate paired replies with and without the witnessed event. Score
 correct attribution, continuity, unsupported disclosure and dialogue
 separately. Avoid scripting the character's answer.
 
+**Status, 23 December 2026: done.** With a plain greeting,
+an old off-screen event left the NPC's prompt once 15 to 19 newer ones
+filled the recent block. A question about it still found it behind 60.
+
+Keeping the event in the prompt was not enough. Live first replies to the
+greeting, two events and three seeds per version, read by hand:
+
+| Version | Replies that reflect the event |
+|---|---|
+| Kept at the top of the recent list, near-identical later events | 0/6 |
+| No event, varied later events | 0/6 |
+| In the list, varied later events | 0/6 |
+| On its own line, "theirs to mention or to keep" | **1/6, bar was 4/6** |
+
+The one hit pointed out the raft Mira had built. Another reply said the
+ledger "hasn't seen a moment's peace", which is not what happened. Most
+replies gave general small talk and asked what brings the player back.
+
+The last version closes the prompt with the event, for the first reply
+only and only for shared events. It ran on two new events, unused seeds
+and fuller cards, against the same bar.
+
+| Version | Replies that reflect the event |
+|---|---|
+| No event | 0/6 |
+| Closing line | **6/6, passes** |
+
+All six keep who did what to whom. Mira is sharp about the boat Odo ran
+aground and warmer about the key she gave him. She also adds small details
+of her own, such as a sandbar or "last month". The cards changed together
+with the position, so the gain is not all due to the position. One model,
+one reader who knew the versions, and a greeting that asks how she has
+been. Greetings that do not ask are untested.
+
 ### 5. Finish review
 
 Run the full checks below. Document the selected behavior, measured

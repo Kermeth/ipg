@@ -183,6 +183,8 @@ type Input struct {
 	// nearly every reply, so they ride with the character anchor at depth 0, or in the
 	// trackers block when the preset has the anchor off.
 	Positions []Position
+	// News is what a returning character may bring up in their first reply; it goes last.
+	News string
 	// Avoid names phrases the story has overused, for servers that cannot ban them; it rides
 	// with the anchor at depth 0 like the positions, or in the trackers block without it.
 	Avoid []string
@@ -353,6 +355,9 @@ func Build(in Input) Output {
 	rule := in.narratorRule()
 	if in.Attempt && !in.Impersonate && in.Player.Name != "" {
 		rule = strings.TrimSpace(rule + "\n" + AttemptRule(in.Player.Name))
+	}
+	if in.News != "" && !in.Impersonate {
+		rule = strings.TrimSpace(rule + "\n" + in.News)
 	}
 	if l := in.languageRule(); l != "" {
 		rule = strings.TrimSpace(rule + "\n" + l)

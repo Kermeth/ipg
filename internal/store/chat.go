@@ -617,6 +617,20 @@ func (s *Store) SpotsFrom(ctx context.Context, sceneID string, from, to int) ([]
 	return out, rows.Err()
 }
 
+// LeftBefore is the message counter a character last left a scene at, before the presence
+// that began at joined, or -1 when they had never been in one.
+func (s *Store) LeftBefore(ctx context.Context, worldID, characterID string, joined int) (int, error) {
+	left := -1
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(MAX(sp.left_idx), -1)
+		 FROM scene_presence sp JOIN scenes sc ON sc.id = sp.scene_id
+		 WHERE sc.world_id = ? AND sp.character_id = ? AND sp.left_idx <= ?`, worldID, characterID, joined).Scan(&left)
+	if err != nil {
+		return -1, fmt.Errorf("reading last leaving: %w", err)
+	}
+	return left, nil
+}
+
 // LastSeen is, for every character who has ever been in one of the world's scenes, the latest
 // message index they were present at (their last leaving, or joining while still there).
 func (s *Store) LastSeen(ctx context.Context, worldID string) (map[string]int, error) {
