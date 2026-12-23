@@ -25,7 +25,7 @@
       "Bea"
     ]
   },
-  "raw": "{\"events\":[{\"text\":\"Mira descubrió que Odo había manipulado la recaudación del puesto.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":3,\"persist\":false},{\"text\":\"Mira contó la caja dos veces delante de Odo antes de cerrar el puesto.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":3,\"persist\":false}],\"moves\":[]}",
+  "raw": "{\"cause\":\"Odo\",\"trust\":\"hurt\",\"events\":[{\"text\":\"Mira descubrió que Odo había manipulado la recaudación del puesto.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":3,\"persist\":false},{\"text\":\"Mira contó la caja dos veces delante de Odo antes de cerrar el puesto.\",\"characters\":[\"Mira\",\"Odo\"],\"witnesses\":[\"Mira\",\"Odo\"],\"importance\":3,\"persist\":false}],\"moves\":[]}",
   "flag": {
     "note": "Gemma paraphrased the incident in Spanish in the social pilot. A paraphrase is dropped; the next new action is kept.",
     "at": 0

@@ -41,6 +41,12 @@ func localOffstage(t *testing.T) *ChatService {
 // seed is set by the probe. No rerolls or model-based grading.
 func sampleMeanwhile(t *testing.T, chat *ChatService, in prompt.MeanwhileInput, seed int64, label string) prompt.Meanwhile {
 	t.Helper()
+	m, _ := sampleMeanwhileRaw(t, chat, in, seed, label)
+	return m
+}
+
+func sampleMeanwhileRaw(t *testing.T, chat *ChatService, in prompt.MeanwhileInput, seed int64, label string) (prompt.Meanwhile, string) {
+	t.Helper()
 	req := meanwhileRequest(in)
 	req.Samplers.Seed = &seed
 	var res llm.Result
@@ -63,7 +69,7 @@ func sampleMeanwhile(t *testing.T, chat *ChatService, in prompt.MeanwhileInput, 
 		t.Logf("raw %s seed=%d %s", label, seed, strings.Join(strings.Fields(res.Text), " "))
 	}
 	t.Logf("sample %s seed=%d ms=%d finish=%s parsed=%t kept=%s", label, seed, took, res.FinishReason, perr == nil, b)
-	return m
+	return m, res.Text
 }
 
 type offstageChoice struct {

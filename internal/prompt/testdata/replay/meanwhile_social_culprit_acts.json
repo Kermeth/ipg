@@ -1,0 +1,39 @@
+{
+  "v": 1,
+  "purpose": "meanwhile",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Aria",
+    "Characters": [
+      {
+        "Name": "Bram",
+        "Where": "Lighthouse"
+      },
+      {
+        "Name": "Tessa",
+        "Where": "Lighthouse"
+      }
+    ],
+    "Social": true,
+    "Shared": [
+      "Bram fell asleep on his watch and the lamp went out. Tessa had to climb up and relight it while Bram slept."
+    ],
+    "Excluded": [
+      "Aria",
+      "Bea"
+    ]
+  },
+  "raw": "{ \"trust\": \"grew\", \"cause\": \"Bram\", \"events\": [ { \"text\": \"Bram handed Tessa the heavy brass wick-trimmer and stepped back to let her manage the lamp's maintenance alone.\", \"characters\": [ \"Bram\", \"Tessa\" ], \"witnesses\": [ \"Bram\", \"Tessa\" ], \"importance\": 3, \"persist\": false } ], \"moves\": [] }",
+  "flag": {
+    "note": "Gemma let the person at fault act as if trust had grown. It named the right culprit, so an action by the culprit is dropped.",
+    "at": 0
+  },
+  "want": {},
+  "absent": [
+    "events",
+    "moves",
+    "rumour"
+  ]
+}

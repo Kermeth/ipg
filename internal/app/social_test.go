@@ -14,7 +14,7 @@ const (
 	socialBreach    = "Odo broke his promise to Mira."
 	socialReconcile = "Odo apologised to Mira and repaid her."
 	socialFollowUp  = "Mira lent Odo her ladder again."
-	socialAnswer    = `{"events":[
+	socialAnswer    = `{"cause":"Odo","trust":"grew","events":[
 		{"text":"` + socialFollowUp + `","characters":["Mira","Odo"],"witnesses":["Mira","Odo"],"importance":9,"persist":true},
 		{"text":"Odo thanked Mira twice.","characters":["Mira","Odo"],"witnesses":["Mira","Odo"],"importance":4,"persist":false}],
 		"moves":[{"name":"Odo","to":"Tower"}],"rumour":{"text":"Rumour: Odo pays his debts.","place":"Market"}}`
@@ -36,9 +36,6 @@ type socialWorld struct {
 // and a newer reconciliation.
 func newSocialWorld(t *testing.T) *socialWorld {
 	t.Helper()
-	was := socialFollowUps
-	socialFollowUps = true
-	t.Cleanup(func() { socialFollowUps = was })
 	f, ids, mira, v := meanwhileFixture(t)
 	ctx, id := f.ctx, f.world.ID
 	m := NewMapService(f.st, f.chat.queue)
@@ -213,12 +210,13 @@ func TestSocialPassWritesOneSharedFollowUp(t *testing.T) {
 	}
 }
 
-// Follow-ups ship switched off: the same world gets the ordinary pass.
-func TestSocialFollowUpsAreOff(t *testing.T) {
-	if socialFollowUps {
-		t.Fatal("social follow-ups are on by default")
+// The switch works both ways: without it the same world gets the ordinary pass.
+func TestSocialFollowUpsSwitch(t *testing.T) {
+	if !socialFollowUps {
+		t.Fatal("social follow-ups are off by default")
 	}
 	w := newSocialWorld(t)
+	t.Cleanup(func() { socialFollowUps = true })
 	socialFollowUps = false
 	in := offstagePlan(t, w.chatFixture)
 	if in.Focused() || len(in.Characters) != 3 {
@@ -344,7 +342,7 @@ func TestSocialIndependentPairs(t *testing.T) {
 	w.add(t, store.NewEvent{Text: theft, Kind: "conflict", Importance: 8, Origin: store.OriginChat,
 		Characters: []string{"Cal", "Bea"}, Witnesses: []string{cal.ID, w.bea.ID}})
 	// The newest incident goes first.
-	w.model.picks = []string{`{"events":[{"text":"Bea locked her desk against Cal.","characters":["Bea","Cal"],"witnesses":["Bea","Cal"],"importance":3,"persist":false}],"moves":[]}`}
+	w.model.picks = []string{`{"cause":"Cal","trust":"hurt","events":[{"text":"Bea locked her desk against Cal.","characters":["Bea","Cal"],"witnesses":["Bea","Cal"],"importance":3,"persist":false}],"moves":[]}`}
 	ran, err := w.chat.meanwhile(ctx, id)
 	must(t, err)
 	body := w.model.lastPrompt()

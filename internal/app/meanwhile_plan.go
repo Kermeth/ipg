@@ -12,9 +12,8 @@ import (
 )
 
 // socialFollowUps lets a pass follow up one incident between two absent
-// people. It is off: in the last live comparison the person at fault acted
-// as if trust had grown (docs/design/offstage.md). Tests turn it on.
-var socialFollowUps = false
+// people (docs/design/offstage.md). A variable so tests can compare both.
+var socialFollowUps = true
 
 type meanwhilePlan struct {
 	input    prompt.MeanwhileInput
@@ -185,10 +184,6 @@ func (s *ChatService) chooseOffstage(ctx context.Context, worldID string, away [
 	}
 	if incident != nil {
 		p.input.Social = true
-		// Go picks who acts. Left to itself the model always used the same one.
-		if round/2%2 == 1 {
-			slices.Reverse(pair)
-		}
 		p.evidence = []store.Event{*incident}
 		return pair, nil
 	}

@@ -27,7 +27,7 @@
   },
   "raw": "{ \"trust\": \"hurt\", \"cause\": \"Odo\", \"events\": [ { \"text\": \"Mira le entregó a Odo la hoja de cuentas para que la anotara, pero lo observó fijamente mientras él sostenía la pluma.\", \"characters\": [\"Mira\", \"Odo\"], \"witnesses\": [\"Mira\", \"Odo\"], \"importance\": 3, \"persist\": false } ], \"moves\": [] }",
   "flag": {
-    "note": "The answer judges the incident before the event. The judgement is only there to steer the event and never reaches the result.",
+    "note": "The answer judges the incident before the event. The cause decides who may act, and the judgement never reaches the result.",
     "at": 0
   },
   "want": {

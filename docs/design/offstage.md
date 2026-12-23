@@ -63,19 +63,26 @@ prose follows a goal, respects the duration or avoids an invented fact.
 Named participants are easier to check than pronouns, aliases and implied
 decisions. A private action remains a generated interpretation.
 
-## Social follow-ups (switched off)
+## Social follow-ups
 
-`socialFollowUps` in `meanwhile_plan.go` is false. When on, an even
-transition can follow up one serious incident between two absent people
-who both witnessed it and share a place. Go picks the incident and
-alternates who acts. The model judges the incident first (`trust`,
-`cause`), then writes one event. Nothing reads that judgement back. A
-follow-up that retells its incident is dropped. A newer event between
-the two closes the older one, even while it waits for extraction.
+An even transition can follow up one serious incident between two absent
+people who both witnessed it and share a place. `socialFollowUps` in
+`meanwhile_plan.go` turns this on or off for the whole app.
 
-It is off because the person at fault can act as if trust had grown. The
-counts are in `NPC_SIMULATION_ROADMAP.md`, task 3. Turn it on only after
-a live comparison on unused seeds and a new case shows that is fixed.
+- Go picks the incident. A newer event between the two closes the older
+  one, even while it waits for extraction.
+- The model first names who caused the incident (`cause`) and what it did
+  to their trust (`trust`), then writes one event.
+- **Only the person who did not cause it may act.** The grammar makes the
+  sentence open with their name. `ParseMeanwhile` checks it again and
+  drops the event when the cause is missing. Asked to act, the person at
+  fault behaved as if trust had grown.
+- A follow-up that retells its incident is dropped. `trust` is not used.
+
+The user switched it on, on 23 December 2026, although the live test
+missed its bar. The model can still blame the wrong person when a kindness
+begins with somebody's mishap, and then they are treated coldly for it.
+The counts are in `NPC_SIMULATION_ROADMAP.md`, task 3.
 
 ## Verification
 

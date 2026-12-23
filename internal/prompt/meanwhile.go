@@ -37,7 +37,7 @@ type MeanwhileInput struct {
 	// Shared contains only facts witnessed by every possible reader.
 	Shared []string `json:",omitempty"`
 	// Social follows up one shared incident with two co-located participants.
-	// The first of the two characters is the one who acts.
+	// The model names who caused it, and only the other one may act.
 	Social bool `json:",omitempty"`
 	// Places are where characters may move to (the player's place excluded).
 	Places []string
@@ -170,10 +170,10 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 	if in.Social {
 		first, second := in.Characters[0].Name, in.Characters[1].Name
 		rules = []string{
-			"Write what happened next between " + first + " and " + second + " at their shared location, after the earlier incident and before now: one action by " + first + " toward " + second + ". Return JSON.",
+			"Write what happened next between " + first + " and " + second + " at their shared location, after the earlier incident and before now: one action by one of them toward the other. Return JSON.",
 			"The incident is over and both already remember it. Never retell, summarise or rephrase it, and never repeat its discovery, confession or apology.",
-			"trust: what the incident did to the trust between them, \"hurt\" or \"grew\". cause: who caused that. Decide both before writing the event.",
-			"If trust was hurt and " + second + " is the cause, " + first + " now limits, checks or refuses something " + second + " used to do freely. If trust was hurt and " + first + " is the cause, " + first + " accepts a check or puts part of the damage right. If trust grew, " + first + " gives " + second + " more freedom, credit or help than before.",
+			"cause: whose behaviour in the incident changed the trust between them. trust: \"hurt\" if that person let the other down, \"grew\" if they did right by the other. Decide both before writing the event.",
+			"The one who acts is always the other person, never the cause. Start the sentence with their name. If trust was hurt, they now limit, check or refuse something the cause used to do freely. If trust grew, they give the cause more freedom, credit or help than before.",
 			"Make the action concrete and tied to this incident. A reader who sees only your sentence should be able to tell whether trust grew or was hurt. Do not just leave or hand over an object. Keep the matter open.",
 			"Use only these two people. No travel, dialogue, secret thoughts, irreversible outcomes, new promises, injuries, transfers of property or contact with " + in.PlayerName + ".",
 			"events: one short sentence in past tense, third person, naming both people, " + inLanguage(lang, "in the language of the incident") + ". List both as characters and witnesses. importance: 1 to 5. persist: false. moves: empty.",
@@ -283,7 +283,7 @@ func meanwhileShape(in MeanwhileInput) string {
 	}
 	shape += `}`
 	if in.Social {
-		shape = `{"trust": "hurt", "cause": "` + jsonEscape(in.Characters[1].Name) + `", ` + shape[1:]
+		shape = `{"cause": "` + jsonEscape(in.Characters[1].Name) + `", "trust": "hurt", ` + strings.Replace(shape[1:], `"text": "..."`, `"text": "`+jsonEscape(in.Characters[0].Name)+` ..."`, 1)
 	}
 	return "Answer with one JSON object of exactly this shape, the same keys in the same order (the values here are only placeholders):\n" +
 		shape + "\n- moves is a list of objects, one per person who moved, never an object keyed by name. " +
@@ -332,14 +332,28 @@ func meanwhileGrammar(in MeanwhileInput) string {
 	cnames := `cnames ::= "[" ws ( cname ( "," ws cname )* )? ws "]"`
 	if in.Social {
 		event = strings.Replace(event, "strs", "cnames", 1)
-		// The judgement comes first so that the action follows from it.
-		// Nothing reads it back: it is the model's opinion, not app state.
-		root = `root ::= "{" ws "\"trust\":" ws ( "\"hurt\"" | "\"grew\"" ) "," ws "\"cause\":" ws cname "," ws "\"events\":" ws events "," ws "\"moves\":" ws moves ws "}"`
+		// The judgement comes first so that the action follows from it. The
+		// sentence then has to open with whoever did not cause the incident.
+		root = `root ::= "{" ws "\"cause\":" ws ( afirst | asecond ) "," ws "\"moves\":" ws moves ws "}"`
+		tail := strings.TrimPrefix(event, `event ::= "{" ws "\"text\":" ws str`)
+		rule := func(name, cause, actor string) string {
+			return name + ` ::= ` + lits([]string{cause}) + ` "," ws trust "," ws "\"events\":" ws "[" ws ( "{" ws "\"text\":" ws ` +
+				gbnfLiteral(`"`+jsonEscape(actor)) + ` strend` + tail + ` )? ws "]"`
+		}
+		event = strings.Join([]string{
+			rule("afirst", names[1], names[0]),
+			rule("asecond", names[0], names[1]),
+			`trust ::= "\"trust\":" ws ( "\"hurt\"" | "\"grew\"" )`,
+			`strend ::= ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""`,
+		}, "\n")
+		events = ""
 		cnames = `cnames ::= "[" ws ` + lits(names[:1]) + ` ws "," ws ` + lits(names[1:]) + ` ws "]"`
+	}
+	if events != "" {
+		event = events + "\n" + event
 	}
 	return strings.Join(append([]string{
 		root,
-		events,
 		event,
 		cnames,
 		`cname ::= ` + orNever(lits(names)),
@@ -372,6 +386,7 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 		Events []json.RawMessage `json:"events"`
 		Moves  looseMoves        `json:"moves"`
 		Rumour looseThread       `json:"rumour"`
+		Cause  looseText         `json:"cause"`
 	}
 	if err := json.Unmarshal([]byte(s), &raw); err != nil {
 		if j := strings.LastIndex(s, "}"); j >= 0 && json.Unmarshal([]byte(s[:j+1]), &raw) == nil {
@@ -430,6 +445,9 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 			continue
 		}
 		if in.Focused() {
+			if in.Social && !in.othersMove(text, string(raw.Cause)) {
+				continue
+			}
 			// A social follow-up that retells its incident adds nothing new.
 			if SimilarThread(text, in.Shared) || containsFold(in.Characters[0].Recent, text) || strings.EqualFold(text, in.Goal) {
 				continue
@@ -467,6 +485,19 @@ func ParseMeanwhile(answer string, in MeanwhileInput) (Meanwhile, error) {
 		}
 	}
 	return out, nil
+}
+
+// othersMove reports whether the person a social follow-up names first is not
+// the one who caused the incident. The culprit, asked to act, behaved as if
+// trust had grown. With no usable cause the world stands still instead.
+func (in MeanwhileInput) othersMove(text, cause string) bool {
+	a, b := in.Characters[0].Name, in.Characters[1].Name
+	actor := a
+	if wordIndex(text, b, true) < wordIndex(text, a, true) {
+		actor = b
+	}
+	cause = strings.TrimSpace(cause)
+	return (strings.EqualFold(cause, a) || strings.EqualFold(cause, b)) && !strings.EqualFold(cause, actor)
 }
 
 // permits rejects attempts to act for the player, a present character or

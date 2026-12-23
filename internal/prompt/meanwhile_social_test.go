@@ -78,7 +78,7 @@ func TestBuildMeanwhileSocial(t *testing.T) {
 			t.Errorf("request contains %q:\n%s", leak, all)
 		}
 	}
-	for _, want := range []string{`root ::= "{" ws "\"trust\":" ws ( "\"hurt\"" | "\"grew\"" ) "," ws "\"cause\":" ws cname`, `events ::= "[" ws event? ws "]"`, `"\"characters\":" ws cnames`,
+	for _, want := range []string{`root ::= "{" ws "\"cause\":" ws ( afirst | asecond )`, `afirst ::= "\"Odo\"" "," ws trust`, `asecond ::= "\"Mira\"" "," ws trust`, `"\"text\":" ws "\"Mira" strend`, `"\"text\":" ws "\"Odo" strend`, `"\"characters\":" ws cnames`,
 		`cnames ::= "[" ws "\"Mira\"" ws "," ws "\"Odo\"" ws "]"`, `moves ::= "[" ws "]"`} {
 		if !strings.Contains(grammar, want) {
 			t.Errorf("grammar lacks %q:\n%s", want, grammar)
@@ -106,10 +106,11 @@ func TestParseMeanwhileSocial(t *testing.T) {
 		"an excluded NPC":      {event("Mira asked Bea to watch Odo.", both, both), ""},
 		"an unlisted stranger": {event("Mira and Odo argued.", `["Mira","Odo","a guard"]`, both), ""},
 		"the incident again":   {event("odo broke his promise to mira.", both, both), ""},
+		"the culprit acts":     {event("Odo gave Mira the night off.", both, both), ""},
 		"first usable wins": {event("Mira asked Bea to watch Odo.", both, both) + "," +
-			event("Odo left Mira a sheepish note.", both, both) + "," + event("Mira forgave Odo.", both, both), "Odo left Mira a sheepish note."},
+			event("Mira counted Odo's coins twice.", both, both) + "," + event("Mira forgave Odo.", both, both), "Mira counted Odo's coins twice."},
 	} {
-		answer := `{"events":[` + tc.events + `],"moves":[{"name":"Odo","to":"Docks"}],"rumour":{"text":"Rumour: Odo is a thief."}}`
+		answer := `{"cause":"Odo","trust":"hurt","events":[` + tc.events + `],"moves":[{"name":"Odo","to":"Docks"}],"rumour":{"text":"Rumour: Odo is a thief."}}`
 		m, err := ParseMeanwhile(answer, socialInput())
 		if err != nil || len(m.Moves) != 0 || m.Rumour != nil {
 			t.Fatalf("%s: %+v %v", name, m, err)
@@ -124,6 +125,16 @@ func TestParseMeanwhileSocial(t *testing.T) {
 		}
 		if got != tc.want {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// Without a usable cause nobody can tell who was wronged, so nothing happens.
+func TestParseMeanwhileSocialCause(t *testing.T) {
+	for cause, want := range map[string]int{`"cause":"Odo",`: 1, `"cause":" odo ",`: 1, `"cause":"Mira",`: 0, `"cause":"Bea",`: 0, `"cause":null,`: 0, ``: 0} {
+		answer := `{` + cause + `"events":[{"text":"After closing, Mira counted Odo's coins twice.","characters":["Mira","Odo"],"witnesses":["Mira","Odo"],"importance":3,"persist":false}],"moves":[]}`
+		if m, err := ParseMeanwhile(answer, socialInput()); err != nil || len(m.Events) != want {
+			t.Errorf("%s: %+v %v", cause, m, err)
 		}
 	}
 }

@@ -511,10 +511,13 @@ func NamedIn(text, name string) bool { return namedIn(text, name) }
 // wordIn reports whether word (a cue, a phrase) appears in text as whole words, ignoring case.
 func wordIn(text, word string) bool { return findWord(text, word, false) }
 
-func findWord(text, word string, proper bool) bool {
+func findWord(text, word string, proper bool) bool { return wordIndex(text, word, proper) >= 0 }
+
+// wordIndex is where findWord first matches, or -1.
+func wordIndex(text, word string, proper bool) int {
 	word = strings.TrimSpace(word)
 	if word == "" {
-		return false
+		return -1
 	}
 	first, _ := utf8.DecodeRuneInString(word)
 	capital := proper && unicode.IsUpper(first)
@@ -530,12 +533,12 @@ func findWord(text, word string, proper bool) bool {
 			r0, _ := utf8.DecodeLastRuneInString(text[:i])
 			r1, _ := utf8.DecodeRuneInString(text[end:])
 			if (i == 0 || !wordRune(r0)) && (end == len(text) || !wordRune(r1)) {
-				return true
+				return i
 			}
 		}
 		i += size
 	}
-	return false
+	return -1
 }
 
 func wordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }

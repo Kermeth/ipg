@@ -281,6 +281,36 @@ invites conversations that the parser would drop. It is unchanged when
 everybody listed shares a place. How well the model follows the new
 wording for people who are apart has not been measured live.
 
+**Switched on at the user's request, 23 December 2026. The live test
+missed its bar.** Only the person who did not cause the incident may act
+now, enforced by the grammar and the parser. The prompt was tried once on
+the three old cases with an old seed, then frozen. The final run used
+unused seeds (start 9) and two new cases, `taberna` and `caravan`. The
+bar, set before any run, was 90% on each count.
+
+| 36 samples | Old cases (12) | `taberna` (12) | `caravan` (12) | All |
+|---|---|---|---|---|
+| Wrote an event | 12 | 12 | 12 | 36/36 |
+| Named the right cause | 12 | 12 | 6 | **30/36, fails** |
+| Judged trust correctly | 12 | 12 | 9 | 33/36 |
+| The right person acted | 12 | 12 | 6 | **30/36, fails** |
+
+Read by hand, 14/18 breach answers and 15/18 good ones fit the incident,
+and none retells it. All six wrong causes are the good `caravan` history,
+where Nadia rescues Colm after he fell behind: the model blamed Colm, and
+three times Nadia then turned cold on him. In three `caravan` breach
+answers Colm only watches while Nadia acts, which passes the check on the
+first name. One `mercado` breach is borderline: Odo gets the key to the
+till, but only for the small coins. Mean latency was 8.2 s. One reader
+who knew the prompts, one model.
+
+`TestLiveSocialCampaign` passed: one real pass stored one follow-up, and
+on reunion it reached both witnesses' prompts and not a bystander's.
+That covers an immediate reunion only.
+
+Next, stop a mishap from counting as a cause. The five cases and the seeds
+up to start 11 are now used, so a new round needs new ones.
+
 ### 4. Prove continuity on reunion before adding another prompt
 
 Use a separate local branch after task 2. Test immediate reunion and a
@@ -323,6 +353,7 @@ For the optional social comparison, run one live test at a time.
 
 ```powershell
 $env:IPG_LLM_URL = 'http://127.0.0.1:5001'
+go test ./internal/app -run '^TestLiveSocialCampaign$' -count=1 -v
 go test ./internal/app -run '^TestLiveOffstageSocial$' -count=1 -v -timeout 20m -args '-offstage.runs=3'
 $env:IPG_LLM_URL = ''
 ```
