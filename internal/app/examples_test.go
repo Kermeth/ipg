@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -11,8 +12,8 @@ import (
 // Every shipped example builds into a whole world: its places, ways, cast, lore and rumour
 // exist; each card has the tidied shape the app reads (a "Look:" paragraph, tags within the
 // tidy's caps, bonds to someone of the cast, example lines in the reply convention); what they
-// wear and carry is tracked; their past is memory only they hold; and a world in Spanish reads
-// as Spanish.
+// wear and carry is tracked; their past is memory only they hold; and a world reads as the
+// language it says.
 func TestExamplesBuild(t *testing.T) {
 	f := newChatFixture(t)
 	ws := NewWorldService(f.st)
@@ -27,10 +28,8 @@ func TestExamplesBuild(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", ex.ID, err)
 		}
-		if ex.Language == "es" {
-			if lang := prompt.StoryLanguage(w.Description); lang != "Spanish" {
-				t.Errorf("%s: description reads as %q", ex.ID, lang)
-			}
+		if lang := prompt.StoryLanguage(w.Description); lang != map[string]string{"es": "Spanish", "en": "English"}[ex.Language] {
+			t.Errorf("%s: description reads as %q", ex.ID, lang)
 		}
 		if sp.StartHour > 0 && w.Clock != sp.StartHour*60 {
 			t.Errorf("%s: clock = %d", ex.ID, w.Clock)
@@ -40,7 +39,7 @@ func TestExamplesBuild(t *testing.T) {
 		}
 		locs, _ := f.st.Locations(f.ctx, w.ID)
 		if sp.MapImage != "" {
-			if _, err := examplesFS.ReadFile("examples/" + sp.ID + "/" + sp.MapImage); err == nil {
+			if _, err := examplesFS.ReadFile(sp.picture(sp.MapImage)); err == nil {
 				info, _ := f.st.MapImageInfo(f.ctx, w.ID)
 				if info.W <= 0 {
 					t.Errorf("%s: the map picture was not laid", ex.ID)
@@ -107,7 +106,7 @@ func TestExamplesBuild(t *testing.T) {
 				}
 			}
 			if ec.Portrait != "" {
-				_, err := examplesFS.ReadFile("examples/" + sp.ID + "/" + ec.Portrait)
+				_, err := examplesFS.ReadFile(sp.picture(ec.Portrait))
 				if shipped := err == nil; c.HasPortrait != shipped || c.HasStageImage != shipped {
 					t.Errorf("%s: %s portrait %v, stage %v, file shipped %v", ex.ID, c.Name, c.HasPortrait, c.HasStageImage, shipped)
 				}
@@ -144,5 +143,46 @@ func TestExamplesBuild(t *testing.T) {
 	}
 	if _, err := ws.AddExample(f.ctx, "nope"); err == nil {
 		t.Error("an unknown example was added")
+	}
+}
+
+// Valdoria ships in two languages: one world, so a change to its shape goes into both.
+func TestValdoriaIsTheSameInBothLanguages(t *testing.T) {
+	specs, err := exampleSpecs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	shape := map[string]string{}
+	for _, sp := range specs {
+		if sp.ID != "valdoria" && sp.ID != "valdoria-en" {
+			continue
+		}
+		var b strings.Builder
+		place := map[string]int{}
+		fmt.Fprintln(&b, sp.StartHour, sp.MapImage)
+		for _, e := range sp.Lore.Entries {
+			fmt.Fprintln(&b, "lore", e.Constant, e.NotAPlace)
+		}
+		for i, p := range sp.Places {
+			place[p.Name] = i + 1
+			fmt.Fprintln(&b, "place", p.X, p.Y, p.Indoors, len(p.Spots))
+		}
+		for _, w := range sp.Ways {
+			fmt.Fprintln(&b, "way", place[w.From], place[w.To], w.Minutes)
+		}
+		for _, c := range sp.Characters {
+			fmt.Fprintln(&b, "character", place[c.Place], sp.picture(c.Portrait), c.Appearance, c.OutfitTags,
+				len(c.Strengths), len(c.Weaknesses), len(c.Examples), len(c.Bonds), len(c.Inventory))
+			for _, p := range c.Past {
+				fmt.Fprintln(&b, "past", p.Importance)
+			}
+		}
+		if sp.Rumour != nil {
+			fmt.Fprintln(&b, "rumour", place[sp.Rumour.Place])
+		}
+		shape[sp.ID] = b.String()
+	}
+	if len(shape) != 2 || shape["valdoria"] != shape["valdoria-en"] {
+		t.Errorf("the two differ:\n%s\n---\n%s", shape["valdoria"], shape["valdoria-en"])
 	}
 }

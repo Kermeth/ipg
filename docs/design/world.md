@@ -118,6 +118,9 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   about them** (`CharacterService.NamePlayer`, which changes nothing else of the card), since
   every prompt names the player and "Write its opening for You" turned the story into second
   person and memory into "You llegó". A missing portrait file is skipped.
+  **Valdoria ships in Spanish and English** (`valdoria`, `valdoria-en`): one world, its pictures
+  shared through `pictures`, and `TestValdoriaIsTheSameInBothLanguages` fails when only one of
+  them changes shape.
   A lore entry the place pass would take for a place the spec already draws under
   another name is marked `notAPlace` (read as no place): "Durnhal y los enanos" grew a "Durnhal"
   beside "Ruinas de Durnhal", and linking it to the place would hide it while the scene is there.

@@ -43,6 +43,9 @@ type exampleSpec struct {
 	Name        string `json:"name"`
 	Blurb       string `json:"blurb"`
 	Description string `json:"description"`
+	// Pictures is the example whose folder holds the pictures, when it is not this one's own:
+	// the same world in another language shares them.
+	Pictures string `json:"pictures"`
 	// Opening is the wish the Begin panel offers for the first scene: where, when and with
 	// whom, never naming the player, whose character is their own. StartHour is the hour the
 	// story starts at (the app's default is 8), so the clock agrees with it.
@@ -102,6 +105,15 @@ type exampleCharacter struct {
 	Place       string        `json:"place"`
 	Portrait    string        `json:"portrait"`
 	Past        []prompt.Past `json:"past"`
+}
+
+// picture is the path of one of the spec's pictures.
+func (sp exampleSpec) picture(file string) string {
+	dir := sp.Pictures
+	if dir == "" {
+		dir = sp.ID
+	}
+	return path.Join("examples", dir, file)
 }
 
 // exampleSpecs reads every spec that ships, by name.
@@ -240,7 +252,7 @@ func buildExample(ctx context.Context, st *store.Store, sp exampleSpec) (store.W
 		}
 	}
 	for _, ec := range sp.Characters {
-		if err := buildExampleCharacter(ctx, st, w.ID, sp.ID, ec, placeOf); err != nil {
+		if err := buildExampleCharacter(ctx, st, w.ID, sp, ec, placeOf); err != nil {
 			return w, err
 		}
 	}
@@ -263,7 +275,7 @@ func setExampleMap(ctx context.Context, st *store.Store, worldID string, sp exam
 	if sp.MapImage == "" {
 		return nil
 	}
-	raw, err := examplesFS.ReadFile(path.Join("examples", sp.ID, sp.MapImage))
+	raw, err := examplesFS.ReadFile(sp.picture(sp.MapImage))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -283,7 +295,7 @@ func setExampleMap(ctx context.Context, st *store.Store, worldID string, sp exam
 	return err
 }
 
-func buildExampleCharacter(ctx context.Context, st *store.Store, worldID, specID string, ec exampleCharacter,
+func buildExampleCharacter(ctx context.Context, st *store.Store, worldID string, sp exampleSpec, ec exampleCharacter,
 	placeOf func(string) (string, error)) error {
 	c, err := st.CreateCharacter(ctx, worldID, store.CharacterFields{
 		Name: ec.Name, Description: ec.Description, Personality: ec.Personality, Core: ec.Core,
@@ -328,7 +340,7 @@ func buildExampleCharacter(ctx context.Context, st *store.Store, worldID, specID
 	if ec.Portrait == "" {
 		return nil
 	}
-	raw, err := examplesFS.ReadFile(path.Join("examples", specID, ec.Portrait))
+	raw, err := examplesFS.ReadFile(sp.picture(ec.Portrait))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
