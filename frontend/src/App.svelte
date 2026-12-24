@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { ask } from './lib/asking.svelte';
+  import { shortcutOf } from './lib/shortcuts';
   import Settings from './lib/Settings.svelte';
   import Confirm from './lib/Confirm.svelte';
   import ModelChip from './lib/ModelChip.svelte';
@@ -58,7 +59,7 @@
       e.preventDefault();
       e.stopPropagation();
       toggleSettings();
-    } else if (e.altKey || e.key === 'F1' || (e.ctrlKey && e.key === '/')) {
+    } else if (e.altKey || shortcutOf(e)) {
       e.stopPropagation();
     }
   }

@@ -20,8 +20,21 @@
   let errorCode = $state('');
 
   $effect(() => {
-    SettingsService.Updates().then((s) => (status = s), () => {});
+    SettingsService.Updates().then((s) => {
+      status = s;
+      daily();
+    }, () => {});
   });
+
+  // GitHub may take long to answer, so what is known shows first and nothing waits for this.
+  function daily() {
+    if (status?.check !== 'on') return;
+    SettingsService.DailyUpdateCheck().then((s) => (status = s), () => {});
+  }
+
+  async function turn(on: boolean) {
+    if (await run(() => SettingsService.SetUpdateCheck(on))) daily();
+  }
 
   async function run(call: () => Promise<UpdateStatus>): Promise<boolean> {
     busy = true;
@@ -52,7 +65,7 @@
   {#if settings}
     <label class="check">
       <input type="checkbox" checked={status.check === 'on'} disabled={busy}
-        onchange={(e) => run(() => SettingsService.SetUpdateCheck(e.currentTarget.checked))} />
+        onchange={(e) => turn(e.currentTarget.checked)} />
       <span>{t('update.toggle')}</span>
     </label>
     <span class="hint">{t('update.hint')}</span>
@@ -76,8 +89,8 @@
   {:else if status.check === '' && askNow}
     <p class="notice">
       {t('update.ask')}
-      <button class="btn small ghost" disabled={busy} onclick={() => run(() => SettingsService.SetUpdateCheck(true))}>{t('update.yes')}</button>
-      <button class="btn small ghost" disabled={busy} onclick={() => run(() => SettingsService.SetUpdateCheck(false))}>{t('update.no')}</button>
+      <button class="btn small ghost" disabled={busy} onclick={() => turn(true)}>{t('update.yes')}</button>
+      <button class="btn small ghost" disabled={busy} onclick={() => turn(false)}>{t('update.no')}</button>
     </p>
   {/if}
 {/if}

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"os"
 	"strings"
 	"unicode"
 
@@ -143,11 +142,5 @@ func (s *ChatService) SaveStory(ctx context.Context, worldID, text string) (stri
 	if err != nil || path == "" {
 		return "", nil
 	}
-	if l := strings.ToLower(path); !strings.HasSuffix(l, ".md") && !strings.HasSuffix(l, ".txt") {
-		path += ".md"
-	}
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		return "", apperr.Wrap(apperr.CodeStorage, err)
-	}
-	return path, nil
+	return writeSaved(path, []byte(text), ".md", ".txt")
 }

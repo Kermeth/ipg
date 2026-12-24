@@ -99,6 +99,8 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   goes through `tryAct` or awaits `finishRemoval` first.
 - **New versions are looked for only once the user has said yes** (`app/updates.go`,
   `update.check`), at most daily, through `publicClient`. Only a plain version number is taken from
-  GitHub's answer; the page the screen opens is a constant. A failed daily check is silent, the
+  GitHub's answer; the page the screen opens is a constant. Screens read the stored
+  answer (`Updates`) and only then call `DailyUpdateCheck`; a failed check counts as the day's.
+  A failed daily check is silent, the
   button's is not. It sees published releases only: while the repository is private, or a release
   is a draft, GitHub answers 404.

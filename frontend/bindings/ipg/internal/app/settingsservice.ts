@@ -43,6 +43,14 @@ export function ClearCaptures(): $CancellablePromise<$models.CaptureStatus> {
 }
 
 /**
+ * DailyUpdateCheck asks GitHub when the check is on and a day has passed since it last asked,
+ * whether or not it got an answer. A failure is not worth a word: the last answer stands.
+ */
+export function DailyUpdateCheck(): $CancellablePromise<$models.UpdateStatus> {
+    return $Call.ByID(2701222209);
+}
+
+/**
  * GetCapture reports whether model answers are being kept, where, and how many there are.
  */
 export function GetCapture(): $CancellablePromise<$models.CaptureStatus> {
@@ -118,7 +126,7 @@ export function SetUILanguage(lang: string): $CancellablePromise<void> {
 }
 
 /**
- * SetUpdateCheck turns the daily check on or off.
+ * SetUpdateCheck turns the daily check on or off. It asks nothing itself.
  */
 export function SetUpdateCheck(on: boolean): $CancellablePromise<$models.UpdateStatus> {
     return $Call.ByID(536665802, on);
@@ -155,8 +163,8 @@ export function TraceClientError(where: string, code: string): $CancellablePromi
 }
 
 /**
- * Updates reports whether there is a newer version. With the check on it asks GitHub when a
- * day has passed; a failure there is not worth a word, so the last answer stands.
+ * Updates reports what is known about new versions, without asking anyone: a screen shows it
+ * at once, and then calls DailyUpdateCheck.
  */
 export function Updates(): $CancellablePromise<$models.UpdateStatus> {
     return $Call.ByID(843287997);
