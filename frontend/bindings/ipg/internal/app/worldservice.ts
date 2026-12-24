@@ -34,9 +34,11 @@ export function Create(name: string, description: string): $CancellablePromise<s
 }
 
 /**
- * Delete removes a world and, by cascade, everything in it.
+ * Delete removes a world and, by cascade, everything in it. The world is written to a file
+ * first, whose name it returns so BackupService.BringBack can undo it; a world that cannot be
+ * kept is not deleted.
  */
-export function Delete(id: string): $CancellablePromise<void> {
+export function Delete(id: string): $CancellablePromise<string> {
     return $Call.ByID(469853513, id);
 }
 

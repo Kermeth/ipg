@@ -27,6 +27,7 @@
   import ErrorDetail from './ErrorDetail.svelte';
   import { lastModelError } from './lasterror.svelte';
   import { colourOf } from './colours.svelte';
+  import { loadDraft, saveDraft } from './drafts';
 
   let { worldId }: { worldId: string } = $props();
 
@@ -61,7 +62,17 @@
   let mapNoteTimer: ReturnType<typeof setTimeout> | undefined;
   // Which background work it is: the tracker pass or memory.
   let bgStage = $state('');
-  let text = $state('');
+  // Unsent text outlives this screen (drafts.ts). The chat is made anew for each world.
+  // svelte-ignore state_referenced_locally
+  let text = $state(loadDraft(worldId));
+  $effect(() => saveDraft(worldId, text));
+  // A deleted message is only hidden at first, while Undo is offered: Go deletes it when the
+  // time is up or something else is asked of the story. Until then nothing that read it
+  // (trackers, memory, the map) has been touched, so Undo loses nothing.
+  const UNDO_MS = 8000;
+  let removing = $state<string | null>(null);
+  let removeTimer: ReturnType<typeof setTimeout> | undefined;
+  let removal: Promise<boolean> | null = null;
   // Who the next message is addressed to: a character id, NARRATOR, or '' to let the app pick.
   let addressee = $state('');
   let errorCode = $state('');
@@ -93,7 +104,8 @@
   const latest = $derived(view?.messages ?? []);
   const messages = $derived.by(() => {
     const first = latest[0]?.idx;
-    return first === undefined ? [...older] : [...older.filter((m) => m.idx < first), ...latest];
+    const all = first === undefined ? older : [...older.filter((m) => m.idx < first), ...latest];
+    return all.filter((m) => m.id !== removing);
   });
   const hasOlder = $derived(older.length ? olderMore : (view?.hasOlder ?? false));
 
@@ -313,6 +325,7 @@
       if (qstate === 'idle') void refresh(id);
     });
     return () => {
+      leaveRemoval(id);
       offState();
       offStream();
       offTrackers();
@@ -384,15 +397,11 @@
     if (scroller && scroller.scrollTop < 150) void loadOlder();
   }
 
-  /** An edit, swipe or delete of an older message: the view does not carry it, so patch it. */
-  async function actOn(id: string, call: () => Promise<ChatView>, deleted = false) {
+  /** An edit or swipe of an older message: the view does not carry it, so patch it. */
+  async function actOn(id: string, call: () => Promise<ChatView>) {
     const wasOlder = older.some((m) => m.id === id);
     await act(call);
     if (!wasOlder) return;
-    if (deleted) {
-      older = older.filter((m) => m.id !== id);
-      return;
-    }
     try {
       const fresh = await ChatService.Message(worldId, id);
       older = older.map((m) => (m.id === id ? fresh : m));
@@ -405,6 +414,51 @@
     requestAnimationFrame(() => scroller?.scrollTo({ top: scroller.scrollHeight }));
   }
 
+  /** Hides a message and offers to undo; the one hidden before it is deleted for good. */
+  async function remove(id: string) {
+    if (!(await finishRemoval())) return;
+    removing = id;
+    removeTimer = setTimeout(() => void finishRemoval(), UNDO_MS);
+  }
+
+  function undoRemoval() {
+    if (removal) return;
+    clearTimeout(removeTimer);
+    removing = null;
+  }
+
+  /** Deletes the hidden message, if any. False when that failed: it is shown again. */
+  function finishRemoval(): Promise<boolean> {
+    const id = removing;
+    if (!id) return Promise.resolve(true);
+    clearTimeout(removeTimer);
+    removal ??= (async () => {
+      try {
+        apply(await ChatService.Delete(worldId, id));
+        older = older.filter((m) => m.id !== id);
+        return true;
+      } catch (e) {
+        errorCode = codeOf(e);
+        return false;
+      } finally {
+        removing = null;
+        removal = null;
+      }
+    })();
+    return removal;
+  }
+
+  /** The screen is closing: what is hidden is deleted without waiting. */
+  function leaveRemoval(world: string) {
+    clearTimeout(removeTimer);
+    if (removing && !removal) void ChatService.Delete(world, removing).catch(() => {});
+    removing = null;
+  }
+
+  async function openPreview() {
+    if (await finishRemoval()) previewing = true;
+  }
+
   /** Runs a call that returns a fresh view, reporting its error. */
   async function act(call: () => Promise<ChatView>): Promise<void> {
     await tryAct(call);
@@ -413,6 +467,7 @@
   /** act, saying whether the call succeeded. */
   async function tryAct(call: () => Promise<ChatView>): Promise<boolean> {
     errorCode = '';
+    if (!(await finishRemoval())) return false;
     try {
       apply(await call());
       return true;
@@ -472,6 +527,7 @@
   /** A manual roll goes into the transcript, then the story answers it. */
   async function rollThenReply(action: string, difficulty: string, tags: string[]) {
     errorCode = '';
+    if (!(await finishRemoval())) return;
     try {
       apply(await ChatService.RollManual(worldId, action, difficulty, tags));
     } catch (e) {
@@ -542,7 +598,7 @@
     e.preventDefault();
     if (action === 'stage') return stageRef?.toggle();
     if (action === 'preview') {
-      previewing = true;
+      void openPreview();
       return;
     }
     if (busy || !view) return;
@@ -609,6 +665,7 @@
   async function impersonate() {
     if (busy) return;
     errorCode = '';
+    if (!(await finishRemoval())) return;
     impersonating = true;
     try {
       text = await ChatService.Impersonate(worldId);
@@ -691,7 +748,7 @@
           <div class="roll-line">
             <span class="roll {bandOf(m.content.slice(ROLL_PREFIX.length, -1))}">🎲 {rollText(m.content.slice(ROLL_PREFIX.length, -1), t)}</span>
             {#if !reading}
-              <button class="icon-btn" disabled={busy} onclick={() => act(() => ChatService.Delete(worldId, m.id))}
+              <button class="icon-btn" disabled={busy} onclick={() => remove(m.id)}
                 aria-label={t('chat.delete')}>×</button>
             {/if}
           </div>
@@ -699,7 +756,7 @@
           <div class="divider">
             <span>{m.content}</span>
             {#if !reading}
-              <button class="icon-btn" disabled={busy} onclick={() => act(() => ChatService.Delete(worldId, m.id))}
+              <button class="icon-btn" disabled={busy} onclick={() => remove(m.id)}
                 aria-label={t('chat.delete')}>×</button>
             {/if}
           </div>
@@ -724,7 +781,7 @@
           onswipe={(n) => actOn(m.id, () => ChatService.Swipe(worldId, m.id, n))}
           onregenerate={() => act(() => ChatService.Regenerate(worldId))}
           onedit={(body) => actOn(m.id, () => ChatService.Edit(worldId, m.id, body))}
-          ondelete={() => actOn(m.id, () => ChatService.Delete(worldId, m.id), true)}
+          ondelete={() => remove(m.id)}
           oncast={() => ((castingWho = ''), (castingSuggestion = ''), (castingRoleOnly = false), (casting = m.id))}
           onflag={capturing() ? (note) => ChatService.FlagReply(worldId, m.id, note) : undefined}
         />
@@ -800,6 +857,10 @@
         {:else}
           <span class="hint">{t('chat.autoHint')}</span>
         {/if}
+        {#if removing}
+          <span class="undo" role="status">{t('chat.deleted')}
+            <button class="link" onclick={undoRemoval}>{t('chat.undo')}</button></span>
+        {/if}
         {#if mapNote}<span class="map-note">🗺 {mapNote}</span>{/if}
         {#if castNote}<span class="map-note">👤 {castNote}</span>{/if}
         {#if recurring && !casting}
@@ -846,7 +907,7 @@
           <button class="btn ghost" class:on={rolling} onclick={openRoll} title={withKey(t('dice.manualHint'), 'roll')}>🎲</button>
           <span class="grow"></span>
           <button class="btn ghost keys" onclick={() => (helping = true)} title={t('keys.open')} aria-label={t('keys.open')}>⌨</button>
-          <button class="btn ghost" onclick={() => (previewing = true)} title={withKey(t('chat.preview'), 'preview')}>{t('chat.preview')}</button>
+          <button class="btn ghost" onclick={openPreview} title={withKey(t('chat.preview'), 'preview')}>{t('chat.preview')}</button>
         {/if}
       </div>
     </div>
@@ -1042,6 +1103,11 @@
     gap: 0.35rem;
   }
 
+  .undo {
+    color: var(--fg-muted);
+  }
+
+  .undo .link,
   .recurring .link {
     padding: 0;
     border: none;

@@ -175,7 +175,8 @@ The buttons under the box:
 - **⌨** lists the keyboard shortcuts.
 - **Preview prompt** shows exactly what the next reply would send.
 
-Every message has **Edit** and **Delete**. A narrator's message has **Add to cast**, for a
+Every message has **Edit** and **Delete**, with **Undo** for a few seconds after a delete. Text
+you have not sent stays in the box while you look at other screens, or close the app. A narrator's message has **Add to cast**, for a
 person it invented whom you want to keep.
 
 ![Let them talk: the characters present answer each other](images/let-them-talk.gif)
@@ -313,6 +314,9 @@ Besides the model server, **Settings** holds:
 - **Overused phrases**: stock phrases kept out of replies. On KoboldCpp they are banned
   outright; elsewhere the reply is told to avoid them. With the second box on, phrases the
   latest replies keep repeating are added for as long as they keep repeating.
+- **Backups**: ipg copies all your worlds once a day you use it. Restore a copy (everything goes
+  back to that moment, and how things were is kept as another copy), make one now, or bring back
+  a deleted world. The copies are on this computer, so **Export** a world to keep one elsewhere.
 - **Logs**: a log of what the app did, with nothing of your story in it, to attach to a bug
   report.
 

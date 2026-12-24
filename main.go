@@ -2,11 +2,13 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -49,7 +51,29 @@ func main() {
 	if err != nil {
 		log.Fatalf("resolving database path: %v", err)
 	}
-	// The trace log opens first, so the migrations and anything that fails at startup are in it.
+	awaitPredecessor()
+	// Wails comes first because it holds the instance lock: a second launch must end here,
+	// before it touches the log or the database.
+	wails := application.New(application.Options{
+		Name:           "ipg",
+		Description:    "Memory-first roleplay on a local model",
+		SingleInstance: singleInstance(dbPath),
+		// Wails' own logger stays on stderr, never in the trace file: at Debug it writes every
+		// bound call's arguments and result, which is the whole story.
+		ErrorHandler: app.TraceWailsError,
+		PanicHandler: app.TracePanic,
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+		Windows: application.WindowsOptions{
+			AdditionalBrowserArgs: devtoolsArgs(),
+		},
+	})
+
+	// The trace log opens next, so the migrations and anything that fails at startup are in it.
 	// It holds nothing of the story, so release builds keep it too.
 	if sink, err := trace.Open(filepath.Join(filepath.Dir(dbPath), "logs")); err == nil {
 		trace.SetGlobal(sink)
@@ -66,9 +90,28 @@ func main() {
 		trace.N("pid", os.Getpid()))
 	defer func() { trace.Event(trace.OpStop, trace.Ms("uptime", time.Since(started))) }()
 
+	// Set when a restore asks for a fresh start.
+	var again atomic.Bool
+	restart := func() {
+		again.Store(true)
+		// Not from inside the bound call: its answer still has to reach the screen.
+		time.AfterFunc(200*time.Millisecond, wails.Quit)
+	}
+	restoreErr := store.ApplyRestore(dbPath, time.Now())
 	st, err := store.Open(dbPath)
+	backups := app.NewBackupService(st, dbPath, err, restart)
+	if restoreErr != nil {
+		app.NoteRestoreFailure(backups)
+	}
 	if err != nil {
-		fatal("store", err)
+		// The app cannot run without its database, but it can say so and offer the backups.
+		trace.Warn(trace.OpFatal, trace.OneOf("stage", "store", "path", "store", "run"), trace.Code(err))
+		fmt.Fprintln(os.Stderr, "store:", err)
+		wails.RegisterService(app.TracedService("backup", backups))
+		mainWindow.Store(wails.Window.NewWithOptions(windowOptions(mainWindowOptions("/?recovery"),
+			windowState{Width: defaultWidth, Height: defaultHeight})))
+		run(wails, &again)
+		return
 	}
 	// main owns the store for the process lifetime; services borrow it.
 	defer st.Close()
@@ -80,6 +123,7 @@ func main() {
 	app.SetCaptureDir(settings, filepath.Join(filepath.Dir(dbPath), "captures"))
 	themes := app.NewThemeService(st)
 	worlds := app.NewWorldService(st)
+	app.SetDeletedDir(worlds, app.DeletedDir(dbPath))
 	characters := app.NewCharacterService(st)
 	portraits := app.NewPortraitService(st)
 	images := app.NewImageService(st)
@@ -93,42 +137,35 @@ func main() {
 	arcs := app.NewArcService(chat)
 	mapImports := app.NewMapImportService(chat)
 
-	wails := application.New(application.Options{
-		Name:        "ipg",
-		Description: "Memory-first roleplay on a local model",
-		// Every error a bound method returns is traced by service and code, never its text.
-		Services: []application.Service{
-			app.TracedService("settings", settings),
-			app.TracedService("theme", themes),
-			app.TracedService("world", worlds),
-			app.TracedService("character", characters),
-			app.TracedService("portrait", portraits),
-			app.TracedService("image", images),
-			app.TracedService("preset", presets),
-			app.TracedService("chat", chat),
-			app.TracedService("map", maps),
-			app.TracedService("memory", memories),
-			app.TracedService("lore", lorebooks),
-			app.TracedService("arc", arcs),
-			app.TracedService("mapimport", mapImports),
-		},
-		// Wails' own logger stays on stderr, never in the trace file: at Debug it writes every
-		// bound call's arguments and result, which is the whole story.
-		ErrorHandler: app.TraceWailsError,
-		PanicHandler: app.TracePanic,
-		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
-		},
-		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
-		},
-		Windows: application.WindowsOptions{
-			AdditionalBrowserArgs: devtoolsArgs(),
-		},
-	})
+	// Every error a bound method returns is traced by service and code, never its text.
+	for _, s := range []application.Service{
+		app.TracedService("settings", settings),
+		app.TracedService("theme", themes),
+		app.TracedService("world", worlds),
+		app.TracedService("character", characters),
+		app.TracedService("portrait", portraits),
+		app.TracedService("image", images),
+		app.TracedService("preset", presets),
+		app.TracedService("chat", chat),
+		app.TracedService("map", maps),
+		app.TracedService("memory", memories),
+		app.TracedService("lore", lorebooks),
+		app.TracedService("arc", arcs),
+		app.TracedService("mapimport", mapImports),
+		app.TracedService("backup", backups),
+	} {
+		wails.RegisterService(s)
+	}
 
 	ws, saved := loadWindowState(st)
-	window := wails.Window.NewWithOptions(windowOptions(application.WebviewWindowOptions{
+	window := wails.Window.NewWithOptions(windowOptions(mainWindowOptions("/"), ws))
+	mainWindow.Store(window)
+	keepWindowState(st, window, ws, saved)
+	run(wails, &again)
+}
+
+func mainWindowOptions(url string) application.WebviewWindowOptions {
+	return application.WebviewWindowOptions{
 		Title: "ipg",
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
@@ -136,11 +173,18 @@ func main() {
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
 		BackgroundColour: application.NewRGB(6, 7, 15),
-		URL:              "/",
-	}, ws))
-	keepWindowState(st, window, ws, saved)
+		URL:              url,
+	}
+}
 
+// run runs the app until it closes, then starts it again if a restore asked for that.
+func run(wails *application.App, again *atomic.Bool) {
 	if err := wails.Run(); err != nil {
 		fatal("run", err)
+	}
+	if again.Load() {
+		if err := startAgain(); err != nil {
+			fatal("run", err)
+		}
 	}
 }

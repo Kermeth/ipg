@@ -16,6 +16,8 @@
   let settingsOpen = $state(false);
   // Non-empty means a world is open and its screens replace the list.
   let openWorld = $state('');
+  // Bumped when Settings brings a deleted world back, so the list reloads.
+  let worldsVersion = $state(0);
 
   // The transcript's colours are a document-level concern, loaded once here.
   $effect(() => {
@@ -81,7 +83,9 @@
     {#if openWorld}
       <WorldHome worldId={openWorld} onBack={() => leave(() => (openWorld = ''))} onSettings={toggleSettings} />
     {:else}
-      <Worlds onOpen={(id) => (openWorld = id)} onSettings={toggleSettings} />
+      {#key worldsVersion}
+        <Worlds onOpen={(id) => (openWorld = id)} onSettings={toggleSettings} />
+      {/key}
     {/if}
   </main>
 
@@ -91,7 +95,7 @@
     <div class="sheet" role="dialog" aria-modal="true" aria-label={t('nav.settings')}>
       <button class="icon-btn close" onclick={toggleSettings} aria-label={t('nav.closeSettings')}
         title={t('nav.closeSettings')}>×</button>
-      <Settings />
+      <Settings onbroughtback={() => worldsVersion++} />
     </div>
   {/if}
   <Confirm />

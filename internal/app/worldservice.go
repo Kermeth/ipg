@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -15,7 +16,12 @@ import (
 // WorldService creates, lists and edits worlds — the container everything else hangs off.
 type WorldService struct {
 	st *store.Store
+	// deleted is where a world is kept when it is deleted; "" keeps none (tests).
+	deleted string
 }
+
+// SetDeletedDir says where deleted worlds are kept.
+func SetDeletedDir(s *WorldService, dir string) { s.deleted = dir }
 
 // NewWorldService builds the service over an open store.
 func NewWorldService(st *store.Store) *WorldService { return &WorldService{st: st} }
@@ -61,12 +67,24 @@ func (s *WorldService) Update(ctx context.Context, id, name, description, rules 
 	return s.Get(ctx, id)
 }
 
-// Delete removes a world and, by cascade, everything in it.
-func (s *WorldService) Delete(ctx context.Context, id string) error {
-	if err := s.st.DeleteWorld(ctx, id); err != nil {
-		return codedStorageErr(err)
+// Delete removes a world and, by cascade, everything in it. The world is written to a file
+// first, whose name it returns so BackupService.BringBack can undo it; a world that cannot be
+// kept is not deleted.
+func (s *WorldService) Delete(ctx context.Context, id string) (string, error) {
+	file := ""
+	if s.deleted != "" {
+		data, name, err := s.exportBytes(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		if file, err = keepDeletedWorld(s.deleted, name, data, time.Now()); err != nil {
+			return "", apperr.Wrap(apperr.CodeBackupFailed, err)
+		}
 	}
-	return nil
+	if err := s.st.DeleteWorld(ctx, id); err != nil {
+		return "", codedStorageErr(err)
+	}
+	return file, nil
 }
 
 // ArchiveExtension is the file extension of an exported world.

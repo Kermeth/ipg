@@ -1,5 +1,6 @@
 import { mount } from 'svelte'
 import App from './App.svelte'
+import Recovery from './lib/Recovery.svelte'
 import { SettingsService } from '../bindings/ipg/internal/app'
 import { codeOf } from './lib/errors'
 import { LOCALES, setLocale } from './lib/i18n/index.svelte'
@@ -15,10 +16,14 @@ function traceClientError(where: 'window' | 'promise', e: unknown) {
 window.addEventListener('error', (ev) => traceClientError('window', ev.error))
 window.addEventListener('unhandledrejection', (ev) => traceClientError('promise', ev.reason))
 
+// The database did not open: main.go shows this instead, with nothing but BackupService behind it.
+const recovering = new URLSearchParams(location.search).has('recovery')
+
 // The saved language is read before anything is drawn, so the first screen is already in it. A
 // failed read still opens the app, in English. A first launch has none saved: it takes the
 // system's and saves it, so it holds once there are worlds.
-try {
+if (recovering) setLocale(systemLocale(navigator.languages, Object.keys(LOCALES), 'en'))
+else try {
   const saved = (await SettingsService.GetSettings()).uiLang
   const lang = saved || systemLocale(navigator.languages, Object.keys(LOCALES), 'en')
   setLocale(lang)
@@ -27,4 +32,4 @@ try {
   traceClientError('window', e)
 }
 
-mount(App, { target: document.getElementById('app')! })
+mount(recovering ? Recovery : App, { target: document.getElementById('app')! })

@@ -5,9 +5,12 @@
   import { connection, PROFILES, switchProfile, type Profile } from './connection.svelte';
   import { codeOf } from './errors';
   import { LOCALES, t, tError, locale, setLocale, isLocale } from './i18n/index.svelte';
+  import Backups from './Backups.svelte';
   import Palettes from './Palettes.svelte';
 
   // Local, OpenRouter or custom: each keeps its own address, key and models in Go.
+  let { onbroughtback }: { onbroughtback?: () => void } = $props();
+
   let profile = $state<Profile>('local');
   let baseUrl = $state('');
   // Write-only: the saved key never comes back from Go, only whether one exists.
@@ -359,6 +362,12 @@
       {#if slopError}<p class="bad-text">{tError(slopError)}</p>{/if}
     </div>
   {/if}
+
+  <div class="capture">
+    <h3>{t('backup.title')}</h3>
+    <span class="hint">{t('backup.hint')}</span>
+    <Backups {onbroughtback} />
+  </div>
 
   {#if capture?.available}
     <div class="capture">
