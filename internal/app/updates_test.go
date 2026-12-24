@@ -7,15 +7,10 @@ import (
 	"testing"
 
 	"ipg/internal/apperr"
-	"ipg/internal/store"
 )
 
 func TestUpdatesAskOnlyWhenTurnedOn(t *testing.T) {
-	st, err := store.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := openTestStore(t)
 	ctx := context.Background()
 	s := NewSettingsService(st)
 	asked, answer, fail := 0, "999.0.0", error(nil)

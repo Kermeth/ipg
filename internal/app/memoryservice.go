@@ -375,11 +375,6 @@ func (s *MemoryService) DismissSuggestion(ctx context.Context, worldID, id strin
 	return s.resolve(ctx, worldID, id, "dismissed")
 }
 
-// SuggestionAdded marks a person suggestion done once the user has added them to the cast.
-func (s *MemoryService) SuggestionAdded(ctx context.Context, worldID, id string) (MemoryView, error) {
-	return s.resolve(ctx, worldID, id, "added")
-}
-
 // AddSuggestedLore writes a suggested band or creature into the world's lore: an entry
 // titled with its name, keyed on it in both numbers, with the note as its text, in the book
 // named book (the screen's words for "from the story"), made when the world has none.

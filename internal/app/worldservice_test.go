@@ -2,20 +2,14 @@ package app
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"ipg/internal/apperr"
-	"ipg/internal/store"
 )
 
 func newWorldService(t *testing.T) (*WorldService, context.Context) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "ipg.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := openTestStore(t)
 	return NewWorldService(st), context.Background()
 }
 

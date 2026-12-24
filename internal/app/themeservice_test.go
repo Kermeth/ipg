@@ -2,20 +2,14 @@ package app
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
-	"ipg/internal/store"
 	"ipg/internal/theme"
 )
 
 func newThemeService(t *testing.T) (*ThemeService, context.Context) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "ipg.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := openTestStore(t)
 	return NewThemeService(st), context.Background()
 }
 

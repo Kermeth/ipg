@@ -1015,6 +1015,8 @@
 
   .transcript {
     flex: 1;
+    /* Laid out apart from the rest: without it every key typed below lays out every message. */
+    contain: strict;
     overflow-y: auto;
     display: flex;
     flex-direction: column;

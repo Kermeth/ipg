@@ -83,8 +83,6 @@ func Ways(points []Point) []Way {
 	return ways
 }
 
-func sq(x float64) float64 { return x * x }
-
 // Minutes turns a way's length in source pixels into travel minutes, from the user's scale:
 // the picture's long side (pixels) takes hoursAcross hours. Rounded to 5, never below 5.
 func Minutes(length float64, longSide int, hoursAcross float64) int {
