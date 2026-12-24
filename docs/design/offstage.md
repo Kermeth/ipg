@@ -82,7 +82,7 @@ people who both witnessed it and share a place. `socialFollowUps` in
 The user switched it on, on 23 December 2026, although the live test
 missed its bar. The model can still blame the wrong person when a kindness
 begins with somebody's mishap, and then they are treated coldly for it.
-The counts are in `NPC_SIMULATION_ROADMAP.md`, task 3.
+The counts are in [the evaluation](npc-simulation.md#social-follow-ups).
 
 ## Verification
 
