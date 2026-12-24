@@ -26,15 +26,18 @@ opening has left the model's context.
 
 You need:
 
-- **Windows 10 or 11.** On Linux you can [build from source](#development); there are no
-  ready-made Linux downloads.
+- **Windows 10 or 11, or Linux.** Both work. The ready-made downloads are for Windows; on Linux,
+  [build it from source](#build-from-source).
 - **A model server** with an instruct model: KoboldCpp or another OpenAI-compatible server on
   your computer, or a hosted service such as OpenRouter. ipg does not include a model and never
   starts the server for you.
 - **An embeddings model** on that server (optional, recommended). With one, memories are found
   by meaning as well as by keyword.
 
-Then get ipg from the [Releases](https://github.com/Kermeth/ipg/releases) page:
+**On Linux,** follow [Build from source](#build-from-source), then come back to
+[Getting started](#getting-started).
+
+**On Windows,** get ipg from the [Releases](https://github.com/Kermeth/ipg/releases) page:
 
 | File | What it is |
 |---|---|
