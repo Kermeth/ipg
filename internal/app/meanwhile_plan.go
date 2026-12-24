@@ -31,6 +31,7 @@ func (s *ChatService) planMeanwhile(ctx context.Context, sc scene, markClock int
 	w := sc.world
 	in := &plan.input
 	in.WorldName, in.WorldDescription, in.PlayerName, in.Now = w.Name, w.Description, sc.player.Name, sc.clock.String()
+	in.WorldRules = w.Rules
 	if markClock >= 0 && w.Clock > markClock {
 		in.Elapsed = world.Duration(w.Clock - markClock)
 	}

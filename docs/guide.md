@@ -51,10 +51,22 @@ story and memory.
 
 - **New world** needs a name and a line or two about it. The description is in every
   prompt, so say what kind of place it is and what is going on.
+- **Edit** on a world, or the pencil beside its name inside it, changes its name, description
+  and **World rules** at any time. The next reply uses them.
 - **Ready-made worlds** builds an example world with a map, lore and characters. It asks for
   your character's name when you begin.
 - **Import world…** reads a world exported from ipg (one JSON file). Export and delete sit
   on each world in the list.
+
+**World rules** are what is always true, one short rule per line: *Dragons can only be killed
+with a Dragonlance.* They hold whatever anyone tries, even on a great roll, and the model
+follows them better there than in the description. It can still slip now and then: regenerate the reply, or
+word the rule more plainly. Every rule costs a few tokens in every reply, so with 16k of context
+keep to about ten. What goes where:
+
+- **Description**: what the world is like.
+- **World rules**: what is always true.
+- **Lore**: details that only matter when they come up.
 
 ![The world list with a new world being written](images/worlds.png)
 

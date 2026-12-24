@@ -1291,5 +1291,15 @@
   "connect.online.keySaved": "Saved. Leave blank to keep it.",
   "connect.online.connect": "Connect",
   "connect.other": "Another server or address",
-  "connect.linkFailed": "The browser could not be opened. The address is {url}"
+  "connect.linkFailed": "The browser could not be opened. The address is {url}",
+  "worldEdit.title": "Edit world",
+  "worldEdit.open": "Edit this world: name, description and rules",
+  "worldEdit.edit": "Edit",
+  "worldEdit.description": "Description",
+  "worldEdit.description.hint": "What the world is like. It is in every reply's prompt.",
+  "worldEdit.rules": "World rules",
+  "worldEdit.rules.placeholder": "Dragons can only be killed with a Dragonlance.\nThe dead never come back.",
+  "worldEdit.rules.hint": "What is always true, one short rule per line. They hold whatever anyone tries or rolls. Details that only matter now and then belong in Lore.",
+  "worldEdit.rules.cost": "About {n} tokens in every reply.",
+  "worldEdit.rules.many": "About {n} tokens in every reply: that is a lot. Fewer, shorter rules are followed better."
 }

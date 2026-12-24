@@ -186,6 +186,7 @@ type ScenePlace struct {
 // SceneCardsInput is what the cards are proposed from.
 type SceneCardsInput struct {
 	WorldName  string
+	WorldRules string `json:",omitempty"`
 	PlayerName string
 	// Hint is the player's wish for the next scene, if they gave one.
 	Hint string
@@ -313,7 +314,7 @@ func briefText(bs []SceneHook, player string) string {
 func sceneFacts(in SceneCardsInput, places []ScenePlace) string {
 	p := in.PlayerName
 	var u strings.Builder
-	u.WriteString("World: " + in.WorldName + "\n")
+	u.WriteString("World: " + in.WorldName + "\n" + rulesFacts(in.WorldRules))
 	if in.Now != "" {
 		u.WriteString("Now: " + in.Now + "\n")
 	}

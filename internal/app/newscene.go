@@ -119,7 +119,7 @@ func (s *ChatService) SuggestScenes(ctx context.Context, worldID string, req Sce
 func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string) (prompt.SceneCardsInput, error) {
 	in := prompt.SceneCardsInput{
 		WorldName: sc.world.Name, PlayerName: sc.player.Name, Hint: strings.TrimSpace(hint), Now: sc.clock.String(),
-		Clock: sc.clock.Minutes,
+		Clock: sc.clock.Minutes, WorldRules: sc.world.Rules,
 	}
 	locs, err := s.st.Locations(ctx, sc.world.ID)
 	if err != nil {

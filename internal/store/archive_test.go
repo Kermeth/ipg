@@ -11,6 +11,7 @@ func TestArchiveRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t, st)
 	st.SetClock(ctx, w.ID, 2000, "1892-03-13")
+	st.UpdateWorld(ctx, w.ID, "Saltmarsh", w.Description, "The dead stay dead.")
 	tavern, _ := st.CreateLocation(ctx, w.ID, "Tavern", "Warm.", 100, 200)
 	docks, _ := st.CreateLocation(ctx, w.ID, "Docks", "Wet.", 300, 200)
 	st.Connect(ctx, w.ID, tavern.ID, docks.ID, 25)
@@ -56,7 +57,7 @@ func TestArchiveRoundTrip(t *testing.T) {
 		t.Fatal("import reused the world id")
 	}
 	nw, _ := st.World(ctx, newID)
-	if nw.Name != "Saltmarsh (imported)" || nw.Seed != w.Seed || nw.Clock != 2000 || nw.CalendarStart != "1892-03-13" {
+	if nw.Name != "Saltmarsh (imported)" || nw.Seed != w.Seed || nw.Clock != 2000 || nw.CalendarStart != "1892-03-13" || nw.Rules != "The dead stay dead." {
 		t.Errorf("world = %+v (seed want %d)", nw, w.Seed)
 	}
 	chars, _ := st.Characters(ctx, newID)

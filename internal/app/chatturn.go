@@ -586,6 +586,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 		Preset:           ps,
 		WorldName:        req.sc.world.Name,
 		WorldDescription: req.sc.world.Description,
+		WorldRules:       req.sc.world.Rules,
 		Player:           toPromptChar(req.sc.player),
 		ContextSize:      ctxSize,
 		MaxTokens:        maxTokens,
@@ -877,7 +878,7 @@ var tracedBlocks = []string{
 	preset.MarkerCharPersonality, preset.MarkerScenario, preset.MarkerWorldInfoAfter,
 	preset.MarkerDialogueExamples, preset.MarkerChatHistory, preset.MarkerWorldDescription,
 	preset.MarkerLocationDescription, preset.MarkerPresentCast, preset.MarkerTrackers,
-	preset.MarkerMemoryRecall, preset.MarkerMemoryRecent, preset.MarkerCharAnchor,
+	preset.MarkerMemoryRecall, preset.MarkerMemoryRecent, preset.MarkerCharAnchor, prompt.BlockWorldRules,
 }
 
 // blockNames are the keys of a plan's block sizes.
@@ -1005,6 +1006,7 @@ func (s *ChatService) draftCard(ctx context.Context, worldID, messageID, who, ro
 		din := prompt.DraftInput{
 			WorldName:        sc.world.Name,
 			WorldDescription: sc.world.Description,
+			WorldRules:       sc.world.Rules,
 			PlayerName:       sc.player.Name,
 			Who:              who,
 			Recent:           toLines(recent),

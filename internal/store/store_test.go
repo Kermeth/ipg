@@ -103,11 +103,11 @@ func TestWorldCRUD(t *testing.T) {
 		t.Errorf("seed round-trip: got %d want %d", got.Seed, w.Seed)
 	}
 
-	if err := st.UpdateWorld(ctx, w.ID, "Saltmarsh Bay", "renamed"); err != nil {
+	if err := st.UpdateWorld(ctx, w.ID, "Saltmarsh Bay", "renamed", " The dead stay dead.\n"); err != nil {
 		t.Fatal(err)
 	}
 	list, err := st.Worlds(ctx)
-	if err != nil || len(list) != 1 || list[0].Name != "Saltmarsh Bay" {
+	if err != nil || len(list) != 1 || list[0].Name != "Saltmarsh Bay" || list[0].Rules != "The dead stay dead." {
 		t.Fatalf("Worlds = %+v, %v", list, err)
 	}
 

@@ -50,12 +50,12 @@ func (s *WorldService) Create(ctx context.Context, name, description string) (st
 	return w, nil
 }
 
-// Update renames a world or rewrites its description.
-func (s *WorldService) Update(ctx context.Context, id, name, description string) (store.World, error) {
+// Update rewrites a world's name, description and rules (one a line).
+func (s *WorldService) Update(ctx context.Context, id, name, description, rules string) (store.World, error) {
 	if blank(name) {
 		return store.World{}, apperr.New(apperr.CodeInvalidInput, "world name is empty")
 	}
-	if err := s.st.UpdateWorld(ctx, id, name, description); err != nil {
+	if err := s.st.UpdateWorld(ctx, id, name, description, rules); err != nil {
 		return store.World{}, codedStorageErr(err)
 	}
 	return s.Get(ctx, id)

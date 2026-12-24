@@ -14,6 +14,12 @@ Each release's section here becomes its release notes (`.github/workflows/releas
   "Connected".
 - Settings shows the result of **Save and connect** right under the button.
 
+**Worlds**
+
+- A world's name and description can be edited after it is created.
+- **World rules**: what is always true in a world, one per line, such as *Dragons can only be
+  killed with a Dragonlance*. They are in every reply, and hold even on a great roll.
+
 ## 0.2.0
 
 Characters with a life of their own, steadier memory, and corrections that stay put.

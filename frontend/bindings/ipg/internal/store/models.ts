@@ -382,6 +382,11 @@ export interface World {
     "id": string;
     "name": string;
     "description": string;
+
+    /**
+     * Rules is what is always true in the world, one rule a line.
+     */
+    "rules": string;
     "seed": number;
 
     /**

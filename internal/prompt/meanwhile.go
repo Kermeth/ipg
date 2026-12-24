@@ -24,6 +24,7 @@ type Offstage struct {
 type MeanwhileInput struct {
 	WorldName        string
 	WorldDescription string
+	WorldRules       string `json:",omitempty"`
 	PlayerName       string
 	PlayerWhere      string
 	Now              string
@@ -206,6 +207,7 @@ func BuildMeanwhile(in MeanwhileInput) ([]llm.Message, string) {
 		}
 		u.WriteString("\n")
 	}
+	u.WriteString(rulesFacts(in.WorldRules))
 	if in.Now != "" {
 		u.WriteString("Now: " + in.Now + "\n")
 	}

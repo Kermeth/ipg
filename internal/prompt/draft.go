@@ -12,6 +12,7 @@ import (
 type DraftInput struct {
 	WorldName        string
 	WorldDescription string
+	WorldRules       string `json:",omitempty"`
 	PlayerName       string
 	// Who is the user's own words for the person: "the farmer", "the woman at the bar".
 	Who string
@@ -87,7 +88,7 @@ func BuildDraft(in DraftInput) ([]llm.Message, string) {
 	if d := strings.TrimSpace(in.WorldDescription); d != "" {
 		world += ": " + d
 	}
-	user := "World: " + world + "\n\nTranscript:\n" + t.String()
+	user := "World: " + world + "\n" + rulesFacts(in.WorldRules) + "\nTranscript:\n" + t.String()
 	if len(in.Known) > 0 {
 		user += "What the story has told of them before:\n- " + strings.Join(in.Known, "\n- ") + "\n\n"
 	}

@@ -145,6 +145,8 @@ type Input struct {
 
 	WorldName        string
 	WorldDescription string
+	// WorldRules is what is always true in the world, one rule a line (see worldRulesBlock).
+	WorldRules string
 	// Location is where the scene takes place ("" when the map does not say), with its
 	// description and the ways on from it.
 	Location            string
@@ -352,7 +354,11 @@ func Build(in Input) Output {
 	if nudge != "" {
 		fixed += count(nudge) + perMessage
 	}
-	rule := in.narratorRule()
+	rule := in.worldRulesBlock(ex)
+	if rule != "" {
+		costs = append(costs, BlockCost{BlockWorldRules, "World rules", count(rule) + perMessage})
+	}
+	rule = strings.TrimSpace(rule + "\n" + in.narratorRule())
 	if in.Attempt && !in.Impersonate && in.Player.Name != "" {
 		rule = strings.TrimSpace(rule + "\n" + AttemptRule(in.Player.Name))
 	}
