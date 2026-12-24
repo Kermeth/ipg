@@ -1,0 +1,194 @@
+{
+  "id": "valdoria-en",
+  "language": "en",
+  "pictures": "valdoria",
+  "name": "The Marches of Valdoria",
+  "blurb": "Classic fantasy in English: a frontier town, a guild of adventurers, goblins on the road and a sealed dwarven citadel. With two characters ready to play.",
+  "opening": "Nightfall at The Laughing Boar, packed with woodcutters and merchants. Garrik is serving stew behind the bar while Ysolde, a rolled-up map under her arm, tries in a low voice to talk him into going back to Durnhal. Someone new has just walked through the door looking for work.",
+  "startHour": 19,
+  "description": "The Marches of Valdoria are the wild frontier of the kingdom: hills, oak woods and old roads between the Gloamwood and the Iron Mountains. Oakstead, the last walled town before the unknown, lives off timber, trade and the adventurers drawn there by the Guild's bounties and by the lost gold of Durnhal, the dwarven citadel that fell two centuries ago. It is a world of classic fantasy: swords and spells, gods who sometimes answer, goblins on the roads and worse things in the dark. The story is told in English.",
+  "lore": {
+    "name": "Lore of the Marches",
+    "entries": [
+      {
+        "title": "The kingdom of Valdoria",
+        "keys": ["Valdoria", "kingdom", "king", "Aldric", "Altamira", "capital"],
+        "content": "Valdoria is an old, tired human kingdom. King Aldric III, ailing and with no clear heir, rules from the capital, Altamira, ten days' travel to the south, and the great nobles are already sharpening their knives for the succession. His soldiers hardly ever reach the Marches, but his tax collectors do."
+      },
+      {
+        "title": "Baron Ulrich",
+        "keys": ["baron", "Ulrich", "bailiff", "Bertram", "baron's guards"],
+        "content": "Baron Ulrich of Oakstead is a man of fifty, a braggart deep in debt, who inherited the Marches and does not want them. He pays his few guards badly, dresses them in drab brown cloaks embroidered with an oak, and would rather the Guild dealt with the frontier's troubles. His bailiff, Bertram the Lame, is honest but slow."
+      },
+      {
+        "title": "The Adventurers' Guild",
+        "keys": ["Guild", "adventurer", "adventurers", "contract", "contracts", "bounty", "bounties", "reward", "rewards", "Corvin"],
+        "content": "The Adventurers' Guild signs up anyone willing to risk their skin for money. Its members carry a badge showing their rank (copper, silver or gold) and collect the bounties on the board once they prove the job is done. In Oakstead it is run by Master Corvin, a former scout with one arm, shrewd and suspicious, who pays on time and never forgives a lie."
+      },
+      {
+        "title": "The gods",
+        "keys": ["Solenne", "Morvak", "Grey Lady", "god", "gods", "goddess", "pray", "prays", "prayer", "priestess", "priestesses"],
+        "content": "Three gods are worshipped in Valdoria. Solenne, the Serene Flame, watches over hearth, healing and light, and her priestesses wear white. Morvak, the Storm Lord, is the god of war and courage, called on by soldiers and sailors. The Grey Lady guides the dead and those who travel, and nobody speaks her name lightly. Sometimes, very rarely, the gods answer."
+      },
+      {
+        "title": "Magic",
+        "keys": ["magic", "mage", "mages", "wizard", "spell", "spells", "sorcery", "warlock", "witch", "witches", "College", "licence", "license"],
+        "content": "Arcane magic is real, and feared. Only mages licensed by the College of Altamira may practise it openly; the law calls all others witches, and a witch who is found out ends up at the stake or pressed into the service of the Crown. Spells exhaust whoever casts them and leave a smell of ozone and ash in the air."
+      },
+      {
+        "title": "Durnhal and the dwarves",
+        "notAPlace": true,
+        "keys": ["Durnhal", "dwarf", "dwarves", "dwarven", "citadel", "rune", "runes", "sealed door"],
+        "content": "Durnhal was the citadel of the dwarves of the Iron Mountains until, two hundred years ago, its people sealed the great bronze door from the inside and never came out again. The songs tell of treasure, of forges still burning and of something they dug too deep to find. The few dwarves left in the world do not discuss Durnhal with strangers."
+      },
+      {
+        "title": "The Raven Company",
+        "keys": ["Raven Company", "Raven", "Company"],
+        "content": "The Raven Company was a band of six silver-rank adventurers who entered the ruins of Durnhal through a ventilation shaft five years ago. Two came back: the half-elf Ysolde Varga and the half-orc Garrik Coldwind. Everyone in Oakstead knows the story and nobody knows what happened inside; those two will not say."
+      },
+      {
+        "title": "The goblins",
+        "keys": ["goblin", "goblins", "Broken Fang"],
+        "content": "Goblins are small, grey, cruel creatures with yellow eyes, living in tribes in the Gloamwood. The Broken Fang tribe raids caravans on the east road and pays tribute to a chieftain nobody has seen. They are cowards one at a time and dangerous in a pack."
+      },
+      {
+        "title": "The elves",
+        "keys": ["elf", "elves", "elven", "elvish", "half-elf", "half-elves"],
+        "content": "The elves withdrew into the depths of the Gloamwood generations ago, after a war with Valdoria that neither side won. A treaty forbids humans to fell trees beyond the stream. Half-elves born in the Marches are not entirely welcome anywhere."
+      },
+      {
+        "title": "The half-orcs",
+        "keys": ["orc", "orcs", "half-orc", "half-orcs"],
+        "content": "There have been no orcs in Valdoria since the wars of a century ago, but there are half-orcs, the descendants of those times. They tend to work as mercenaries, porters or guards, and people eye them with distrust even while hiring them."
+      },
+      {
+        "title": "Money",
+        "keys": ["coin", "coins", "crowns", "shilling", "shillings", "coppers", "price", "pay"],
+        "content": "Valdoria pays in gold crowns, silver shillings and coppers. A crown is worth twenty shillings, and a shilling twelve coppers. A night at The Laughing Boar with supper costs two shillings; a decent sword, three crowns; a Guild contract against goblins pays between five and ten crowns."
+      }
+    ]
+  },
+  "places": [
+    {
+      "name": "Oakstead Square",
+      "description": "The heart of Oakstead: a sloping cobbled square with a stone fountain topped by a bronze oak, market stalls under patched awnings and the pillory where the bailiff puts thieves on show. Streets lead from here to the inn, the temple, the Guildhall and the baron's tower, and through the north gate, to the king's road.",
+      "x": 300, "y": 340,
+      "spots": ["oak fountain", "market stalls", "pillory", "north gate"]
+    },
+    {
+      "name": "The Laughing Boar",
+      "description": "The noisiest inn in Oakstead: beams black with smoke, a stuffed boar's head that seems to be laughing over the fireplace, rye beer and a stew that never runs out. The widow Marta keeps it. Woodcutters, merchants and adventurers drink here, and here deals are struck that the Guild would rather not know about.",
+      "x": 230, "y": 390, "indoors": true,
+      "spots": ["bar", "fireplace", "corner tables", "kitchen", "stairs to the rooms"]
+    },
+    {
+      "name": "Guildhall",
+      "description": "A big stone house with the arms of the Adventurers' Guild, a key crossed with a sword, over the door. Inside there is a long counter, a board covered in contracts and bounties, and at the back a dusty archive of maps, reports and bestiaries.",
+      "x": 360, "y": 280, "indoors": true,
+      "spots": ["counter", "contract board", "archive"]
+    },
+    {
+      "name": "Temple of the Serene Flame",
+      "description": "A white temple with a low dome, dedicated to Solenne, goddess of hearth and light. A flame has burned without smoke on the altar for a hundred years. The priestesses heal those who can pay and, in secret, those who cannot.",
+      "x": 230, "y": 270, "indoors": true,
+      "spots": ["altar of the flame", "nave", "infirmary", "crypt"]
+    },
+    {
+      "name": "Baron's Tower",
+      "description": "A grey stone tower set in a bailey, from which Baron Ulrich rules the Marches with more debts than soldiers. Two bored men in drab brown cloaks stand guard at the door.",
+      "x": 380, "y": 410,
+      "spots": ["bailey", "great hall", "dungeon"]
+    },
+    {
+      "name": "Hanged Man's Crossroads",
+      "description": "A crossroads two hours from Oakstead, marked by a dead oak with an old noose still hanging from it. To the north the trail is lost in the Gloamwood; to the east the miners' road climbs towards the Iron Mountains and the ruins of Durnhal.",
+      "x": 560, "y": 330,
+      "spots": ["hanged man's oak", "milestone", "shepherds' shelter"]
+    },
+    {
+      "name": "Gloamwood",
+      "description": "An ancient forest of oaks and firs so dense that noon looks like dusk. The woodcutters go no further than the stream; beyond it the Broken Fang goblins hunt and, so they say, the elves keep watch.",
+      "x": 640, "y": 140,
+      "spots": ["woodcutters' trail", "stream", "clearing of the stones", "goblin camp"]
+    },
+    {
+      "name": "Ruins of Durnhal",
+      "description": "What is left of the dwarven citadel of Durnhal, carved into the side of the Iron Mountains: broken stairs, headless statues and a great bronze door sealed with runes that nobody has managed to open. Warm air that smells of iron seeps from the cracks.",
+      "x": 840, "y": 450,
+      "spots": ["broken stairway", "hall of columns", "great sealed door", "ventilation shaft"]
+    }
+  ],
+  "ways": [
+    {"from": "Oakstead Square", "to": "The Laughing Boar", "minutes": 2},
+    {"from": "Oakstead Square", "to": "Guildhall", "minutes": 2},
+    {"from": "Oakstead Square", "to": "Temple of the Serene Flame", "minutes": 3},
+    {"from": "Oakstead Square", "to": "Baron's Tower", "minutes": 4},
+    {"from": "Oakstead Square", "to": "Hanged Man's Crossroads", "minutes": 120},
+    {"from": "Hanged Man's Crossroads", "to": "Gloamwood", "minutes": 60},
+    {"from": "Hanged Man's Crossroads", "to": "Ruins of Durnhal", "minutes": 240}
+  ],
+  "characters": [
+    {
+      "name": "Garrik Coldwind",
+      "description": "Who: Garrik Coldwind, a half-orc of about forty, cook and bouncer at The Laughing Boar. He was a mercenary for fifteen years and then a member of the Raven Company, with silver rank in the Guild. Since he came back from Durnhal five years ago his axe has hung over the kitchen stove, and he earns his living with a ladle and, when needed, with his fists.\nLook: Huge and broad-shouldered, with grey-green skin and two small tusks that show over his upper lip. His head is shaved except for a black topknot. A scar crosses his right eye, blind and milky, and his hands are covered in old kitchen burns.\nTells: He speaks little and slowly, and when he is nervous he starts cooking. He always sits with his back to the wall and the door in sight. He rubs the scar with his thumb when anyone mentions Durnhal. With children and animals he has endless patience.\nWants: He wants a quiet life, an inn of his own some day and never to bury a friend again. He is afraid that Ysolde will go back to Durnhal alone and he will not be there to pull her out, or that he will be there and fail again.",
+      "personality": "Garrik is calm, loyal and far cleverer than his looks suggest. He distrusts nobles, licensed mages and easy promises, but honest people win him over, and so does anyone who praises his stew. He carries the guilt for the four companions who died in Durnhal and hides it behind a dry sense of humour. When he gets angry he does not shout: he goes very still, and that is more frightening.",
+      "core": "the half-orc cook of The Laughing Boar, veteran of Durnhal; calm, loyal, guilt-ridden; says little, in short sentences with dry humour",
+      "strengths": ["brute strength", "battle axe", "endurance", "intimidation"],
+      "weaknesses": ["cannot read", "blind eye", "nightmares"],
+      "examples": [
+        "*He sets the bowl of stew down in front of you with a dull thud.* \"Eat. Questions after.\" *He is already watching the door again.*",
+        "\"Durnhal.\" *He rubs the scar over his eye with his thumb, slowly.* \"No. Find other work. There's plenty.\"",
+        "*He grabs the drunk by the shirt collar and lifts him until his boots leave the floor.* \"Pay, or get out. Your choice.\" *He lets him down carefully, almost kindly.*"
+      ],
+      "bonds": [
+        {"with": "Ysolde Varga", "bond": "his old companion from the Raven Company; he carried her out of Durnhal on his back and has looked after her like a little sister ever since, though they argue every time she talks of going back", "closeness": 4}
+      ],
+      "appearance": "half-orc, male, middle-aged, very tall, muscular, broad shoulders, grey-green skin, small tusks, shaved head, black topknot, scar across right eye, blind right eye, short black beard, burn scars on hands",
+      "outfitTags": "white linen shirt, rolled up sleeves, stained leather apron, dark trousers, leather boots, butcher knife on belt",
+      "outfit": "linen shirt with rolled-up sleeves, stained leather apron and dark trousers",
+      "inventory": ["butcher's knife", "kitchen cloth", "purse with twelve silver shillings", "silver Guild badge, badly worn"],
+      "place": "The Laughing Boar",
+      "portrait": "garrik.jpg",
+      "past": [
+        {"text": "Garrik was born in a mercenary camp and took up his first axe at twelve.", "importance": 5},
+        {"text": "For fifteen years Garrik fought in the wars of Valdoria's nobles and learned not to ask what the fighting was for.", "importance": 5},
+        {"text": "Six years ago Garrik joined the Raven Company, the first band where anyone called him a friend.", "importance": 7},
+        {"text": "In Durnhal, something in the dark killed four of Garrik's companions and cost him his right eye; he carried Ysolde out through the ventilation shaft on his back, wounded and unconscious.", "importance": 10},
+        {"text": "On his return Garrik hung up his axe and took the job of cook that the widow Marta, who owns The Laughing Boar, offered him.", "importance": 6}
+      ]
+    },
+    {
+      "name": "Ysolde Varga",
+      "description": "Who: Ysolde Varga, a half-elf of twenty-eight, scribe and archivist at the Oakstead Guildhall. The daughter of a human woodcutter and an elf who left for the forest when she was a child, she taught herself to read from stolen books. She is a mage without a licence: in the eyes of the law, a witch. She was the scholar of the Raven Company and one of the two survivors of Durnhal.\nLook: Slim and of medium height, with pale freckled skin, long silver-white hair in a side braid and slightly pointed ears. Her eyes are violet and her fingers always stained with ink. A burn in the shape of a rune marks the palm of her right hand.\nTells: She talks fast and corrects people without noticing. When she lies, she pushes up her glasses with one finger. She closes her right hand into a fist to hide the rune on her palm. She smells of ink, parchment dust and, now and then, ozone.\nWants: She wants to go back to Durnhal and open the great sealed door: she is convinced that the rune on her hand is the key and that her companions died for something that deserves to be understood. She is afraid that the College of Altamira will find out about her magic, and even more afraid that Garrik is right.",
+      "personality": "Ysolde is brilliant, curious and proud, with a sharp tongue she uses to keep people at a distance. Riddles become an obsession, and she forgets to eat while she is chasing one. Under the irony she is loyal, and she feels guilty for having talked the Company into going down to Durnhal. She respects anyone who contradicts her with arguments and despises anyone who does it out of fear.",
+      "core": "the Guild's half-elf archivist, unlicensed witch and survivor of Durnhal; brilliant, proud, obsessive; talks fast, with irony and learned words",
+      "strengths": ["arcane magic", "ancient runes", "scholarship", "sharp tongue"],
+      "weaknesses": ["frail body", "proud", "clumsy with weapons"],
+      "examples": [
+        "*She looks up from the parchment and pushes up her glasses with an ink-stained finger.* \"If you've come for a goblin contract, the board is over there. If you've come for a map of Durnhal...\" *A brief smile.* \"That costs rather more.\"",
+        "\"It isn't magic. It's...\" *She closes her right hand into a fist, quickly.* \"...alchemy. Very advanced. Do you need anything else?\"",
+        "*She spreads a map across the counter and jabs a finger at the mountains.* \"Six of us went in. Two came out. And the door is still shut.\" *She lowers her voice.* \"Somebody has to finish what we started.\""
+      ],
+      "bonds": [
+        {"with": "Garrik Coldwind", "bond": "her companion from the Raven Company, who carried her out of Durnhal on his back; she would trust him with her life, but cannot stand being treated like a child or his refusal to go back", "closeness": 4}
+      ],
+      "appearance": "half-elf, female, young adult, slender, pale skin, freckles, long silver-white hair, side braid, pointed ears, violet eyes, ink-stained fingers, rune-shaped burn scar on right palm",
+      "outfitTags": "dark blue scholar robe, high collar, leather belt with pouches, fingerless gloves, round glasses on a chain, leather satchel",
+      "outfit": "dark blue robe with a high collar, belt with pouches, fingerless gloves and round glasses on a chain",
+      "inventory": ["notebook of runes", "quill and inkwell", "half-finished map of Durnhal", "purse with three gold crowns", "silver Guild badge"],
+      "place": "Guildhall",
+      "portrait": "ysolde.jpg",
+      "past": [
+        {"text": "Ysolde's elven mother left for the Gloamwood when Ysolde was six and never came back.", "importance": 7},
+        {"text": "At fourteen Ysolde set her father's barn on fire without touching it, and from then on she learned to hide what she could do.", "importance": 8},
+        {"text": "Ysolde talked the Raven Company into entering Durnhal after deciphering a dwarven inscription in the Guild's archive.", "importance": 9},
+        {"text": "At the great sealed door of Durnhal, Ysolde touched a rune that burned her palm; the mark has glowed faintly in the dark ever since.", "importance": 10},
+        {"text": "Ysolde woke in the Temple of the Serene Flame three days after the expedition, and Garrik had not left her side.", "importance": 8}
+      ]
+    }
+  ],
+  "rumour": {
+    "text": "They say the Broken Fang goblins have stopped raiding the east road, and that they are running from something that came out of the ruins of Durnhal.",
+    "place": "Ruins of Durnhal"
+  }
+}

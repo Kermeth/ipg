@@ -62,9 +62,10 @@ Choose **More info**, then **Run anyway**.
 From then on, write what you do or say. The app picks who answers; to choose yourself, click a
 character or start your message with `@Name`.
 
-**Want to try it without writing a world?** Choose **Play now** on *Las Marcas de
+**Want to try it without writing a world?** Choose **Play now** on *The Marches of
 Valdoria* in the world list (**Add**, once you have worlds of your own). It is a classic fantasy
-world, in Spanish, with a map, lore and two characters. Give your character a name and begin.
+world with a map, lore and two characters, and it comes in English and in Spanish (*Las Marcas de
+Valdoria*). Give your character a name and begin.
 
 The [usage guide](docs/guide.md) covers every screen, with screenshots and recordings.
 

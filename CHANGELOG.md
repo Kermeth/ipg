@@ -7,6 +7,7 @@ Each release's section here becomes its release notes (`.github/workflows/releas
 **Getting started**
 
 - The first screen shows how to connect a model, on your computer or online, until one answers.
+- The ready-made world now comes in English too: *The Marches of Valdoria*.
 - With no worlds yet, the ready-made world comes first, with a **Play now** button.
 - The app starts in your system's language the first time you open it.
 - OpenRouter says so when the key is refused or no chat model is chosen, instead of
