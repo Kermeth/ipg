@@ -2,6 +2,46 @@
 
 Each release's section here becomes its release notes (`.github/workflows/release.yml`).
 
+## 0.2.0
+
+Characters with a life of their own, steadier memory, and corrections that stay put.
+
+**Characters**
+
+- Characters away from you pursue their own goals, and act on what others did to them. When
+  you come back, someone may bring up what happened while you were gone.
+- What characters know follows what they saw: private goals, feelings and events they missed
+  stay out of their replies. Their opinion of you keeps the reasons behind it.
+- People the story keeps mentioning, even just as "the innkeeper", are suggested for the cast.
+- People in your lorebooks can join the cast when the story first names them, and any lore
+  entry can become a character.
+
+**Scenes and trackers**
+
+- A new scene starts from memory instead of the last scene's transcript.
+- You pick who comes into the next scene, and its suggestions are more varied.
+- Clothes are tracked piece by piece: worn, open or taken off, and where.
+- Your own corrections to trackers, threads and the clock survive undo and regenerating.
+- A failed or empty regeneration leaves the original reply and the world as they were.
+- The model is reminded to ask for a roll when you attempt something.
+
+**Writing**
+
+- Overused phrases are held back, with a list you can edit in Settings.
+- Replies keep to the story's language, and one that runs out of room ends on a whole sentence.
+
+**Fixes**
+
+- Stopping a new reply keeps what was already written. It used to be lost, with a message
+  about local data.
+- When the model server fails, the app shows what the server said.
+- Screens no longer wait while a reply is being written.
+- Story requests work with Gemini on OpenRouter.
+
+There is also a usage guide with screenshots, and the app can be built from source on Linux.
+
+Your worlds are kept. The database is backed up before it is updated.
+
 ## 0.1.0
 
 The first public release.
