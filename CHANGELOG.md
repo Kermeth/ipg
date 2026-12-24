@@ -2,6 +2,13 @@
 
 Each release's section here becomes its release notes (`.github/workflows/release.yml`).
 
+## 0.4.0
+
+**Faster**
+
+- Typing stays quick in a long chat.
+- Searching a long story is faster.
+
 ## 0.3.0
 
 An easier start, worlds with rules of their own, and stories that are harder to lose.

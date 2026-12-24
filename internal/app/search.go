@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -38,7 +39,7 @@ type SearchResult struct {
 // Search finds the lines of a world's story, in every scene, that hold all the words of
 // query, whatever their accents and capitals.
 func (s *ChatService) Search(ctx context.Context, worldID, query string) (SearchResult, error) {
-	var words [][]rune
+	var words []string
 	for _, w := range strings.Fields(query) {
 		words = append(words, fold(w))
 	}
@@ -48,7 +49,7 @@ func (s *ChatService) Search(ctx context.Context, worldID, query string) (Search
 	found, more, err := s.st.SearchMessages(ctx, worldID, searchLimit, func(text string) bool {
 		t := fold(text)
 		for _, w := range words {
-			if indexRunes(t, w) < 0 {
+			if !strings.Contains(t, w) {
 				return false
 			}
 		}
@@ -68,12 +69,16 @@ func (s *ChatService) Search(ctx context.Context, worldID, query string) (Search
 
 // cutAround cuts a line around the first of its words to appear. Folding keeps one rune for
 // one rune, so a place in the folded text is the same place in the line.
-func cutAround(line []rune, words [][]rune) (before, match, after string) {
+func cutAround(line []rune, words []string) (before, match, after string) {
 	t := fold(string(line))
 	at, n := len(line), 0
 	for _, w := range words {
-		if i := indexRunes(t, w); i >= 0 && i < at {
-			at, n = i, len(w)
+		b := strings.Index(t, w)
+		if b < 0 {
+			continue
+		}
+		if i := utf8.RuneCountInString(t[:b]); i < at {
+			at, n = i, utf8.RuneCountInString(w)
 		}
 	}
 	from, to := max(0, at-aroundMatch), min(len(line), at+n+aroundMatch)
@@ -85,15 +90,6 @@ func cutAround(line []rune, words [][]rune) (before, match, after string) {
 		after += "…"
 	}
 	return before, string(line[at : at+n]), after
-}
-
-func indexRunes(text, word []rune) int {
-	for i := 0; i+len(word) <= len(text); i++ {
-		if string(text[i:i+len(word)]) == string(word) {
-			return i
-		}
-	}
-	return -1
 }
 
 var accents = func() map[rune]rune {
@@ -110,16 +106,20 @@ var accents = func() map[rune]rune {
 }()
 
 // fold lowers text and drops the accents of Latin letters, one rune for one rune.
-func fold(text string) []rune {
-	out := []rune(text)
-	for i, r := range out {
+func fold(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r < utf8.RuneSelf {
+			if 'A' <= r && r <= 'Z' {
+				r += 'a' - 'A'
+			}
+			return r
+		}
 		r = unicode.ToLower(r)
 		if b, ok := accents[r]; ok {
-			r = b
+			return b
 		}
-		out[i] = r
-	}
-	return out
+		return r
+	}, text)
 }
 
 // SaveStory asks where to save a story the screen has written out as text, and writes it. It

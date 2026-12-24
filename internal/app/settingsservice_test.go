@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -13,16 +12,11 @@ import (
 
 	"ipg/internal/apperr"
 	"ipg/internal/llm"
-	"ipg/internal/store"
 )
 
 func newSettingsService(t *testing.T) (*SettingsService, context.Context) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "ipg.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := openTestStore(t)
 	s := NewSettingsService(st)
 	ctx := context.Background()
 	if err := s.ServiceStartup(ctx, applicationOptions()); err != nil {

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"ipg/internal/store"
@@ -11,11 +10,7 @@ import (
 // The chat screen opens a new world with several calls at once, and each looked for a player,
 // found none and made one: the world was left with stray characters named "You".
 func TestEnsurePlayerAtOnceMakesOnePlayer(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "ipg.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := openTestStore(t)
 	ctx := context.Background()
 	for round := range 10 {
 		w, err := st.CreateWorld(ctx, "Saltmarsh", "")

@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -243,11 +242,7 @@ type chatFixture struct {
 
 func newChatFixture(t *testing.T) *chatFixture {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "ipg.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := openTestStore(t)
 	ctx := context.Background()
 	model := &fakeModel{}
 	srv := model.serve(t)
@@ -278,6 +273,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 	if err := st.SetSetting(ctx, mapGrowKey, "0"); err != nil {
 		t.Fatal(err)
 	}
+	var err error
 	f.world, err = st.CreateWorld(ctx, "Saltmarsh", "A drowned port.")
 	if err != nil {
 		t.Fatal(err)

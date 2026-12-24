@@ -184,10 +184,7 @@ func (r Result) LineIn(lang string) string {
 		r.Dice[0], r.Dice[1], mod, r.Total, label)
 }
 
-// BackOffLine records a roll the player declined.
-func BackOffLine(who, action string) string { return BackOffLineIn(who, action, "") }
-
-// BackOffLineIn is BackOffLine in the story's language (see LineIn).
+// BackOffLineIn records a roll the player declined, in the story's language (see LineIn).
 func BackOffLineIn(who, action, lang string) string {
 	if lang == "Spanish" {
 		return fmt.Sprintf("%s%s se echa atrás: %s]", RollPrefix, who, action)
@@ -259,13 +256,6 @@ func Split(text string) (string, Marker, bool) {
 		m.Action = "try their luck"
 	}
 	return strings.TrimRight(text[:loc[0]], " \t\r\n"), m, true
-}
-
-// Unfinished reports whether text ends inside what could still become a marker, so a stream
-// can hold it back rather than show half a marker.
-func Unfinished(text string) bool {
-	i := strings.LastIndex(text, "[[")
-	return i >= 0 && !strings.Contains(text[i:], "]]")
 }
 
 // Strip removes every marker from text: a continuation after a roll may not ask for another.

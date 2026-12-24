@@ -74,9 +74,6 @@ func TestSplitMarker(t *testing.T) {
 	if _, _, ok := Split("No dice [here]."); ok {
 		t.Error("found a marker in plain text")
 	}
-	if !Unfinished("He swings. [[ro") || Unfinished("done [[roll: a]] x") || Unfinished("plain") {
-		t.Error("Unfinished misjudged")
-	}
 	if got := Strip("A [[roll: x | y]] B [[roll: z"); got != "A  B" {
 		t.Errorf("strip = %q", got)
 	}
@@ -90,7 +87,7 @@ func TestParseRollLine(t *testing.T) {
 			t.Errorf("%q read as %q %q %q %v", r.Line(), who, action, band, ok)
 		}
 	}
-	if _, _, _, ok := ParseRollLine(BackOffLine("Aria", "jump")); ok {
+	if _, _, _, ok := ParseRollLine(BackOffLineIn("Aria", "jump", "")); ok {
 		t.Error("a backed-off roll read as a roll")
 	}
 }

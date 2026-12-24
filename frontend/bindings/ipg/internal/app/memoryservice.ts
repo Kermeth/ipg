@@ -89,13 +89,6 @@ export function SaveOptions(worldID: string, o: $models.MemoryOptions): $Cancell
 }
 
 /**
- * SuggestionAdded marks a person suggestion done once the user has added them to the cast.
- */
-export function SuggestionAdded(worldID: string, id: string): $CancellablePromise<$models.MemoryView> {
-    return $Call.ByID(1606672803, worldID, id);
-}
-
-/**
  * SummariseNow writes the summary of every ended scene that needs one, retrying scenes whose
  * answer was unusable before or whose summary was deleted. The user waits; Stop aborts it.
  * Scenes not fully remembered yet are left for later.
