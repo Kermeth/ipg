@@ -73,6 +73,8 @@ const (
 	CodeRestoreFailed = "ERR_RESTORE_FAILED"
 	// CodeUpdateCheck means GitHub did not say which version is the latest.
 	CodeUpdateCheck = "ERR_UPDATE_CHECK"
+	// CodeFileExists means the name to save under is taken, and the user was not asked about it.
+	CodeFileExists = "ERR_FILE_EXISTS"
 )
 
 // AllCodes lists every code. Kept in sync by TestCatalogsCoverEveryErrorCode, which fails

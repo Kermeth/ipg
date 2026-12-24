@@ -1348,5 +1348,6 @@
   "update.ask": "May ipg ask GitHub once a day whether there is a new version? Nothing from your stories is sent.",
   "update.yes": "Yes",
   "update.no": "No",
-  "err.ERR_UPDATE_CHECK": "GitHub did not say which version is the latest. Try again later."
+  "err.ERR_UPDATE_CHECK": "GitHub did not say which version is the latest. Try again later.",
+  "err.ERR_FILE_EXISTS": "There is already a file with that name. Choose another name, or pick the file itself to replace it."
 }

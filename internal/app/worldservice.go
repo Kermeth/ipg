@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"time"
 
@@ -125,13 +124,7 @@ func (s *WorldService) Export(ctx context.Context, worldID string) (string, erro
 	if err != nil || path == "" {
 		return "", nil
 	}
-	if !strings.HasSuffix(strings.ToLower(path), ".json") {
-		path += ArchiveExtension
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return "", apperr.Wrap(apperr.CodeStorage, err)
-	}
-	return path, nil
+	return writeSaved(path, data, ArchiveExtension, ".json")
 }
 
 // Import adds the world in an exported file as a new world, with fresh ids, and returns it.

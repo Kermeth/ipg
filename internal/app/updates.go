@@ -38,9 +38,15 @@ type UpdateStatus struct {
 	Page  string `json:"page"`
 }
 
-// Updates reports whether there is a newer version. With the check on it asks GitHub when a
-// day has passed; a failure there is not worth a word, so the last answer stands.
+// Updates reports what is known about new versions, without asking anyone: a screen shows it
+// at once, and then calls DailyUpdateCheck.
 func (s *SettingsService) Updates(ctx context.Context) (UpdateStatus, error) {
+	return s.updateStatus(ctx)
+}
+
+// DailyUpdateCheck asks GitHub when the check is on and a day has passed since it last asked,
+// whether or not it got an answer. A failure is not worth a word: the last answer stands.
+func (s *SettingsService) DailyUpdateCheck(ctx context.Context) (UpdateStatus, error) {
 	st, err := s.updateStatus(ctx)
 	if err != nil || st.Check != "on" {
 		return st, err
@@ -68,7 +74,7 @@ func (s *SettingsService) CheckUpdates(ctx context.Context) (UpdateStatus, error
 	return s.updateStatus(ctx)
 }
 
-// SetUpdateCheck turns the daily check on or off.
+// SetUpdateCheck turns the daily check on or off. It asks nothing itself.
 func (s *SettingsService) SetUpdateCheck(ctx context.Context, on bool) (UpdateStatus, error) {
 	v := "off"
 	if on {
@@ -77,7 +83,7 @@ func (s *SettingsService) SetUpdateCheck(ctx context.Context, on bool) (UpdateSt
 	if err := s.st.SetSetting(ctx, keyUpdateCheck, v); err != nil {
 		return UpdateStatus{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
-	return s.Updates(ctx)
+	return s.updateStatus(ctx)
 }
 
 func (s *SettingsService) updateStatus(ctx context.Context) (UpdateStatus, error) {
@@ -96,8 +102,12 @@ func (s *SettingsService) updateStatus(ctx context.Context) (UpdateStatus, error
 	return out, nil
 }
 
-// askRelease asks GitHub for the latest release and keeps the answer.
+// askRelease asks GitHub for the latest release and keeps the answer. The time is kept first,
+// so a failure counts as the day's check too.
 func (s *SettingsService) askRelease(ctx context.Context) error {
+	if err := s.st.SetSetting(ctx, keyUpdateAt, strconv.FormatInt(time.Now().Unix(), 10)); err != nil {
+		return err
+	}
 	ask := s.latestRelease
 	if ask == nil {
 		ask = fetchLatestRelease
@@ -106,10 +116,7 @@ func (s *SettingsService) askRelease(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := s.st.SetSetting(ctx, keyUpdateLatest, v); err != nil {
-		return err
-	}
-	return s.st.SetSetting(ctx, keyUpdateAt, strconv.FormatInt(time.Now().Unix(), 10))
+	return s.st.SetSetting(ctx, keyUpdateLatest, v)
 }
 
 var versionTag = regexp.MustCompile(`^v?(\d{1,5})\.(\d{1,5})\.(\d{1,5})$`)

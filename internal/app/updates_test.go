@@ -21,24 +21,34 @@ func TestUpdatesAskOnlyWhenTurnedOn(t *testing.T) {
 	asked, answer, fail := 0, "999.0.0", error(nil)
 	s.latestRelease = func(context.Context) (string, error) { asked++; return answer, fail }
 
-	if got, err := s.Updates(ctx); err != nil || got.Check != "" || asked != 0 {
+	if got, err := s.DailyUpdateCheck(ctx); err != nil || got.Check != "" || asked != 0 {
 		t.Fatalf("before the user was asked: %+v, %v, %d requests", got, err, asked)
 	}
-	if got, _ := s.SetUpdateCheck(ctx, false); got.Check != "off" || asked != 0 {
+	s.SetUpdateCheck(ctx, false)
+	if got, _ := s.DailyUpdateCheck(ctx); got.Check != "off" || asked != 0 {
 		t.Fatalf("off: %+v, %d requests", got, asked)
 	}
-	got, err := s.SetUpdateCheck(ctx, true)
+	// What a screen reads first never waits for GitHub.
+	if got, _ := s.SetUpdateCheck(ctx, true); got.Check != "on" || asked != 0 {
+		t.Fatalf("turning it on: %+v, %d requests", got, asked)
+	}
+	if s.Updates(ctx); asked != 0 {
+		t.Fatalf("Updates asked %d times", asked)
+	}
+	got, err := s.DailyUpdateCheck(ctx)
 	if err != nil || got.Newer != "999.0.0" || asked != 1 {
 		t.Fatalf("on: %+v, %v, %d requests", got, err, asked)
 	}
-	if got, _ := s.Updates(ctx); got.Newer != "999.0.0" || asked != 1 {
+	if got, _ := s.DailyUpdateCheck(ctx); got.Newer != "999.0.0" || asked != 1 {
 		t.Errorf("the same day: %+v, %d requests", got, asked)
 	}
 	// A day later, with no answer: silence, and the last one stands.
 	st.SetSetting(ctx, keyUpdateAt, "0")
 	fail = errors.New("offline")
-	if got, err := s.Updates(ctx); err != nil || got.Newer != "999.0.0" || asked != 2 {
-		t.Errorf("offline: %+v, %v, %d requests", got, err, asked)
+	for range 2 { // the failure counts as the day's check
+		if got, err := s.DailyUpdateCheck(ctx); err != nil || got.Newer != "999.0.0" || asked != 2 {
+			t.Errorf("offline: %+v, %v, %d requests", got, err, asked)
+		}
 	}
 	if _, err := s.CheckUpdates(ctx); apperr.CodeOf(err) != apperr.CodeUpdateCheck {
 		t.Errorf("the button offline: %v", err)
