@@ -36,6 +36,7 @@ Characters with a life of their own, steadier memory, and corrections that stay 
   about local data.
 - When the model server fails, the app shows what the server said.
 - Screens no longer wait while a reply is being written.
+- The app opens in your chosen language, instead of English until you opened Settings.
 - Story requests work with Gemini on OpenRouter.
 
 There is also a usage guide with screenshots, and the app can be built from source on Linux.
