@@ -1,6 +1,6 @@
 # Experiments that did not become features
 
-What was tried in December 2026 to make replies more accurate, and why it was not built. Read this
+What was tried in December 2026 to make replies more accurate, and why nothing was built. Read this
 before building one of them again. All ran on one local model, Gemma 4 Vain 26B A4B Q4_K_M on
 KoboldCpp, with a 16,384-token context and a 700-token reply, on small, deliberately difficult
 synthetic scenes scored by hand. They say what did not pay off there, not what no model can do.
@@ -26,7 +26,24 @@ synthetic scenes scored by hand. They say what did not pay off there, not what n
 - **A reminder of where everyone is after travel.** Everyone stayed in the right place with and
   without it (4 of 4 each). Early or late in the prompt made no difference worth a rule.
 
-Two probes are written but have no recorded results, on the local branches
-`feature/intentions-evaluation` (do private goals change a character's choice?) and
-`feature/travel-evaluation` (does the wording of the journey line keep the old place out of the new
-one?). Both need the local model.
+- **Private goals do steer a choice** (36 replies, 24 December). The same character got the same
+  either-or question with no goal, one goal or the opposite one, in English and Spanish. With a
+  goal, 21 of 24 chose its side and 3 did not commit; none chose against it, and all 24 gave the
+  goal's own reason. Without one, 6 of 12 did not commit. Nobody mentioned the other character's
+  goal. The three undecided were all Odo, whose card says he talks in short questions. The
+  "Wants" line is enough for an immediate choice; no planning call is needed for that. Pursuing a
+  goal unasked over many turns was not tested.
+- **After travel, characters slip back to the old place** (42 replies, 24 December). Right after a
+  real `Travel`, a companion is asked about something left behind or carried. Set in the right place,
+  out of 9: 2 with no journey line, 5 with the app's line, 5 with ", leaving X behind" added, 6
+  with a line by the reply that says the old place is out of sight and reach. **Keep the journey
+  line; more wording did not pay.** Who had what was right in the Spanish scene, but **that scene
+  was set in the old shop in all 12 replies, whatever the wording**. Its Mira is a shopkeeper and
+  the old place is a shop, and in a second Spanish scene, from a lighthouse to an orchard, 5 of 6
+  replies still put her at a shop or the dock. So the likely pull is her trade, not a missing
+  fact; an English card in a Spanish story may add to it. Next to try: a companion whose trade
+  does not suggest a place, and the narrator's arrival first, as the app offers in play. The probe
+  leaves that out.
+
+The last two were read with the labels hidden, by one reviewer; the line by the reply and the second
+Spanish scene were a follow-up whose labels could be guessed.
