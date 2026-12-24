@@ -856,6 +856,19 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 	res.fts = memory.FTSQueryAt(withRoles(query, sc.cast), 24, place)
 	sparse, _ := s.st.SearchEvents(ctx, sc.world.ID, res.fts, pool*4)
 	sparse = redirectHits(sparse, replaced)
+	// Give the question's best eligible match the contextual slot. Keep
+	// the broader search for follow-ups whose subject was named earlier.
+	if focus := recallFocus(query); focus != query {
+		terms := memory.FTSQuery(withRoles(focus, sc.cast), 24)
+		matches, _ := s.st.SearchEvents(ctx, sc.world.ID, terms, pool)
+		for _, id := range redirectHits(matches, replaced) {
+			if _, ok := cands[id]; ok {
+				sparse = slices.DeleteFunc(sparse, func(hit string) bool { return hit == id })
+				sparse = append([]string{id}, sparse...)
+				break
+			}
+		}
+	}
 	var dense []string
 	if len(cands) > 0 {
 		if qv, model := embed(); qv != nil {
