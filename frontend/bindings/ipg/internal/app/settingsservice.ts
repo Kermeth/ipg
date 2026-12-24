@@ -29,6 +29,13 @@ export function CheckConnection(): $CancellablePromise<$models.ConnectionStatus>
 }
 
 /**
+ * CheckUpdates asks GitHub now, whatever the setting: the user pressed the button.
+ */
+export function CheckUpdates(): $CancellablePromise<$models.UpdateStatus> {
+    return $Call.ByID(13279783);
+}
+
+/**
  * ClearCaptures deletes the kept answers, except the ones flagged as wrong.
  */
 export function ClearCaptures(): $CancellablePromise<$models.CaptureStatus> {
@@ -111,6 +118,13 @@ export function SetUILanguage(lang: string): $CancellablePromise<void> {
 }
 
 /**
+ * SetUpdateCheck turns the daily check on or off.
+ */
+export function SetUpdateCheck(on: boolean): $CancellablePromise<$models.UpdateStatus> {
+    return $Call.ByID(536665802, on);
+}
+
+/**
  * SlopDefaults is the list the app starts with, for "Restore the defaults".
  */
 export function SlopDefaults(): $CancellablePromise<string[] | null> {
@@ -138,4 +152,12 @@ export function SwitchProfile(id: string): $CancellablePromise<$models.Connectio
  */
 export function TraceClientError(where: string, code: string): $CancellablePromise<void> {
     return $Call.ByID(2250610305, where, code);
+}
+
+/**
+ * Updates reports whether there is a newer version. With the check on it asks GitHub when a
+ * day has passed; a failure there is not worth a word, so the last answer stands.
+ */
+export function Updates(): $CancellablePromise<$models.UpdateStatus> {
+    return $Call.ByID(843287997);
 }

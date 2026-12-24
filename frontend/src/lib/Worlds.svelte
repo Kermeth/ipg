@@ -4,6 +4,7 @@
   import type { World } from '../../bindings/ipg/internal/store/models';
   import type { ExampleWorld } from '../../bindings/ipg/internal/app/models';
   import ConnectCard from './ConnectCard.svelte';
+  import UpdateNotice from './UpdateNotice.svelte';
   import WorldEditor from './WorldEditor.svelte';
   import { saveDraft } from './drafts';
   import { locale, t, tError } from './i18n/index.svelte';
@@ -138,6 +139,8 @@
       <button class="btn small ghost" onclick={bringBack}>{t('backup.bringBack')}</button>
     </p>
   {/if}
+
+  <UpdateNotice askNow={worlds.length > 0} />
 
   <ConnectCard onsettings={onSettings} />
 

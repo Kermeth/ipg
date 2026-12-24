@@ -104,7 +104,8 @@ Windows and `~/.config/ipg` on Linux.
 - **Samplers are pointers.** Temperature 0 is a setting; an omitted field means "server
   default". A preset's unknown samplers go through `ChatRequest.Extra`, and the configured model
   always wins over an `Extra["model"]`.
-- **Nothing reads the whole transcript.** The chat view carries the latest `viewWindow` (150)
+- **Nothing reads the whole transcript** but a search or a save the user asked for
+  (`app/search.go`). The chat view carries the latest `viewWindow` (150)
   messages and `HasOlder`; the screen pages back with `ChatService.Older`. A turn loads the
   latest `loadWindow` (400), far more than a prompt holds. Anything that needs older messages
   reads them from the store: extraction (`MessagesAfter` the cursor, `MessagesBetween` for a
@@ -162,6 +163,8 @@ Windows and `~/.config/ipg` on Linux.
   Windows assets (`infra.md`). **An update backs the database up before migrating.**
 - **A restore happens at the next start, before `store.Open`; one app runs per database; the
   recovery screen has only `BackupService`** (`infra.md`, `instance.go`).
+- **The new-version check is off until the user says
+  yes** (`infra.md`, `app/updates.go`).
 - **A deleted message is hidden first and deleted after the Undo time** (`infra.md`): chat calls
   on the transcript await `finishRemoval`.
 - **Trackers are deltas applied by Go, and the latest pass is undoable** (`trackers.md`).

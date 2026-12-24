@@ -1331,5 +1331,22 @@
   "err.ERR_DATABASE_DAMAGED": "El archivo que guarda tus mundos está dañado. Restaura una copia anterior en Ajustes, en Copias de seguridad.",
   "err.ERR_BACKUP_FAILED": "No se ha podido escribir una copia, así que no se ha borrado ni cambiado nada. Comprueba que queda espacio en el disco.",
   "err.ERR_BACKUP_DAMAGED": "Esa copia también está dañada. No se ha cambiado nada; prueba con una anterior.",
-  "err.ERR_RESTORE_FAILED": "No se ha podido restaurar la copia. Tus mundos están como estaban."
+  "err.ERR_RESTORE_FAILED": "No se ha podido restaurar la copia. Tus mundos están como estaban.",
+  "keys.search": "Buscar en la historia",
+  "search.title": "Buscar en la historia",
+  "search.placeholder": "Palabras dichas o hechos, en cualquier escena",
+  "search.none": "Nada en la historia tiene todas esas palabras.",
+  "search.more": "Se muestran los {n} más recientes. Añade una palabra para encontrar otros más antiguos.",
+  "search.save": "Guardar la historia como texto…",
+  "update.title": "Versiones nuevas",
+  "update.toggle": "Buscar versiones nuevas una vez al día",
+  "update.hint": "ipg solo pregunta a GitHub cuál es la última versión. No se envía nada de tus historias ni de tus ajustes; GitHub ve tu dirección de internet, como cualquier página web. ipg nunca instala nada por su cuenta.",
+  "update.now": "Buscar ahora",
+  "update.none": "Tienes la última versión.",
+  "update.newer": "Ha salido ipg {version}.",
+  "update.open": "Ver las novedades",
+  "update.ask": "¿Puede ipg preguntar a GitHub una vez al día si hay una versión nueva? No se envía nada de tus historias.",
+  "update.yes": "Sí",
+  "update.no": "No",
+  "err.ERR_UPDATE_CHECK": "GitHub no ha dicho cuál es la última versión. Vuelve a probar más tarde."
 }

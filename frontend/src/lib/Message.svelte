@@ -9,6 +9,7 @@
   // Flat props rather than a store.Message, because the reply being streamed is not a message
   // yet: it has a speaker and text and nothing else.
   let {
+    id = '',
     role,
     speakerId = '',
     speakerName = '',
@@ -33,6 +34,8 @@
     oncast,
     onflag,
   }: {
+    // The stored message, so the chat can scroll to it.
+    id?: string;
     role: string;
     speakerId?: string;
     speakerName?: string;
@@ -100,7 +103,7 @@
   }
 </script>
 
-<article class="msg" class:player={role === 'player'} class:system={role === 'system'}>
+<article class="msg" data-message={id || undefined} class:player={role === 'player'} class:system={role === 'system'}>
   <Avatar characterId={speakerId} version={portraitVersion} name={speakerName} {narrator} {expressions} {mood} size="md" />
   <div class="body">
     <header>
