@@ -2,7 +2,9 @@
 
 Each release's section here becomes its release notes (`.github/workflows/release.yml`).
 
-## Unreleased
+## 0.3.0
+
+An easier start, worlds with rules of their own, and stories that are harder to lose.
 
 **Getting started**
 
@@ -18,10 +20,12 @@ Each release's section here becomes its release notes (`.github/workflows/releas
 
 - A world's name and description can be edited after it is created.
 - **World rules**: what is always true in a world, one per line, such as *Dragons can only be
-  killed with a Dragonlance*. They are in every reply, and hold even on a great roll.
+  killed with a Dragonlance*. They are in every reply, where the
+  model follows them more reliably than in the description.
 
 **Your stories are safer**
 
+- Updating from 0.2.0 keeps your worlds: ipg copies them before changing how they are stored.
 - ipg copies all your worlds once a day. **Settings → Backups** lists the copies, restores one
   or makes one now.
 - A deleted world can be brought back.

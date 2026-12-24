@@ -17,7 +17,7 @@
         PackageDisplayName="ipg"
         PublisherName="CN=Kermeth"
         PublisherDisplayName="Kermeth"
-        Version="0.2.0.0"
+        Version="0.3.0.0"
         PackageDescription="Long-form roleplay with a language model that remembers">
         <Capabilities>
             <Capability Name="runFullTrust" />
