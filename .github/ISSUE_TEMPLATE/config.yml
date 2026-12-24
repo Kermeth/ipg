@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Usage guide
+    url: https://github.com/Kermeth/ipg/blob/main/docs/guide.md
+    about: How every screen works, with screenshots. Have a look here first if you are stuck.

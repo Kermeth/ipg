@@ -1,0 +1,71 @@
+name: Bug report
+description: Something in ipg does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Issues can be read by anyone who can see this repository:
+        **leave out API keys and any part of your story you want to keep private**, in
+        screenshots too.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead. Include any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be reproduced?
+      placeholder: |
+        1. Open a world
+        2. In Chat, ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ipg version
+      description: Shown in Settings.
+      placeholder: 0.2.0 (abc1234)
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux (built from source)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: server
+    attributes:
+      label: Model server
+      options:
+        - KoboldCpp
+        - OpenRouter
+        - Another OpenAI-compatible server
+        - Not connected, or not related
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and context size
+      description: If the problem is about replies, memory or trackers. Add the server's version if you know it.
+      placeholder: Gemma 26B Q4_K_M, 16k context, KoboldCpp 1.x
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Drag in the log file from the day it happened: Settings → Logs → **Open logs folder**
+        (`%APPDATA%\ipg\logs` on Windows, `~/.config/ipg/logs` on Linux). It holds nothing of
+        your story, but it does record your model server's address and details of your system.
