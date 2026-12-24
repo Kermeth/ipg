@@ -38,7 +38,9 @@ type Settings struct {
 	HasAPIKey  bool   `json:"hasApiKey"`
 	ChatModel  string `json:"chatModel"`
 	EmbedModel string `json:"embedModel"`
-	UILang     string `json:"uiLang"`
+	// UILang is the interface language, or "" on a first launch: the screen then takes the
+	// system's and saves it.
+	UILang string `json:"uiLang"`
 	// Profile is the connection profile in use: local, openrouter or custom.
 	Profile string `json:"profile"`
 	// KeyLost: a key is stored but does not open here (the database came from another account
@@ -275,7 +277,7 @@ func (s *SettingsService) GetSettings(ctx context.Context) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	lang, err := s.st.Setting(ctx, keyUILang, defaultUILang)
+	lang, err := s.uiLang(ctx)
 	if err != nil {
 		return Settings{}, apperr.Wrap(apperr.CodeStorage, err)
 	}
@@ -298,6 +300,20 @@ func (s *SettingsService) GetSettings(ctx context.Context) (Settings, error) {
 		KeyStorage: secret.Scheme(raw),
 		Version:    buildinfo.String(),
 	}, nil
+}
+
+// uiLang is the saved interface language. With none saved, an install that has worlds has been
+// used in English and stays so; a new one reads as "" and starts in the system's language.
+func (s *SettingsService) uiLang(ctx context.Context) (string, error) {
+	lang, err := s.st.Setting(ctx, keyUILang, "")
+	if err != nil || lang != "" {
+		return lang, err
+	}
+	worlds, err := s.st.Worlds(ctx)
+	if err != nil || len(worlds) == 0 {
+		return "", err
+	}
+	return defaultUILang, nil
 }
 
 // SetUILanguage persists the interface language. It is global and may change at any time.
@@ -371,8 +387,19 @@ func (s *SettingsService) probe(ctx context.Context, c *llm.Client) ConnectionSt
 		st.ErrorCode = apperr.CodeOf(err)
 		return st
 	}
+	if needsModel(c.Config()) {
+		st.ErrorCode = apperr.CodeChooseModel
+		return st
+	}
 	st.Connected = true
 	return st
+}
+
+// needsModel says whether a chat model has to be chosen before the connection is usable.
+// OpenRouter serves hundreds: with none named, the account's default (or nothing) would write
+// the story. Generation is not refused for it, only the status says so.
+func needsModel(cfg llm.Config) bool {
+	return cfg.ChatModel == "" && profileOf(cfg.BaseURL) == ProfileOpenRouter
 }
 
 // CaptureStatus is the replay bench's state for the settings screen.

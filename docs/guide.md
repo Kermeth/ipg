@@ -21,8 +21,10 @@ What the model wrote is left as it came out, rough edges and all.
 
 ## Connecting to a model
 
-Start your model server first; ipg never starts one for you. Open **Settings** (top right)
-and fill in **Model server**:
+Start your model server first; ipg never starts one for you. While none answers, the first
+screen shows **Connect a model**, with the steps for KoboldCpp on your computer or for a model
+online through OpenRouter. For anything else, open **Settings** (top right) and fill in
+**Model server**:
 
 - **Connection** is a quick switch between three profiles: **Local**, **OpenRouter** and
   **Custom**. Each keeps its own address, key and models, so switching loses nothing. The
@@ -32,7 +34,7 @@ and fill in **Model server**:
 - **API key** is only for hosted servers. It is stored encrypted for your Windows account
   and never shown again: leave the field blank to keep the stored one.
 - **Chat model** and **Embeddings model** can stay on *Server default* for KoboldCpp, which
-  serves whatever it has loaded. An embeddings model is optional but makes recall work by
+  serves whatever it has loaded. OpenRouter needs a chat model chosen. An embeddings model is optional but makes recall work by
   meaning, not only by keyword.
 
 Choose **Save and connect**. The chip in the header turns green and names the server.
@@ -49,7 +51,8 @@ story and memory.
 
 - **New world** needs a name and a line or two about it. The description is in every
   prompt, so say what kind of place it is and what is going on.
-- **Ready-made worlds** builds an example world with a map, lore and characters.
+- **Ready-made worlds** builds an example world with a map, lore and characters. It asks for
+  your character's name when you begin.
 - **Import world…** reads a world exported from ipg (one JSON file). Export and delete sit
   on each world in the list.
 

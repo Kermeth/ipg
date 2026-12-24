@@ -1446,6 +1446,11 @@ export interface Settings {
     "hasApiKey": boolean;
     "chatModel": string;
     "embedModel": string;
+
+    /**
+     * UILang is the interface language, or "" on a first launch: the screen then takes the
+     * system's and saves it.
+     */
     "uiLang": string;
 
     /**

@@ -46,6 +46,11 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   leaves no client, as a bad address at startup does). A connection saved before profiles
   belongs to the profile its host names (`profileOf`). Settings and the header chip both
   switch (`connection.svelte.ts`).
+- **"Connected" means a reply could be written.** OpenRouter lists its models to anyone, so
+  `Probe` also asks `/v1/key` there, and only a refused key fails it. With no chat model chosen
+  the status is `ERR_CHOOSE_MODEL` (`needsModel`): still not connected, but with the model list
+  for the picker. It only reports; generation is not refused for it. `ConnectCard.svelte`, on the
+  world list and the Begin panel, shows while the status is not connected.
 - **Reasoning is never story.** `<think>`-style blocks (and `reasoning_content` deltas) are split
   off while streaming (`prompt.ThinkFilter`, `SplitThink`), stored in `messages.reasoning`,
   shown collapsed, and never sent back to the model.

@@ -81,7 +81,7 @@
     {#if openWorld}
       <WorldHome worldId={openWorld} onBack={() => leave(() => (openWorld = ''))} onSettings={toggleSettings} />
     {:else}
-      <Worlds onOpen={(id) => (openWorld = id)} />
+      <Worlds onOpen={(id) => (openWorld = id)} onSettings={toggleSettings} />
     {/if}
   </main>
 

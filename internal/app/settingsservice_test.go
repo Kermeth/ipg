@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"ipg/internal/apperr"
+	"ipg/internal/llm"
 	"ipg/internal/store"
 )
 
@@ -51,11 +52,45 @@ func TestFreshInstallPointsAtLocalKobold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.BaseURL != defaultBaseURL || got.HasAPIKey || got.UILang != defaultUILang {
+	if got.BaseURL != defaultBaseURL || got.HasAPIKey || got.UILang != "" {
 		t.Errorf("defaults = %+v", got)
 	}
 	if s.llmClient() == nil {
 		t.Error("the default endpoint should yield a client at startup")
+	}
+}
+
+// With no language saved, only an install without worlds takes the system's: one in use has been
+// in English, and an update must not change that.
+func TestLanguageOfAnInstallInUse(t *testing.T) {
+	s, ctx := newSettingsService(t)
+	if _, err := s.st.CreateWorld(ctx, "Varra", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetSettings(ctx); got.UILang != defaultUILang {
+		t.Errorf("in use, none saved: %q", got.UILang)
+	}
+	if err := s.SetUILanguage(ctx, "es"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetSettings(ctx); got.UILang != "es" {
+		t.Errorf("saved: %q", got.UILang)
+	}
+}
+
+func TestOnlyOpenRouterNeedsAModelChosen(t *testing.T) {
+	for _, c := range []struct {
+		url, model string
+		want       bool
+	}{
+		{openRouterURL, "", true},
+		{openRouterURL, "google/gemma", false},
+		{defaultBaseURL, "", false},
+		{"https://api.example.com", "", false},
+	} {
+		if got := needsModel(llm.Config{BaseURL: c.url, ChatModel: c.model}); got != c.want {
+			t.Errorf("needsModel(%q, %q) = %v", c.url, c.model, got)
+		}
 	}
 }
 

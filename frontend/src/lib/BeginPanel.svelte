@@ -3,6 +3,7 @@
   // name a world starts them with it asks for a name (every prompt names the player, and "You"
   // pulled the story into second person) and an optional line about them.
   import type { CastEntry } from '../../bindings/ipg/internal/app/models';
+  import ConnectCard from './ConnectCard.svelte';
   import { t } from './i18n/index.svelte';
 
   let {
@@ -47,6 +48,7 @@
 </script>
 
 <div class="begin">
+  <ConnectCard />
   <p class="empty">{t('chat.empty')}</p>
   {#if mustName}
     <label class="who-you">

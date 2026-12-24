@@ -2,6 +2,17 @@
 
 Each release's section here becomes its release notes (`.github/workflows/release.yml`).
 
+## Unreleased
+
+**Getting started**
+
+- The first screen shows how to connect a model, on your computer or online, until one answers.
+- With no worlds yet, the ready-made world comes first, with a **Play now** button.
+- The app starts in your system's language the first time you open it.
+- OpenRouter says so when the key is refused or no chat model is chosen, instead of
+  "Connected".
+- Settings shows the result of **Save and connect** right under the button.
+
 ## 0.2.0
 
 Characters with a life of their own, steadier memory, and corrections that stay put.

@@ -50,21 +50,21 @@ Choose **More info**, then **Run anyway**.
 
 ## Getting started
 
-1. **Connect.** Start your model server. In ipg, open **Settings**, enter the server address
-   (KoboldCpp's default is `http://localhost:5001`) and choose **Save and connect**. A hosted
-   server also needs an API key and a model name.
+1. **Connect a model.** Until one answers, the first screen shows how: start KoboldCpp on your
+   computer and choose **Check again**, or paste an OpenRouter key and pick a model. For another
+   server or address, use **Settings**.
 2. **Create a world.** A name and a line or two about it are enough.
 3. **Add characters.** In **Cast**, write them, import SillyTavern cards, or have the model write
-   one from an idea. Mark yours with **Play as this character**.
+   one from an idea. You are asked for your own character's name when you begin.
 4. **Add places and lore** (optional) in **Map** and **Lore**.
 5. **Play.** In **Chat**, choose **Begin the story**, and the narrator sets the opening scene.
 
 From then on, write what you do or say. The app picks who answers; to choose yourself, click a
 character or start your message with `@Name`.
 
-**Want to try it without writing a world?** Add *Las Marcas de Valdoria* from **Ready-made
-worlds** in the world list. It is a classic fantasy world, in Spanish, with a map, lore and two
-characters. Create your own character in **Cast**, then begin the story.
+**Want to try it without writing a world?** Choose **Play now** on *Las Marcas de
+Valdoria* in the world list (**Add**, once you have worlds of your own). It is a classic fantasy
+world, in Spanish, with a map, lore and two characters. Give your character a name and begin.
 
 The [usage guide](docs/guide.md) covers every screen, with screenshots and recordings.
 
