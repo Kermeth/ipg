@@ -18,6 +18,10 @@ opening has left the model's context.
   presets can be imported.
 - **English and Spanish** interface. The story can be in any language your model writes.
 
+> **This is an early version.** It works and it backs your stories up, but few people have used it
+> yet, so expect some rough edges. Bug reports and ideas are very welcome in the
+> [issues](https://github.com/Kermeth/ipg/issues).
+
 [Install](#install) · [Getting started](#getting-started) · [Features](#features) ·
 [Your data](#your-data) · [Development](#development) · [**Usage guide**](docs/guide.md) ·
 [Changelog](CHANGELOG.md)
