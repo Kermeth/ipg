@@ -28,7 +28,10 @@ const (
 	CodeInvalidInput    = "ERR_INVALID_INPUT"
 	CodeBusy            = "ERR_BUSY"
 	CodeNoModel         = "ERR_NO_MODEL"
-	CodeInternal        = "ERR_INTERNAL"
+	// CodeChooseModel means a hosted server answers and takes the key, but no chat model is
+	// chosen: unlike KoboldCpp it has no one loaded model to fall back on.
+	CodeChooseModel = "ERR_CHOOSE_MODEL"
+	CodeInternal    = "ERR_INTERNAL"
 	// CodeImageUnreadable covers anything a portrait cannot be made from: not an image,
 	// a format with no decoder, or a file too large to decode safely.
 	CodeImageUnreadable = "ERR_IMAGE_UNREADABLE"
@@ -79,6 +82,7 @@ func AllCodes() []string {
 		CodeInvalidInput,
 		CodeBusy,
 		CodeNoModel,
+		CodeChooseModel,
 		CodeInternal,
 		CodeImageUnreadable,
 		CodeNothingToRetry,

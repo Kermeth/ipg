@@ -3,13 +3,19 @@
   import { WorldService } from '../../bindings/ipg/internal/app';
   import type { World } from '../../bindings/ipg/internal/store/models';
   import type { ExampleWorld } from '../../bindings/ipg/internal/app/models';
-  import { t, tError } from './i18n/index.svelte';
+  import ConnectCard from './ConnectCard.svelte';
+  import { locale, t, tError } from './i18n/index.svelte';
+  import { inLanguageFirst } from './i18n/system';
   import { codeOf } from './errors';
 
-  let { onOpen }: { onOpen: (id: string) => void } = $props();
+  let { onOpen, onSettings }: { onOpen: (id: string) => void; onSettings: () => void } = $props();
 
   let worlds = $state<World[]>([]);
   let examples = $state<ExampleWorld[]>([]);
+  let loaded = $state(false);
+  const readyMade = $derived(inLanguageFirst(examples, locale()));
+  // Nothing here yet: the ready-made worlds are the quickest way in, so they come first.
+  const fresh = $derived(loaded && worlds.length === 0);
   let name = $state('');
   let description = $state('');
   let errorCode = $state('');
@@ -23,6 +29,7 @@
     try {
       worlds = (await WorldService.List()) ?? [];
       examples = (await WorldService.Examples()) ?? [];
+      loaded = true;
     } catch (e) {
       errorCode = codeOf(e);
     }
@@ -108,9 +115,12 @@
 <section class="panel">
   <h2>{t('worlds.title')}</h2>
 
-  {#if worlds.length === 0}
+  <ConnectCard onsettings={onSettings} />
+
+  {#if fresh}
+    {@render ready()}
     <p class="empty">{t('worlds.empty')}</p>
-  {:else}
+  {:else if worlds.length > 0}
     <ul class="list">
       {#each worlds as w (w.id)}
         <li>
@@ -135,24 +145,28 @@
     {#if notice}<span class="notice">{notice}</span>{/if}
   </div>
 
+  {#if loaded && !fresh}{@render ready()}{/if}
+
+  {#snippet ready()}
   {#if examples.length > 0}
     <div class="examples">
-      <h3>{t('worlds.examples')}</h3>
+      <h3>{t(fresh ? 'worlds.start' : 'worlds.examples')}</h3>
       <ul class="list">
-        {#each examples as ex (ex.id)}
+        {#each readyMade as ex, i (ex.id)}
           <li>
-            <div class="example">
+            <div class="example" class:first={fresh && i === 0}>
               <span class="name">{ex.name} <span class="lang">{t(`worlds.lang.${ex.language}`)}</span></span>
               <span class="desc">{ex.blurb}</span>
             </div>
-            <button class="ghost" disabled={busy} onclick={() => addExample(ex)} title={t('worlds.addExampleHint')}>
-              {t('worlds.addExample')}
+            <button class:ghost={!fresh || i > 0} class="add" disabled={busy} onclick={() => addExample(ex)} title={t('worlds.addExampleHint')}>
+              {t(fresh ? 'worlds.playNow' : 'worlds.addExample')}
             </button>
           </li>
         {/each}
       </ul>
     </div>
   {/if}
+  {/snippet}
 
   <form class="create" onsubmit={create}>
     <h3>{t('worlds.new')}</h3>
@@ -221,6 +235,9 @@
     border: 1px dashed var(--border);
     border-radius: 10px;
   }
+
+  .example.first { border-color: var(--accent); border-style: solid; }
+  button.add { align-self: stretch; white-space: nowrap; }
 
   .lang {
     margin-inline-start: 0.4rem;

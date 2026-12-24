@@ -35,7 +35,9 @@
   // rather than an optimistic one.
   $effect(() => {
     void (async () => {
-      setLocale((await load()).uiLang);
+      // Empty only when a first launch could not save it: keep what is on screen.
+      const lang = (await load()).uiLang;
+      if (lang) setLocale(lang);
       await check();
     })();
   });
@@ -198,8 +200,6 @@
     <span class="hint">{t('settings.language.hint')}</span>
   </label>
 
-  <Palettes />
-
   <form class="connection" onsubmit={(e) => { e.preventDefault(); void save(); }}>
     <h3>{t('settings.connection')}</h3>
 
@@ -266,7 +266,7 @@
         <input
           bind:value={chatModel}
           list="ipg-models"
-          placeholder={t('settings.model.default')}
+          placeholder={t(profile === 'openrouter' ? 'settings.model.choose' : 'settings.model.default')}
           spellcheck="false"
           autocomplete="off"
         />
@@ -288,10 +288,51 @@
     <datalist id="ipg-embed-models">
       {#each embedModels as m (m)}<option value={m}></option>{/each}
     </datalist>
-    <span class="hint">{t('settings.model.hint')}</span>
+    <span class="hint">{t(profile === 'openrouter' ? 'settings.model.openrouterHint' : 'settings.model.hint')}</span>
 
     <button type="submit" disabled={checking}>{t('settings.save')}</button>
   </form>
+
+  <!-- The answer to "Save and connect", so it sits right under it. -->
+  <div class="status" class:ok={status?.connected} class:bad={status && !status.connected}>
+    {#if checking}
+      <span class="dot pending"></span>
+      <span>{t('settings.checking')}</span>
+    {:else if status?.connected}
+      <span class="dot ok"></span>
+      <div class="status-body">
+        <strong>{t('status.connected')}</strong>
+        <dl>
+          <dt>{t('status.models')}</dt>
+          <!-- OpenRouter lists hundreds: name the one in use. -->
+          <dd>{models.length > 5 ? chatModel || models.length : models.join(', ')}</dd>
+          {#if status.server.maxContext}
+            <dt>{t('status.context')}</dt>
+            <dd>{t('status.tokens', { n: status.server.maxContext })}</dd>
+          {/if}
+          {#if status.server.version}
+            <dt>{t('status.version')}</dt>
+            <dd>KoboldCpp {status.server.version}</dd>
+          {/if}
+          <dt>{t('status.embeddings')}</dt>
+          <dd class:muted={!status.server.embeddings}>
+            {status.server.embeddings
+              ? t('status.embeddings.on', { model: status.server.embedModel, dims: status.server.embedDims })
+              : t('status.embeddings.off')}
+          </dd>
+        </dl>
+      </div>
+    {:else if status}
+      <span class="dot bad"></span>
+      <div class="status-body">
+        <strong>{t('status.disconnected')}</strong>
+        <p>{tError(status.errorCode)}</p>
+        <button class="ghost" onclick={check}>{t('settings.recheck')}</button>
+      </div>
+    {/if}
+  </div>
+
+  <Palettes />
 
   {#if slop}
     <div class="capture">
@@ -355,43 +396,6 @@
       {#if traceError}<p class="bad-text">{tError(traceError)}</p>{/if}
     </div>
   {/if}
-
-  <div class="status" class:ok={status?.connected} class:bad={status && !status.connected}>
-    {#if checking}
-      <span class="dot pending"></span>
-      <span>{t('settings.checking')}</span>
-    {:else if status?.connected}
-      <span class="dot ok"></span>
-      <div class="status-body">
-        <strong>{t('status.connected')}</strong>
-        <dl>
-          <dt>{t('status.models')}</dt>
-          <dd>{models.join(', ')}</dd>
-          {#if status.server.maxContext}
-            <dt>{t('status.context')}</dt>
-            <dd>{t('status.tokens', { n: status.server.maxContext })}</dd>
-          {/if}
-          {#if status.server.version}
-            <dt>{t('status.version')}</dt>
-            <dd>KoboldCpp {status.server.version}</dd>
-          {/if}
-          <dt>{t('status.embeddings')}</dt>
-          <dd class:muted={!status.server.embeddings}>
-            {status.server.embeddings
-              ? t('status.embeddings.on', { model: status.server.embedModel, dims: status.server.embedDims })
-              : t('status.embeddings.off')}
-          </dd>
-        </dl>
-      </div>
-    {:else if status}
-      <span class="dot bad"></span>
-      <div class="status-body">
-        <strong>{t('status.disconnected')}</strong>
-        <p>{tError(status.errorCode)}</p>
-        <button class="ghost" onclick={check}>{t('settings.recheck')}</button>
-      </div>
-    {/if}
-  </div>
 </section>
 
 <style>

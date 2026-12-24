@@ -27,6 +27,7 @@ type fake struct {
 	lastAuth    string
 	lastBody    map[string]any
 	lastPaths   []string
+	keyStatus   int // the /v1/key answer (OpenRouter); 0 is 404
 }
 
 func (f *fake) start(t *testing.T) *httptest.Server {
@@ -49,6 +50,12 @@ func (f *fake) start(t *testing.T) *httptest.Server {
 				return
 			}
 			fmt.Fprint(w, `{"object":"list","data":[{"id":"koboldcpp/Test-26B"}]}`)
+		case "/v1/key":
+			if f.keyStatus == 0 {
+				http.NotFound(w, r)
+				return
+			}
+			w.WriteHeader(f.keyStatus)
 		case "/v1/chat/completions":
 			if f.chat == nil {
 				http.NotFound(w, r)
@@ -446,6 +453,33 @@ func TestProbeFailsWhenModelsFail(t *testing.T) {
 	srv := f.start(t)
 	if _, err := client(t, srv, Config{}).Probe(context.Background()); apperr.CodeOf(err) != apperr.CodeLLMAuth {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// OpenRouter lists models to anyone, so a probe asks about the key itself. The models still come
+// back for the picker, and only a refusal fails the probe.
+func TestProbeChecksTheOpenRouterKey(t *testing.T) {
+	for _, c := range []struct {
+		status     int
+		openRouter bool
+		want       string
+	}{
+		{http.StatusUnauthorized, true, apperr.CodeLLMAuth},
+		{http.StatusOK, true, ""},
+		{0, true, ""},
+		{http.StatusInternalServerError, true, ""},
+		{http.StatusUnauthorized, false, ""},
+	} {
+		f := &fake{keyStatus: c.status}
+		cl := client(t, f.start(t), Config{})
+		cl.openRouter = c.openRouter
+		info, err := cl.Probe(context.Background())
+		if (err != nil) != (c.want != "") || (err != nil && apperr.CodeOf(err) != c.want) {
+			t.Errorf("%+v: err = %v", c, err)
+		}
+		if len(info.Models) != 1 {
+			t.Errorf("%+v: models = %v", c, info.Models)
+		}
 	}
 }
 

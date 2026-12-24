@@ -321,6 +321,13 @@ func (c *Client) Probe(ctx context.Context) (Info, error) {
 	for _, m := range listed {
 		info.Models = append(info.Models, m.ID)
 	}
+	// OpenRouter lists its models to anyone, so the list says nothing about the key. Only a
+	// refusal counts: any other failure of this route is not the connection failing.
+	if c.openRouter {
+		if err := c.getJSON(ctx, c.v1+"/key", nil); apperr.CodeOf(err) == apperr.CodeLLMAuth {
+			return info, err
+		}
+	}
 
 	var ver struct {
 		Version string `json:"version"`
