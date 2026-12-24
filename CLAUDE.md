@@ -70,6 +70,7 @@ file before changing that area**; the one-line rules below are what must never b
 | `characters.md` | the import tidy, group cards, bonds, colours, conceive / flesh out / sparks / roles |
 | `images.md` | expressions and the stage, image prompts, portrait reading, map reading, vision extras |
 | `infra.md` | background work, archives, the activity log, captures and replay, the trace log, version, backups |
+| `experiments.md` | what was tried for reply accuracy and not built, with the numbers |
 
 `<config>` below is the app's config folder: `os.UserConfigDir()/ipg`, so `%APPDATA%\ipg` on
 Windows and `~/.config/ipg` on Linux.
