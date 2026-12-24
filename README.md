@@ -173,6 +173,8 @@ Everything is in `%APPDATA%\ipg\` on Windows, or `~/.config/ipg/` on Linux.
 ipg is a [Wails 3](https://v3alpha.wails.io/) app with a Go backend and a Svelte 5 + TypeScript
 frontend.
 
+To report a problem or send a change, see [Contributing](CONTRIBUTING.md).
+
 ### Build from source
 
 You need Go 1.25+, Node 20.19+ (or 22.12+) and the Wails CLI in the version `go.mod` uses:
