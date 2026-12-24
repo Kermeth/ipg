@@ -1291,5 +1291,15 @@
   "connect.online.keySaved": "Guardada. Déjalo en blanco para conservarla.",
   "connect.online.connect": "Conectar",
   "connect.other": "Otro servidor o dirección",
-  "connect.linkFailed": "No se pudo abrir el navegador. La dirección es {url}"
+  "connect.linkFailed": "No se pudo abrir el navegador. La dirección es {url}",
+  "worldEdit.title": "Editar mundo",
+  "worldEdit.open": "Editar este mundo: nombre, descripción y reglas",
+  "worldEdit.edit": "Editar",
+  "worldEdit.description": "Descripción",
+  "worldEdit.description.hint": "Cómo es el mundo. Va en el prompt de cada respuesta.",
+  "worldEdit.rules": "Reglas del mundo",
+  "worldEdit.rules.placeholder": "A los dragones solo se les puede matar con una Dragonlance.\nLos muertos nunca vuelven.",
+  "worldEdit.rules.hint": "Lo que siempre es verdad, una regla corta por línea. Se cumplen intente lo que intente cualquiera y saque lo que saque. Los detalles que solo importan a veces van mejor en Lore.",
+  "worldEdit.rules.cost": "Unos {n} tokens en cada respuesta.",
+  "worldEdit.rules.many": "Unos {n} tokens en cada respuesta: es mucho. Con menos reglas y más cortas, se cumplen mejor."
 }

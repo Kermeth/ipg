@@ -9,6 +9,7 @@
   import Lore from './Lore.svelte';
   import Presets from './Presets.svelte';
   import ModelChip from './ModelChip.svelte';
+  import WorldEditor from './WorldEditor.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { hasUnsaved, markUnsaved } from './unsaved.svelte';
@@ -19,6 +20,7 @@
   let tab = $state<Tab>('chat');
   let world = $state<World | null>(null);
   let errorCode = $state('');
+  let editing = $state(false);
 
   $effect(() => {
     const id = worldId;
@@ -46,6 +48,10 @@
     <span class="brand">{t('app.name')}</span>
     <button class="back" onclick={onBack}>{t('nav.back')}</button>
     <h2>{world?.name ?? ''}</h2>
+    {#if world}
+      <button class="icon-btn" onclick={() => (editing = true)} title={t('worldEdit.open')}
+        aria-label={t('worldEdit.open')}>✎</button>
+    {/if}
     <nav class="tabs">
       <button class:active={tab === 'chat'} onclick={() => go('chat')}>{t('nav.chat')}</button>
       <button class:active={tab === 'map'} onclick={() => go('map')}>{t('nav.map')}</button>
@@ -71,6 +77,9 @@
     <Lore {worldId} />
   {:else}
     <Presets />
+  {/if}
+  {#if editing && world}
+    <WorldEditor {world} onsaved={(w) => (world = w)} onclose={() => (editing = false)} />
   {/if}
 </section>
 

@@ -77,8 +77,8 @@ export function List(): $CancellablePromise<store$0.World[] | null> {
 }
 
 /**
- * Update renames a world or rewrites its description.
+ * Update rewrites a world's name, description and rules (one a line).
  */
-export function Update(id: string, name: string, description: string): $CancellablePromise<store$0.World> {
-    return $Call.ByID(688761383, id, name, description);
+export function Update(id: string, name: string, description: string, rules: string): $CancellablePromise<store$0.World> {
+    return $Call.ByID(688761383, id, name, description, rules);
 }

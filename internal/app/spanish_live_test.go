@@ -90,7 +90,7 @@ func TestLiveSpanish(t *testing.T) {
 func spanishRig(t *testing.T, trackers TrackerOptions) *liveRig {
 	r := newLiveRig(t, trackers, false)
 	ctx, wid := r.ctx, r.w.ID
-	r.st.UpdateWorld(ctx, wid, "Varra", "Un reino de caravanas, lagos y reliquias antiguas. La historia se narra en español.")
+	r.st.UpdateWorld(ctx, wid, "Varra", "Un reino de caravanas, lagos y reliquias antiguas. La historia se narra en español.", "")
 	r.st.UpdateCharacter(ctx, r.aria.ID, store.CharacterFields{Name: "Aria", Description: "Una mercenaria en busca de trabajo, con una capa gris manchada del camino y una espada larga."})
 	r.st.UpdateCharacter(ctx, r.odo.ID, store.CharacterFields{Name: "Odo", Description: "El tabernero de la Anguila Dorada: amable, cotilla, de cara redonda.", Personality: "charlatán, cálido, chismoso"})
 	r.st.UpdateCharacter(ctx, r.mira.ID, store.CharacterFields{Name: "Mira", Description: "Una informante encapuchada de ojos afilados y muchos secretos.", Personality: "seca, cínica"})

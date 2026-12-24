@@ -16,7 +16,9 @@ type World struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	Seed        uint64 `json:"seed"`
+	// Rules is what is always true in the world, one rule a line.
+	Rules string `json:"rules"`
+	Seed  uint64 `json:"seed"`
 	// Clock is story time in minutes since 00:00 on day 1; CalendarStart is the date of day 1
 	// (YYYY-MM-DD) or "".
 	Clock         int    `json:"clock"`
@@ -25,7 +27,7 @@ type World struct {
 	UpdatedAt     int64  `json:"updatedAt"`
 }
 
-const worldColumns = `id, name, description, seed, clock, calendar_start, created_at, updated_at`
+const worldColumns = `id, name, description, rules, seed, clock, calendar_start, created_at, updated_at`
 
 // CreateWorld inserts a world with a fresh seed.
 func (s *Store) CreateWorld(ctx context.Context, name, description string) (World, error) {
@@ -65,7 +67,7 @@ func (s *Store) Worlds(ctx context.Context) ([]World, error) {
 	for rows.Next() {
 		var w World
 		var seed int64
-		if err := rows.Scan(&w.ID, &w.Name, &w.Description, &seed, &w.Clock, &w.CalendarStart, &w.CreatedAt, &w.UpdatedAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.Description, &w.Rules, &seed, &w.Clock, &w.CalendarStart, &w.CreatedAt, &w.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scanning world: %w", err)
 		}
 		w.Seed = uint64(seed)
@@ -80,7 +82,7 @@ func (s *Store) World(ctx context.Context, id string) (World, error) {
 	var seed int64
 	err := s.db.QueryRowContext(ctx,
 		`SELECT `+worldColumns+` FROM worlds WHERE id = ?`, id).
-		Scan(&w.ID, &w.Name, &w.Description, &seed, &w.Clock, &w.CalendarStart, &w.CreatedAt, &w.UpdatedAt)
+		Scan(&w.ID, &w.Name, &w.Description, &w.Rules, &seed, &w.Clock, &w.CalendarStart, &w.CreatedAt, &w.UpdatedAt)
 	if isNoRows(err) {
 		return World{}, ErrNotFound
 	}
@@ -91,15 +93,15 @@ func (s *Store) World(ctx context.Context, id string) (World, error) {
 	return w, nil
 }
 
-// UpdateWorld rewrites a world's name and description. The seed never changes.
-func (s *Store) UpdateWorld(ctx context.Context, id, name, description string) error {
+// UpdateWorld rewrites a world's name, description and rules. The seed never changes.
+func (s *Store) UpdateWorld(ctx context.Context, id, name, description, rules string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return fmt.Errorf("world name is empty")
 	}
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE worlds SET name = ?, description = ?, updated_at = ? WHERE id = ?`,
-		name, strings.TrimSpace(description), time.Now().Unix(), id)
+		`UPDATE worlds SET name = ?, description = ?, rules = ?, updated_at = ? WHERE id = ?`,
+		name, strings.TrimSpace(description), strings.TrimSpace(rules), time.Now().Unix(), id)
 	if err != nil {
 		return fmt.Errorf("updating world: %w", err)
 	}

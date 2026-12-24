@@ -12,6 +12,7 @@ import (
 type ConceiveInput struct {
 	WorldName        string
 	WorldDescription string
+	WorldRules       string `json:",omitempty"`
 	PlayerName       string
 	// Idea is the user's own words for who they want ("a retired knight who runs a bakery").
 	Idea string
@@ -121,6 +122,9 @@ func BuildConceive(in ConceiveInput) ([]llm.Message, string) {
 	}
 	if world != "" {
 		u.WriteString("World: " + world + "\n\n")
+	}
+	if r := rulesFacts(in.WorldRules); r != "" {
+		u.WriteString(r + "\n")
 	}
 	if l := strings.TrimSpace(in.Lore); l != "" {
 		u.WriteString("What the world's lore says that may matter:\n" + l + "\n\n")

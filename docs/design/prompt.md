@@ -70,6 +70,20 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   too short or too mixed, the world, the place, the cards and the history decide together.
   The model's replies never decide alone, since they are what drifts. The rule rides with the
   narrator and attempt rules, after everything but the nudge; English gets nothing.
+- **World rules go after the history, whatever the preset has on** (`prompt/worldrules.go`,
+  `worlds.rules`, one rule a line). They lead the block that holds the narrator, attempt and
+  language rules, are always sent, and show in the preview as "World rules". The structured
+  calls that invent story (scene cards and wishes, meanwhile, conceive, sparks, drafting) get
+  them as facts beside the world's name (`rulesFacts`). Nothing checks the reply afterwards.
+  - Measured with `TestLiveWorldRules` on `deepseek-v4.1-flash`, scored by hand without seeing
+    the version: a full success at something forbidden, after 40 unrelated messages, 6 replies
+    each for 3 rules. The rule held in 17 of 18 replies from the list, and in 3 of 18 when it
+    stood only in the description (12 broke it, 3 were unclear).
+  - **The wording must say that an allowed act succeeds.** The first version only said what a
+    forbidden one cannot do, and the right weapon stopped working too: a dragon struck with the
+    Dragonlance died in 0 of 6 replies. As it is now, 3 of 6 (5 of 6 with no list; 6 replies
+    cannot tell those apart). Keep the control case when changing it. Not measured on a small
+    local model.
 - **Presets are global, stored whole as JSON, and the active one drives every generation.**
   The built-in (`preset.Default`, version `preset.BuiltinVersion`) is seeded on first use as an
   ordinary editable preset; bump the version whenever `Default` changes so stored copies show

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"ipg/internal/llm"
 	"ipg/internal/store"
 )
 
@@ -42,7 +43,17 @@ func newLiveRig(t *testing.T, trackers TrackerOptions, memoryAuto bool) *liveRig
 	}
 	t.Cleanup(func() { st.Close() })
 	settings := NewSettingsService(st)
-	if s, err := settings.SaveConnection(ctx, ConnectionInput{BaseURL: url}); err != nil || !s.Connected {
+	if key := os.Getenv("IPG_LLM_KEY"); key != "" {
+		// A hosted endpoint. The key goes to the client only, never into a database.
+		c, err := llm.New(llm.Config{BaseURL: url, APIKey: key, ChatModel: os.Getenv("IPG_LLM_MODEL")})
+		if err != nil {
+			t.Fatal("the hosted endpoint is not usable")
+		}
+		settings.client = c
+		if s, err := settings.CheckConnection(ctx); err != nil || !s.Connected {
+			t.Fatalf("connection refused: %s", s.ErrorCode)
+		}
+	} else if s, err := settings.SaveConnection(ctx, ConnectionInput{BaseURL: url}); err != nil || !s.Connected {
 		t.Fatalf("connection: %+v %v", s, err)
 	}
 	saveTrackerOptions(ctx, st, trackers)

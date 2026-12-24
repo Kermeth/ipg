@@ -193,6 +193,8 @@ Windows and `~/.config/ipg` on Linux.
   (`prompt.md`): Gemini behind OpenRouter refuses a request ending on the model's turn.
 - **The *narration* / "dialogue" format is applied by Go** (`prompt.md`, `prompt.FormatProse`),
   tokenised exactly as `frontend/src/lib/prose.ts`: keep the two in step.
+- **World rules are always sent, after the history, and must say that an allowed act succeeds**
+  (`prompt.md`, `prompt/worldrules.go`); run `TestLiveWorldRules` after changing their wording.
 - **Overused phrases are banned per generation, never stored** (`prompt.md`); structured calls
   never get a ban.
 - **An imported card is tidied by one model call; a group card becomes one character each**

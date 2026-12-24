@@ -4,6 +4,7 @@
   import type { World } from '../../bindings/ipg/internal/store/models';
   import type { ExampleWorld } from '../../bindings/ipg/internal/app/models';
   import ConnectCard from './ConnectCard.svelte';
+  import WorldEditor from './WorldEditor.svelte';
   import { locale, t, tError } from './i18n/index.svelte';
   import { inLanguageFirst } from './i18n/system';
   import { codeOf } from './errors';
@@ -20,6 +21,7 @@
   let description = $state('');
   let errorCode = $state('');
   let busy = $state(false);
+  let editing = $state<World | null>(null);
 
   $effect(() => {
     void refresh();
@@ -128,6 +130,7 @@
             <span class="name">{w.name}</span>
             {#if w.description}<span class="desc">{w.description}</span>{/if}
           </button>
+          <button class="ghost" onclick={() => (editing = w)} title={t('worldEdit.open')}>{t('worldEdit.edit')}</button>
           <button class="ghost" onclick={() => exportWorld(w)} title={t('worlds.exportHint')}>
             {t('worlds.export')}
           </button>
@@ -177,6 +180,10 @@
 
   {#if errorCode}<p class="error">{tError(errorCode)}</p>{/if}
 </section>
+
+{#if editing}
+  <WorldEditor world={editing} onsaved={() => void refresh()} onclose={() => (editing = null)} />
+{/if}
 
 <style>
   .panel {

@@ -155,7 +155,7 @@ func (s *ChatService) conceiveIn(ctx context.Context, client *llm.Client, sc sce
 // facts, and they are not listed as somebody else in the cast.
 func (s *ChatService) conceiveInput(ctx context.Context, sc scene, req ConceiveRequest, traits []inspire.Trait, self *store.Character) (prompt.ConceiveInput, string, error) {
 	in := prompt.ConceiveInput{
-		WorldName: sc.world.Name, WorldDescription: sc.world.Description, PlayerName: sc.player.Name,
+		WorldName: sc.world.Name, WorldDescription: sc.world.Description, WorldRules: sc.world.Rules, PlayerName: sc.player.Name,
 		Idea: strings.TrimSpace(req.Idea), Name: strings.TrimSpace(req.Name), Bond: strings.TrimSpace(req.Bond),
 	}
 	for _, t := range traits {
