@@ -49,7 +49,7 @@ jobs:
       - name: Go formatting
         shell: bash
         run: |
-          out=$(gofmt -l main.go window.go devtools_dev.go devtools_release.go internal/)
+          out=$(gofmt -l main.go window.go instance.go devtools_dev.go devtools_release.go internal/)
           if [ -n "$out" ]; then echo "Not gofmt'd:"; echo "$out"; exit 1; fi
 
       - name: Frontend install

@@ -63,6 +63,14 @@ const (
 	// (KoboldCpp without a vision projector, a model whose listing declares no image input,
 	// or a server that does not say).
 	CodeNoVision = "ERR_NO_VISION"
+	// CodeDatabaseDamaged means the app's own file is broken; the remedy is a backup.
+	CodeDatabaseDamaged = "ERR_DATABASE_DAMAGED"
+	// CodeBackupFailed means a copy could not be written, so what needed one was not done.
+	CodeBackupFailed = "ERR_BACKUP_FAILED"
+	// CodeBackupDamaged means the chosen copy is not whole, so it was not restored.
+	CodeBackupDamaged = "ERR_BACKUP_DAMAGED"
+	// CodeRestoreFailed means a restore was not done; the stories are as they were.
+	CodeRestoreFailed = "ERR_RESTORE_FAILED"
 )
 
 // AllCodes lists every code. Kept in sync by TestCatalogsCoverEveryErrorCode, which fails

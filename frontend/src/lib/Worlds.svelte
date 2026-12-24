@@ -1,10 +1,11 @@
 <script lang="ts">
   import { ask } from './asking.svelte';
-  import { WorldService } from '../../bindings/ipg/internal/app';
+  import { BackupService, WorldService } from '../../bindings/ipg/internal/app';
   import type { World } from '../../bindings/ipg/internal/store/models';
   import type { ExampleWorld } from '../../bindings/ipg/internal/app/models';
   import ConnectCard from './ConnectCard.svelte';
   import WorldEditor from './WorldEditor.svelte';
+  import { saveDraft } from './drafts';
   import { locale, t, tError } from './i18n/index.svelte';
   import { inLanguageFirst } from './i18n/system';
   import { codeOf } from './errors';
@@ -22,6 +23,8 @@
   let errorCode = $state('');
   let busy = $state(false);
   let editing = $state<World | null>(null);
+  // The world just deleted, while the list offers to bring it back.
+  let gone = $state<{ file: string; name: string } | null>(null);
 
   $effect(() => {
     void refresh();
@@ -103,10 +106,23 @@
     }
   }
 
+  async function bringBack() {
+    if (!gone) return;
+    errorCode = '';
+    try {
+      await BackupService.BringBack(gone.file);
+      gone = null;
+      await refresh();
+    } catch (err) {
+      errorCode = codeOf(err);
+    }
+  }
+
   async function remove(w: World) {
     if (!(await ask(t('worlds.confirmDelete', { name: w.name }), { ok: t('confirm.delete'), danger: true }))) return;
     try {
-      await WorldService.Delete(w.id);
+      gone = { file: await WorldService.Delete(w.id), name: w.name };
+      saveDraft(w.id, '');
       await refresh();
     } catch (err) {
       errorCode = codeOf(err);
@@ -116,6 +132,12 @@
 
 <section class="panel">
   <h2>{t('worlds.title')}</h2>
+  {#if gone?.file}
+    <p class="gone" role="status">
+      {t('worlds.deleted', { name: gone.name })}
+      <button class="btn small ghost" onclick={bringBack}>{t('backup.bringBack')}</button>
+    </p>
+  {/if}
 
   <ConnectCard onsettings={onSettings} />
 
@@ -186,6 +208,8 @@
 {/if}
 
 <style>
+  .gone { display: flex; align-items: center; gap: 0.75rem; margin: 0; color: var(--fg-muted); }
+
   .panel {
     display: flex;
     flex-direction: column;

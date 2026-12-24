@@ -77,3 +77,23 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
 - **An update backs the database up before migrating** (`store.backupBefore`: `VACUUM INTO`
   `backups/<name>-before-<NNN>.db` beside it, only when the database already has migrations,
   newest `keepBackups` kept). A failed backup stops startup rather than migrate unprotected.
+- **Other copies** (`store/backup.go`, `app/backupservice.go`), in the same folder: one a day
+  the app is used (`daily`, 7 kept, skipped while there are no worlds), on request (`manual`)
+  and what a restore replaced (`replaced`). They are written through a connection of their own
+  and renamed when whole. A database that cannot be copied shows as an error in Settings.
+- **A restore happens at the next start, never on an open database.** `PlanRestore` checks the
+  copy and leaves `<db>.restore`; the app restarts itself (`startAgain`, `IPG_RESTART_PID`)
+  and `ApplyRestore` runs before `store.Open`. The WAL moves with the database it belongs to.
+- **A database that will not open shows the recovery screen** (`/?recovery`,
+  `Recovery.svelte`), where only `BackupService` is registered: nothing on it may call another
+  service. Starting with no worlds is offered only when the file is damaged.
+- **A deleted world is written to `backups/deleted/` first** (its export file, newest 20), and
+  is not deleted if that fails. `BringBack` imports it under its own name.
+- **One app per database** (`instance.go`): the lock's id comes from the database's path, so a
+  scratch data folder runs beside the real one. `application.New` takes the lock, so it comes
+  before the trace log and the store, and services are registered afterwards. Wails needs D-Bus
+  for it on Linux and will not start without; there the lock is skipped.
+- **A deleted message is only hidden for 8 seconds** (`Chat.svelte`, `finishRemoval`): Go
+  deletes it when the time is up, the chat closes, or anything else is asked of the story, so
+  Undo has nothing to put back. Any new call that reads or writes the transcript from the chat
+  goes through `tryAct` or awaits `finishRemoval` first.

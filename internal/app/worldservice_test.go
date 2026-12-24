@@ -37,7 +37,7 @@ func TestWorldServiceCodesItsFailures(t *testing.T) {
 	if err != nil || got.Name != "Saltmarsh Bay" || got.Description != "a port" || got.Rules != "The dead stay dead." {
 		t.Fatalf("Update = %+v, %v", got, err)
 	}
-	if err := s.Delete(ctx, w.ID); err != nil {
+	if _, err := s.Delete(ctx, w.ID); err != nil {
 		t.Fatal(err)
 	}
 	list, err := s.List(ctx)

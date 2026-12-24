@@ -178,6 +178,25 @@ export interface ArcView {
 }
 
 /**
+ * BackupStatus is what the backup screens show.
+ */
+export interface BackupStatus {
+    "dir": string;
+    "backups": store$0.Backup[] | null;
+    "deleted": DeletedWorld[] | null;
+
+    /**
+     * ErrorCode is the last backup or restore that failed, "" when none did.
+     */
+    "errorCode": string;
+
+    /**
+     * StartError is why the database could not be opened, "" when it was.
+     */
+    "startError": string;
+}
+
+/**
  * BondOpinion is a live opinion as the Bonds panel shows it: beside the card bond it is about
  * (With is that bond's own "with", "" when the card has none), never written into the card.
  */
@@ -584,6 +603,15 @@ export interface DebugQuery {
     "hits": DebugHit[] | null;
     "recall": string;
     "recent": string;
+}
+
+/**
+ * DeletedWorld is a world kept after its deletion.
+ */
+export interface DeletedWorld {
+    "file": string;
+    "name": string;
+    "at": number;
 }
 
 /**

@@ -20,6 +20,17 @@ Each release's section here becomes its release notes (`.github/workflows/releas
 - **World rules**: what is always true in a world, one per line, such as *Dragons can only be
   killed with a Dragonlance*. They are in every reply, and hold even on a great roll.
 
+**Your stories are safer**
+
+- ipg copies all your worlds once a day. **Settings → Backups** lists the copies, restores one
+  or makes one now.
+- A deleted world can be brought back.
+- If the file with your worlds will not open, ipg says so and offers the copies, instead of not
+  starting.
+- A deleted message can be undone for a few seconds.
+- What you were typing is still there after you look at another screen or close the app.
+- Opening ipg twice shows the window already open, rather than two windows on one story.
+
 ## 0.2.0
 
 Characters with a life of their own, steadier memory, and corrections that stay put.

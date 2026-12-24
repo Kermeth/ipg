@@ -160,6 +160,10 @@ Windows and `~/.config/ipg` on Linux.
   constructors, never free text or `err.Error()`; `TestTraceGuard` enforces it.
 - **The version lives in `internal/buildinfo`** and is bumped with `build/config.yml` and the
   Windows assets (`infra.md`). **An update backs the database up before migrating.**
+- **A restore happens at the next start, before `store.Open`; one app runs per database; the
+  recovery screen has only `BackupService`** (`infra.md`, `instance.go`).
+- **A deleted message is hidden first and deleted after the Undo time** (`infra.md`): chat calls
+  on the transcript await `finishRemoval`.
 - **Trackers are deltas applied by Go, and the latest pass is undoable** (`trackers.md`).
   Every pass records a row, even an empty one; hand edits are not passes and are never undone.
   Garments, threads, positions and spots are all tracker state and follow the same rules.
@@ -333,7 +337,7 @@ Live tests are gated on `IPG_LLM_URL` and skip when it is unset
 
 ## Architecture
 
-**Go → JS bridge.** `main.go` constructs `application.New` with a `Services` list. Every exported
+**Go → JS bridge.** `main.go` registers the services on the Wails app. Every exported
 method on a registered service becomes callable from the frontend through generated TS in
 `frontend/bindings/ipg/`. Those files are generated and committed; **never hand-edit them**.
 Bindings regenerate as a build dependency of `wails3 task build`. Go nil slices arrive as `null`,
@@ -343,7 +347,9 @@ so call sites use `?? []`.
 `error` returns for cases the user cannot act on. They reach JS as exceptions whose message
 carries the code, and `frontend/src/lib/errors.ts` extracts it.
 
-**Services start in registration order and shut down in reverse.** Settings is first, because it
+**`application.New` comes first in `main.go`** (it holds the instance lock); services are
+registered on it once the store is open. **They start in registration order and shut down in
+reverse.** Settings is first, because it
 owns the model client the services added later borrow.
 
 **Asset embedding.** `//go:embed all:frontend/dist` in `main.go`, which is why `main.go` must stay

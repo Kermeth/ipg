@@ -22,7 +22,7 @@ const keyTraceDetailed = "debug.trace"
 // serviceNames are the bound services, as the trace names them.
 var serviceNames = []string{
 	"settings", "theme", "world", "character", "portrait", "image", "preset", "chat", "map",
-	"memory", "lore", "arc", "mapimport",
+	"memory", "lore", "arc", "mapimport", "backup",
 }
 
 // TracedService registers a service whose returned errors are traced (the service and the
