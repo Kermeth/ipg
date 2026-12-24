@@ -108,6 +108,8 @@ export type {
     SceneEntry,
     SceneRequest,
     SceneStarted,
+    SearchHit,
+    SearchResult,
     Settings,
     SlopOptions,
     Spark,
@@ -120,5 +122,6 @@ export type {
     TrackerChange,
     TrackerOptions,
     TrackerView,
-    TrackersUpdated
+    TrackersUpdated,
+    UpdateStatus
 } from "./models.js";

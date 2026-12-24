@@ -2,6 +2,7 @@
 
 export type ShortcutAction =
   | 'help'
+  | 'search'
   | 'escape'
   | 'regenerate'
   | 'continue'
@@ -32,6 +33,7 @@ type Keyish = Pick<KeyboardEvent, 'key' | 'code' | 'altKey' | 'ctrlKey' | 'metaK
 /** The shortcut a key press means on the chat screen, or null. */
 export function shortcutOf(e: Keyish): ShortcutAction | null {
   if (e.key === 'F1' || ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === '/' || e.code === 'Slash'))) return 'help';
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyF') return 'search';
   if (e.key === 'Escape' && !e.altKey && !e.ctrlKey && !e.metaKey) return 'escape';
   if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) return ALT[e.code] ?? null;
   return null;
@@ -48,6 +50,7 @@ export const KEY_LABEL: Partial<Record<ShortcutAction, string>> = {
   preview: 'Alt+P',
   escape: 'Esc',
   help: 'F1',
+  search: 'Ctrl+F',
 };
 
 /** "Regenerate (Alt+R)". */
@@ -86,6 +89,7 @@ export const SHORTCUT_GROUPS: { id: string; items: { keys: string[]; id: string 
     items: [
       { keys: ['Alt', 'S'], id: 'stage' },
       { keys: ['Alt', 'P'], id: 'preview' },
+      { keys: ['Ctrl', 'F'], id: 'search' },
       { keys: ['F1'], id: 'help' },
     ],
   },

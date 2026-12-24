@@ -350,6 +350,15 @@ export function SaveState(worldID: string, characterID: string, $in: $models.Sta
 }
 
 /**
+ * SaveStory asks where to save a story the screen has written out as text, and writes it. It
+ * returns the path, or "" when the user cancelled. The screen writes it because the headings
+ * are in the interface's language.
+ */
+export function SaveStory(worldID: string, text: string): $CancellablePromise<string> {
+    return $Call.ByID(2721079500, worldID, text);
+}
+
+/**
  * SaveThread edits a thread's text, note and place.
  */
 export function SaveThread(worldID: string, threadID: string, $in: $models.ThreadInput): $CancellablePromise<$models.TrackerView> {
@@ -362,6 +371,14 @@ export function SaveThread(worldID: string, threadID: string, $in: $models.Threa
  */
 export function Scenes(worldID: string): $CancellablePromise<$models.SceneEntry[] | null> {
     return $Call.ByID(1847953203, worldID);
+}
+
+/**
+ * Search finds the lines of a world's story, in every scene, that hold all the words of
+ * query, whatever their accents and capitals.
+ */
+export function Search(worldID: string, query: string): $CancellablePromise<$models.SearchResult> {
+    return $Call.ByID(2298766634, worldID, query);
 }
 
 /**

@@ -1331,5 +1331,22 @@
   "err.ERR_DATABASE_DAMAGED": "The file that holds your worlds is damaged. Restore an earlier copy in Settings, under Backups.",
   "err.ERR_BACKUP_FAILED": "A copy could not be written, so nothing was deleted or changed. Check that the disk has free space.",
   "err.ERR_BACKUP_DAMAGED": "That copy is damaged too. Nothing was changed; try an older one.",
-  "err.ERR_RESTORE_FAILED": "The copy could not be restored. Your worlds are as they were."
+  "err.ERR_RESTORE_FAILED": "The copy could not be restored. Your worlds are as they were.",
+  "keys.search": "Search the story",
+  "search.title": "Search the story",
+  "search.placeholder": "Words said or done, in any scene",
+  "search.none": "Nothing in the story has all those words.",
+  "search.more": "The latest {n} are shown. Add a word to find older ones.",
+  "search.save": "Save the story as text…",
+  "update.title": "New versions",
+  "update.toggle": "Look for new versions once a day",
+  "update.hint": "ipg only asks GitHub which version is the latest. Nothing from your stories or settings is sent; GitHub sees your internet address, as any website does. ipg never installs anything by itself.",
+  "update.now": "Look now",
+  "update.none": "You have the latest version.",
+  "update.newer": "ipg {version} is out.",
+  "update.open": "See what's new",
+  "update.ask": "May ipg ask GitHub once a day whether there is a new version? Nothing from your stories is sent.",
+  "update.yes": "Yes",
+  "update.no": "No",
+  "err.ERR_UPDATE_CHECK": "GitHub did not say which version is the latest. Try again later."
 }

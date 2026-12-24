@@ -1466,6 +1466,28 @@ export interface SceneStarted {
 }
 
 /**
+ * SearchHit is a line of the story a search found, cut around its first match.
+ */
+export interface SearchHit {
+    "messageId": string;
+    "sceneId": string;
+    "idx": number;
+    "role": string;
+    "speaker": string;
+    "before": string;
+    "match": string;
+    "after": string;
+}
+
+/**
+ * SearchResult is what a search found, newest first.
+ */
+export interface SearchResult {
+    "hits": SearchHit[] | null;
+    "more": boolean;
+}
+
+/**
  * Settings is the app-level configuration surfaced to the UI. The API key itself never
  * crosses back over the bridge once saved: the screen only needs to know one is set.
  */
@@ -1766,4 +1788,21 @@ export interface TrackerView {
  */
 export interface TrackersUpdated {
     "worldId": string;
+}
+
+/**
+ * UpdateStatus is what the screens show about new versions.
+ */
+export interface UpdateStatus {
+    /**
+     * Check is "on", "off", or "" while the user has not been asked.
+     */
+    "check": string;
+    "current": string;
+
+    /**
+     * Newer is the version out there when it is newer than this one, "" otherwise.
+     */
+    "newer": string;
+    "page": string;
 }

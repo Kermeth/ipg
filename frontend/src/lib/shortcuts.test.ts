@@ -19,6 +19,8 @@ test('AltGr never triggers a shortcut', () => {
 });
 
 test('help and escape', () => {
+  assert.equal(shortcutOf(key({ key: 'f', code: 'KeyF', ctrlKey: true })), 'search');
+  assert.equal(shortcutOf(key({ key: 'f', code: 'KeyF' })), null);
   assert.equal(shortcutOf(key({ key: 'F1', code: 'F1' })), 'help');
   assert.equal(shortcutOf(key({ key: '/', code: 'Slash', ctrlKey: true })), 'help');
   assert.equal(shortcutOf(key({ key: 'Escape', code: 'Escape' })), 'escape');

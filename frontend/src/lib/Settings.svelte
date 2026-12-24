@@ -7,6 +7,7 @@
   import { LOCALES, t, tError, locale, setLocale, isLocale } from './i18n/index.svelte';
   import Backups from './Backups.svelte';
   import Palettes from './Palettes.svelte';
+  import UpdateNotice from './UpdateNotice.svelte';
 
   // Local, OpenRouter or custom: each keeps its own address, key and models in Go.
   let { onbroughtback }: { onbroughtback?: () => void } = $props();
@@ -362,6 +363,11 @@
       {#if slopError}<p class="bad-text">{tError(slopError)}</p>{/if}
     </div>
   {/if}
+
+  <div class="capture">
+    <h3>{t('update.title')}</h3>
+    <UpdateNotice settings />
+  </div>
 
   <div class="capture">
     <h3>{t('backup.title')}</h3>

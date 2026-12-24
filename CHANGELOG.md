@@ -35,6 +35,12 @@ An easier start, worlds with rules of their own, and stories that are harder to 
 - What you were typing is still there after you look at another screen or close the app.
 - Opening ipg twice shows the window already open, rather than two windows on one story.
 
+**Finding your way back**
+
+- **Search the story** (🔍 or Ctrl+F) finds words in any scene and goes to the line.
+- **Save the story as text** writes the whole story to a file you can read anywhere.
+- ipg can tell you when a new version is out. It asks first, and only checks if you say yes.
+
 ## 0.2.0
 
 Characters with a life of their own, steadier memory, and corrections that stay put.

@@ -60,9 +60,9 @@ func publicIP(ip net.IP) bool {
 	return true
 }
 
-// imageClient follows only https, and checks every address it actually connects to, so a
+// publicClient follows only https, and checks every address it actually connects to, so a
 // redirect or a name that resolves somewhere private is refused too.
-var imageClient = &http.Client{
+var publicClient = &http.Client{
 	Timeout: fetchTimeout,
 	Transport: &http.Transport{
 		Proxy: nil,
@@ -103,7 +103,7 @@ func fetchImage(ctx context.Context, link string) ([]byte, error) {
 	}
 	req.Header.Set("User-Agent", "ipg")
 	req.Header.Set("Accept", "image/*")
-	res, err := imageClient.Do(req)
+	res, err := publicClient.Do(req)
 	if err != nil {
 		return nil, err
 	}

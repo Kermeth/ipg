@@ -1,4 +1,4 @@
-# The world: lore, the map, travel, the clock, openings and scenes
+# The world: lore, the map, travel, the clock, openings, scenes and searching them
 
 Design rules moved out of the root `CLAUDE.md`, which keeps one line for each and
 points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
@@ -217,3 +217,9 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   is set up, before the narrator writes; the chat shows the card over the stage (on a strip of
   its own while the stage is hidden or empty) for a few seconds and reloads the view at once,
   so the new place and company are up while the opening streams. Nothing is stored for it.
+- **Searching the story reads the whole transcript, and only when asked** (`app/search.go`,
+  `store.SearchMessages`): a row at a time, newest first, up to `searchLimit` lines holding every
+  word. `fold` keeps one rune for one rune, so a match's place in the folded text is its place in
+  the line. The screen goes to a line by paging back to it (`Chat.goTo`), in the reader for a past
+  scene. The story as text is written by the screen (`storytext.ts`), since its headings are in
+  the interface's language; Go only saves the file.

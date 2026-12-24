@@ -71,6 +71,8 @@ const (
 	CodeBackupDamaged = "ERR_BACKUP_DAMAGED"
 	// CodeRestoreFailed means a restore was not done; the stories are as they were.
 	CodeRestoreFailed = "ERR_RESTORE_FAILED"
+	// CodeUpdateCheck means GitHub did not say which version is the latest.
+	CodeUpdateCheck = "ERR_UPDATE_CHECK"
 )
 
 // AllCodes lists every code. Kept in sync by TestCatalogsCoverEveryErrorCode, which fails

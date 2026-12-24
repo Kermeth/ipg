@@ -173,6 +173,8 @@ The buttons under the box:
   then it is your turn again. **Stop** ends it early.
 - **🎲** rolls dice yourself (see below).
 - **⌨** lists the keyboard shortcuts.
+- **🔍** (or Ctrl+F) searches the story: type words said or done in any scene, and click a line to
+  go to it. **Save the story as text…** there writes the whole story as a Markdown file.
 - **Preview prompt** shows exactly what the next reply would send.
 
 Every message has **Edit** and **Delete**, with **Undo** for a few seconds after a delete. Text
@@ -317,6 +319,8 @@ Besides the model server, **Settings** holds:
 - **Backups**: ipg copies all your worlds once a day you use it. Restore a copy (everything goes
   back to that moment, and how things were is kept as another copy), make one now, or bring back
   a deleted world. The copies are on this computer, so **Export** a world to keep one elsewhere.
+- **New versions**: whether ipg may ask GitHub once a day if there is one, and a button to look
+  now. It only tells you; you download it yourself.
 - **Logs**: a log of what the app did, with nothing of your story in it, to attach to a bug
   report.
 

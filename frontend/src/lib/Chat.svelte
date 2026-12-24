@@ -3,10 +3,11 @@
   import { tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { ArcService, CharacterService, ChatService } from '../../bindings/ipg/internal/app';
-  import type { ChatView, CastEntry, DiceRolled, SceneEntry, SceneStarted } from '../../bindings/ipg/internal/app/models';
+  import type { ChatView, CastEntry, DiceRolled, SceneEntry, SceneStarted, SearchHit } from '../../bindings/ipg/internal/app/models';
   import type { Result as DiceResult } from '../../bindings/ipg/internal/dice/models';
   import DiceThrow from './DiceThrow.svelte';
   import ShortcutsHelp from './ShortcutsHelp.svelte';
+  import StorySearch from './StorySearch.svelte';
   import { shortcutOf, withKey } from './shortcuts';
   import type { Message as StoredMessage } from '../../bindings/ipg/internal/store/models';
   import Message from './Message.svelte';
@@ -43,6 +44,8 @@
   // True while the model writes the player's turn into the composer.
   let impersonating = $state(false);
   let previewing = $state(false);
+  let searching = $state(false);
+  let searchQuery = $state('');
   // Past this width the stage moves into a column beside the story, which then keeps a
   // readable width with the composer under it.
   const SIDE_STAGE_AT = 1500;
@@ -125,7 +128,8 @@
   const shown = $derived(reading ? readMsgs : messages);
   const previous = $derived(view?.previous ?? null);
 
-  async function openReading(s: SceneEntry) {
+  /** Opens a past scene to read, at its start or at the message with index at. */
+  async function openReading(s: SceneEntry, at: SearchHit | null = null) {
     reading = s;
     readMsgs = [];
     readCut = false;
@@ -134,7 +138,7 @@
       const out: StoredMessage[] = [];
       let before = Number.MAX_SAFE_INTEGER;
       let more = true;
-      for (let i = 0; i < READ_PAGES && more; i++) {
+      for (let i = 0; more && (i < READ_PAGES || (at && before > at.idx)); i++) {
         const page = await ChatService.Older(worldId, s.id, before, READ_PAGE);
         const got = page.messages ?? [];
         out.unshift(...got);
@@ -145,12 +149,44 @@
       readMsgs = out;
       readCut = more;
       await tick();
-      scroller?.scrollTo({ top: 0 });
+      if (at) showMessage(at.messageId);
+      else scroller?.scrollTo({ top: 0 });
     } catch (e) {
       errorCode = codeOf(e);
     } finally {
       readLoading = false;
     }
+  }
+
+  function showMessage(id: string) {
+    const el = scroller?.querySelector(`[data-message="${CSS.escape(id)}"]`);
+    el?.scrollIntoView({ block: 'center' });
+    el?.animate([{ backgroundColor: 'color-mix(in srgb, var(--accent) 35%, transparent)' }, {}], { duration: 2500 });
+  }
+
+  /** Goes to a line the search found: in the open scene, paging back to it, or in the reader. */
+  async function goTo(hit: SearchHit, scene: SceneEntry) {
+    searching = false;
+    if (!scene.open) return openReading(scene, hit);
+    reading = null;
+    readMsgs = [];
+    await tick();
+    while (hasOlder && !messages.some((m) => m.id === hit.messageId)) {
+      // The scroll may be loading a page of its own.
+      if (loadingOlder) {
+        await new Promise((r) => setTimeout(r, 30));
+        continue;
+      }
+      const count = messages.length;
+      await loadOlder();
+      if (messages.length === count) break;
+    }
+    await tick();
+    showMessage(hit.messageId);
+  }
+
+  async function openSearch() {
+    if (await finishRemoval()) searching = true;
   }
 
   function closeReading() {
@@ -570,13 +606,18 @@
     const action = shortcutOf(e);
     if (!action) return;
     // Another dialog open owns the keyboard, but for its own Esc.
-    if (previewing || casting) return;
+    if (previewing || casting || searching) return;
     if (action === 'help') {
       e.preventDefault();
       helping = !helping;
       return;
     }
     if (helping) return;
+    if (action === 'search') {
+      e.preventDefault();
+      void openSearch();
+      return;
+    }
     // The reader is read-only: Esc goes back, and nothing acts on the scene unseen.
     if (reading) {
       if (action === 'escape') {
@@ -763,6 +804,7 @@
         {:else}
         <Message
           bind:this={msgRefs[m.id]}
+          id={m.id}
           role={m.role}
           speakerId={m.speakerId}
           speakerName={m.speakerName}
@@ -906,6 +948,7 @@
           {/if}
           <button class="btn ghost" class:on={rolling} onclick={openRoll} title={withKey(t('dice.manualHint'), 'roll')}>🎲</button>
           <span class="grow"></span>
+          <button class="btn ghost keys" onclick={openSearch} title={withKey(t('search.title'), 'search')} aria-label={t('search.title')}>🔍</button>
           <button class="btn ghost keys" onclick={() => (helping = true)} title={t('keys.open')} aria-label={t('keys.open')}>⌨</button>
           <button class="btn ghost" onclick={openPreview} title={withKey(t('chat.preview'), 'preview')}>{t('chat.preview')}</button>
         {/if}
@@ -919,6 +962,9 @@
 
   {#if helping}
     <ShortcutsHelp onclose={() => (helping = false)} />
+  {/if}
+  {#if searching}
+    <StorySearch {worldId} bind:query={searchQuery} ongo={goTo} onclose={() => (searching = false)} />
   {/if}
   {#if previewing}
     <PromptPreview {worldId} addressee={addressee} onclose={() => (previewing = false)} />

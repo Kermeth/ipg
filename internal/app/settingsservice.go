@@ -83,6 +83,8 @@ type ConnectionStatus struct {
 // SettingsService owns app configuration and the live model client.
 type SettingsService struct {
 	st *store.Store
+	// latestRelease asks for the latest version; nil is GitHub (tests answer themselves).
+	latestRelease func(context.Context) (string, error)
 
 	mu     sync.RWMutex
 	client *llm.Client
