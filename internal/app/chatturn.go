@@ -322,7 +322,7 @@ func (s *ChatService) reply(ctx context.Context, worldID string, sp speaker) err
 	if res.text == "" && res.roll == nil {
 		return err
 	}
-	m, werr := s.st.AppendMessage(ctx, store.NewMessage{
+	m, werr := s.st.AppendMessage(keepCtx(ctx), store.NewMessage{
 		WorldID: worldID, SceneID: sc.sceneID, Role: sp.role(),
 		SpeakerID: sp.id(), SpeakerName: sp.name(), Swipes: []string{res.text}, Reasoning: res.reasoning,
 	})
@@ -342,6 +342,10 @@ func keepPartial(err error) error {
 	}
 	return err
 }
+
+// keepCtx is the context a new reply is saved under. Stop cancels the job's own, and the words
+// already on the screen would be lost with it.
+func keepCtx(ctx context.Context) context.Context { return context.WithoutCancel(ctx) }
 
 // Regenerate writes a new swipe for the last reply, by the same speaker. When the last message
 // is the player's, it writes the reply they never got.

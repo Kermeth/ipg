@@ -277,7 +277,7 @@ func (s *ChatService) NewScene(ctx context.Context, worldID string, choice Scene
 		if res.text == "" {
 			return err
 		}
-		if _, werr := s.st.AppendMessage(ctx, store.NewMessage{
+		if _, werr := s.st.AppendMessage(keepCtx(ctx), store.NewMessage{
 			WorldID: worldID, SceneID: sc.sceneID, Role: store.RoleNarrator,
 			SpeakerName: prompt.NarratorName, Swipes: []string{res.text}, Reasoning: res.reasoning,
 		}); werr != nil {

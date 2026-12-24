@@ -124,7 +124,7 @@ func (s *ChatService) continueAfterRoll(ctx context.Context, worldID, msgID stri
 	continued, err := s.narrateRoll(ctx, sc, sp, text, nudge)
 	if continued != text {
 		swipes[msg.ActiveSwipe] = continued
-		if _, werr := s.st.SetSwipes(ctx, msgID, swipes, msg.ActiveSwipe); werr != nil {
+		if _, werr := s.st.SetSwipes(keepCtx(ctx), msgID, swipes, msg.ActiveSwipe); werr != nil {
 			return codedStorageErr(werr)
 		}
 	}
