@@ -86,7 +86,7 @@ confirmation (`Confirm.svelte`, mounted in `App.svelte`) beside the button that 
 inside the window; it owns the keyboard while open. Settings opens as a panel over the current
 screen (`App.svelte`), and `ModelChip.svelte` shows the connection (`connection.svelte.ts`, probed on
 start and when Settings closes, never on a timer). `ConnectCard.svelte` shows a new player how to get
-a model while none answers. On a first launch `main.ts` takes the system's language
+a model while none answers, and only it looks again every few seconds (`Answering`, not a probe). On a first launch `main.ts` takes the system's language
 (`i18n/system.ts`) and saves it; Go sends an empty `uiLang` only when none is saved and there are no
 worlds, so an install already in use never changes language.
 

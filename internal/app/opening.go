@@ -25,6 +25,9 @@ func openingHintKey(worldID string) string { return "opening.hint." + worldID }
 // transcript is refused.
 func (s *ChatService) Begin(ctx context.Context, worldID, hint string) (ChatView, error) {
 	hint = strings.TrimSpace(hint)
+	if s.settings.llmClient() == nil {
+		return ChatView{}, apperr.New(apperr.CodeNoModel, "no endpoint configured")
+	}
 	err := s.queue.run(ctx, worldID, func(ctx context.Context) error {
 		sc, err := s.load(ctx, worldID)
 		if err != nil {
@@ -149,6 +152,11 @@ func (s *ChatService) setUpOpening(ctx context.Context, sc scene, hint string) e
 		cancel()
 		if ctx.Err() != nil {
 			return apperr.New(apperr.CodeLLMAborted, "stopped")
+		}
+		// Nobody to write the opening either: fail before anything is placed, so trying again
+		// starts clean.
+		if code := apperr.CodeOf(err); err != nil && (code == apperr.CodeLLMUnreachable || code == apperr.CodeLLMAuth) {
+			return err
 		}
 		if err == nil {
 			setup = prompt.ParseSetup(res.Text, in)

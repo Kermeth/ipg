@@ -1,12 +1,14 @@
 <script lang="ts">
   // "Connect a model": shown while no model server answers, so a new player learns that one is
-  // needed and how to get it. It draws nothing until the first probe has failed, and goes away
-  // by itself once a server answers.
+  // needed and how to get it. It draws nothing until the first probe has failed. While it shows,
+  // it asks every few seconds whether something listens at the address, so it goes away by itself
+  // once the model has loaded.
   import { Browser } from '@wailsio/runtime';
   import { SettingsService } from '../../bindings/ipg/internal/app';
   import { connection, recheck, switchProfile } from './connection.svelte';
   import { codeOf } from './errors';
   import { t, tError } from './i18n/index.svelte';
+  import { SUGGESTED_MODELS } from './models';
 
   let { onsettings }: { onsettings?: () => void } = $props();
 
@@ -36,6 +38,27 @@
       hasKey = s.hasApiKey;
       if (!model) model = s.chatModel;
     }).catch(() => {});
+  });
+
+  // Answering is a bare connection attempt; the full probe (several requests and an embedding)
+  // runs only once something is there. A hosted service is always there, so it is not watched.
+  const LOOK_EVERY = 3000;
+  const looking = $derived(!!status && !status.connected && !!connection.profile && !online);
+  $effect(() => {
+    if (!looking) return;
+    let asking = false;
+    const timer = setInterval(async () => {
+      if (asking || busy || connection.checking) return;
+      asking = true;
+      try {
+        if (await SettingsService.Answering()) await recheck();
+      } catch {
+        // The next look asks again.
+      } finally {
+        asking = false;
+      }
+    }, LOOK_EVERY);
+    return () => clearInterval(timer);
   });
 
   async function openLink(url: string) {
@@ -94,7 +117,16 @@
       <ol>
         <li>{t('connect.local.step1')}
           <button type="button" class="link" onclick={() => openLink(KOBOLD)}>{t('connect.local.getKobold')}</button></li>
-        <li>{t('connect.local.step2')}</li>
+        <li>{t('connect.local.step2')}
+          <ul class="models">
+            {#each SUGGESTED_MODELS as m (m.url)}
+              <li>
+                <button type="button" class="link" onclick={() => openLink(m.url)}>{m.name}</button>
+                <span class="hint">{t(m.needs)} · {t('connect.model.size', { gb: m.gb })}</span>
+              </li>
+            {/each}
+          </ul>
+          <span class="hint">{t('connect.model.which')}</span></li>
         <li>{t('connect.local.step3')}</li>
       </ol>
       <div class="row">
@@ -173,6 +205,8 @@
     padding-inline-start: 1.3rem;
     line-height: 1.5;
   }
+
+  .models { display: flex; flex-direction: column; gap: 0.2rem; margin: 0.25rem 0; padding-inline-start: 1.1rem; }
 
   form { display: flex; flex-direction: column; gap: 0.75rem; }
   label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; }

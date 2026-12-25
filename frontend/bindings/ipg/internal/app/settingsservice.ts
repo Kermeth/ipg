@@ -15,6 +15,15 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * Answering says whether anything listens at the model server's address: one bare connection,
+ * no request, no trace line. The "Connect a model" card asks it every few seconds while the
+ * player waits for their model to load, and only a yes is worth CheckConnection's full probe.
+ */
+export function Answering(): $CancellablePromise<boolean> {
+    return $Call.ByID(4109979937);
+}
+
+/**
  * CanSee tells the screen whether to offer reading a character's look from their portrait.
  */
 export function CanSee(): $CancellablePromise<boolean> {
