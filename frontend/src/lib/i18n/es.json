@@ -1301,7 +1301,7 @@
   "online.model.value": "la mejor relación calidad-precio, empieza por aquí",
   "online.model.better": "personajes más vivos, algo más lento",
   "online.cost": "unos {usd} $ por cada 100 turnos",
-  "online.costHint": "El coste es aproximado y los precios cambian. También puedes escribir cualquier otro modelo.",
+  "online.costHint": "El coste es aproximado y para una historia nueva; una larga puede costar dos o tres veces más. También puedes escribir cualquier otro modelo.",
   "online.prices": "Ver los precios actuales",
   "connect.other": "Otro servidor o dirección",
   "connect.linkFailed": "No se pudo abrir el navegador. La dirección es {url}",

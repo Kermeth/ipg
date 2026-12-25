@@ -8,6 +8,8 @@ Each release's section here becomes its release notes (`.github/workflows/releas
 
 - **Connect a model** suggests three models by what your computer has, with direct downloads.
 - Going online suggests two OpenRouter models, with what they roughly cost.
+- On OpenRouter, replies see up to 32k tokens of context instead of 8k, unless **Preset** sets
+  another size.
 - ipg notices by itself when your model has finished loading.
 - **Begin the story** waits until a model is connected and says so, and a failed opening leaves
   the world as it was.

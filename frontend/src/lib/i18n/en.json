@@ -1301,7 +1301,7 @@
   "online.model.value": "best value, start here",
   "online.model.better": "livelier characters, a little slower",
   "online.cost": "about ${usd} per 100 turns",
-  "online.costHint": "Costs are estimates, and prices change. You can type any other model too.",
+  "online.costHint": "Costs are estimates for a new story; a long one can cost two or three times more. You can type any other model too.",
   "online.prices": "See current prices",
   "connect.other": "Another server or address",
   "connect.linkFailed": "The browser could not be opened. The address is {url}",

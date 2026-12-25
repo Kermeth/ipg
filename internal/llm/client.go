@@ -134,8 +134,10 @@ func (c *Client) EmbedModels(ctx context.Context) ([]string, error) {
 // listedModel is one entry of /v1/models. Architecture is OpenRouter's: it lists what each
 // model takes in ("text", "image", ...). Other servers leave it out.
 type listedModel struct {
-	ID           string `json:"id"`
-	Architecture struct {
+	ID string `json:"id"`
+	// ContextLength is OpenRouter's: the model's whole window.
+	ContextLength int `json:"context_length"`
+	Architecture  struct {
 		InputModalities []string `json:"input_modalities"`
 	} `json:"architecture"`
 	// Reasoning is OpenRouter's: whether the model thinks, whether it must, and the efforts it
@@ -185,6 +187,20 @@ func (c *Client) visionIn(listed []listedModel) bool {
 		return false
 	}
 	return false
+}
+
+// HostedContext caps the window used on OpenRouter. Its models take up to a million tokens, and
+// every reply is paid by the prompt's length.
+const HostedContext = 32768
+
+// hostedContext is the configured model's listed window, capped; zero when the list does not say.
+func (c *Client) hostedContext(listed []listedModel) int {
+	for _, m := range listed {
+		if m.ID == c.cfg.ChatModel {
+			return min(m.ContextLength, HostedContext)
+		}
+	}
+	return 0
 }
 
 // listedVision asks the model list, once per client and model, whether the model in use
@@ -289,9 +305,11 @@ func (c *Client) embed(ctx context.Context, inputs []string) (Embedding, error) 
 type Info struct {
 	Models []string `json:"models"`
 	// Kobold is true when /api/extra/version answered, which unlocks the extras below.
-	Kobold     bool   `json:"kobold"`
-	Version    string `json:"version"`
-	MaxContext int    `json:"maxContext"`
+	Kobold  bool   `json:"kobold"`
+	Version string `json:"version"`
+	// MaxContext is the window a prompt may fill when the preset sets none: what KoboldCpp has
+	// loaded, or on OpenRouter the model's own, up to HostedContext. Zero when unknown.
+	MaxContext int `json:"maxContext"`
 	// Vision is true only when the server says the model reads images: KoboldCpp with a
 	// vision projector loaded, or a model list that declares "image" among the model's
 	// input modalities (OpenRouter). Servers that do not say read as false: images are never
@@ -345,6 +363,9 @@ func (c *Client) Probe(ctx context.Context) (Info, error) {
 		}
 	} else {
 		info.Vision = c.visionIn(listed)
+		if c.openRouter {
+			info.MaxContext = c.hostedContext(listed)
+		}
 		if ids, err := c.EmbedModels(ctx); err == nil {
 			info.EmbedModels = ids
 		}

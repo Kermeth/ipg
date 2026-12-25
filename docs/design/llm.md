@@ -82,8 +82,12 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   | MiMo V2.6 Pro | 3-10 s | 1-4 s | $0.21 | not suggested: the narrator answered in place of the characters asked, and `TestLiveDraft` got no usable character |
 
   All three pass `TestLiveSpanish`, departure included, in one run each. Gemini 4 Neon was not
-  played: an account set to zero data retention is refused it. Off KoboldCpp the context is not
-  read from the server, so these ran at `preset.DefaultContext` (8192).
+  played: an account set to zero data retention is refused it. These ran at 8192 tokens of
+  context, before the rule below, and in a short story: a long one sends more and costs more.
+- **On OpenRouter an unset context is the model's own, up to 32k** (`llm.HostedContext`, read from
+  the model list by `Probe`). Uncapped, a million-token model would be sent an ever longer story
+  and billed for it on every reply. A number in the preset wins, above the cap too. Any other
+  server that does not say gets `preset.DefaultContext` (8192).
 - **Reasoning is never story.** `<think>`-style blocks (and `reasoning_content` deltas) are split
   off while streaming (`prompt.ThinkFilter`, `SplitThink`), stored in `messages.reasoning`,
   shown collapsed, and never sent back to the model.
