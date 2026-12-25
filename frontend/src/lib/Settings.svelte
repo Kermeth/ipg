@@ -1,5 +1,6 @@
 <script lang="ts">
   import { SettingsService } from '../../bindings/ipg/internal/app';
+  import OnlineModels from './OnlineModels.svelte';
   import type { CaptureStatus, ConnectionStatus, SlopOptions, TraceStatus } from '../../bindings/ipg/internal/app/models';
   import { setCapturing } from './capture.svelte';
   import { connection, PROFILES, switchProfile, type Profile } from './connection.svelte';
@@ -286,6 +287,9 @@
         />
       </label>
     </div>
+    {#if profile === 'openrouter'}
+      <OnlineModels bind:model={chatModel} listed={status?.connected || status?.errorCode === 'ERR_CHOOSE_MODEL' ? models : []} />
+    {/if}
     <datalist id="ipg-models">
       {#each models as m (m)}<option value={m}></option>{/each}
     </datalist>

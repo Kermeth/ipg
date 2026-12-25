@@ -9,6 +9,7 @@
   import { codeOf } from './errors';
   import { t, tError } from './i18n/index.svelte';
   import { SUGGESTED_MODELS } from './models';
+  import OnlineModels from './OnlineModels.svelte';
 
   let { onsettings }: { onsettings?: () => void } = $props();
 
@@ -148,6 +149,7 @@
           <input class="input" type="password" bind:value={apiKey} disabled={waiting} autocomplete="off"
             spellcheck="false" placeholder={online && hasKey ? t('connect.online.keySaved') : ''} />
         </label>
+        <OnlineModels bind:model listed={models} disabled={waiting} />
         {#if models.length > 0}
           <label>
             <span>{t('settings.chatModel')}</span>

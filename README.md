@@ -57,19 +57,21 @@ Choose **More info**, then **Run anyway**.
 1. **Connect a model.** Until one answers, the first screen shows how: start KoboldCpp on your
    computer and choose **Check again**, or paste an OpenRouter key and pick a model. For another
    server or address, use **Settings**.
-2. **Create a world.** A name and a line or two about it are enough.
-3. **Add characters.** In **Cast**, write them, import SillyTavern cards, or have the model write
-   one from an idea. You are asked for your own character's name when you begin.
-4. **Add places and lore** (optional) in **Map** and **Lore**.
-5. **Play.** In **Chat**, choose **Begin the story**, and the narrator sets the opening scene.
+2. **Choose Play now** on *The Marches of Valdoria*, a ready-made fantasy world with a map, lore and
+   two characters. It comes in English and in Spanish (*Las Marcas de Valdoria*).
+3. **Name your character** and choose **Begin the story**. The narrator sets the opening scene.
+4. **Write what you do or say.** The app picks who answers; to choose yourself, click a character
+   or start your message with `@Name`.
 
-From then on, write what you do or say. The app picks who answers; to choose yourself, click a
-character or start your message with `@Name`.
+**When you want a world of your own:**
 
-**Want to try it without writing a world?** Choose **Play now** on *The Marches of
-Valdoria* in the world list (**Add**, once you have worlds of your own). It is a classic fantasy
-world with a map, lore and two characters, and it comes in English and in Spanish (*Las Marcas de
-Valdoria*). Give your character a name and begin.
+1. **Create a world.** A name and a line or two about it are enough.
+2. **Add characters.** In **Cast**, write them, import SillyTavern cards, or have the model write
+   one from an idea.
+3. **Add places and lore** (optional) in **Map** and **Lore**.
+4. **Begin the story** in **Chat**, as before.
+
+Once you have worlds of your own, the ready-made one is still in the world list, under **Add**.
 
 The [usage guide](docs/guide.md) covers every screen, with screenshots and recordings.
 
