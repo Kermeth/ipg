@@ -1,9 +1,9 @@
-# Tests on pull requests and on main. Windows, because the app ships for Windows and the key
-# sealing (internal/secret) is DPAPI there. Live model tests skip: IPG_LLM_URL is unset, so
+# Tests on pull requests, on develop and on main. Windows, because the app ships for Windows
+# and the key sealing (internal/secret) is DPAPI there. Live model tests skip: IPG_LLM_URL is unset, so
 # prompt quality is checked locally (live suite, replay bench), never here.
 #
-# Windows minutes bill double on a private repo, so it runs only where it gates something: a
-# PR, and main after a merge. "Run workflow" in the Actions tab tests any branch by hand.
+# It runs only where it gates something: a PR, and develop or main after a merge. "Run
+# workflow" in the Actions tab tests any branch by hand.
 # Changes to docs alone skip it.
 name: CI
 
@@ -11,7 +11,7 @@ on:
   pull_request:
     paths-ignore: ['**.md', 'LICENSE']
   push:
-    branches: [main]
+    branches: [main, develop]
     paths-ignore: ['**.md', 'LICENSE']
   workflow_dispatch:
 

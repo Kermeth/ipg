@@ -13,6 +13,7 @@
 
 <!-- Leave a box empty if it doesn't apply or you couldn't do it, and say why. -->
 
+- [ ] This pull request goes into `develop`, not `main`
 - [ ] The [tests](https://github.com/Kermeth/ipg/blob/main/README.md#test) pass
 - [ ] New text on screen is in both `en.json` and `es.json`
 - [ ] I read the [contributing guide](https://github.com/Kermeth/ipg/blob/main/CONTRIBUTING.md)
