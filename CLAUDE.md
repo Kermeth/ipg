@@ -8,8 +8,19 @@ The repository root is a **Wails 3 (v3.0.0-beta.10) desktop app** with a Go back
 Svelte 5 + TypeScript + Vite frontend, tracking `origin` at https://github.com/Kermeth/ipg.git.
 It is developed on **both Windows and Linux** (see Commands); releases and CI are Windows only.
 
-**`main` is this app; work happens on a branch off `main` per feature** (`feature/<name>`).
-It was rebuilt from scratch on the `rewrite` branch, which `main` was fast-forwarded to after
+**Branches follow gitflow, kept light:**
+
+- `main` holds released code only; every release is a `v<Version>` tag on it. It stays GitHub's
+  default branch, so visitors and people building from source get the released app.
+- `develop` is where the next release gathers. Work happens on `feature/<name>`, branched off
+  `develop` and merged back into it with `--no-ff`. Pull requests target `develop`.
+- `release/<version>`, off `develop`: the version bump, the changelog and last fixes only. Merge
+  it into `main`, tag there, then merge `main` back into `develop`.
+- `hotfix/<version>`, off `main`: an urgent fix to the released app. Same ending as a release.
+- GitHub reads the issue forms, the pull request template and `dependabot.yml` from `main`, so a
+  change to those takes effect at the next release.
+
+`main` was rebuilt from scratch on the `rewrite` branch, which `main` was fast-forwarded to after
 commit `09aafe7`. Before that, `main` held an agentic TTRPG engine (dice, tags, Director,
 chronicler); nothing from it is carried over unless named below. To look for an old pattern,
 check `git show 5905ed9:<path>` (the old app's last commit) before reinventing it.
