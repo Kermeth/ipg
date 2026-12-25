@@ -34,8 +34,9 @@ online through OpenRouter. For anything else, open **Settings** (top right) and 
 - **API key** is only for hosted servers. It is stored encrypted for your Windows account
   and never shown again: leave the field blank to keep the stored one.
 - **Chat model** and **Embeddings model** can stay on *Server default* for KoboldCpp, which
-  serves whatever it has loaded. OpenRouter needs a chat model chosen. An embeddings model is optional but makes recall work by
-  meaning, not only by keyword.
+  serves whatever it has loaded. OpenRouter needs a chat model chosen; ipg
+  suggests two, with what they roughly cost. An embeddings model is optional but makes recall
+  work by meaning, not only by keyword.
 
 Choose **Save and connect**. The chip in the header turns green and names the server.
 

@@ -69,6 +69,21 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   All three asked for rolls, kept the format and stayed in the story's language. On 8 GB the 26B is
   both faster and better than the 12B, which is why the 12B is offered from 10 GB up. None of them
   reliably reports somebody walking out in Spanish (`TestLiveSpanish`: E4B 1 of 5, 26B 0 of 2).
+- **The suggested online models, measured** (25 Dec 2026, OpenRouter, the same Valdoria session as
+  above: 2 openings, 13 turns, every tracker, extraction). `OnlineModels.svelte` offers
+  `ONLINE_MODELS` (`models.ts`) in the connect card and in Settings, and leaves out any the server
+  no longer lists. Play a model before listing it, and measure its cost again when prices move.
+  The cost shown in the app is rounded up from here, since a longer story sends more history.
+
+  | Model | A reply | Tracker pass | Session | Notes |
+  |---|---|---|---|---|
+  | DeepSeek V4.1 Flash 1214 | 2-6 s | 1-2 s | $0.014 | good prose; let a theft through without a roll in English |
+  | GLM 5.3 | 4-8 s | 1-12 s | $0.11 | always thinks a little; the liveliest characters |
+  | MiMo V2.6 Pro | 3-10 s | 1-4 s | $0.21 | not suggested: the narrator answered in place of the characters asked, and `TestLiveDraft` got no usable character |
+
+  All three pass `TestLiveSpanish`, departure included, in one run each. Gemini 4 Neon was not
+  played: an account set to zero data retention is refused it. Off KoboldCpp the context is not
+  read from the server, so these ran at `preset.DefaultContext` (8192).
 - **Reasoning is never story.** `<think>`-style blocks (and `reasoning_content` deltas) are split
   off while streaming (`prompt.ThinkFilter`, `SplitThink`), stored in `messages.reasoning`,
   shown collapsed, and never sent back to the model.
