@@ -45,6 +45,12 @@ func TestLiveSpanish(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update trackers: %v", err)
 	}
+	// A pass reads a bounded batch, and only the one that reaches the live end moves anyone.
+	for v.Unread > 0 {
+		if v, err = c.UpdateTrackers(ctx, wid); err != nil {
+			t.Fatalf("update trackers: %v", err)
+		}
+	}
 	if len(v.Changes) > 0 {
 		d, _ := json.MarshalIndent(v.Changes[0].Delta, "", " ")
 		t.Logf("delta: %s", d)
