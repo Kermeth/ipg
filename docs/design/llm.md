@@ -50,7 +50,12 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   `Probe` also asks `/v1/key` there, and only a refused key fails it. With no chat model chosen
   the status is `ERR_CHOOSE_MODEL` (`needsModel`): still not connected, but with the model list
   for the picker. It only reports; generation is not refused for it. `ConnectCard.svelte`, on the
-  world list and the Begin panel, shows while the status is not connected.
+  world list and the Begin panel, shows while the status is not connected. While it shows, off
+  OpenRouter, it asks `SettingsService.Answering` every 3 s: a bare connection, untraced. Only a yes
+  runs the full probe, so a model that finishes loading is noticed with no click and nothing else
+  ever polls. It suggests the models in `frontend/src/lib/models.ts` (direct GGUF links by
+  graphics memory; check the links when changing them). **Begin the story is disabled while the
+  status says nothing answers**, but not for `ERR_CHOOSE_MODEL`.
 - **Reasoning is never story.** `<think>`-style blocks (and `reasoning_content` deltas) are split
   off while streaming (`prompt.ThinkFilter`, `SplitThink`), stored in `messages.reasoning`,
   shown collapsed, and never sent back to the model.

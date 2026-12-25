@@ -197,3 +197,20 @@ func TestKnownServerInfoNeverReprobes(t *testing.T) {
 		t.Errorf("a stale answer sent %d requests", probes)
 	}
 }
+
+// The "Connect a model" card waits on this, so it must see a server come and go.
+func TestAnswering(t *testing.T) {
+	s, ctx := newSettingsService(t)
+	var auth string
+	srv := fakeEndpoint(t, &auth)
+	if _, err := s.SaveConnection(ctx, ConnectionInput{BaseURL: srv.URL}); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Answering(ctx) {
+		t.Error("a listening server is not seen")
+	}
+	srv.Close()
+	if s.Answering(ctx) {
+		t.Error("a closed server still answers")
+	}
+}

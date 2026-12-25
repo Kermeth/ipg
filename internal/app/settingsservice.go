@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"ipg/internal/trace"
+	"net"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -378,6 +380,34 @@ func (s *SettingsService) CheckConnection(ctx context.Context) (ConnectionStatus
 		return ConnectionStatus{ErrorCode: apperr.CodeInvalidEndpoint}, nil
 	}
 	return s.probe(ctx, c), nil
+}
+
+// Answering says whether anything listens at the model server's address: one bare connection,
+// no request, no trace line. The "Connect a model" card asks it every few seconds while the
+// player waits for their model to load, and only a yes is worth CheckConnection's full probe.
+func (s *SettingsService) Answering(ctx context.Context) bool {
+	c := s.llmClient()
+	if c == nil {
+		return false
+	}
+	u, err := url.Parse(c.Config().BaseURL)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+	d := net.Dialer{Timeout: 2 * time.Second}
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(u.Hostname(), port))
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }
 
 // probe asks the server directly and refreshes the cache.

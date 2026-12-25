@@ -104,3 +104,35 @@ func TestBeginFallsBackToWherePeopleAre(t *testing.T) {
 		t.Fatalf("scene at %q with %v", open.LocationID, ids)
 	}
 }
+
+// With nobody to write it the opening fails before anything is placed, so beginning again
+// once a model answers starts from the same clean world.
+func TestBeginWithNoServerPlacesNobody(t *testing.T) {
+	f := newChatFixture(t)
+	docks, _ := f.st.CreateLocation(f.ctx, f.world.ID, "Docks", "Wet planks.", 100, 100)
+	mira, _ := f.chars.Create(f.ctx, f.world.ID, store.CharacterFields{Name: "Mira", Description: "A fisher."})
+	if err := f.st.SetCharacterLocation(f.ctx, mira.ID, docks.ID); err != nil {
+		t.Fatal(err)
+	}
+	var auth string
+	srv := fakeEndpoint(t, &auth)
+	gone := srv.URL
+	srv.Close()
+	for _, c := range []struct{ url, code string }{{gone, apperr.CodeLLMUnreachable}, {"", apperr.CodeNoModel}} {
+		if c.url == "" {
+			if _, err := f.chat.settings.SwitchProfile(f.ctx, ProfileCustom); err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err := f.chat.settings.SaveConnection(f.ctx, ConnectionInput{Profile: ProfileLocal, BaseURL: c.url}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.chat.Begin(f.ctx, f.world.ID, ""); apperr.CodeOf(err) != c.code {
+			t.Fatalf("begin: %v, want %s", err, c.code)
+		}
+		open, _ := f.st.OpenScene(f.ctx, f.world.ID)
+		ids, _ := f.st.PresentIDs(f.ctx, open.ID)
+		if open.LocationID != "" || len(ids) != 0 {
+			t.Fatalf("%s left the scene at %q with %v", c.code, open.LocationID, ids)
+		}
+	}
+}

@@ -4,6 +4,14 @@ Each release's section here becomes its release notes (`.github/workflows/releas
 
 ## 0.4.0
 
+**Easier to start**
+
+- **Connect a model** suggests three models by what your computer has, with direct downloads.
+- ipg notices by itself when your model has finished loading.
+- **Begin the story** waits until a model is connected and says so, and a failed opening leaves
+  the world as it was.
+- In *The Marches of Valdoria*, the newcomer at the door is you.
+
 **Faster**
 
 - Typing stays quick in a long chat.

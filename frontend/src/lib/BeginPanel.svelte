@@ -4,6 +4,7 @@
   // pulled the story into second person) and an optional line about them.
   import type { CastEntry } from '../../bindings/ipg/internal/app/models';
   import ConnectCard from './ConnectCard.svelte';
+  import { connection } from './connection.svelte';
   import { t } from './i18n/index.svelte';
 
   let {
@@ -41,7 +42,14 @@
     return n !== '' && npcs.some((c) => c.name.trim().toLowerCase() === n);
   });
 
+  // Only a known "nothing answers" stops the opening: not the first check still being out, nor
+  // OpenRouter without a chosen model, which only the status objects to.
+  const noModel = $derived(
+    !!connection.status && !connection.status.connected && connection.status.errorCode !== 'ERR_CHOOSE_MODEL',
+  );
+
   function begin() {
+    if (noModel) return;
     if (mustName && (!draft.name.trim() || nameTaken)) return;
     onbegin();
   }
@@ -62,9 +70,10 @@
   {/if}
   <textarea class="input" rows="2" bind:value={draft.hint} placeholder={t('chat.beginHint')}
     disabled={busy}></textarea>
-  <button class="btn" disabled={busy || (mustName && (!draft.name.trim() || nameTaken))} onclick={begin}>
+  <button class="btn" disabled={busy || noModel || (mustName && (!draft.name.trim() || nameTaken))} onclick={begin}>
     {t('chat.begin')}
   </button>
+  {#if noModel}<p class="hint">{t('chat.beginNoModel')}</p>{/if}
 </div>
 
 <style>
@@ -97,6 +106,12 @@
   .who-you span {
     font-size: 0.85rem;
     color: var(--fg-muted);
+  }
+
+  .begin .hint {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: 0.9rem;
   }
 
   .begin .warn {

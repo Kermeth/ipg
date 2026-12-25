@@ -117,7 +117,10 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   "You" (`ChatView.PlayerUnnamed`), the Begin panel asks for a name (required) and a line
   about them** (`CharacterService.NamePlayer`, which changes nothing else of the card), since
   every prompt names the player and "Write its opening for You" turned the story into second
-  person and memory into "You llegó". A missing portrait file is skipped.
+  person and memory into "You llegó". A missing portrait file is skipped. **An opening wish calls
+  the player "my character"**, and `OpeningNudge` says who that is: with "someone new has just
+  walked in" the narrator gave the part to an invented stranger (4 of 4 openings, 0 of 8 after),
+  and "I" once pulled the story into second person.
   **Valdoria ships in Spanish and English** (`valdoria`, `valdoria-en`): one world, its pictures
   shared through `pictures`, and `TestValdoriaIsTheSameInBothLanguages` fails when only one of
   them changes shape.
@@ -130,7 +133,8 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   the narrator writes**: one grammar-constrained setup call (`prompt.BuildSetup`/`ParseSetup`)
   picks a map place (only when the scene has none) and up to `MaxSetupWith` of the cast;
   `setUpOpening` applies it with `locateScene` (shared with Travel from nowhere) and
-  `joinScene`. An unusable answer falls back to where a chosen, or any, placed character is.
+  `joinScene`. An unusable answer falls back to where a chosen, or any, placed character is;
+  a server that is not there or refuses the key fails the opening before anything is placed.
   Never leave this to the tracker pass: a small model reliably misses arrivals in an opening.
   The narrator then writes the first message through the normal pipeline (`genOpening`: no
   history, no roll) for the cast now present. With no history to scan, lore activation and
