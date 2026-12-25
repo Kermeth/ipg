@@ -235,6 +235,9 @@ The memory design follows [VectFox](https://github.com/KritBlade/VectFox). The s
 world (places, the people at them, and scenes with a cast) follows
 [Yozakura](https://github.com/mistval/yozakura).
 
+Both are great projects and worth a look. ipg is written from scratch and does not use their code,
+but the ideas started there, and so did the default weights that rank memories, which are VectFox's.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
