@@ -555,6 +555,13 @@ func (s *Store) CountStoryAfter(ctx context.Context, worldID string, after int) 
 	return n, err
 }
 
+// Played says whether the player has written anything, in any world.
+func (s *Store) Played(ctx context.Context) (bool, error) {
+	var yes bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages WHERE role = 'player')`).Scan(&yes)
+	return yes, err
+}
+
 func (s *Store) messagesArgs(ctx context.Context, query string, args ...any) ([]Message, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {

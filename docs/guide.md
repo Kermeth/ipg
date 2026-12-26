@@ -34,8 +34,9 @@ online through OpenRouter. For anything else, open **Settings** (top right) and 
 - **API key** is only for hosted servers. It is stored encrypted for your Windows account
   and never shown again: leave the field blank to keep the stored one.
 - **Chat model** and **Embeddings model** can stay on *Server default* for KoboldCpp, which
-  serves whatever it has loaded. OpenRouter needs a chat model chosen. An embeddings model is optional but makes recall work by
-  meaning, not only by keyword.
+  serves whatever it has loaded. OpenRouter needs a chat model chosen; ipg
+  suggests two, with what they roughly cost. An embeddings model is optional but makes recall
+  work by meaning, not only by keyword.
 
 Choose **Save and connect**. The chip in the header turns green and names the server.
 
@@ -97,7 +98,7 @@ a map picture with a vision model, and **Match with lore** links places to lore 
 The **Cast** tab lists everyone in the world. One of them is you: the character marked
 **You play**. Set your own name and description first; every character sees it.
 
-There are three ways to add someone:
+While you are the only one there, the tab opens with the ways to add someone:
 
 - **New** opens an empty card.
 - **Import card** reads SillyTavern character cards (PNG or JSON, V1 to V3). One model call
@@ -161,7 +162,7 @@ actions between asterisks and speech in quotes: `*I sit down.* "Evening."`
 ![A turn: the player writes, the tavern keeper answers](images/turn.gif)
 
 **Who answers.** Click someone in the side panel, or start your message with `@Name`, to
-choose. **Ask the narrator** hands the turn to the narrator. Otherwise the app picks whoever
+choose; a first name is enough when only one person has it. **Ask the narrator** hands the turn to the narrator. Otherwise the app picks whoever
 the message is for. Addressing someone who is not here brings them in.
 
 The buttons under the box:

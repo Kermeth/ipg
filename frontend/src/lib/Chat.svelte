@@ -13,7 +13,7 @@
   import Message from './Message.svelte';
   import Stage from './Stage.svelte';
   import DraftCast from './DraftCast.svelte';
-  import { byRole, personLabel } from './people';
+  import { mentioned, personLabel } from './people';
   import PromptPreview from './PromptPreview.svelte';
   import SceneBar from './SceneBar.svelte';
   import SceneTrail from './SceneTrail.svelte';
@@ -21,6 +21,7 @@
   import ChatRail from './ChatRail.svelte';
   import TurnPanels from './TurnPanels.svelte';
   import BeginPanel from './BeginPanel.svelte';
+  import { recheck } from './connection.svelte';
   import type { TrackerView } from '../../bindings/ipg/internal/app/models';
   import { ROLL_PREFIX, bandOf, hidePartialMarker, rollCommand, rollText } from './dice';
   import { t, tError } from './i18n/index.svelte';
@@ -29,6 +30,7 @@
   import { lastModelError } from './lasterror.svelte';
   import { colourOf } from './colours.svelte';
   import { loadDraft, saveDraft } from './drafts';
+  import FirstTips from './FirstTips.svelte';
 
   let { worldId }: { worldId: string } = $props();
 
@@ -404,7 +406,8 @@
       older = [];
       olderMore = false;
     }
-    if (stick) scrollToEnd();
+    // A story not begun shows its panel from the top, where "Connect a model" is.
+    if (stick && v.messages?.length) scrollToEnd();
   }
 
   function nearBottom(): boolean {
@@ -516,24 +519,8 @@
 
   /** A leading @Name addresses someone, and is stripped from what is sent. */
   function resolveMention(raw: string): { body: string; to: string } {
-    const m = raw.match(/^@(\S+(?:\s\S+)?)\s*/);
-    if (!m) return { body: raw, to: addressee };
-    const said = m[1].toLowerCase();
-    if (said === 'narrator' || said === t('portrait.narrator').toLowerCase()) {
-      return { body: raw.slice(m[0].length), to: NARRATOR };
-    }
-    // Longest name first, so "@Torvin Black" beats "@Torvin".
-    let hit = [...npcs]
-      .sort((a, b) => b.name.length - a.name.length)
-      .find((c) => raw.slice(1).toLowerCase().startsWith(c.name.toLowerCase()));
-    if (!hit) {
-      // "@innkeeper" addresses whoever holds that role, here first.
-      const word = said.split(' ')[0];
-      const byIt = byRole(word, npcs, present.map((c) => c.id));
-      if (byIt) return { body: raw.slice(1 + word.length).trimStart(), to: byIt.id };
-    }
-    if (!hit) return { body: raw, to: addressee };
-    return { body: raw.slice(1 + hit.name.length).trimStart(), to: hit.id };
+    const hit = mentioned(raw, npcs, present.map((c) => c.id), ['narrator', t('portrait.narrator')]);
+    return hit ? { body: hit.body, to: hit.to ?? NARRATOR } : { body: raw, to: addressee };
   }
 
   async function send() {
@@ -720,19 +707,24 @@
   // What the Begin panel holds (the player's name and a line about them while they still have
   // the default name, and the wish for the opening), kept here so a failed opening keeps it.
   let beginDraft = $state({ name: '', about: '', hint: '' });
-  const mustName = $derived(!!view?.playerUnnamed);
+  // The name stays on show, and changeable, when the opening fails after it was given.
+  let named = $state(false);
+  const mustName = $derived(!!view?.playerUnnamed || named);
 
   async function begin() {
     if (mustName) {
       errorCode = '';
       try {
         await CharacterService.NamePlayer(worldId, beginDraft.name, beginDraft.about);
+        named = true;
       } catch (e) {
         errorCode = codeOf(e);
         return;
       }
     }
-    await act(() => ChatService.Begin(worldId, beginDraft.hint));
+    const ok = await tryAct(() => ChatService.Begin(worldId, beginDraft.hint));
+    // The server went away since the last check: "Connect a model" comes back and waits for it.
+    if (!ok && errorCode === 'ERR_LLM_UNREACHABLE') void recheck();
   }
 
   async function togglePresent(c: CastEntry) {
@@ -884,6 +876,10 @@
       onresolve={(roll) => act(() => ChatService.ResolveRoll(worldId, roll))}
       onanswer={answerOffer}
       onroll={(action, difficulty, tags) => rollThenReply(action, difficulty, tags)} />
+
+    {#if view && !busy && sent === null && !live}
+      <FirstTips {view} {npcs} {present} />
+    {/if}
 
     <div class="composer">
       <div class="status-row">

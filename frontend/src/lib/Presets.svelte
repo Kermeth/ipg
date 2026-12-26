@@ -17,7 +17,8 @@
   let warnings = $state<Warning[]>([]);
   let errorCode = $state('');
   let busy = $state(false);
-  let serverContext = $state(0);
+  // null until the server has answered; 0 when it does not say.
+  let serverContext = $state<number | null>(null);
   let fileInput: HTMLInputElement | undefined = $state();
 
   const dirty = $derived(draft !== null && JSON.stringify(draft) !== saved);
@@ -40,6 +41,7 @@
       serverContext = st.server.maxContext ?? 0;
     } catch (e) {
       errorCode = codeOf(e);
+      serverContext ??= 0;
     }
   }
 
@@ -150,9 +152,10 @@
   const instructionTokens = $derived(
     (draft?.prompts ?? []).filter((p) => p.enabled && !p.marker).reduce((n, p) => n + cost(p) + 4, 0),
   );
-  const contextSize = $derived(draft?.samplers.contextSize || serverContext || 8192);
+  // 8192 is what Go assumes when neither says (preset.DefaultContext); 0 is not known yet.
+  const contextSize = $derived(draft?.samplers.contextSize || (serverContext === null ? 0 : serverContext || 8192));
   const replyTokens = $derived(draft?.samplers.maxTokens || 400);
-  const share = $derived(Math.min(100, Math.round((instructionTokens / contextSize) * 100)));
+  const share = $derived(contextSize ? Math.min(100, Math.round((instructionTokens / contextSize) * 100)) : 0);
 
   function pickOne(indexes: number[], chosen: number) {
     for (const i of indexes) draft!.prompts![i].enabled = i === chosen;
@@ -212,7 +215,7 @@
     <div class="editor">
       <div class="meter">
         <div class="meter-text">
-          <strong>{t('preset.meter', { n: instructionTokens, ctx: contextSize })}</strong>
+          <strong>{contextSize ? t('preset.meter', { n: instructionTokens, ctx: contextSize }) : t('preset.meterWaiting', { n: instructionTokens })}</strong>
           <span class="hint">{t('preset.meterHint', { reply: replyTokens })}</span>
         </div>
         <div class="track"><div class="fill" class:warn={share > 25} style={`inline-size: ${share}%`}></div></div>

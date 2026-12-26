@@ -57,7 +57,8 @@
   async function refresh(id = worldId) {
     try {
       cast = (await CharacterService.List(id)) ?? [];
-      if (!cast.some((c) => c.id === selected)) selected = cast[0]?.id ?? '';
+      // With nobody but the player, the pane offers ways to add people, not the player's sheet.
+      if (!cast.some((c) => c.id === selected)) selected = cast.some((c) => !c.isPlayer) ? cast[0].id : '';
     } catch (e) {
       errorCode = codeOf(e);
     }
@@ -225,7 +226,19 @@
         ondeleted={() => refresh()}
       />
     {:else}
-      <p class="empty">{t('cast.empty')}</p>
+      <section class="start">
+        <h3>{t('cast.start.title')}</h3>
+        <button type="button" class="way" onclick={startIdea} disabled={busy}>
+          <strong>✨ {t('cast.fromIdea')}</strong><span class="hint">{t('cast.start.idea')}</span>
+        </button>
+        <button type="button" class="way" onclick={() => fileInput?.click()} disabled={busy}>
+          <strong>{t('cast.import')}</strong><span class="hint">{t('cast.start.import')}</span>
+        </button>
+        <button type="button" class="way" onclick={create} disabled={busy}>
+          <strong>{t('cast.start.write')}</strong><span class="hint">{t('cast.start.writeHint')}</span>
+        </button>
+        <p class="hint">{t('cast.start.later')}</p>
+      </section>
     {/if}
   </div>
 </div>
@@ -397,6 +410,41 @@
     margin: 0;
     font-size: 0.8rem;
     line-height: 1.45;
+  }
+
+  .start {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    max-inline-size: 34rem;
+  }
+
+  .start h3,
+  .start p {
+    margin: 0;
+  }
+
+  .way {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-raised);
+    color: var(--fg);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .way:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+
+  .way:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
 
   .detail {

@@ -30,7 +30,7 @@ body:
     attributes:
       label: ipg version
       description: Shown in Settings.
-      placeholder: 0.3.0 (abc1234)
+      placeholder: 0.4.0 (abc1234)
     validations:
       required: true
   - type: dropdown

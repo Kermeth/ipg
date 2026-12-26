@@ -646,3 +646,33 @@ func TestImagesAreSentAsContentParts(t *testing.T) {
 		t.Error("WithoutImages kept the image")
 	}
 }
+
+// OpenRouter's models list their window; a prompt takes it up to HostedContext. Any other
+// server's list is not read for it.
+func TestProbeReadsTheHostedContext(t *testing.T) {
+	for _, tc := range []struct {
+		model  string
+		hosted bool
+		want   int
+	}{
+		{"v/huge", true, HostedContext},
+		{"v/small", true, 16000},
+		{"v/silent", true, 0},
+		{"v/unlisted", true, 0},
+		{"", true, 0},
+		{"v/huge", false, 0},
+	} {
+		f := &fake{models: func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, `{"data":[{"id":"v/huge","context_length":1048576},{"id":"v/small","context_length":16000},{"id":"v/silent"}]}`)
+		}}
+		c := client(t, f.start(t), Config{ChatModel: tc.model})
+		c.openRouter = tc.hosted
+		info, err := c.Probe(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.MaxContext != tc.want {
+			t.Errorf("%q, hosted %v: context = %d, want %d", tc.model, tc.hosted, info.MaxContext, tc.want)
+		}
+	}
+}

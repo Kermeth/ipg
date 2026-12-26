@@ -4,10 +4,31 @@ Each release's section here becomes its release notes (`.github/workflows/releas
 
 ## 0.4.0
 
+An easier first ten minutes, on your own computer or online.
+
+**Easier to start**
+
+- **Connect a model** suggests three models by what your computer has, with direct downloads.
+- Going online suggests two OpenRouter models, with what they roughly cost.
+- On OpenRouter, replies see up to 32k tokens of context instead of 8k, unless **Preset** sets
+  another size. Long stories cost more per reply; set a smaller size there to spend less.
+- ipg notices by itself when your model has finished loading.
+- **Begin the story** waits until a model is connected and says so, and a failed opening leaves
+  the world as it was.
+- In *The Marches of Valdoria*, the newcomer at the door is you.
+- After your first opening scene, short tips say what to do next.
+- **Cast** in a new world offers ways to add someone, instead of opening your own sheet.
+- `@Garrik` is enough to address Garrik Coldwind, and `@Narrator` works before a longer line.
+- **Preset** no longer shows a wrong context size while it asks the server.
+
 **Faster**
 
 - Typing stays quick in a long chat.
 - Searching a long story is faster.
+
+**Memory**
+
+- When you ask a character a direct question, what they remember about it comes first.
 
 ## 0.3.0
 

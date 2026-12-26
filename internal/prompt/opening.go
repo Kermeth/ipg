@@ -48,7 +48,7 @@ func OpeningNudge(in OpeningInput) string {
 			"has them, and leave their spoken lines to their own turns. ")
 	}
 	if h := strings.TrimSpace(in.Hint); h != "" {
-		b.WriteString("The player asks for this opening: " + h + ". ")
+		b.WriteString("The player asks for this opening, where \"I\" and \"my character\" are " + p + ": " + strings.TrimRight(h, ".") + ". ")
 	}
 	b.WriteString("End on a moment that leaves " + p + " something to answer or do. Do not write " + p +
 		"'s words, choices or thoughts.]")

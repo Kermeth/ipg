@@ -19,3 +19,12 @@ func TestParseSetupKeepsOnlyKnownNames(t *testing.T) {
 		t.Errorf("grammar = %s", grammar)
 	}
 }
+
+// The wish speaks as the player, so the narrator is told who "my character" is: otherwise it
+// invents somebody for the part.
+func TestOpeningNudgeNamesWhoTheWishMeans(t *testing.T) {
+	p := OpeningNudge(OpeningInput{PlayerName: "Wren", Hint: "My character walks in."})
+	if !strings.Contains(p, `where "I" and "my character" are Wren: My character walks in. `) {
+		t.Errorf("nudge = %s", p)
+	}
+}
