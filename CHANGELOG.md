@@ -4,6 +4,8 @@ Each release's section here becomes its release notes (`.github/workflows/releas
 
 ## 0.4.0
 
+An easier first ten minutes, on your own computer or online.
+
 **Easier to start**
 
 - **Connect a model** suggests three models by what your computer has, with direct downloads.
@@ -23,6 +25,10 @@ Each release's section here becomes its release notes (`.github/workflows/releas
 
 - Typing stays quick in a long chat.
 - Searching a long story is faster.
+
+**Memory**
+
+- When you ask a character a direct question, what they remember about it comes first.
 
 ## 0.3.0
 
