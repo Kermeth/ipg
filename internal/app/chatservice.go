@@ -77,6 +77,13 @@ type ChatView struct {
 	Destinations []Destination   `json:"destinations"`
 }
 
+// Played says whether the player has written a message in any world: until then the chat shows
+// its first tips. The screen asks only while a story holds no message of theirs.
+func (s *ChatService) Played(ctx context.Context) (bool, error) {
+	yes, err := s.st.Played(ctx)
+	return yes, codedStorageErr(err)
+}
+
 // View returns the chat screen's state, creating the player and the scene if needed.
 func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error) {
 	w, err := s.st.World(ctx, worldID)

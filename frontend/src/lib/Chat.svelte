@@ -13,7 +13,7 @@
   import Message from './Message.svelte';
   import Stage from './Stage.svelte';
   import DraftCast from './DraftCast.svelte';
-  import { byRole, personLabel } from './people';
+  import { mentioned, personLabel } from './people';
   import PromptPreview from './PromptPreview.svelte';
   import SceneBar from './SceneBar.svelte';
   import SceneTrail from './SceneTrail.svelte';
@@ -30,6 +30,7 @@
   import { lastModelError } from './lasterror.svelte';
   import { colourOf } from './colours.svelte';
   import { loadDraft, saveDraft } from './drafts';
+  import FirstTips from './FirstTips.svelte';
 
   let { worldId }: { worldId: string } = $props();
 
@@ -518,24 +519,8 @@
 
   /** A leading @Name addresses someone, and is stripped from what is sent. */
   function resolveMention(raw: string): { body: string; to: string } {
-    const m = raw.match(/^@(\S+(?:\s\S+)?)\s*/);
-    if (!m) return { body: raw, to: addressee };
-    const said = m[1].toLowerCase();
-    if (said === 'narrator' || said === t('portrait.narrator').toLowerCase()) {
-      return { body: raw.slice(m[0].length), to: NARRATOR };
-    }
-    // Longest name first, so "@Torvin Black" beats "@Torvin".
-    let hit = [...npcs]
-      .sort((a, b) => b.name.length - a.name.length)
-      .find((c) => raw.slice(1).toLowerCase().startsWith(c.name.toLowerCase()));
-    if (!hit) {
-      // "@innkeeper" addresses whoever holds that role, here first.
-      const word = said.split(' ')[0];
-      const byIt = byRole(word, npcs, present.map((c) => c.id));
-      if (byIt) return { body: raw.slice(1 + word.length).trimStart(), to: byIt.id };
-    }
-    if (!hit) return { body: raw, to: addressee };
-    return { body: raw.slice(1 + hit.name.length).trimStart(), to: hit.id };
+    const hit = mentioned(raw, npcs, present.map((c) => c.id), ['narrator', t('portrait.narrator')]);
+    return hit ? { body: hit.body, to: hit.to ?? NARRATOR } : { body: raw, to: addressee };
   }
 
   async function send() {
@@ -891,6 +876,10 @@
       onresolve={(roll) => act(() => ChatService.ResolveRoll(worldId, roll))}
       onanswer={answerOffer}
       onroll={(action, difficulty, tags) => rollThenReply(action, difficulty, tags)} />
+
+    {#if view && !busy && sent === null && !live}
+      <FirstTips {view} {npcs} {present} />
+    {/if}
 
     <div class="composer">
       <div class="status-row">

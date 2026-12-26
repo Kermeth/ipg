@@ -273,6 +273,14 @@ export function Older(worldID: string, sceneID: string, before: number, limit: n
 }
 
 /**
+ * Played says whether the player has written a message in any world: until then the chat shows
+ * its first tips. The screen asks only while a story holds no message of theirs.
+ */
+export function Played(): $CancellablePromise<boolean> {
+    return $Call.ByID(2787651741);
+}
+
+/**
  * Preview builds the prompt the next reply would use, without calling the model. addressee
  * works as in Send; with "" it previews whoever spoke last, since the real pick costs a call.
  */

@@ -14,6 +14,9 @@ Each release's section here becomes its release notes (`.github/workflows/releas
 - **Begin the story** waits until a model is connected and says so, and a failed opening leaves
   the world as it was.
 - In *The Marches of Valdoria*, the newcomer at the door is you.
+- After your first opening scene, short tips say what to do next.
+- **Cast** in a new world offers ways to add someone, instead of opening your own sheet.
+- `@Garrik` is enough to address Garrik Coldwind, and `@Narrator` works before a longer line.
 - **Preset** no longer shows a wrong context size while it asks the server.
 
 **Faster**

@@ -12,6 +12,11 @@ export interface Info {
      */
     "kobold": boolean;
     "version": string;
+
+    /**
+     * MaxContext is the window a prompt may fill when the preset sets none: what KoboldCpp has
+     * loaded, or on OpenRouter the model's own, up to HostedContext. Zero when unknown.
+     */
     "maxContext": number;
 
     /**

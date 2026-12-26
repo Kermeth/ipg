@@ -10,7 +10,9 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
 `~/.config/ipg` on Linux). Plans under `~/.claude/plans/` live on the Windows machine only.
 
 - **Who answers:** an explicit addressee (clicked face, `@Name`, or `"narrator"`) wins and
-  skips the pick, and addressing someone absent brings them into the scene.
+  skips the pick, and addressing someone absent brings them into the scene. The screen reads
+  `@Name` (`people.ts`, `mentioned`): a full name, then a first name or a role only one person
+  has, those present first.
   An explicit arrival is recorded at the index of the player's line, in the same
   transaction. The speaker hears that line on both the first reply and a retry.
   Earlier missed dialogue stays private. An invalid addressee leaves the
