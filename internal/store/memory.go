@@ -705,6 +705,25 @@ func (s *Store) Suggestions(ctx context.Context, worldID string) ([]Suggestion, 
 	return out, rows.Err()
 }
 
+// SuggestedNames are the names ever suggested of a kind, whatever became of them.
+func (s *Store) SuggestedNames(ctx context.Context, worldID, kind string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT name FROM memory_suggestions WHERE world_id = ? AND kind = ? AND name <> ''`, worldID, kind)
+	if err != nil {
+		return nil, fmt.Errorf("listing suggested names: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
 // Suggestion reads one suggestion with the world it belongs to.
 func (s *Store) Suggestion(ctx context.Context, id string) (Suggestion, string, error) {
 	var world string

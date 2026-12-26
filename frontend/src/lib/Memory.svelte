@@ -310,6 +310,13 @@
               <span class="tag">{t(`memory.${g.kind}`)}</span>
               {#if g.kind !== 'place' && g.scenes > 1}<span class="hint">{t('memory.scenes', { n: g.scenes })}</span>{/if}
               {#if g.note}<p class="hint">{g.note}</p>{/if}
+              {#if view.samePlaces?.[g.id]}
+                <p class="same">
+                  {t('memory.samePlace', { name: view.samePlaces[g.id] ?? '' })}
+                  <button class="btn small ghost" title={t('memory.samePlace.hint')}
+                    onclick={() => act(() => MemoryService.DismissSuggestion(worldId, g.id))}>{t('memory.samePlace.yes')}</button>
+                </p>
+              {/if}
             </div>
             {#if g.kind === 'person'}
               <button class="btn small ghost" onclick={() => (drafting = g)}>{t('memory.toCast')}</button>

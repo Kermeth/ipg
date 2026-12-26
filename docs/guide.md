@@ -169,7 +169,8 @@ The buttons under the box:
 
 - **Regenerate** writes the last reply again. **‹ ›** on a reply moves between versions.
 - **Continue** extends the last reply.
-- **Write for me** drafts your next message in your character's voice.
+- **Write for me** drafts your next message in your character's voice. If you had typed
+  something, **Put my text back** returns it.
 - **Let them talk** lets the characters present answer each other for up to three replies,
   then it is your turn again. **Stop** ends it early.
 - **🎲** rolls dice yourself (see below).
@@ -271,7 +272,8 @@ Events can be edited, added by hand or deleted, and a *pinned* event is always r
 On the right:
 
 - **Mentioned but unknown** lists people and places the story keeps naming that do not exist
-  yet, with a button to add them.
+  yet, with a button to add them. When a place looks like one you already have under another
+  name, it asks whether they are the same.
 - **Test recall** shows what a character would remember for the next reply, and why.
 - **Options** set the memory budgets, how many messages stay word for word, whether the world
   moves off-screen between scenes, and whether characters grow from what happens to them.
