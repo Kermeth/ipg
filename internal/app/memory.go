@@ -520,9 +520,7 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 		return codedStorageErr(err)
 	}
 	s.notePeople(ctx, worldID, x, sc.cast, windowAt{SceneID: sceneID, Place: place{locationID, location}, MsgID: last.ID})
-	for _, p := range x.NewPlaces {
-		_ = s.st.AddSuggestion(ctx, worldID, "place", p.Name, p.Note, last.ID)
-	}
+	s.notePlaces(ctx, worldID, x.NewPlaces, in.KnownPlaces, last.ID)
 	s.mem.invalidate(worldID)
 	s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
 	noted(ctx, func(n *ActivityEntry) {

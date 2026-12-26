@@ -2,6 +2,12 @@
 
 Each release's section here becomes its release notes (`.github/workflows/release.yml`).
 
+## 0.5.0
+
+- When the story calls a place by another name ("Old Mill", "Abandoned Mill"), the **Memory**
+  tab asks if they are the same instead of only offering a second place.
+- **Write for me** no longer loses what you had typed: **Put my text back** returns it.
+
 ## 0.4.0
 
 An easier first ten minutes, on your own computer or online.

@@ -1171,6 +1171,12 @@ export interface MemoryView {
      */
     "events": EventView[] | null;
     "suggestions": store$0.Suggestion[] | null;
+
+    /**
+     * SamePlaces is, by suggestion id, the place on the map or suggested earlier that a
+     * suggested place may be another name for. The user says; nothing joins them alone.
+     */
+    "samePlaces": { [_ in string]?: string } | null;
     "characters": CastEntry[] | null;
 }
 

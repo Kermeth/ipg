@@ -81,6 +81,14 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   what a real World Info book gives: on a 399-entry book, ~80 of 104 right before the prompt
   named past-era legends and combat foes; on its misreads after, 33 of 35 (named robots and
   living villains count, by the prompt).
+- **A suggested place that may be another name for one is asked about, never joined.** Small
+  models rename places ("the Old Mill", "Abandoned Mill"). `notePlaces` leaves out a name whose
+  `prompt.PlaceKey` (no article, accents or punctuation) is on the map or was ever suggested,
+  dismissed ones included. `prompt.MatchPlace` finds the close ones for `MemoryView.SamePlaces`
+  (the map first, then earlier suggestions): the same words without the describing ones, one
+  letter apart, or up to two words more, with one word per kind of place (inn, tavern, posada).
+  A word for a part, a building or a counterpart ("cellar", "docks", "new", "north") or a
+  number keeps two places apart. "Same place" dismisses the suggestion; the other is untouched.
 - **Travel ends the scene.** `ChatService.Travel` closes every presence, opens a scene at the
   destination, moves the player and chosen companions, brings in whoever lives there, advances
   the clock by the shortest path (`world.Distance`; unreachable costs no time) and writes a
