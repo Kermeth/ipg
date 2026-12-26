@@ -311,3 +311,21 @@ func must[T any](v T, err error) T {
 	}
 	return v
 }
+
+// An opening alone is not having played; a message of the player's in any world is.
+func TestPlayed(t *testing.T) {
+	st, ctx := openTest(t), context.Background()
+	w, _ := st.CreateWorld(ctx, "A", "")
+	sc, _ := st.OpenScene(ctx, w.ID)
+	for _, step := range []struct {
+		role string
+		want bool
+	}{{RoleNarrator, false}, {RolePlayer, true}} {
+		if _, err := st.AppendMessage(ctx, NewMessage{WorldID: w.ID, SceneID: sc.ID, Role: step.role, Swipes: []string{"x"}}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := st.Played(ctx); err != nil || got != step.want {
+			t.Errorf("after a %s line: %v %v, want %v", step.role, got, err, step.want)
+		}
+	}
+}
