@@ -7,6 +7,8 @@ Each release's section here becomes its release notes (`.github/workflows/releas
 - When the story calls a place by another name ("Old Mill", "Abandoned Mill"), the **Memory**
   tab asks if they are the same instead of only offering a second place.
 - **Write for me** no longer loses what you had typed: **Put my text back** returns it.
+- A character or place whose name ends in a quotation mark (Bob "Ace") no longer breaks the
+  passes that track the story and remember it.
 
 ## 0.4.0
 
