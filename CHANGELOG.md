@@ -2,7 +2,7 @@
 
 Each release's section here becomes its release notes (`.github/workflows/release.yml`).
 
-## 0.5.0
+## 0.4.1
 
 - When the story calls a place by another name ("Old Mill", "Abandoned Mill"), the **Memory**
   tab asks if they are the same instead of only offering a second place.
