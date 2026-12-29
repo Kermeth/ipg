@@ -76,12 +76,17 @@ file before changing that area**; the one-line rules below are what must never b
 | `dice.md` | roll markers, player and NPC rolls, attempt reminders |
 | `trackers.md` | the tracker pass and undo, garments, open threads, positions, spots, ways |
 | `memory.md` | extraction windows, recall, the recall bench, fresh scenes, summaries, arcs, meanwhile |
+| `knowledge-scope.md` | what each writer (NPC, player, narrator) may see in a story prompt |
+| `offstage.md` | off-screen actions: private goals, ordinary updates, social follow-ups |
 | `world.md` | lore activation, the map growing from lore, lore people, travel, clock, openings, new scenes, scene trail, title cards, example worlds |
 | `prompt.md` | who answers, talk among themselves, cutoff, the preset walk, the anchor, ST import, formatting, slop |
 | `characters.md` | the import tidy, group cards, bonds, colours, conceive / flesh out / sparks / roles |
 | `images.md` | expressions and the stage, image prompts, portrait reading, map reading, vision extras |
 | `infra.md` | background work, archives, the activity log, captures and replay, the trace log, version, backups |
 | `experiments.md` | what was tried for reply accuracy and not built, with the numbers |
+| `npc-simulation.md` | the measurements behind `offstage.md` and the reunion line |
+| `grounding-evaluation.md` | the benchmark for who did what and where things are |
+| `intelligence-evaluation.md` | the benchmark for short in-character decisions |
 
 `<config>` below is the app's config folder: `os.UserConfigDir()/ipg`, so `%APPDATA%\ipg` on
 Windows and `~/.config/ipg` on Linux.
@@ -193,6 +198,11 @@ Windows and `~/.config/ipg` on Linux.
   never in them; nothing about the player changes without a click.
 - **Meanwhile runs once per scene and never moves anyone into the player's location**
   (`memory.md`).
+- **An off-screen update sees only what its readers witnessed, and Go checks its answer**
+  (`offstage.md`): a private goal yields at most one event, witnessed by its owner alone.
+- **A story prompt holds only what its writer can know** (`knowledge-scope.md`): an NPC never
+  gets the journal, or anyone else's inventory, mood or opinions. A new source of facts in
+  `buildPlan` must be scoped by writer; `TestStoryStateByViewer` checks the final request.
 - **Lore activates per book; one query embedding serves the whole turn** (`world.md`).
 - **The map grows from lore with no model call per turn; a place the user deleted never grows
   back** (`world.md`). Lorebook people join as cast only when the story names them.
@@ -279,6 +289,8 @@ internal/theme     transcript palettes, hex-only validation. Pure.
 internal/portrait  image normalisation. Pure.
 internal/imgprompt image prompts for the user to copy (Anima's conventions), expression tags,
                    reading a label back from a finished image's prompt. Pure.
+internal/mapread   reading a map picture: overlapping sections, merging their readings,
+                   and spotting invented answers. Pure.
 internal/trace     the story-free trace log: field constructors, the rotating file sink
 internal/apperr    stable error codes
 internal/secret    sealing API keys (DPAPI on Windows; the Secret Service keyring on Linux;
