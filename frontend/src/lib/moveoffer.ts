@@ -61,7 +61,8 @@ function same(said: string, name: string): boolean {
 /**
  * What the text gives reason to offer. A nearby place needs only its name. One further off, or
  * one the map does not have, needs the words to say the player goes there. here is where they
- * are, which is never offered, and spots the parts of it, which are no places of their own.
+ * are, which is never offered. Its spots are no reason to stay silent: the tracker notes "train
+ * station" as a spot of the street from the very line that says the player went there.
  */
 export function offerFor<T extends AnyPlace>(
   text: string,
@@ -69,7 +70,6 @@ export function offerFor<T extends AnyPlace>(
   here: string,
   player = '',
   others: string[] = [],
-  spots: string[] = [],
 ): Offer<T> | null {
   const near = lastNamed(text, places.filter((p) => p.near));
   const nearest: Offer<T> | null = near && { place: near.place, fresh: '' };
@@ -86,7 +86,7 @@ export function offerFor<T extends AnyPlace>(
   const partly = places.filter((p) => same(said, bare(p.plain)));
   if (partly.length === 1) return { place: partly[0], fresh: '' };
   // Several it could be: adding one more would only make it worse.
-  if (partly.length || !going.addable || spots.some((s) => same(said, bare(s)))) return nearest;
+  if (partly.length || !going.addable) return nearest;
   return { place: null, fresh: going.name };
 }
 

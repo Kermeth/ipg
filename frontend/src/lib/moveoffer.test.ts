@@ -40,6 +40,7 @@ test('a place the map does not have is offered when the words go there', () => {
   const bare = map.slice(0, 2);
   for (const [text, want] of [
     ['After that i went directly to the Train Station, tired and a little late.', '+Train Station'],
+    ['*After that i went directly to the Train Station, tired and a little late*', '+Train Station'],
     ['i went to the train station and bought a ticket', '+Train Station'],
     ['*walks slowly to the old lighthouse*', '+Old Lighthouse'],
     ['We head back to the Temple of Varra with the relic', '+Temple of Varra'],
@@ -67,6 +68,7 @@ test('words that go nowhere offer nothing', () => {
     '"I went to the airport," I tell her',
     '“We could go to the airport”',
     'I walk to the window',
+    'I walk to the workbench',
     'I go to the front door and listen',
     'I walk over to Greta',
     'I reach the end of the corridor',
@@ -85,10 +87,6 @@ test('words that go nowhere offer nothing', () => {
   ]) {
     assert.equal(offer(text), null, text);
   }
-});
-
-test('a part of the place they are in is no new place', () => {
-  assert.equal(offerFor('I walk to the workbench', map, 'Shed', 'Nora', [], ['long workbench']), null);
 });
 
 test('a place further off is offered only when the words go there, by its name or the end of it', () => {

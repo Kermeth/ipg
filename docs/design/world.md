@@ -134,7 +134,8 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   `offerFor`): "I went directly to the Train Station" named a place no map had, and nothing was
   offered. No model call: a verb of going, a preposition and a name, in English and Spanish. It
   errs towards silence: speech, wishes, memories, other people's moves, furniture and people do not
-  count, nor the scene's own place or its spots. "The station" finds the Train Station before
+  count, nor the scene's own place. Its spots do not silence an offer: the tracker makes "train
+  station" a spot of the street from the very line that goes there. "The station" finds the Train Station before
   anything is added. A new place is `GoToNewPlace`: made, joined to where the player is (or to
   what holds it on that map) and gone to, with the line, in one transaction. The user may rename it
   and choose its map (`ChatView.NewPlaceOn`); from an indoor room it starts outside unless it is

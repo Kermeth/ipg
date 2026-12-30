@@ -44,7 +44,7 @@ const NOT_NOW = words(`not never no don't didn't doesn't won't can't cannot coul
 const AFTER_THAT = /\b(?:after (?:that|this|which|(?:a|some|the) \w+)|después(?: de (?:eso|esto))?|soon after|shortly after)\b/giu;
 
 // What people walk to that is no place of its own.
-const NOT_A_PLACE = words(`door doors doorway window windows bed table chair chairs sofa couch counter fridge desk mirror
+const NOT_A_PLACE = words(`door doors doorway window windows bed table workbench tables chair chairs sofa couch counter fridge desk mirror
   wardrobe dresser shower sink stove oven fireplace fire bench stool side edge corner end back front left right middle
   center top bottom rest others other one ones two car bus train taxi cab bike horse wall floor ground bookshelf shelf
   box chest closet cupboard drawer altar throne stairs staircase elevator lift person man woman men women girl boy guy

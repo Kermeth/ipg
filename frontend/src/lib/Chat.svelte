@@ -257,8 +257,7 @@
   let stayed = $state('');
   function offerIn(words: string) {
     if (!view?.location) return null;
-    const { name, spots } = view.location;
-    const found = offerFor(words, view.destinations ?? [], name, player?.name, npcs.map((c) => c.name), spots ?? []);
+    const found = offerFor(words, view.destinations ?? [], view.location.name, player?.name, npcs.map((c) => c.name));
     return found && { ...found, id: found.place?.id ?? NEW };
   }
   const lastLine = $derived([...latest].reverse().find((m) => m.role === 'player' && m.id !== removing));
