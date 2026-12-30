@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -40,10 +41,14 @@ type MapView struct {
 	ImportUndo bool `json:"importUndo"`
 	// Background is the picture drawn under the map, if any (MapBackground fetches it).
 	Background store.MapImageInfo `json:"background"`
+	// Pictures are the pictures under the places' own maps, by place id.
+	Pictures map[string]store.MapImageInfo `json:"pictures"`
 }
 
-// LocationInput is a new location.
+// LocationInput is a new location. ParentID is the place whose map it goes on, "" for the
+// world's own.
 type LocationInput struct {
+	ParentID    string  `json:"parentId"`
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	X           float64 `json:"x"`
@@ -83,25 +88,44 @@ func (s *MapService) View(ctx context.Context, worldID string) (MapView, error) 
 	if v.Background, err = s.st.MapImageInfo(ctx, worldID); err != nil {
 		return MapView{}, codedStorageErr(err)
 	}
+	if v.Pictures, err = s.st.PlaceMapImages(ctx, worldID); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
 	return v, nil
 }
 
-// MapBackground returns the picture under a world's map as a data URI, or "" when it has
-// none (MapView.Background says where it lies).
-func (s *MapService) MapBackground(ctx context.Context, worldID string) (string, error) {
-	mime, data, err := s.st.MapImage(ctx, worldID)
+// mapID is whose map placeID names: that place's, or with "" the world's own.
+func (s *MapService) mapID(ctx context.Context, worldID, placeID string) (string, error) {
+	if placeID == "" {
+		return worldID, nil
+	}
+	return placeID, s.locationIn(ctx, worldID, placeID)
+}
+
+// MapBackground returns the picture under a map (a place's, or with placeID "" the world's own)
+// as a data URI, or "" when it has none (MapView says where it lies).
+func (s *MapService) MapBackground(ctx context.Context, worldID, placeID string) (string, error) {
+	owner, err := s.mapID(ctx, worldID, placeID)
+	if err != nil {
+		return "", err
+	}
+	mime, data, err := s.st.MapImage(ctx, owner)
 	if err != nil {
 		return "", codedStorageErr(err)
 	}
 	return imageDataURL(mime, data), nil
 }
 
-// SetMapBackground puts a picture (a data URL) under a world's map at one map unit per
+// SetMapBackground puts a picture (a data URL) under a map (MapBackground) at one map unit per
 // picture pixel from the origin, which is where a map import puts places read off it: a map
 // imported without its picture gets it back with every place on its mark.
-func (s *MapService) SetMapBackground(ctx context.Context, worldID, dataURL string) (MapView, error) {
+func (s *MapService) SetMapBackground(ctx context.Context, worldID, placeID, dataURL string) (MapView, error) {
 	if _, err := s.st.World(ctx, worldID); err != nil {
 		return MapView{}, codedStorageErr(err)
+	}
+	owner, err := s.mapID(ctx, worldID, placeID)
+	if err != nil {
+		return MapView{}, err
 	}
 	if len(dataURL) > maxDataURL {
 		return MapView{}, apperr.New(apperr.CodeImageUnreadable, "data url is %d bytes", len(dataURL))
@@ -119,26 +143,41 @@ func (s *MapService) SetMapBackground(ctx context.Context, worldID, dataURL stri
 		return MapView{}, apperr.New(apperr.CodeImageUnreadable, "%v", err)
 	}
 	b := img.Bounds()
-	if _, err := s.st.SetMapImage(ctx, worldID, portrait.MIME, data, 0, 0, float64(b.Dx()), float64(b.Dy())); err != nil {
+	if _, err := s.st.SetMapImage(ctx, owner, portrait.MIME, data, 0, 0, float64(b.Dx()), float64(b.Dy())); err != nil {
 		return MapView{}, codedStorageErr(err)
 	}
 	return s.View(ctx, worldID)
 }
 
-// ClearMapBackground takes the picture off a world's map; the places stay where they are.
-func (s *MapService) ClearMapBackground(ctx context.Context, worldID string) (MapView, error) {
-	if err := s.st.ClearMapImage(ctx, worldID); err != nil {
+// ClearMapBackground takes the picture off a map; the places stay where they are.
+func (s *MapService) ClearMapBackground(ctx context.Context, worldID, placeID string) (MapView, error) {
+	owner, err := s.mapID(ctx, worldID, placeID)
+	if err != nil {
+		return MapView{}, err
+	}
+	if err := s.st.ClearMapImage(ctx, owner); err != nil {
 		return MapView{}, codedStorageErr(err)
 	}
 	return s.View(ctx, worldID)
 }
 
-// CreateLocation adds a place to the map.
+// wayInMinutes is how long the way between a place and the one holding it takes until the user
+// says otherwise.
+const wayInMinutes = 1
+
+// CreateLocation adds a place to a map. One inside another place gets a way in from it, which
+// the user removes for a room reached only through its neighbours.
 func (s *MapService) CreateLocation(ctx context.Context, worldID string, in LocationInput) (MapView, error) {
 	if blank(in.Name) {
 		return MapView{}, apperr.New(apperr.CodeInvalidInput, "location name is empty")
 	}
-	if _, err := s.st.CreateLocation(ctx, worldID, in.Name, in.Description, in.X, in.Y); err != nil {
+	if err := s.st.Atomic(ctx, func(tx *store.Store) error {
+		l, err := tx.CreateLocationIn(ctx, worldID, in.ParentID, in.Name, in.Description, in.X, in.Y, "", "")
+		if err != nil || in.ParentID == "" {
+			return err
+		}
+		return tx.Connect(ctx, worldID, in.ParentID, l.ID, wayInMinutes)
+	}); err != nil {
 		return MapView{}, codedStorageErr(err)
 	}
 	return s.View(ctx, worldID)
@@ -153,6 +192,56 @@ func (s *MapService) UpdateLocation(ctx context.Context, worldID, id, name, desc
 		return MapView{}, err
 	}
 	if err := s.st.UpdateLocation(ctx, id, name, description); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, worldID)
+}
+
+// SetParent moves a place, with all it holds, onto another place's map, or the world's own with
+// "". Its ways stay, whatever map they now cross, and it gets a way in from its new holder if
+// it has none. Moving out one level, it is drawn beside the place it left.
+func (s *MapService) SetParent(ctx context.Context, worldID, id, parentID string) (MapView, error) {
+	if err := s.refuseWhileBusy(); err != nil {
+		return MapView{}, err
+	}
+	if err := s.locationIn(ctx, worldID, id); err != nil {
+		return MapView{}, err
+	}
+	err := s.st.Atomic(ctx, func(tx *store.Store) error {
+		locs, err := tx.Locations(ctx, worldID)
+		if err != nil {
+			return err
+		}
+		conns, err := tx.Connections(ctx, worldID)
+		if err != nil {
+			return err
+		}
+		tree := store.PlaceTree(locs)
+		if tree[id] == parentID {
+			return nil
+		}
+		var there, beside []world.Point
+		for _, l := range locs {
+			if l.ParentID == parentID && l.ID != id {
+				there = append(there, world.Point{X: l.X, Y: l.Y})
+				if tree.Holds(l.ID, id) {
+					beside = []world.Point{{X: l.X, Y: l.Y}}
+				}
+			}
+		}
+		pt := world.Place("", beside, nil, there, id)
+		if err := tx.SetParent(ctx, id, parentID, pt.X, pt.Y); err != nil {
+			return err
+		}
+		if _, has := store.WayBetween(conns, id, parentID); parentID != "" && !has {
+			return tx.Connect(ctx, worldID, id, parentID, wayInMinutes)
+		}
+		return nil
+	})
+	if errors.Is(err, store.ErrPlaceLoop) {
+		return MapView{}, apperr.New(apperr.CodeInvalidInput, "%v", err)
+	}
+	if err != nil {
 		return MapView{}, codedStorageErr(err)
 	}
 	return s.View(ctx, worldID)
@@ -211,10 +300,10 @@ type TidyResult struct {
 	Before []store.LocationPoint `json:"before"`
 }
 
-// Tidy lays the whole map out again (world.Layout): places joined by a way sit at a distance
+// Tidy lays a map out again (a place's, or with placeID "" the world's own) (world.Layout): places joined by a way sit at a distance
 // that grows with the journey, and no two places or names overlap. It moves places the user
 // arranged by hand, so it hands back where they were; MoveLocations with Before undoes it.
-func (s *MapService) Tidy(ctx context.Context, worldID string) (TidyResult, error) {
+func (s *MapService) Tidy(ctx context.Context, worldID, placeID string) (TidyResult, error) {
 	if _, err := s.st.World(ctx, worldID); err != nil {
 		return TidyResult{}, codedStorageErr(err)
 	}
@@ -226,6 +315,8 @@ func (s *MapService) Tidy(ctx context.Context, worldID string) (TidyResult, erro
 	if err != nil {
 		return TidyResult{}, codedStorageErr(err)
 	}
+	tree := store.PlaceTree(locs)
+	locs = slices.DeleteFunc(locs, func(l store.Location) bool { return l.ParentID != placeID })
 	idx := make(map[string]int, len(locs))
 	nodes := make([]world.LayoutNode, len(locs))
 	before := make([]store.LocationPoint, len(locs))
@@ -236,8 +327,13 @@ func (s *MapService) Tidy(ctx context.Context, worldID string) (TidyResult, erro
 	}
 	edges := make([]world.LayoutEdge, 0, len(conns))
 	for _, c := range conns {
-		a, okA := idx[c.A]
-		b, okB := idx[c.B]
+		// A way from inside a place pulls the place, as it is drawn on this map.
+		x, y, apart := tree.Lift(c.A, c.B)
+		if !apart {
+			continue
+		}
+		a, okA := idx[x]
+		b, okB := idx[y]
 		if okA && okB {
 			edges = append(edges, world.LayoutEdge{A: a, B: b, Minutes: c.Minutes})
 		}

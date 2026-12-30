@@ -358,8 +358,12 @@ func (s *MapImportService) ApplyMapImport(ctx context.Context, worldID string, i
 	if err != nil {
 		return MapView{}, codedStorageErr(err)
 	}
+	// The picture is the world's own map: a room somewhere of the same name is another place.
 	onMap := map[string]store.Location{}
 	for _, l := range locs {
+		if l.ParentID != "" {
+			continue
+		}
 		onMap[mapread.Key(l.Name)] = l
 	}
 	entries, err := c.st.PlaceEntries(ctx, worldID)

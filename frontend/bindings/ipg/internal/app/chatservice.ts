@@ -402,6 +402,15 @@ export function Send(worldID: string, text: string, addressee: string): $Cancell
 }
 
 /**
+ * SendAndTravel posts the player's line where they are and takes them on, as Travel does, with
+ * no reply in between: "I walk into the kitchen" is the last thing said here, and the arrival
+ * answers it. Either both happen or neither.
+ */
+export function SendAndTravel(worldID: string, text: string, locationID: string, companions: string[] | null): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(2612502237, worldID, text, locationID, companions);
+}
+
+/**
  * SetClock sets the story time and calendar.
  */
 export function SetClock(worldID: string, $in: $models.ClockInput): $CancellablePromise<$models.ChatView> {

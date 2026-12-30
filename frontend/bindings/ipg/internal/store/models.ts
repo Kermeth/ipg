@@ -206,6 +206,11 @@ export interface Garment {
 export interface Location {
     "id": string;
     "worldId": string;
+
+    /**
+     * ParentID is the place whose map this one is drawn on, or "" for the world's own.
+     */
+    "parentId": string;
     "name": string;
     "description": string;
     "x": number;
@@ -288,7 +293,7 @@ export interface Lorebook {
 }
 
 /**
- * MapImageInfo is where a world's map picture lies, in map units, without the picture.
+ * MapImageInfo is where a map's picture lies, in map units, without the picture.
  * Version changes whenever the picture does, so caches know to drop theirs.
  */
 export interface MapImageInfo {

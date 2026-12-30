@@ -622,6 +622,19 @@ export interface Destination {
     "name": string;
 
     /**
+     * Plain is the name as the story says it ("Kitchen"), where Name may tell it from another
+     * ("Kitchen (Apartment)"). In names the place whose map it is on, or "".
+     */
+    "plain": string;
+    "in": string;
+
+    /**
+     * Near is somewhere a step away: one way leads there, or it lies inside this place, holds
+     * it, or shares its map with it inside some other place.
+     */
+    "near": boolean;
+
+    /**
      * Minutes is the quickest journey there; meaningless when Reachable is false.
      */
     "minutes": number;
@@ -852,9 +865,11 @@ export interface InterviewStream {
 }
 
 /**
- * LocationInput is a new location.
+ * LocationInput is a new location. ParentID is the place whose map it goes on, "" for the
+ * world's own.
  */
 export interface LocationInput {
+    "parentId": string;
     "name": string;
     "description": string;
     "x": number;
@@ -1085,6 +1100,11 @@ export interface MapView {
      * Background is the picture drawn under the map, if any (MapBackground fetches it).
      */
     "background": store$0.MapImageInfo;
+
+    /**
+     * Pictures are the pictures under the places' own maps, by place id.
+     */
+    "pictures": { [_ in string]?: store$0.MapImageInfo } | null;
 }
 
 /**
@@ -1469,6 +1489,11 @@ export interface SceneStarted {
      */
     "elapsed": number;
     "clock": world$0.Clock;
+
+    /**
+     * Within says the scene moved inside one outermost place, from room to room: no title card.
+     */
+    "within": boolean;
 }
 
 /**
