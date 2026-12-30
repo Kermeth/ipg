@@ -61,7 +61,7 @@ func (s *ChatService) Begin(ctx context.Context, worldID, hint string) (ChatView
 		if sc, err = s.load(ctx, worldID); err != nil {
 			return err
 		}
-		s.announceScene(ctx, sc, SceneKindOpening, "", 0)
+		s.announceScene(ctx, sc, SceneKindOpening, "", 0, false)
 		res, err := s.generate(ctx, genRequest{sc: sc, mode: genOpening, noRoll: true, hint: hint})
 		if res.text == "" {
 			return err

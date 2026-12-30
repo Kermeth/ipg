@@ -51,6 +51,13 @@ func edgesOf(conns []store.Connection) []world.Edge {
 type Destination struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Plain is the name as the story says it ("Kitchen"), where Name may tell it from another
+	// ("Kitchen (Apartment)"). In names the place whose map it is on, or "".
+	Plain string `json:"plain"`
+	In    string `json:"in"`
+	// Near is somewhere a step away: one way leads there, or it lies inside this place, holds
+	// it, or shares its map with it inside some other place.
+	Near bool `json:"near"`
 	// Minutes is the quickest journey there; meaningless when Reachable is false.
 	Minutes   int  `json:"minutes"`
 	Reachable bool `json:"reachable"`
@@ -69,13 +76,17 @@ func destinations(here string, locs []store.Location, conns []store.Connection) 
 	for _, n := range world.Neighbours(here, edges) {
 		adjacent[n.ID] = true
 	}
+	names := placeNames(locs)
+	parent := store.PlaceTree(locs)[here]
 	out := []Destination{}
 	for _, l := range locs {
 		if l.ID == here {
 			continue
 		}
 		d, ok := dist[l.ID]
-		out = append(out, Destination{ID: l.ID, Name: l.Name, Minutes: d, Reachable: ok, Adjacent: adjacent[l.ID]})
+		near := here != "" && (adjacent[l.ID] || l.ParentID == here || l.ID == parent || (parent != "" && l.ParentID == parent))
+		out = append(out, Destination{ID: l.ID, Name: names[l.ID], Plain: l.Name, In: names[l.ParentID], Near: near,
+			Minutes: d, Reachable: ok, Adjacent: adjacent[l.ID]})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
@@ -124,46 +135,101 @@ func locateScene(ctx context.Context, st *store.Store, worldID string, open stor
 // When the current scene has no location yet, this only says where it is: no new scene, no
 // time, no line. That is how a chat begun before the map gets placed on it.
 func (s *ChatService) Travel(ctx context.Context, worldID, locationID string, companions []string) (ChatView, error) {
+	return s.goTo(ctx, worldID, locationID, companions, "")
+}
+
+// SendAndTravel posts the player's line where they are and takes them on, as Travel does, with
+// no reply in between: "I walk into the kitchen" is the last thing said here, and the arrival
+// answers it. Either both happen or neither.
+func (s *ChatService) SendAndTravel(ctx context.Context, worldID, text, locationID string, companions []string) (ChatView, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ChatView{}, apperr.New(apperr.CodeInvalidInput, "nothing to send")
+	}
+	return s.goTo(ctx, worldID, locationID, companions, text)
+}
+
+func (s *ChatService) goTo(ctx context.Context, worldID, locationID string, companions []string, line string) (ChatView, error) {
 	if err := s.refuseWhileBusy(); err != nil {
 		return ChatView{}, err
 	}
-	dest, err := s.st.Location(ctx, locationID)
-	if err != nil || dest.WorldID != worldID {
-		return ChatView{}, apperr.New(apperr.CodeNotFound, "location not in world")
-	}
-	player, err := ensurePlayer(ctx, s.st, worldID)
-	if err != nil {
+	// A world's first use makes its player, in a transaction of its own.
+	if _, err := ensurePlayer(ctx, s.st, worldID); err != nil {
 		return ChatView{}, codedStorageErr(err)
 	}
-	open, err := s.st.OpenScene(ctx, worldID)
-	if err != nil {
-		return ChatView{}, codedStorageErr(err)
-	}
-	if open.LocationID == locationID {
-		return ChatView{}, apperr.New(apperr.CodeInvalidInput, "already there")
-	}
-	if err := s.st.ClearPendingRoll(ctx, worldID); err != nil {
-		return ChatView{}, codedStorageErr(err)
-	}
-	present, err := s.st.PresentIDs(ctx, open.ID)
-	if err != nil {
-		return ChatView{}, codedStorageErr(err)
-	}
-	chars, err := s.st.Characters(ctx, worldID)
-	if err != nil {
-		return ChatView{}, codedStorageErr(err)
-	}
-
-	if open.LocationID == "" {
-		if _, err := locateScene(ctx, s.st, worldID, open, player.ID, present, chars, locationID); err != nil {
-			return ChatView{}, codedStorageErr(err)
+	var t trip
+	if err := s.st.Atomic(ctx, func(tx *store.Store) error {
+		var err error
+		t, err = moveScene(ctx, tx, worldID, locationID, companions, line)
+		return err
+	}); err != nil {
+		if _, coded := err.(*apperr.Error); coded {
+			return ChatView{}, err
 		}
+		return ChatView{}, codedStorageErr(err)
+	}
+	if !t.moved {
 		return s.View(ctx, worldID)
 	}
+	if sc, err := s.load(ctx, worldID); err == nil {
+		s.announceScene(ctx, sc, SceneKindTravel, "", t.minutes, t.within)
+	}
+	// The scene that ended is remembered whatever is left of it.
+	s.scheduleBackground(worldID)
+	return s.View(ctx, worldID)
+}
 
-	conns, err := s.st.Connections(ctx, worldID)
+// trip is what moveScene did: whether a new scene began (a scene with no place is only given
+// one), the minutes it took, and whether it stayed within one outermost place, as from room to
+// room.
+type trip struct {
+	moved   bool
+	minutes int
+	within  bool
+}
+
+// moveScene does Travel's writes, after the player's parting line if there is one.
+func moveScene(ctx context.Context, st *store.Store, worldID, locationID string, companions []string, line string) (trip, error) {
+	dest, err := st.Location(ctx, locationID)
+	if err != nil || dest.WorldID != worldID {
+		return trip{}, apperr.New(apperr.CodeNotFound, "location not in world")
+	}
+	player, err := ensurePlayer(ctx, st, worldID)
 	if err != nil {
-		return ChatView{}, codedStorageErr(err)
+		return trip{}, codedStorageErr(err)
+	}
+	open, err := st.OpenScene(ctx, worldID)
+	if err != nil {
+		return trip{}, codedStorageErr(err)
+	}
+	if open.LocationID == locationID {
+		return trip{}, apperr.New(apperr.CodeInvalidInput, "already there")
+	}
+	if err := st.ClearPendingRoll(ctx, worldID); err != nil {
+		return trip{}, codedStorageErr(err)
+	}
+	present, err := st.PresentIDs(ctx, open.ID)
+	if err != nil {
+		return trip{}, codedStorageErr(err)
+	}
+	chars, err := st.Characters(ctx, worldID)
+	if err != nil {
+		return trip{}, codedStorageErr(err)
+	}
+
+	if open.LocationID == "" && line != "" {
+		return trip{}, apperr.New(apperr.CodeInvalidInput, "the scene has no place to leave")
+	}
+	if open.LocationID == "" {
+		if _, err := locateScene(ctx, st, worldID, open, player.ID, present, chars, locationID); err != nil {
+			return trip{}, codedStorageErr(err)
+		}
+		return trip{}, nil
+	}
+
+	conns, err := st.Connections(ctx, worldID)
+	if err != nil {
+		return trip{}, codedStorageErr(err)
 	}
 	minutes := max(world.Distance(open.LocationID, locationID, edgesOf(conns)), 0)
 
@@ -178,17 +244,33 @@ func (s *ChatService) Travel(ctx context.Context, worldID, locationID string, co
 		}
 	}
 
-	next, err := s.st.StartScene(ctx, worldID, locationID)
-	if err != nil {
-		return ChatView{}, codedStorageErr(err)
-	}
-	if minutes > 0 {
-		if err := s.st.AdvanceClock(ctx, worldID, minutes); err != nil {
-			return ChatView{}, codedStorageErr(err)
+	// What the player says as they go belongs to the scene they leave, heard by those there.
+	if line != "" {
+		if _, err := st.AppendMessage(ctx, store.NewMessage{
+			WorldID: worldID, SceneID: open.ID, Role: store.RolePlayer,
+			SpeakerID: player.ID, SpeakerName: player.Name, Swipes: []string{line},
+		}); err != nil {
+			return trip{}, codedStorageErr(err)
 		}
 	}
-	if err := s.st.SetCharacterLocation(ctx, player.ID, locationID); err != nil {
-		return ChatView{}, codedStorageErr(err)
+	locs, err := st.Locations(ctx, worldID)
+	if err != nil {
+		return trip{}, codedStorageErr(err)
+	}
+	tree := store.PlaceTree(locs)
+	within := tree.Root(open.LocationID) == tree.Root(locationID)
+
+	next, err := st.StartScene(ctx, worldID, locationID)
+	if err != nil {
+		return trip{}, codedStorageErr(err)
+	}
+	if minutes > 0 {
+		if err := st.AdvanceClock(ctx, worldID, minutes); err != nil {
+			return trip{}, codedStorageErr(err)
+		}
+	}
+	if err := st.SetCharacterLocation(ctx, player.ID, locationID); err != nil {
+		return trip{}, codedStorageErr(err)
 	}
 	var withNames, metNames []string
 	for _, c := range chars {
@@ -196,32 +278,32 @@ func (s *ChatService) Travel(ctx context.Context, worldID, locationID string, co
 		case c.IsPlayer:
 		case going[c.ID]:
 			withNames = append(withNames, c.Name)
-			if err := joinScene(ctx, s.st, worldID, next, c.ID); err != nil {
-				return ChatView{}, codedStorageErr(err)
+			if err := joinScene(ctx, st, worldID, next, c.ID); err != nil {
+				return trip{}, codedStorageErr(err)
 			}
 		case isPresent[c.ID]:
 			// Left behind: they stay where the old scene was.
-			if err := s.st.SetCharacterLocation(ctx, c.ID, open.LocationID); err != nil {
-				return ChatView{}, codedStorageErr(err)
+			if err := st.SetCharacterLocation(ctx, c.ID, open.LocationID); err != nil {
+				return trip{}, codedStorageErr(err)
 			}
 		case c.LocationID == locationID:
 			metNames = append(metNames, c.Name)
-			if err := joinScene(ctx, s.st, worldID, next, c.ID); err != nil {
-				return ChatView{}, codedStorageErr(err)
+			if err := joinScene(ctx, st, worldID, next, c.ID); err != nil {
+				return trip{}, codedStorageErr(err)
 			}
 		}
 	}
-	line := travelLine(player.Name, dest.Name, withNames, metNames, minutes)
-	if _, err := s.st.AppendMessage(ctx, store.NewMessage{
-		WorldID: worldID, SceneID: next.ID, Role: store.RoleSystem, Swipes: []string{line},
+	journey := travelLine(player.Name, dest.Name, withNames, metNames, minutes, within)
+	if _, err := st.AppendMessage(ctx, store.NewMessage{
+		WorldID: worldID, SceneID: next.ID, Role: store.RoleSystem, Swipes: []string{journey},
 	}); err != nil {
-		return ChatView{}, codedStorageErr(err)
+		return trip{}, codedStorageErr(err)
 	}
 	// The narrator's arrival opens the new scene as NewScene's openings do (arrivalOf):
 	// asked for a plain reply over a history that ends in the old place, a small model went
 	// on describing the marsh at the tavern, and the tracker pass followed it.
 	from := ""
-	if old, err := s.st.Location(ctx, open.LocationID); err == nil {
+	if old, err := st.Location(ctx, open.LocationID); err == nil {
 		from = old.Name
 	}
 	elapsed := ""
@@ -229,15 +311,10 @@ func (s *ChatService) Travel(ctx context.Context, worldID, locationID string, co
 		elapsed = world.Duration(minutes)
 	}
 	kept, _ := json.Marshal(scenePitch{Scene: next.ID, Pitch: arrivalPitch(player.Name, from, dest.Name, withNames, metNames), Elapsed: elapsed})
-	if err := s.st.SetSetting(ctx, scenePitchKey(worldID), string(kept)); err != nil {
-		return ChatView{}, codedStorageErr(err)
+	if err := st.SetSetting(ctx, scenePitchKey(worldID), string(kept)); err != nil {
+		return trip{}, codedStorageErr(err)
 	}
-	if sc, err := s.load(ctx, worldID); err == nil {
-		s.announceScene(ctx, sc, SceneKindTravel, "", minutes)
-	}
-	// The scene that ended is remembered whatever is left of it.
-	s.scheduleBackground(worldID)
-	return s.View(ctx, worldID)
+	return trip{moved: true, minutes: minutes, within: within}, nil
 }
 
 // arrivalPitch is what the narrator's arrival opens on, in English like every prompt.
@@ -261,8 +338,12 @@ func arrivalPitch(player, from, dest string, with, met []string) string {
 }
 
 // travelLine is the transcript's record of a journey, in English like every prompt.
-func travelLine(player, dest string, with, met []string, minutes int) string {
-	s := player + " travelled to " + dest
+func travelLine(player, dest string, with, met []string, minutes int, within bool) string {
+	verb := " travelled to "
+	if within {
+		verb = " went to "
+	}
+	s := player + verb + dest
 	if len(with) > 0 {
 		s += " with " + andList(with)
 	}

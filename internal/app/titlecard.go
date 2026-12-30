@@ -33,11 +33,13 @@ type SceneStarted struct {
 	// Elapsed is the minutes that passed since the scene before (a journey's included).
 	Elapsed int         `json:"elapsed"`
 	Clock   world.Clock `json:"clock"`
+	// Within says the scene moved inside one outermost place, from room to room: no title card.
+	Within bool `json:"within"`
 }
 
 // announceScene tells the screen a scene has begun, from the scene as it now stands, and keeps
 // its title for the scene trail.
-func (s *ChatService) announceScene(ctx context.Context, sc scene, kind, title string, elapsed int) {
+func (s *ChatService) announceScene(ctx context.Context, sc scene, kind, title string, elapsed int, within bool) {
 	if title = strings.TrimSpace(title); title != "" {
 		_ = s.st.SetSceneTitle(ctx, sc.sceneID, title)
 	}
@@ -47,6 +49,6 @@ func (s *ChatService) announceScene(ctx context.Context, sc scene, kind, title s
 	}
 	s.queue.report(EventScene, SceneStarted{
 		WorldID: sc.world.ID, SceneID: sc.sceneID, Kind: kind, Title: title, World: sc.world.Name,
-		Place: place, Elapsed: max(elapsed, 0), Clock: sc.clock,
+		Place: place, Elapsed: max(elapsed, 0), Clock: sc.clock, Within: within,
 	})
 }

@@ -104,37 +104,36 @@ func (s *Store) StartScene(ctx context.Context, worldID, locationID string) (Sce
 		return Scene{}, err
 	}
 	now := time.Now().Unix()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Scene{}, err
-	}
-	defer tx.Rollback()
-	var counter int
-	if err := tx.QueryRowContext(ctx, `SELECT message_counter FROM worlds WHERE id = ?`, worldID).Scan(&counter); err != nil {
-		if isNoRows(err) {
-			return Scene{}, ErrNotFound
-		}
-		return Scene{}, err
-	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE scene_presence SET left_idx = ?
-		 WHERE left_idx IS NULL AND scene_id IN (SELECT id FROM scenes WHERE world_id = ? AND ended_at IS NULL)`,
-		counter, worldID); err != nil {
-		return Scene{}, fmt.Errorf("closing presence: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE scenes SET ended_at = ? WHERE world_id = ? AND ended_at IS NULL`, now, worldID); err != nil {
-		return Scene{}, fmt.Errorf("ending scene: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO scenes (id, world_id, location_id, started_at) VALUES (?, ?, ?, ?)`,
-		id, worldID, nullable(locationID), now); err != nil {
-		return Scene{}, fmt.Errorf("starting scene: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
+	if err := s.Atomic(ctx, func(tx *Store) error { return tx.startScene(ctx, worldID, locationID, id, now) }); err != nil {
 		return Scene{}, err
 	}
 	return Scene{ID: id, WorldID: worldID, LocationID: locationID, StartedAt: now}, nil
+}
+
+func (s *Store) startScene(ctx context.Context, worldID, locationID, id string, now int64) error {
+	var counter int
+	if err := s.db.QueryRowContext(ctx, `SELECT message_counter FROM worlds WHERE id = ?`, worldID).Scan(&counter); err != nil {
+		if isNoRows(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE scene_presence SET left_idx = ?
+		 WHERE left_idx IS NULL AND scene_id IN (SELECT id FROM scenes WHERE world_id = ? AND ended_at IS NULL)`,
+		counter, worldID); err != nil {
+		return fmt.Errorf("closing presence: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE scenes SET ended_at = ? WHERE world_id = ? AND ended_at IS NULL`, now, worldID); err != nil {
+		return fmt.Errorf("ending scene: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO scenes (id, world_id, location_id, started_at) VALUES (?, ?, ?, ?)`,
+		id, worldID, nullable(locationID), now); err != nil {
+		return fmt.Errorf("starting scene: %w", err)
+	}
+	return nil
 }
 
 // SetSceneLocation says where a scene is taking place.
