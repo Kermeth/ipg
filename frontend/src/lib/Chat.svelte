@@ -30,6 +30,7 @@
   import { lastModelError } from './lasterror.svelte';
   import { colourOf } from './colours.svelte';
   import { loadDraft, saveDraft } from './drafts';
+  import { keepTyped } from './kepttext';
   import FirstTips from './FirstTips.svelte';
 
   let { worldId }: { worldId: string } = $props();
@@ -71,6 +72,12 @@
   // svelte-ignore state_referenced_locally
   let text = $state(loadDraft(worldId));
   $effect(() => saveDraft(worldId, text));
+  // What "Write for me" wrote over, to put back, and its last draft. Kept like the text itself:
+  // the draft arrives in the composer even if the player leaves this screen meanwhile.
+  // svelte-ignore state_referenced_locally
+  let typedBefore = $state(loadDraft(worldId + '.typed'));
+  $effect(() => saveDraft(worldId + '.typed', typedBefore));
+  let drafted = '';
   // A deleted message is only hidden at first, while Undo is offered: Go deletes it when the
   // time is up or something else is asked of the story. Until then nothing that read it
   // (trackers, memory, the map) has been touched, so Undo loses nothing.
@@ -538,6 +545,7 @@
     if (sent) scrollToEnd();
     const ok = await tryAct(() => ChatService.Send(worldId, body, to));
     sent = null;
+    if (ok) typedBefore = '';
     // A send refused before the line was saved (busy, a storage error) gives it back to the
     // composer, unless the user has typed something new meanwhile. One that failed later (the
     // model) has the line in the transcript already.
@@ -695,13 +703,22 @@
     errorCode = '';
     if (!(await finishRemoval())) return;
     impersonating = true;
+    typedBefore = keepTyped(text, drafted, typedBefore);
     try {
-      text = await ChatService.Impersonate(worldId);
+      text = drafted = await ChatService.Impersonate(worldId);
     } catch (e) {
       errorCode = codeOf(e);
+      // No draft to choose over the player's own words.
+      if (typedBefore) putBack();
     } finally {
       impersonating = false;
     }
+  }
+
+  function putBack() {
+    text = typedBefore;
+    typedBefore = drafted = '';
+    composer?.focus();
   }
 
   // What the Begin panel holds (the player's name and a line about them while they still have
@@ -938,6 +955,9 @@
             disabled={messages.length === 0 || messages[messages.length - 1].role === 'player'}
             title={withKey(t('chat.continue'), 'continue')}>{t('chat.continue')}</button>
           <button class="btn ghost" onclick={impersonate} title={withKey(t('chat.impersonateHint'), 'impersonate')}>{t('chat.impersonate')}</button>
+          {#if typedBefore}
+            <button class="btn ghost" onclick={putBack} title={typedBefore}>{t('chat.putBack')}</button>
+          {/if}
           {#if present.length >= 2}
             <button class="btn ghost" onclick={() => act(() => ChatService.LetThemTalk(worldId))}
               title={withKey(t('chat.letThemTalkHint'), 'talk')}>{t('chat.letThemTalk')}</button>

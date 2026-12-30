@@ -403,7 +403,7 @@ func orNever(alt string) string {
 
 func jsonEscape(s string) string {
 	b, _ := json.Marshal(s)
-	return strings.Trim(string(b), `"`)
+	return string(b[1 : len(b)-1])
 }
 
 // ErrNoTrackerAnswer means the answer held no usable JSON object.

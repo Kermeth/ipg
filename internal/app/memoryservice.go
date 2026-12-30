@@ -53,7 +53,10 @@ type MemoryView struct {
 	// Events, newest first.
 	Events      []EventView        `json:"events"`
 	Suggestions []store.Suggestion `json:"suggestions"`
-	Characters  []CastEntry        `json:"characters"`
+	// SamePlaces is, by suggestion id, the place on the map or suggested earlier that a
+	// suggested place may be another name for. The user says; nothing joins them alone.
+	SamePlaces map[string]string `json:"samePlaces"`
+	Characters []CastEntry       `json:"characters"`
 }
 
 // View returns the Memory screen's state.
@@ -91,6 +94,7 @@ func (s *MemoryService) View(ctx context.Context, worldID string) (MemoryView, e
 		return MemoryView{}, codedStorageErr(err)
 	}
 	v.Suggestions = slices.DeleteFunc(gs, func(g store.Suggestion) bool { return !worthShowing(g) })
+	v.SamePlaces = samePlaces(v.Suggestions, locs)
 
 	cursor, err := c.st.ExtractedIdx(ctx, worldID)
 	if err != nil {
