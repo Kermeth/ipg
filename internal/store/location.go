@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -10,8 +11,10 @@ import (
 
 // Location is a place on a world's map.
 type Location struct {
-	ID          string  `json:"id"`
-	WorldID     string  `json:"worldId"`
+	ID      string `json:"id"`
+	WorldID string `json:"worldId"`
+	// ParentID is the place whose map this one is drawn on, or "" for the world's own.
+	ParentID    string  `json:"parentId"`
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	X           float64 `json:"x"`
@@ -39,7 +42,7 @@ type Connection struct {
 	Minutes int    `json:"minutes"`
 }
 
-const locationColumns = `id, world_id, name, description, x, y, lore_entry_id, origin_msg, spots, created_at, updated_at`
+const locationColumns = `id, world_id, parent_id, name, description, x, y, lore_entry_id, origin_msg, spots, created_at, updated_at`
 
 // locationSelect is what a location is read with: its columns, and whether it has a backdrop
 // (the picture itself is read only when asked for).
@@ -48,7 +51,9 @@ const locationSelect = locationColumns + `, backdrop IS NOT NULL, backdrop_versi
 func scanLocation(row interface{ Scan(...any) error }) (Location, error) {
 	var l Location
 	var spots string
-	err := row.Scan(&l.ID, &l.WorldID, &l.Name, &l.Description, &l.X, &l.Y, &l.LoreEntryID, &l.OriginMsg, &spots, &l.CreatedAt, &l.UpdatedAt, &l.HasBackdrop, &l.BackdropVersion, &l.Indoors)
+	var parent sql.NullString
+	err := row.Scan(&l.ID, &l.WorldID, &parent, &l.Name, &l.Description, &l.X, &l.Y, &l.LoreEntryID, &l.OriginMsg, &spots, &l.CreatedAt, &l.UpdatedAt, &l.HasBackdrop, &l.BackdropVersion, &l.Indoors)
+	l.ParentID = parent.String
 	if json.Unmarshal([]byte(spots), &l.Spots) != nil || l.Spots == nil {
 		l.Spots = []string{}
 	}
@@ -79,9 +84,22 @@ func (s *Store) CreateLocation(ctx context.Context, worldID, name, description s
 // CreateLocationFrom adds a place made from a lore entry, remembering the entry and the message
 // that brought it onto the map.
 func (s *Store) CreateLocationFrom(ctx context.Context, worldID, name, description string, x, y float64, loreEntryID, originMsg string) (Location, error) {
+	return s.CreateLocationIn(ctx, worldID, "", name, description, x, y, loreEntryID, originMsg)
+}
+
+// CreateLocationIn adds a place to the map of another place of the world, or to the world's own
+// with parentID "".
+func (s *Store) CreateLocationIn(ctx context.Context, worldID, parentID, name, description string, x, y float64, loreEntryID, originMsg string) (Location, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Location{}, fmt.Errorf("location name is empty")
+	}
+	if parentID != "" {
+		if p, err := s.Location(ctx, parentID); err != nil {
+			return Location{}, err
+		} else if p.WorldID != worldID {
+			return Location{}, ErrNotFound
+		}
 	}
 	id, err := newID(prefixLocation)
 	if err != nil {
@@ -89,8 +107,8 @@ func (s *Store) CreateLocationFrom(ctx context.Context, worldID, name, descripti
 	}
 	now := time.Now().Unix()
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO locations (`+locationColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
-		id, worldID, name, strings.TrimSpace(description), x, y, loreEntryID, originMsg, now, now); err != nil {
+		`INSERT INTO locations (`+locationColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
+		id, worldID, nullable(parentID), name, strings.TrimSpace(description), x, y, loreEntryID, originMsg, now, now); err != nil {
 		if strings.Contains(err.Error(), "FOREIGN KEY") {
 			return Location{}, ErrNotFound
 		}
@@ -168,17 +186,6 @@ func (s *Store) MoveLocations(ctx context.Context, worldID string, points []Loca
 		}
 	}
 	return tx.Commit()
-}
-
-// DeleteLocation removes a location. Its connections go with it, characters there go
-// offstage, and scenes that were there forget where they were.
-func (s *Store) DeleteLocation(ctx context.Context, id string) error {
-	return s.Atomic(ctx, func(tx *Store) error {
-		if _, err := tx.db.ExecContext(ctx, `UPDATE scenes SET location_id = NULL WHERE location_id = ?`, id); err != nil {
-			return fmt.Errorf("unlinking scenes: %w", err)
-		}
-		return tx.affectOne(ctx, "deleting location", `DELETE FROM locations WHERE id = ?`, id)
-	})
 }
 
 // Connect joins two locations of one world, or changes how long the way takes.
