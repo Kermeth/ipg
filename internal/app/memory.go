@@ -172,7 +172,8 @@ func (s *ChatService) scheduleBackground(worldID string) {
 	ctx := context.Background()
 	topts, mopts := loadTrackerOptions(ctx, s.st), loadMemoryOptions(ctx, s.st)
 	grow := loadMapGrow(ctx, s.st)
-	if !topts.Auto && !mopts.Auto && !grow {
+	describe := len(undescribed(ctx, s.st, worldID)) > 0
+	if !topts.Auto && !mopts.Auto && !grow && !describe {
 		return
 	}
 	s.queue.runBackground(worldID, backgroundTimeout, func(ctx context.Context) error {
@@ -194,6 +195,9 @@ func (s *ChatService) scheduleBackground(worldID string) {
 					break
 				}
 			}
+		}
+		if describe && !s.step(ctx, worldID, KindMap, func(ctx context.Context) error { return s.describeNext(ctx, worldID) }) {
+			return nil
 		}
 		if grow && !s.step(ctx, worldID, KindMap, grown) {
 			return nil

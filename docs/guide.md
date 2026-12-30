@@ -285,6 +285,14 @@ from where you are. For this, and for a place further away, your message has to 
 there. It is read by its wording, in English or Spanish, so an unusual phrase can be missed; add
 the place on the **Map** tab then.
 
+A place added this way starts with no description. Once the narrator has shown it and you have
+carried on, ipg writes one from what was told, along with its parts and whether it is indoors.
+It keeps what lasts, such as the ticket office, and leaves out who was there and the weather. It
+does this once, and never over a description you wrote.
+
+For any place, **✨ Describe** on the **Map** tab suggests a description, or **Rework** improves the
+one it has. Add a wish if you like ("half abandoned"). Use what you want of it, then save.
+
 Going from room to room is a new scene too, but without the title card.
 
 ![Choosing where to go](images/travel.png)

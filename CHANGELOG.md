@@ -32,6 +32,9 @@ Maps inside maps: an apartment with rooms, a city with buildings, a dungeon to w
   along. It never moves you by itself, and you can send your message as usual.
 - Say you go somewhere the map does not have ("I went to the train station") and ipg offers to add
   it and take you there. You can correct the name and choose its map first.
+- A place added that way gets its description from how the narrator showed it, once you carry on.
+- **✨ Describe** on the **Map** tab suggests a description for any place from the story so far and
+  your wish, or reworks the one it has. Nothing changes until you use it and save.
 - You can also choose who comes along when you travel from the map.
 - The travel list shows nearby places first.
 

@@ -140,6 +140,16 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   what holds it on that map) and gone to, with the line, in one transaction. The user may rename it
   and choose its map (`ChatView.NewPlaceOn`); from an indoor room it starts outside unless it is
   named as a room (`levelFor`). **Every wording fix brings a line in `moveoffer.test.ts`.**
+- **A place is described from what was told there** (`prompt/describeplace.go`,
+  `app/describeplace.go`). `DescribePlace` suggests a description, indoors and spots to the Map
+  panel, which offers them as it does a backdrop's reading; nothing is stored. It reads the first
+  messages told at the place (an arrival) and the latest (`LocationStory`), the user's wish, the
+  holder and the lore. A description outlives the moment, so the prompt leaves out weather, hour
+  and deeds, and Go drops any sentence naming one of the cast, unless the place's name, its
+  description or the wish has them. **Only a place made by `GoToNewPlace` is described unasked**
+  (`places.undescribed.<world>`): in the background, once, while its description is blank, and
+  not before the player writes on or leaves, since until then the arrival may be regenerated.
+  `TestLiveDescribePlace` checks the wording.
 - **Travel ends the scene.** `ChatService.Travel` closes every presence, opens a scene at the
   destination, moves the player and chosen companions, brings in whoever lives there, advances
   the clock by the shortest path (`world.Distance`; unreachable costs no time) and writes a

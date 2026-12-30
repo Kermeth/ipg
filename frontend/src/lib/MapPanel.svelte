@@ -90,22 +90,38 @@
     onselect(id);
   }
 
-  // What the place's backdrop suggests (ChatService.ReadBackdrop); each part goes into the
-  // fields, saved as any edit is.
-  let suggestion = $state<{ description: string; indoors: boolean; spots: string[] } | null>(null);
-  let readingBackdrop = $state(false);
+  // A description or spots written in the background while the panel is open show in it, unless
+  // the user has begun their own: a blank field left over them would look like an edit, and
+  // saving it would wipe them.
+  let was = untrack(() => ({ description: current.description, spots: (current.spots ?? []).join(', ') }));
+  $effect(() => {
+    const now = { description: current.description, spots: (current.spots ?? []).join(', ') };
+    untrack(() => {
+      if (description === was.description) description = now.description;
+      if (spots === was.spots) spots = now.spots;
+      was = now;
+    });
+  });
 
-  async function readBackdrop() {
-    if (readingBackdrop) return;
-    readingBackdrop = true;
+  // What the place's backdrop suggests (ChatService.ReadBackdrop), or the story and the user's
+  // wish (DescribePlace); each part goes into the fields, saved as any edit is.
+  let suggestion = $state<{ from: 'backdrop' | 'story'; description: string; indoors: boolean; spots: string[] } | null>(null);
+  let suggesting = $state<'' | 'backdrop' | 'story'>('');
+  let wish = $state('');
+
+  async function suggest(from: 'backdrop' | 'story') {
+    if (suggesting) return;
+    suggesting = from;
     onerror('');
     try {
-      const r = await ChatService.ReadBackdrop(current.id);
-      suggestion = { description: r.description, indoors: r.indoors, spots: r.spots ?? [] };
+      const r = await (from === 'story'
+        ? ChatService.DescribePlace(current.id, description, wish)
+        : ChatService.ReadBackdrop(current.id));
+      suggestion = { from, description: r.description, indoors: r.indoors, spots: r.spots ?? [] };
     } catch (e) {
       onerror(codeOf(e));
     } finally {
-      readingBackdrop = false;
+      suggesting = '';
     }
   }
 
@@ -167,6 +183,14 @@
     <span class="label">{t('map.spots')}</span>
     <input class="input" bind:value={spots} placeholder={t('map.spotsHint')} />
 </label>
+<div class="row describe">
+    <input class="input" bind:value={wish} maxlength="800" placeholder={t('map.describe.wish')} aria-label={t('map.describe.wish')}
+      onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) void suggest('story'); }} />
+    <button class="btn small ghost" disabled={!!suggesting} onclick={() => suggest('story')} title={t('map.describe.hint')}>
+      ✨ {suggesting === 'story' ? t('map.describe.working') : t(description.trim() ? 'map.describe.rework' : 'map.describe')}
+    </button>
+</div>
+{#if suggestion?.from === 'story'}{@render suggested()}{/if}
 {#if current.loreEntryId}<p class="hint">{t('map.fromLore')}</p>{/if}
 <label class="check" title={t('map.indoorsHint')}>
     <input type="checkbox" checked={current.indoors}
@@ -176,14 +200,16 @@
 <BackdropPicker place={current} onchange={onrefresh} />
 {#if canSee && current.hasBackdrop}
     <div class="row">
-      <button class="btn small ghost" disabled={readingBackdrop} onclick={readBackdrop} title={t('map.backdrop.readHint')}>
-        {readingBackdrop ? t('map.backdrop.reading') : t('map.backdrop.read')}
+      <button class="btn small ghost" disabled={!!suggesting} onclick={() => suggest('backdrop')} title={t('map.backdrop.readHint')}>
+        {suggesting === 'backdrop' ? t('map.backdrop.reading') : t('map.backdrop.read')}
       </button>
     </div>
 {/if}
-{#if suggestion}
+{#if suggestion?.from === 'backdrop'}{@render suggested()}{/if}
+{#snippet suggested()}
+  {#if suggestion}
     <div class="suggestion">
-      <span class="label">{t('map.backdrop.suggests')}</span>
+      <span class="label">{t(suggestion.from === 'story' ? 'map.describe.suggests' : 'map.backdrop.suggests')}</span>
       {#if suggestion.description && suggestion.description !== description}
         <p class="hint">{suggestion.description}</p>
         <button class="btn small ghost" onclick={useSuggestedDescription}>
@@ -201,7 +227,8 @@
         </button>
       {/if}
     </div>
-{/if}
+  {/if}
+{/snippet}
 <div class="row">
     <button class="btn small" disabled={!dirty} onclick={save}>{t('map.save')}</button>
     {#if current.id !== map.hereId}
@@ -318,6 +345,19 @@
   .row select {
     flex: 1 1 10rem;
     min-inline-size: 0;
+  }
+
+  .describe {
+    flex-wrap: nowrap;
+  }
+
+  .describe .input {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .describe .btn {
+    flex: none;
   }
 
   .mins-in {

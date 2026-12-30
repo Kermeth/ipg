@@ -70,10 +70,12 @@ const (
 	ImageCheck = "imagecheck"
 	// MakePlaces is places made from the user's idea.
 	MakePlaces = "makeplaces"
+	// DescribePlace writes or reworks a place's description.
+	DescribePlace = "describeplace"
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, People, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook, MapRead, LoreMatch, MapSea, Expression, Backdrop, PortraitOutfit, ImageCheck, MakePlaces}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, People, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook, MapRead, LoreMatch, MapSea, Expression, Backdrop, PortraitOutfit, ImageCheck, MakePlaces, DescribePlace}
 
 // Version is the record format.
 const Version = 1

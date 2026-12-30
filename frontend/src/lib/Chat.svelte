@@ -742,6 +742,7 @@
     if (stage === 'scenes') return t('scene.end.suggesting');
     if (stage === 'conceiving') return t('newchar.conceiving');
     if (stage === 'inventingplaces') return t('invent.working');
+    if (stage === 'describingplace') return t('map.describe.working');
     if (stage === 'sparking') return t('newchar.sparking');
     if (stage === 'lorecast') return t('chat.loreCast');
     if (stage === 'reworking') return t('rework.working');

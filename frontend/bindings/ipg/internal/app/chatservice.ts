@@ -146,6 +146,15 @@ export function DeleteThread(worldID: string, threadID: string): $CancellablePro
 }
 
 /**
+ * DescribePlace suggests a description of a place, whether it is indoors, and parts it lacks,
+ * from what the story has told there and the user's wish. description is what the Map panel holds
+ * now, reworked when there is any. Nothing is stored: the panel offers each part to keep.
+ */
+export function DescribePlace(locationID: string, description: string, wish: string): $CancellablePromise<prompt$0.BackdropReading> {
+    return $Call.ByID(3433975930, locationID, description, wish);
+}
+
+/**
  * DraftAppearance asks the model for how a character looks, as image tags, and stores it over
  * whatever was there. A character with no description is ERR_INVALID_INPUT.
  */

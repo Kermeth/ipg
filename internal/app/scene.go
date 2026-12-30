@@ -218,6 +218,9 @@ func addPlaceFromHere(ctx context.Context, st *store.Store, worldID, name, paren
 	if parent != "" {
 		minutes = wayInMinutes
 	}
+	if err := setUndescribed(ctx, st, worldID, append(undescribed(ctx, st, worldID), l.ID)); err != nil {
+		return "", err
+	}
 	return l.ID, st.Connect(ctx, worldID, from, l.ID, minutes)
 }
 
