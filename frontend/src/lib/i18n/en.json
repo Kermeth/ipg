@@ -256,6 +256,8 @@
   "map.put": "Put",
   "map.putSomeone": "Put someone here…",
   "map.readPlaces": "Read places now",
+  "map.readAgain": "Read again",
+  "map.readAgainHint": "Reads every lore entry for places once more, such as which places lie inside others. Places already on the map stay where they are.",
   "map.reading": "Reading the lorebooks for places…",
   "map.save": "Save",
   "map.selectHint": "Select a place to edit it, connect it, or put characters in it.",

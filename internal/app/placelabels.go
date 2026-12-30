@@ -177,3 +177,46 @@ func exitsOf(here string, locs []store.Location, conns []store.Connection) []pro
 	}
 	return out
 }
+
+// outermostFirst sorts places by how deep they lie, those on the world's own map first.
+func outermostFirst(locs []store.Location) []store.Location {
+	tree := store.PlaceTree(locs)
+	out := append([]store.Location(nil), locs...)
+	sort.SliceStable(out, func(i, j int) bool { return len(tree.Chain(out[i].ID)) < len(tree.Chain(out[j].ID)) })
+	return out
+}
+
+// outermostNames finds places by lower name, the outermost of those that share one.
+func outermostNames(locs []store.Location) map[string]store.Location {
+	out := map[string]store.Location{}
+	for _, l := range outermostFirst(locs) {
+		k := strings.ToLower(l.Name)
+		if _, taken := out[k]; !taken {
+			out[k] = l
+		}
+	}
+	return out
+}
+
+// pointsOn are where the places on one map are drawn; parent "" is the world's own.
+func pointsOn(locs []store.Location, parent string) []world.Point {
+	var out []world.Point
+	for _, l := range locs {
+		if l.ParentID == parent {
+			out = append(out, world.Point{X: l.X, Y: l.Y})
+		}
+	}
+	return out
+}
+
+// drawnOn is where a map draws a place: itself, or whatever there holds it. It is nil when the
+// place is nowhere on that map.
+func drawnOn(locs []store.Location, parent, id string) *world.Point {
+	tree := store.PlaceTree(locs)
+	for _, l := range locs {
+		if l.ParentID == parent && tree.Holds(l.ID, id) {
+			return &world.Point{X: l.X, Y: l.Y}
+		}
+	}
+	return nil
+}

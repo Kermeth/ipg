@@ -70,6 +70,11 @@ export interface NewPlace {
     "about": string;
 
     /**
+     * Inside is the map place it is part of (a room of a house, a shop in a town), or "".
+     */
+    "inside": string;
+
+    /**
      * Near is the map place it lies beside, or "" for beside here.
      */
     "near": string;

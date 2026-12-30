@@ -256,6 +256,8 @@
   "map.put": "Colocar",
   "map.putSomeone": "Colocar a alguien…",
   "map.readPlaces": "Leer lugares ahora",
+  "map.readAgain": "Leer de nuevo",
+  "map.readAgainHint": "Vuelve a leer todas las entradas de lore en busca de lugares, y de qué lugares están dentro de otros. Los que ya están en el mapa se quedan donde están.",
   "map.reading": "Leyendo los lorebooks en busca de lugares…",
   "map.save": "Guardar",
   "map.selectHint": "Selecciona un lugar para editarlo, conectarlo o colocar personajes.",

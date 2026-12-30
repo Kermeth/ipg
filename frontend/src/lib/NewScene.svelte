@@ -211,7 +211,7 @@
           <div class="facts">
             {#if c.newPlace}
               <span class="fact new" title={c.newPlace.about}>
-                → {t('scene.end.newPlace', { name: c.newPlace.name })}
+                → {t('scene.end.newPlace', { name: c.newPlace.inside ? `${c.newPlace.name}, ${c.newPlace.inside}` : c.newPlace.name })}
                 <button class="drop" title={t('scene.end.drop')} aria-label={t('scene.end.drop')} onclick={() => dropPlace(c)}>×</button>
               </span>
             {:else if c.place && c.place !== here}<span class="fact">→ {c.place}</span>{:else if c.place}<span class="fact">{c.place}</span>{/if}

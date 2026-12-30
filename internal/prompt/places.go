@@ -28,11 +28,13 @@ type PlacesInput struct {
 }
 
 type PlaceAnswer struct {
-	I     int        `json:"i"`
-	Place bool       `json:"place"`
-	Name  string     `json:"name"`
-	Near  []NearInfo `json:"near"`
-	Dir   string     `json:"dir"`
+	I     int    `json:"i"`
+	Place bool   `json:"place"`
+	Name  string `json:"name"`
+	// Inside is the place this one is a part of (a tavern's town), or "".
+	Inside string     `json:"inside"`
+	Near   []NearInfo `json:"near"`
+	Dir    string     `json:"dir"`
 }
 
 // NearInfo is a neighbouring place and how many minutes the way takes.
@@ -73,11 +75,14 @@ func BuildPlaces(worldName string, cands []PlaceCandidate) ([]llm.Message, strin
 		"- place: true or false.",
 		"- name: for a place, the short name the map should show (\"Gludio\", not \"Gludio and Gludin\" or a sentence), " +
 			"taken from the entry's own title or keys, never the name of another place it mentions.",
+		"- inside: for a place that stands within one other place someone could travel to (a tavern or temple in a town, " +
+			"a hall of a castle, a room of a house), that place's name as the text gives it. \"\" for anything that stands on " +
+			"its own: a town, a ruin near a town, or a place the text only puts in a kingdom, region or land.",
 		"- near: for a place, up to 4 other places it is said to be near or connected to, by their names, each with " +
 			"the travel time in minutes on foot or horseback: a site just outside a town 30 to 90, neighbouring towns " +
 			"120 to 480, far regions more. Only what the text says or clearly implies; empty if unknown.",
 		"- dir: for a place, where it lies from the middle of the world: n, ne, e, se, s, sw, w, nw, or \"\" if the text does not say.",
-		"Non-places get place false, an empty name, no near and dir \"\".",
+		"Non-places get place false, an empty name, inside \"\", no near and dir \"\".",
 	}, "\n")
 	var u strings.Builder
 	if worldName != "" {
@@ -94,7 +99,7 @@ func BuildPlaces(worldName string, cands []PlaceCandidate) ([]llm.Message, strin
 		}
 		fmt.Fprintf(&u, "%d. %s (keys: %s)\n%s\n\n", i, c.Title, strings.Join(keys, ", "), content)
 	}
-	u.WriteString(`Answer with {"entries":[{"i":0,"place":...,"name":...,"near":[{"name":...,"minutes":...}],"dir":...}, ...]} covering every number.`)
+	u.WriteString(`Answer with {"entries":[{"i":0,"place":...,"name":...,"inside":...,"near":[{"name":...,"minutes":...}],"dir":...}, ...]} covering every number.`)
 	return []llm.Message{
 		{Role: llm.RoleSystem, Content: system},
 		{Role: llm.RoleUser, Content: u.String()},
@@ -112,7 +117,7 @@ func placesGrammar(n int) string {
 	}
 	return strings.Join([]string{
 		`root ::= "{" ws "\"entries\":" ws "[" ws ( entry ( "," ws entry )* )? ws "]" ws "}"`,
-		`entry ::= "{" ws "\"i\":" ws idx "," ws "\"place\":" ws bool "," ws "\"name\":" ws str "," ws "\"near\":" ws nears "," ws "\"dir\":" ws dir ws "}"`,
+		`entry ::= "{" ws "\"i\":" ws idx "," ws "\"place\":" ws bool "," ws "\"name\":" ws str "," ws "\"inside\":" ws str "," ws "\"near\":" ws nears "," ws "\"dir\":" ws dir ws "}"`,
 		`idx ::= ` + strings.Join(idx, " | "),
 		`nears ::= "[" ws ( near ( "," ws near )* )? ws "]"`,
 		`near ::= "{" ws "\"name\":" ws str "," ws "\"minutes\":" ws num ws "}"`,
@@ -126,7 +131,8 @@ func placesGrammar(n int) string {
 
 // ParsePlaces reads the answer as untrusted text: answers for unknown indexes are dropped, a
 // place needs a name (the entry's title stands in), directions outside the compass become "",
-// travel times are clamped, and a place is never near itself.
+// travel times are clamped, and a place is never near itself, nor inside itself or a place its
+// entry does not name.
 func ParsePlaces(answer string, cands []PlaceCandidate) (map[int]PlaceAnswer, error) {
 	s := strings.TrimSpace(answer)
 	s = strings.TrimPrefix(s, "```json")
@@ -185,6 +191,9 @@ func ParsePlaces(answer string, cands []PlaceCandidate) (map[int]PlaceAnswer, er
 		if !dirs[p.Dir] {
 			p.Dir = ""
 		}
+		if in := strings.Trim(strings.Join(strings.Fields(a.Inside), " "), `"*.`); in != "" && !strings.EqualFold(in, name) && mentions(cands[a.I], in) {
+			p.Inside = in
+		}
 		for _, n := range a.Near {
 			nn := strings.Join(strings.Fields(n.Name), " ")
 			if nn == "" || strings.EqualFold(nn, name) || len(p.Near) == maxNear {
@@ -199,6 +208,12 @@ func ParsePlaces(answer string, cands []PlaceCandidate) (map[int]PlaceAnswer, er
 		out[a.I] = p
 	}
 	return out, nil
+}
+
+// mentions says whether an entry names a place, as whole words and ignoring a leading "the".
+func mentions(c PlaceCandidate, name string) bool {
+	words := placeWords(name)
+	return len(words) > 0 && containsRun(placeWords(strings.Join(append([]string{c.Title, c.Content}, c.Keys...), " ")), words)
 }
 
 // namedBy says whether a place name comes from the entry itself: it and the entry's title or

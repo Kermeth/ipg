@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"ipg/internal/apperr"
@@ -92,7 +93,7 @@ func (s *ChatService) readPlaces(ctx context.Context, worldID string, maxBatches
 		}
 		for i, e := range batch {
 			a := answers[i] // an entry the answer skipped reads as "not a place"
-			info := store.PlaceInfo{IsPlace: a.Place, Name: a.Name, Dir: a.Dir}
+			info := store.PlaceInfo{IsPlace: a.Place, Name: a.Name, Dir: a.Dir, Inside: a.Inside}
 			for _, n := range a.Near {
 				info.Near = append(info.Near, store.Near{Name: n.Name, Minutes: n.Minutes})
 			}
@@ -158,7 +159,7 @@ func (s *ChatService) addPlaces(ctx context.Context, worldID string, all bool) (
 		return nil, codedStorageErr(err)
 	}
 	m := &placeMap{byName: map[string]store.Location{}, byEntry: map[string]store.Location{}}
-	for _, l := range locs {
+	for _, l := range outermostFirst(locs) {
 		m.put(l)
 	}
 	keyOf := map[string]string{} // lower key or place name -> entry id, for names in "near"
@@ -184,17 +185,53 @@ func (s *ChatService) addPlaces(ctx context.Context, worldID string, all bool) (
 		return store.Location{}, false
 	}
 
-	var current *world.Point
-	if sc.location != nil && !all {
-		current = &world.Point{X: sc.location.X, Y: sc.location.Y}
+	entryOf := map[string]store.PlaceEntry{}
+	for _, p := range places {
+		entryOf[p.ID] = p
 	}
 	var added []string
-	add := func(p store.PlaceEntry, origin string) error {
+	drawing := map[string]bool{}
+	var add func(p store.PlaceEntry, origin string) error
+	// holder is the place on the map that p is a part of, drawn first when only the lore knows
+	// it. One the user took off the map is passed over for what that one was in.
+	holder := func(p store.PlaceEntry, origin string) (string, error) {
+		seen := map[string]bool{p.ID: true}
+		for p.Inside != "" {
+			if l, ok := resolve(p.Inside, p.ID); ok {
+				return l.ID, nil
+			}
+			outer, known := entryOf[keyOf[strings.ToLower(strings.TrimSpace(p.Inside))]]
+			if !known || seen[outer.ID] {
+				return "", nil
+			}
+			seen[outer.ID] = true
+			if outer.MapState != "removed" {
+				if drawing[outer.ID] { // each says it is inside the other
+					return "", nil
+				}
+				if l, ok := findByNames(m.byName, outer); ok {
+					return l.ID, nil
+				}
+				err := add(outer, origin)
+				return m.byEntry[outer.ID].ID, err
+			}
+			p = outer
+		}
+		return "", nil
+	}
+	add = func(p store.PlaceEntry, origin string) error {
+		drawing[p.ID] = true
+		parent, err := holder(p, origin)
+		if err != nil {
+			return err
+		}
 		var near []world.Point
 		ways := map[string]int{}
 		for _, n := range p.Near {
 			if l, ok := resolve(n.Name, p.ID); ok {
-				near = append(near, world.Point{X: l.X, Y: l.Y})
+				if at := drawnOn(m.all, parent, l.ID); at != nil {
+					near = append(near, *at)
+				}
 				ways[l.ID] = shorter(ways[l.ID], n.Minutes)
 			}
 		}
@@ -211,12 +248,27 @@ func (s *ChatService) addPlaces(ctx context.Context, worldID string, all bool) (
 				}
 			}
 		}
-		existing := make([]world.Point, 0, len(m.all))
-		for _, l := range m.all {
-			existing = append(existing, world.Point{X: l.X, Y: l.Y})
+		if parent != "" {
+			// A way in, unless it is reached from something else in there.
+			reached := false
+			tree := store.PlaceTree(m.all)
+			for id := range ways {
+				reached = reached || tree.Holds(parent, id)
+			}
+			if !reached {
+				ways[parent] = wayInMinutes
+			}
 		}
-		pt := world.Place(p.Dir, near, current, existing, p.ID)
-		loc, err := s.st.CreateLocationFrom(ctx, worldID, p.PlaceName, p.Content, pt.X, pt.Y, p.ID, origin)
+		var current *world.Point
+		if sc.location != nil && !all {
+			current = drawnOn(m.all, parent, sc.location.ID)
+		}
+		dir := p.Dir
+		if parent != "" {
+			dir = "" // it is from the middle of the world, not of the place holding this one
+		}
+		pt := world.Place(dir, near, current, pointsOn(m.all, parent), p.ID)
+		loc, err := s.st.CreateLocationIn(ctx, worldID, parent, p.PlaceName, p.Content, pt.X, pt.Y, p.ID, origin)
 		if err != nil {
 			return codedStorageErr(err)
 		}
@@ -302,6 +354,9 @@ func (s *ChatService) addPlaces(ctx context.Context, worldID string, all bool) (
 		}
 		p := todo[next]
 		todo = append(todo[:next], todo[next+1:]...)
+		if _, ok := m.byEntry[p.ID]; ok { // drawn already, for something inside it
+			continue
+		}
 		if l, ok := findByNames(m.byName, p); ok { // another entry drew it this run
 			if l.LoreEntryID == "" {
 				_ = s.st.LinkLocationLore(ctx, l.ID, p.ID)
@@ -339,7 +394,11 @@ func (m *placeMap) put(l store.Location) {
 	if !replaced {
 		m.all = append(m.all, l)
 	}
-	m.byName[strings.ToLower(l.Name)] = l
+	// Of two places of one name, the lore means the outer: they are put outermost first.
+	k := strings.ToLower(l.Name)
+	if had, ok := m.byName[k]; !ok || had.ID == l.ID {
+		m.byName[k] = l
+	}
 	if l.LoreEntryID != "" {
 		m.byEntry[l.LoreEntryID] = l
 	}
@@ -397,7 +456,8 @@ func (s *ChatService) resolvePlaceSuggestion(ctx context.Context, worldID, name 
 	}
 }
 
-// ungrow takes off the map the places a message brought onto it, unless someone is there.
+// ungrow takes off the map the places a message brought onto it, unless someone is there or in
+// something it holds, or it holds a place the message did not bring.
 func (s *ChatService) ungrow(ctx context.Context, worldID string, m store.Message, changes *revisionChanges) error {
 	locs, err := s.st.LocationsFrom(ctx, worldID, m.ID)
 	if err != nil || len(locs) == 0 {
@@ -411,9 +471,25 @@ func (s *ChatService) ungrow(ctx context.Context, worldID string, m store.Messag
 	if err != nil {
 		return err
 	}
-	occupied := map[string]bool{open.LocationID: true}
+	all, err := s.st.Locations(ctx, worldID)
+	if err != nil {
+		return err
+	}
+	tree := store.PlaceTree(all)
+	occupied := map[string]bool{}
+	keep := func(id string) {
+		for _, x := range tree.Chain(id) {
+			occupied[x] = true
+		}
+	}
+	keep(open.LocationID)
 	for _, c := range chars {
-		occupied[c.LocationID] = true
+		keep(c.LocationID)
+	}
+	for _, l := range all {
+		if !slices.ContainsFunc(locs, func(b store.Location) bool { return b.ID == l.ID }) {
+			keep(l.ID)
+		}
 	}
 	for _, l := range locs {
 		if occupied[l.ID] {

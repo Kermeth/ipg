@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "purpose": "places",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Aden",
+    "Candidates": [
+      {
+        "Title": "The Rusty Anchor",
+        "Keys": [
+          "Rusty Anchor"
+        ],
+        "Content": "A tavern on the docks of Gludin."
+      },
+      {
+        "Title": "Ruins of Despair",
+        "Keys": [
+          "Ruins of Despair"
+        ],
+        "Content": "Broken ruins haunted by the dead."
+      }
+    ]
+  },
+  "raw": "{\"entries\":[{\"i\":0,\"place\":true,\"name\":\"The Rusty Anchor\",\"inside\":\"Gludin\",\"near\":[],\"dir\":\"\"},{\"i\":1,\"place\":true,\"name\":\"Ruins of Despair\",\"inside\":\"Gludio\",\"near\":[],\"dir\":\"sw\"}]}",
+  "flag": {
+    "note": "a place is inside another only when its own entry names that one",
+    "at": 0
+  },
+  "want": {
+    "0": {
+      "name": "The Rusty Anchor",
+      "inside": "Gludin"
+    },
+    "1": {
+      "name": "Ruins of Despair",
+      "inside": ""
+    }
+  }
+}

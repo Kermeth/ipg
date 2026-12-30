@@ -190,11 +190,11 @@
     return () => off();
   });
 
-  async function readPlaces() {
+  async function readPlaces(again = false) {
     reading = true;
     errorCode = '';
     try {
-      await LoreService.ReadPlaces(worldId);
+      await (again ? LoreService.ReadPlacesAgain(worldId) : LoreService.ReadPlaces(worldId));
       await refresh();
       fit();
     } catch (e) {
@@ -521,12 +521,13 @@
           <button class="btn small danger" onclick={() => ChatService.Abort()}>{t('chat.stop')}</button>
         {:else if map.places.read < map.places.total}
           <span class="hint">{t('map.placesProgress', { read: map.places.read, total: map.places.total })}</span>
-          <button class="btn small ghost" onclick={readPlaces}>{t('map.readPlaces')}</button>
+          <button class="btn small ghost" onclick={() => readPlaces()}>{t('map.readPlaces')}</button>
         {:else if map.places.undrawn > 0}
           <span class="hint">{t('map.placesKnown', { n: map.places.places })}</span>
-          <button class="btn small ghost" onclick={readPlaces}>{t('map.drawPlaces', { n: map.places.undrawn })}</button>
+          <button class="btn small ghost" onclick={() => readPlaces()}>{t('map.drawPlaces', { n: map.places.undrawn })}</button>
         {:else}
           <span class="hint">{t('map.placesKnown', { n: map.places.places })}</span>
+          <button class="btn small ghost" title={t('map.readAgainHint')} onclick={() => readPlaces(true)}>{t('map.readAgain')}</button>
         {/if}
       {/if}
       {#if errorCode}<span class="error">{tError(errorCode)}</span>{/if}

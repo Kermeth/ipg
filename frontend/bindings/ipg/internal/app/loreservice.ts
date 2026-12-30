@@ -95,6 +95,14 @@ export function ReadPlaces(worldID: string): $CancellablePromise<$models.PlaceSt
 }
 
 /**
+ * ReadPlacesAgain reads every entry as a place once more, for lore read before the app knew of
+ * places inside places. Nothing already on the map moves, and nothing taken off it returns.
+ */
+export function ReadPlacesAgain(worldID: string): $CancellablePromise<$models.PlaceStatus> {
+    return $Call.ByID(3911150140, worldID);
+}
+
+/**
  * ReadStatus says how much of the lore is left to read, for the Lore screen.
  */
 export function ReadStatus(worldID: string): $CancellablePromise<$models.LoreReadStatus> {

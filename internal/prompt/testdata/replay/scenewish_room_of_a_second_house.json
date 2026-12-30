@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "purpose": "scenewish",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Aden",
+    "PlayerName": "Kael",
+    "Hint": "supper in the big kitchen at the Manor",
+    "Here": "Apartment",
+    "Places": [
+      {
+        "Name": "Apartment",
+        "Minutes": 0
+      },
+      {
+        "Name": "Kitchen",
+        "Minutes": 1,
+        "Inside": "Apartment"
+      },
+      {
+        "Name": "Manor",
+        "Minutes": 30
+      }
+    ],
+    "Cast": []
+  },
+  "raw": "{\"where\": \"the big kitchen\", \"about\": \"Copper pans over a great hearth.\", \"inside\": \"Manor\", \"near\": \"Manor\", \"dir\": \"\", \"minutes\": 1, \"with\": [], \"newcomers\": []}",
+  "flag": {
+    "note": "a room of another house is a new place inside it",
+    "at": 0
+  },
+  "want": {
+    "newPlace": {
+      "name": "Big Kitchen",
+      "inside": "Manor",
+      "near": "Manor",
+      "minutes": 1
+    }
+  }
+}

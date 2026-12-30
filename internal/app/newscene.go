@@ -157,7 +157,7 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 		if here != "" {
 			minutes = world.Distance(here, l.ID, edgesOf(conns))
 		}
-		in.Places = append(in.Places, prompt.ScenePlace{Name: l.Name, Minutes: minutes})
+		in.Places = append(in.Places, prompt.ScenePlace{Name: l.Name, Minutes: minutes, Inside: locName[l.ParentID]})
 	}
 	byID, any := map[string]store.Location{}, map[string]store.Location{}
 	for _, l := range locs {

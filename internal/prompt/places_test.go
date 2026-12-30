@@ -34,6 +34,15 @@ func TestPlaces(t *testing.T) {
 		t.Errorf("ruins = %+v", r)
 	}
 
+	// Inside is another place the entry names, never itself nor one it says nothing of.
+	inn := []PlaceCandidate{{Title: "The Rusty Anchor", Keys: []string{"Rusty Anchor"}, Content: "A tavern on Gludin's docks, in the town of Gludin."}}
+	for in, want := range map[string]string{"Gludin": "Gludin", "The Rusty Anchor": "", "Kingdom of Aden": "", "": ""} {
+		got, _ := ParsePlaces(`{"entries":[{"i":0,"place":true,"name":"The Rusty Anchor","inside":"`+in+`","near":[],"dir":""}]}`, inn)
+		if got[0].Inside != want {
+			t.Errorf("inside %q = %q", in, got[0].Inside)
+		}
+	}
+
 	// A name the entry does not carry is a place it mentions, not the one it is about.
 	trade := []PlaceCandidate{
 		{Title: "Coin and Trade", Keys: []string{"Adena", "merchant"}, Content: "Giran is the great market town."},

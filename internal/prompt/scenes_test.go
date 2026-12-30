@@ -121,6 +121,61 @@ func TestSceneCardsMayBringSomewhereAndSomebodyNew(t *testing.T) {
 	}
 }
 
+func TestSceneCardsMayBringARoom(t *testing.T) {
+	in := sceneInput()
+	in.Places = append(in.Places, ScenePlace{Name: "Cellar", Minutes: 121, Inside: "Dion"})
+	msgs, _ := BuildSceneCards(in)
+	if !strings.Contains(msgs[1].Content, "Cellar (121 minutes away, inside Dion)") {
+		t.Errorf("places:\n%s", msgs[1].Content)
+	}
+	cards := ParseSceneCards(`{"cards": [
+	 {"pitch": "Down.", "newPlace": {"name": "Cellar", "about": "", "inside": "giran", "near": "Giran", "minutes": 0}, "hours": 0},
+	 {"pitch": "There.", "newPlace": {"name": "cellar", "about": "", "inside": "Dion", "near": "Dion", "minutes": 2}, "hours": 0},
+	 {"pitch": "Off.", "newPlace": {"name": "Attic", "about": "", "inside": "Atlantis", "near": "Dion", "minutes": 2}, "hours": 0}]}`, in)
+	if len(cards) != 3 {
+		t.Fatalf("cards = %+v", cards)
+	}
+	// Another house's cellar is another cellar; the same house's is the one there is.
+	if np := cards[0].NewPlace; np == nil || np.Inside != "Giran" || np.Minutes != DefaultInsideMinutes {
+		t.Errorf("second cellar = %+v", np)
+	}
+	if cards[1].NewPlace != nil || cards[1].Place != "Cellar" {
+		t.Errorf("known cellar = %+v", cards[1])
+	}
+	if np := cards[2].NewPlace; np == nil || np.Inside != "" || np.Near != "Dion" {
+		t.Errorf("inside nowhere = %+v", np)
+	}
+}
+
+func TestAWishNamesTheWholeAndThePart(t *testing.T) {
+	in := SceneCardsInput{PlayerName: "Kael", Here: "Gilded Eel", Places: []ScenePlace{
+		{Name: "Gilded Eel"}, {Name: "Kitchen", Minutes: 1, Inside: "Gilded Eel"}, {Name: "The Manor", Minutes: 30}}}
+	for _, x := range []struct{ where, inside, name, in, place string }{
+		{"Gilded Eel's cellar", "", "Cellar", "Gilded Eel", ""},
+		{"cramped attic room upstairs at the Gilded Eel", "Gilded Eel", "Cramped Attic Room Upstairs", "Gilded Eel", ""},
+		{"the kitchen of the Manor", "", "Kitchen", "The Manor", ""},
+		{"kitchen", "The Manor", "Kitchen", "The Manor", ""},
+		{"the kitchen", "Gilded Eel", "", "", "Kitchen"},
+		{"the kitchen", "", "", "", "Kitchen"},
+		{"the old mill north of the Manor", "", "Old Mill North of the Manor", "", ""},
+		{"the Manor", "Gilded Eel", "", "", "The Manor"},
+	} {
+		card, ok := ParseSceneWish(`{"where": "`+x.where+`", "inside": "`+x.inside+`", "near": "Gilded Eel", "minutes": 5, "with": []}`, in)
+		if !ok {
+			t.Fatal("unread")
+		}
+		if x.name == "" {
+			if card.NewPlace != nil || card.Place != x.place {
+				t.Errorf("%q in %q: %+v at %q", x.where, x.inside, card.NewPlace, card.Place)
+			}
+			continue
+		}
+		if np := card.NewPlace; np == nil || !strings.EqualFold(np.Name, x.name) || np.Inside != x.in {
+			t.Errorf("%q in %q: %+v at %q", x.where, x.inside, np, card.Place)
+		}
+	}
+}
+
 func TestResolveWhere(t *testing.T) {
 	in := sceneInput()
 	in.Places = append(in.Places, ScenePlace{Name: "The Rusty Anchor", Minutes: 10})

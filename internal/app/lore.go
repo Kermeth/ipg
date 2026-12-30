@@ -422,6 +422,17 @@ func (s *LoreService) ReadPlaces(ctx context.Context, worldID string) (PlaceStat
 	return placeStatus(ctx, c.st, worldID)
 }
 
+// ReadPlacesAgain reads every entry as a place once more, for lore read before the app knew of
+// places inside places. Nothing already on the map moves, and nothing taken off it returns.
+func (s *LoreService) ReadPlacesAgain(ctx context.Context, worldID string) (PlaceStatus, error) {
+	if err := s.chat.queue.run(ctx, worldID, func(ctx context.Context) error {
+		return codedStorageErr(s.chat.st.ForgetPlaceReadings(ctx, worldID))
+	}); err != nil {
+		return PlaceStatus{}, err
+	}
+	return s.ReadPlaces(ctx, worldID)
+}
+
 func placeStatus(ctx context.Context, st *store.Store, worldID string) (PlaceStatus, error) {
 	read, places, total, undrawn, err := st.PlaceCounts(ctx, worldID)
 	if err != nil {
