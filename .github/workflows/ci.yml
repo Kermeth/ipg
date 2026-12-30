@@ -4,12 +4,12 @@
 #
 # It runs only where it gates something: a PR, and develop or main after a merge. "Run
 # workflow" in the Actions tab tests any branch by hand.
-# Changes to docs alone skip it.
+# A push of docs alone skips it. A pull request never does: a required check that is skipped
+# stays pending, and the pull request could not be merged.
 name: CI
 
 on:
   pull_request:
-    paths-ignore: ['**.md', 'LICENSE']
   push:
     branches: [main, develop]
     paths-ignore: ['**.md', 'LICENSE']
