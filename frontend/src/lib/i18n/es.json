@@ -1421,5 +1421,7 @@
   "invent.entrance": "La entrada",
   "invent.from": "Desde {names}",
   "invent.reviewHint": "Cambia lo que quieras o desmarca salas. No se guarda nada hasta que lo añadas.",
-  "invent.add": "Añadir al mapa"
+  "invent.add": "Añadir al mapa",
+  "map.hasInside": "Tiene un mapa dentro. Lugares en él: {count}. Haz clic para abrirlo.",
+  "map.nameInside": "{name}, tiene un mapa dentro"
 }

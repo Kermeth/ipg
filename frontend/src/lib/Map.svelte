@@ -591,7 +591,7 @@
       {#each locations as l (l.id)}
         {@const people = residents(l.id)}
         <g class="node" class:selected={l.id === selected} class:here={l.id === hereAt} class:holds={holders.has(l.id)}
-          transform="translate({l.x} {l.y})" role="button" tabindex="0" aria-label={l.name}
+          transform="translate({l.x} {l.y})" role="button" tabindex="0" aria-label={holders.has(l.id) ? t('map.nameInside', { name: l.name }) : l.name}
           onpointerdown={(e) => down(e, l)}
           ondblclick={() => openMap(l.id)}
           onpointerup={(e) => {
@@ -614,6 +614,18 @@
           {#if l.id === hereAt}<circle r={nodeR + (pictured ? 6 : 9)} class="ring" />{/if}
           {#if people.length}
             <text y={pictured ? -PR - 4 : 5} class="count">{people.length}</text>
+          {/if}
+          {#if holders.has(l.id)}
+            <!-- The same as double-clicking the place; from the keyboard, the panel's button. -->
+            <g class="door inside" transform="translate({-nodeR * 0.75} {-nodeR * 0.75}) scale({pictured ? 0.75 : 1})" aria-hidden="true"
+              onpointerdown={(e) => e.stopPropagation()}
+              onpointerup={(e) => {
+                e.stopPropagation();
+                void openMap(l.id);
+              }}>
+              <title>{t('map.hasInside', { count: all.filter((x) => x.parentId === l.id).length })}</title>
+              <circle r="10" /><path d="M-5-5H5V5H-5ZM0-5V5M0 0H5" />
+            </g>
           {/if}
           {#if doors.has(l.id)}
             <g class="door" transform="translate({nodeR * 0.75} {-nodeR * 0.75})">
@@ -804,7 +816,7 @@
     stroke-width: 3;
   }
 
-  /* A place with a map of its own has a second rim. */
+  /* A place with a map of its own has a second rim, and a floor plan that opens it. */
   .node .rim {
     fill: none;
     stroke-width: 1.5;
@@ -814,6 +826,23 @@
     fill: var(--bg-raised);
     stroke: var(--fg-faint);
     stroke-width: 1.5;
+  }
+
+  .node .inside circle {
+    fill: var(--accent);
+    stroke: var(--bg);
+  }
+
+  .node .inside:hover circle {
+    stroke: var(--fg);
+  }
+
+  .node .inside path {
+    stroke: var(--bg);
+  }
+
+  .inside {
+    cursor: pointer;
   }
 
   .door path {

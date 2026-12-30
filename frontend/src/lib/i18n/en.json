@@ -1421,5 +1421,7 @@
   "invent.entrance": "The way in",
   "invent.from": "From {names}",
   "invent.reviewHint": "Change anything, or untick rooms. Nothing is stored until you add it.",
-  "invent.add": "Add to the map"
+  "invent.add": "Add to the map",
+  "map.hasInside": "Has a map inside. Places on it: {count}. Click to open it.",
+  "map.nameInside": "{name}, has a map inside"
 }

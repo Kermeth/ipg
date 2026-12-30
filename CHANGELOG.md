@@ -10,6 +10,7 @@ Maps inside maps: an apartment with rooms, a city with buildings, a dungeon to w
 
 - Any place can have a map of its own. On the **Map** tab, double-click a place or press **Open
   its map**, and add its rooms or buildings there. **Is inside** moves a place you already have.
+- A blue badge marks each place with a map inside. Click it to open that map.
 - Moving to another room starts a new scene, like any journey, without the title card.
 - Each place can have its own picture under its map, such as a floor plan.
 - Two places may share a name: the story keeps one apartment's kitchen apart from another's.
