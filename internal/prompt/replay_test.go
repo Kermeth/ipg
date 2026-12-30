@@ -87,6 +87,11 @@ func replayParse(rec capture.Record) (out any, perr error, bad error) {
 		out, perr = ParseTidy(rec.Raw)
 	case capture.Draft:
 		out, perr = ParseDraft(rec.Raw)
+	case capture.MakePlaces:
+		var x MakePlacesInput
+		if bad = in(&x); bad == nil {
+			out, perr = ParseMakePlaces(rec.Raw, x)
+		}
 	case capture.Conceive:
 		var x ConceiveInput
 		if bad = in(&x); bad == nil {
@@ -283,6 +288,11 @@ func replayBuild(rec capture.Record) string {
 		var x ImageCheckInput
 		if in(&x) {
 			_, g = BuildImageCheck(x, "")
+		}
+	case capture.MakePlaces:
+		var x MakePlacesInput
+		if in(&x) {
+			_, g = BuildMakePlaces(x)
 		}
 	case capture.Conceive:
 		var x ConceiveInput

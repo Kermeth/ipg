@@ -865,6 +865,84 @@ export interface InterviewStream {
 }
 
 /**
+ * InventRequest asks for places from the user's own words.
+ */
+export interface InventRequest {
+    /**
+     * ParentID is the place whose map they go on, "" for the world's own.
+     */
+    "parentId": string;
+
+    /**
+     * Fill lays out the inside of ParentID; otherwise a new place is made on its map.
+     */
+    "fill": boolean;
+    "idea": string;
+
+    /**
+     * Size is prompt.SizeOne, SizeSmall, SizeMedium or SizeLarge.
+     */
+    "size": string;
+}
+
+/**
+ * Invented is what was made, to be reviewed and handed back to AddInventedPlaces.
+ */
+export interface Invented {
+    "parentId": string;
+    "fill": boolean;
+
+    /**
+     * Name, About and Indoors are the new place's; empty when an existing one is filled.
+     */
+    "name": string;
+    "about": string;
+    "indoors": boolean;
+    "rooms": InventedRoom[] | null;
+
+    /**
+     * NearID, when set, is a place on the same map with a way to the new one, taking NearMinutes.
+     */
+    "nearId": string;
+    "nearMinutes": number;
+}
+
+/**
+ * InventedAdded is the map with them on it, and the new or filled place.
+ */
+export interface InventedAdded {
+    "view": MapView;
+    "placeId": string;
+}
+
+/**
+ * InventedRoom is a room to review, and where its map draws it.
+ */
+export interface InventedRoom {
+    "name": string;
+    "about": string;
+    "spots": string[] | null;
+    "indoors": boolean;
+
+    /**
+     * From are the earlier rooms it is reached from, by index; empty for the first alone.
+     */
+    "from": number[] | null;
+
+    /**
+     * Minutes is the way from each of them.
+     */
+    "minutes": number;
+    "x": number;
+    "y": number;
+
+    /**
+     * Skip leaves the room out: what it led to is reached from what led to it.
+     */
+    "skip": boolean;
+}
+
+/**
  * LocationInput is a new location. ParentID is the place whose map it goes on, "" for the
  * world's own.
  */
@@ -1092,7 +1170,7 @@ export interface MapView {
     "places": PlaceStatus;
 
     /**
-     * ImportUndo says the last map import (MapImportService) can still be undone.
+     * ImportUndo says the last map import (MapImportService) or invented places can still be undone.
      */
     "importUndo": boolean;
 

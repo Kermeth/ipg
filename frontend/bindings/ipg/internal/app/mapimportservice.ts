@@ -94,8 +94,9 @@ export function SuggestFerries(worldID: string, points: mapread$0.Point[] | null
 }
 
 /**
- * UndoMapImport takes back the last import: the places it created (except one somebody is
- * at, which stays with its ways), the ways it added, and the moves it made.
+ * UndoMapImport takes back the last import, or the last places invented (AddInventedPlaces): the
+ * places it created (except one somebody is at or in, or that has been given another place to
+ * hold, which stays with its ways), the ways it added, and the moves it made.
  */
 export function UndoMapImport(worldID: string): $CancellablePromise<$models.MapView> {
     return $Call.ByID(2834630586, worldID);

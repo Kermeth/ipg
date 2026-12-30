@@ -37,7 +37,7 @@ type MapView struct {
 	// the lorebooks have been read for places.
 	Grow   bool        `json:"grow"`
 	Places PlaceStatus `json:"places"`
-	// ImportUndo says the last map import (MapImportService) can still be undone.
+	// ImportUndo says the last map import (MapImportService) or invented places can still be undone.
 	ImportUndo bool `json:"importUndo"`
 	// Background is the picture drawn under the map, if any (MapBackground fetches it).
 	Background store.MapImageInfo `json:"background"`
@@ -266,6 +266,14 @@ func (s *MapService) SetSpots(ctx context.Context, worldID, id string, spots []s
 	if err := s.locationIn(ctx, worldID, id); err != nil {
 		return MapView{}, err
 	}
+	if err := s.st.SetSpots(ctx, id, cleanSpots(spots)); err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, worldID)
+}
+
+// cleanSpots trims a place's named parts and drops blanks, repeats and those past the cap.
+func cleanSpots(spots []string) []string {
 	out := []string{}
 	for _, sp := range spots {
 		sp = strings.Join(strings.Fields(sp), " ")
@@ -277,10 +285,7 @@ func (s *MapService) SetSpots(ctx context.Context, worldID, id string, spots []s
 		}
 		out = append(out, sp)
 	}
-	if err := s.st.SetSpots(ctx, id, out); err != nil {
-		return MapView{}, codedStorageErr(err)
-	}
-	return s.View(ctx, worldID)
+	return out
 }
 
 // MoveLocation changes where the map draws a place. It returns nothing: it runs on every drag.

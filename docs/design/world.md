@@ -107,6 +107,16 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   one back. Never store a labelled name, and never look a place up by its plain lowercase name.
   Prompts list at most `maxListedPlaces` places and `maxExits` ways, the nearest first
   (`listedPlaces` keeps any a thread or wish names): a map with rooms outgrows a 16k context.
+- **Places can be made from an idea; nothing is stored until it is added** (`app/makeplaces.go`,
+  `prompt/makeplaces.go`, `InventPlaces.svelte`): one place, a place with rooms, or the inside of
+  one there is. One call sees the world, the lore the idea activates and the holding place, never
+  the story. The model says which earlier rooms each is reached from; Go drops repeats, gives a
+  room that names none the one before it, joins the neighbours of an unticked room, lets only the
+  first lead out and draws the map, so every room can be reached. Rooms added to a map with places
+  go beside them. Inhabitants are in the text only: no cast is made. The undo is the map import's
+  record, so it takes back the last batch of either kind, and keeps a place somebody is in. Asked
+  only to "branch", Gemma 4 26B wrote 13 rooms in one line; `forks` states how many forks and dead
+  ends (3 forks in 14 rooms). `TestLiveInventPlaces` (`IPG_INVENT` picks cases).
 - **Room to room is a move like any other, only quieter.** Within one outermost place the line
   says "went to", there is no title card (`SceneStarted.Within`) and the off-screen update waits
   (`memory.md`).

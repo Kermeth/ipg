@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chain, deletes, holdersFor, shownAs, waysOn, waysOut } from './mapview.ts';
+import { chain, deletes, holdersFor, shownAs, takenNames, waysIn, waysOn, waysOut } from './mapview.ts';
 
 const places = new Map(
   [
@@ -48,4 +48,16 @@ test('Delete deletes a place, but not from a text field', () => {
   for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT']) assert.equal(key({ target: { tagName } as unknown as EventTarget }), false);
   assert.equal(key({ target: { tagName: 'DIV', isContentEditable: true } as unknown as EventTarget }), false);
   for (const over of [{ key: 'Backspace' }, { repeat: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }, { metaKey: true }]) assert.equal(key(over), false);
+});
+
+test('names already used on the map are caught, those left out are not', () => {
+  assert.deepEqual([...takenNames(['Gate', ' old  WELL', 'gate', null, ' ', 'Vault'], ['Old Well'])], [1, 2, 4]);
+});
+
+test('rooms past one left out are reached from what led to it', () => {
+  const rooms = (skip: number[]) => [[], [0], [1], [2, 0], [2]].map((from, i) => ({ from, skip: skip.includes(i) }));
+  assert.deepEqual(waysIn(rooms([])), [[], [0], [1], [2, 0], [2]]);
+  assert.deepEqual(waysIn(rooms([2])), [[], [0], [], [1, 0], [1]]);
+  assert.deepEqual(waysIn(rooms([0])), [[], [], [1], [2], [2]]);
+  assert.deepEqual(waysIn(rooms([1, 2])), [[], [], [], [0], [0]]);
 });

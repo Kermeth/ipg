@@ -67,3 +67,29 @@ export function deletes(e: Pick<KeyboardEvent, 'key' | 'repeat' | 'ctrlKey' | 'a
   const at = e.target as { tagName?: string; isContentEditable?: boolean } | null;
   return !at?.isContentEditable && !['INPUT', 'TEXTAREA', 'SELECT'].includes(at?.tagName ?? '');
 }
+
+/** Which of the names are blank, on the map already, or used by an earlier one (null is left
+ *  out). Go refuses the same: two places of one name on one map cannot be told apart. */
+export function takenNames(names: (string | null)[], onMap: string[]): Set<number> {
+  const key = (s: string) => s.trim().split(/\s+/).join(' ').toLowerCase();
+  const seen = new Set(onMap.map(key));
+  const out = new Set<number>();
+  names.forEach((n, i) => {
+    if (n === null) return;
+    if (!key(n) || seen.has(key(n))) out.add(i);
+    seen.add(key(n));
+  });
+  return out;
+}
+
+/** The rooms each kept room will be reached from, past any left out: what Go stores (keptRooms
+ *  in app/makeplaces.go; keep the two in step). A room left out gets none. */
+export function waysIn(rooms: { from: number[] | null; skip: boolean }[]): number[][] {
+  const leads: number[][] = [];
+  const first = rooms.findIndex((r) => !r.skip);
+  rooms.forEach((r, i) => {
+    const from = new Set((r.from ?? []).filter((f) => f >= 0 && f < i).flatMap((f) => (rooms[f].skip ? leads[f] : [f])));
+    leads.push(!r.skip && i !== first && !from.size ? [first] : [...from]);
+  });
+  return leads.map((l, i) => (rooms[i].skip ? [] : l));
+}

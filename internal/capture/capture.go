@@ -68,10 +68,12 @@ const (
 	PortraitOutfit = "portraitoutfit"
 	// ImageCheck checks a generated picture against the look and expression it should show.
 	ImageCheck = "imagecheck"
+	// MakePlaces is places made from the user's idea.
+	MakePlaces = "makeplaces"
 )
 
 // Purposes lists every purpose, for validating a flag request.
-var Purposes = []string{Tracker, Extract, Meanwhile, Places, People, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook, MapRead, LoreMatch, MapSea, Expression, Backdrop, PortraitOutfit, ImageCheck}
+var Purposes = []string{Tracker, Extract, Meanwhile, Places, People, Setup, Scenes, SceneWish, Split, Tidy, Draft, Pick, Next, Reply, Summary, Appearance, Outfit, Conceive, Sparks, Rework, Arc, PortraitLook, MapRead, LoreMatch, MapSea, Expression, Backdrop, PortraitOutfit, ImageCheck, MakePlaces}
 
 // Version is the record format.
 const Version = 1

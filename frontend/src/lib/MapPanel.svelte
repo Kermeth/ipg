@@ -13,7 +13,7 @@
   import { codeOf } from './errors';
   import { chain, holdersFor } from './mapview';
 
-  let { worldId, map, current, canSee, act, dirty = $bindable(), onselect, onopen, onremove, onrefresh, onplay, onerror }: {
+  let { worldId, map, current, canSee, act, dirty = $bindable(), onselect, onopen, onremove, oninvent, onrefresh, onplay, onerror }: {
     worldId: string;
     map: MapView;
     current: Location;
@@ -23,6 +23,8 @@
     onselect: (id: string) => void;
     onopen: (id: string) => void;
     onremove: () => void;
+    /** Makes the place's inside from an idea. */
+    oninvent: (id: string) => void;
     onrefresh: () => void;
     onplay: () => void;
     onerror: (code: string) => void;
@@ -210,6 +212,7 @@
       <span class="hint">{t('map.youAreHere')}</span>
     {/if}
     <button class="btn small ghost" onclick={() => onopen(current.id)}>{holds ? t('map.openMap') : t('map.makeMap')}</button>
+    <button class="btn small ghost" disabled={dirty} onclick={() => oninvent(current.id)}>✨ {t('invent.inside')}</button>
 </div>
 {#if map.hereId && current.id !== map.hereId}<Companions {present} bind:going />{/if}
 

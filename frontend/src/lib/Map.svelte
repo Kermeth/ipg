@@ -3,11 +3,13 @@
   import { Events } from '@wailsio/runtime';
   import { ChatService, LoreService, MapImportService, MapService, SettingsService } from '../../bindings/ipg/internal/app';
   import type { MapView, CastEntry } from '../../bindings/ipg/internal/app/models';
+  import type { InventedAdded } from '../../bindings/ipg/internal/app/models';
   import type { Location, LocationPoint } from '../../bindings/ipg/internal/store/models';
   import Avatar from './Avatar.svelte';
   import MapPanel from './MapPanel.svelte';
   import MapImport from './MapImport.svelte';
   import LoreMatch from './LoreMatch.svelte';
+  import InventPlaces from './InventPlaces.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
@@ -205,7 +207,7 @@
   }
 
   $effect(() => {
-    markUnsaved(dirty);
+    markUnsaved(dirty || inventDirty);
   });
 
   // The place whose map is open may be gone (deleted, or taken back by a regenerated reply).
@@ -330,6 +332,22 @@
     if (id === level) return;
     await select('');
     if (selected === '') show(id);
+  }
+
+  // Places being made from an idea: on the open map, or inside a place (fill).
+  let inventing = $state<{ parent: string; fill: boolean } | null>(null);
+  // Whether that holds something made and not added.
+  let inventDirty = $state(false);
+
+  async function invented(r: InventedAdded) {
+    inventing = null;
+    dirty = false;
+    selected = '';
+    map = r.view;
+    const made = byId.get(r.placeId);
+    // A new map is opened; a single place is selected where it stands.
+    if (made && holders.has(made.id)) show(made.id);
+    else if (made) await select(made.id);
   }
 
   /** Deletes the selected place, once asked: the panel's button and the Delete key. */
@@ -492,6 +510,7 @@
     {/if}
     <div class="toolbar">
       <button class="btn small" onclick={addPlace}>{t('map.addPlace')}</button>
+      <button class="btn small ghost" onclick={() => (inventing = { parent: level, fill: false })} title={t('invent.hint')}>✨ {t('invent.open')}</button>
       {#if locations.length > 1}
         <button class="btn small ghost" onclick={tidy} title={t('map.tidyHint')}>{t('map.tidy')}</button>
       {/if}
@@ -501,7 +520,7 @@
       {#if canSee && !level}
         <button class="btn small ghost" onclick={() => (importing = true)} title={t('mapimport.hint')}>{t('mapimport.open')}</button>
       {/if}
-      {#if map?.importUndo && !level}
+      {#if map?.importUndo}
         <button class="btn small ghost" onclick={undoImport}>{t('mapimport.undo')}</button>
       {/if}
       {#if map && map.places.total > 0 && unlinked > 0}
@@ -638,10 +657,17 @@
     <LoreMatch {worldId} onclose={loreMatched} />
   {/if}
 
+  {#if inventing && map}
+    {@const parent = byId.get(inventing.parent) ?? null}
+    <InventPlaces {worldId} {parent} fill={inventing.fill} places={all.filter((l) => l.parentId === (parent?.id ?? ''))}
+      near={inventing.fill ? '' : selected} bind:dirty={inventDirty} onadded={invented} onclose={() => (inventing = null)} />
+  {/if}
+
   <aside class="panel">
     {#if current && map}
       {#key current.id}
         <MapPanel {worldId} {map} {current} {canSee} {act} bind:dirty onselect={select} onopen={openMap} onremove={remove}
+          oninvent={(id) => (inventing = { parent: id, fill: true })}
           onrefresh={() => refresh()} {onplay} onerror={(code) => (errorCode = code)} />
       {/key}
     {:else}

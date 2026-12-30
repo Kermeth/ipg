@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/draw"
 	"image/jpeg"
+	"slices"
 	"strings"
 	"sync"
 
@@ -324,7 +325,7 @@ type ImportWay struct {
 	Minutes int `json:"minutes"`
 }
 
-// mapImportUndo is what the last import did, for UndoMapImport.
+// mapImportUndo is what the last import or invention did, for UndoMapImport.
 type mapImportUndo struct {
 	Created     []string              `json:"created"`
 	Connections [][2]string           `json:"connections"`
@@ -430,7 +431,7 @@ func (s *MapImportService) ApplyMapImport(ctx context.Context, worldID string, i
 			loc, err = c.st.CreateLocation(ctx, worldID, name, "", x, y)
 		}
 		if err != nil {
-			s.saveUndo(ctx, worldID, undo)
+			saveMapUndo(ctx, c.st, worldID, undo)
 			return MapView{}, codedStorageErr(err)
 		}
 		ids[i] = loc.ID
@@ -439,7 +440,7 @@ func (s *MapImportService) ApplyMapImport(ctx context.Context, worldID string, i
 	}
 	if len(moved) > 0 {
 		if err := c.st.MoveLocations(ctx, worldID, moved); err != nil {
-			s.saveUndo(ctx, worldID, undo)
+			saveMapUndo(ctx, c.st, worldID, undo)
 			return MapView{}, codedStorageErr(err)
 		}
 	}
@@ -461,7 +462,7 @@ func (s *MapImportService) ApplyMapImport(ctx context.Context, worldID string, i
 			continue // a way the map already had keeps its time
 		}
 		if err := c.st.Connect(ctx, worldID, a, b, max(w.Minutes, 0)); err != nil {
-			s.saveUndo(ctx, worldID, undo)
+			saveMapUndo(ctx, c.st, worldID, undo)
 			return MapView{}, codedStorageErr(err)
 		}
 		had[[2]string{a, b}] = true
@@ -476,21 +477,22 @@ func (s *MapImportService) ApplyMapImport(ctx context.Context, worldID string, i
 			if err == nil {
 				v, err := c.st.SetMapImage(ctx, worldID, portrait.MIME, data, 0, 0, float64(sess.w)*scale, float64(sess.h)*scale)
 				if err != nil {
-					s.saveUndo(ctx, worldID, undo)
+					saveMapUndo(ctx, c.st, worldID, undo)
 					return MapView{}, codedStorageErr(err)
 				}
 				undo.Background = v
 			}
 		}
 	}
-	s.saveUndo(ctx, worldID, undo)
+	saveMapUndo(ctx, c.st, worldID, undo)
 	s.DiscardMapRead(ctx, worldID)
 	c.queue.report(EventMap, MapUpdated{WorldID: worldID})
 	return s.mapView(ctx, worldID)
 }
 
-// UndoMapImport takes back the last import: the places it created (except one somebody is
-// at, which stays with its ways), the ways it added, and the moves it made.
+// UndoMapImport takes back the last import, or the last places invented (AddInventedPlaces): the
+// places it created (except one somebody is at or in, or that has been given another place to
+// hold, which stays with its ways), the ways it added, and the moves it made.
 func (s *MapImportService) UndoMapImport(ctx context.Context, worldID string) (MapView, error) {
 	c := s.chat
 	if err := c.queue.clear(); err != nil {
@@ -504,21 +506,36 @@ func (s *MapImportService) UndoMapImport(ctx context.Context, worldID string) (M
 	if raw == "" || json.Unmarshal([]byte(raw), &undo) != nil {
 		return MapView{}, apperr.New(apperr.CodeNothingToRetry, "no import to undo")
 	}
+	locs, err := c.st.Locations(ctx, worldID)
+	if err != nil {
+		return MapView{}, codedStorageErr(err)
+	}
+	tree := store.PlaceTree(locs)
 	occupied := map[string]bool{}
+	keep := func(id string) {
+		for _, x := range tree.Chain(id) {
+			occupied[x] = true
+		}
+	}
+	for _, l := range locs {
+		if l.ParentID != "" && !slices.Contains(undo.Created, l.ID) {
+			keep(l.ParentID)
+		}
+	}
 	chars, err := c.st.Characters(ctx, worldID)
 	if err != nil {
 		return MapView{}, codedStorageErr(err)
 	}
 	for _, ch := range chars {
 		if ch.LocationID != "" {
-			occupied[ch.LocationID] = true
+			keep(ch.LocationID)
 		}
 	}
 	if sc, err := c.st.OpenScene(ctx, worldID); err == nil && sc.LocationID != "" {
-		occupied[sc.LocationID] = true
+		keep(sc.LocationID)
 	}
 	removed := map[string]bool{}
-	for _, id := range undo.Created {
+	for _, id := range slices.Backward(undo.Created) { // rooms before the place holding them
 		if occupied[id] {
 			continue
 		}
@@ -568,15 +585,15 @@ func (s *MapImportService) UndoMapImport(ctx context.Context, worldID string) (M
 	return s.mapView(ctx, worldID)
 }
 
-// saveUndo records what an import did, even one cut short by an error. An import that
+// saveMapUndo records what an import did, even one cut short by an error. An import that
 // changed nothing clears the record: undo always means the latest import.
-func (s *MapImportService) saveUndo(ctx context.Context, worldID string, undo mapImportUndo) {
+func saveMapUndo(ctx context.Context, st *store.Store, worldID string, undo mapImportUndo) {
 	value := ""
 	if len(undo.Created) > 0 || len(undo.Connections) > 0 || len(undo.Moved) > 0 || undo.Background > 0 {
 		raw, _ := json.Marshal(undo)
 		value = string(raw)
 	}
-	_ = s.chat.st.SetSetting(ctx, mapImportKey(worldID), value)
+	_ = st.SetSetting(ctx, mapImportKey(worldID), value)
 }
 
 // mapView is the map screen's view after an import or its undo.

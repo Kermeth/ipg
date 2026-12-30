@@ -36,6 +36,15 @@ export function Activity(worldID: string): $CancellablePromise<$models.ActivityV
 }
 
 /**
+ * AddInventedPlaces stores what the user reviewed: the new place on its map, the rooms on the
+ * map inside it, and their ways, all or nothing. Only the first room leads out. Rooms added to a
+ * map that has places go beside them; nothing there moves. UndoMapImport takes it all back.
+ */
+export function AddInventedPlaces(worldID: string, $in: $models.Invented): $CancellablePromise<$models.InventedAdded> {
+    return $Call.ByID(3852411584, worldID, $in);
+}
+
+/**
  * AddThread opens a thread by hand.
  */
 export function AddThread(worldID: string, $in: $models.ThreadInput): $CancellablePromise<$models.TrackerView> {
@@ -233,6 +242,13 @@ export function Impersonate(worldID: string): $CancellablePromise<string> {
  */
 export function Interview(worldID: string, req: $models.InterviewRequest): $CancellablePromise<string> {
     return $Call.ByID(1206467865, worldID, req);
+}
+
+/**
+ * InventPlaces makes one place, or a small map, from an idea, to fit the world. Nothing is stored.
+ */
+export function InventPlaces(worldID: string, req: $models.InventRequest): $CancellablePromise<$models.Invented> {
+    return $Call.ByID(1490806462, worldID, req);
 }
 
 /**
