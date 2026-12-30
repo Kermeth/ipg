@@ -1,7 +1,7 @@
 package prompt
 
 import (
-	"regexp"
+	"slices"
 	"strings"
 
 	"ipg/internal/llm"
@@ -44,6 +44,7 @@ const DescribePlaceTask = "You write the standing description of a place in a ro
 // BuildDescribePlace assembles the call.
 func BuildDescribePlace(in DescribePlaceInput) ([]llm.Message, string) {
 	story := strings.Join(in.Story, "\n")
+	description, wish := strings.TrimSpace(in.Description), strings.TrimSpace(in.Wish)
 	lang := StoryLanguage(in.Description, story)
 	if lang == "" {
 		lang = StoryLanguage(in.Wish, in.Description, story, in.WorldDescription, in.HolderAbout, in.Lore)
@@ -63,11 +64,11 @@ func BuildDescribePlace(in DescribePlaceInput) ([]llm.Message, string) {
 		"- indoors: true when it is under a roof or underground, false when most of it is open to the sky.\n" +
 		"- spots: three to five named parts of it where someone could stand apart from the rest, one to four words each " +
 		"(\"ticket office\", \"far platform\").")
-	if strings.TrimSpace(in.Description) != "" {
+	if description != "" {
 		s.WriteString("\nIt has a description already: rework it. Keep every fact in it unless the user asks otherwise, make it " +
 			"concrete, and add what the story has shown since.")
 	}
-	if strings.TrimSpace(in.Wish) != "" {
+	if wish != "" {
 		s.WriteString("\nWhat the user asks for comes first, over the story and the description.")
 	}
 	s.WriteString("\nWrite every text " + inLanguage(lang, "in the language of the story") + ".")
@@ -85,8 +86,8 @@ func BuildDescribePlace(in DescribePlaceInput) ([]llm.Message, string) {
 		}
 	}
 	u.WriteString("\n")
-	if d := strings.TrimSpace(in.Description); d != "" {
-		u.WriteString("Its description now: " + d + "\n")
+	if description != "" {
+		u.WriteString("Its description now: " + description + "\n")
 	}
 	if len(in.Spots) > 0 {
 		u.WriteString("Its parts so far: " + strings.Join(in.Spots, ", ") + "\n")
@@ -94,8 +95,8 @@ func BuildDescribePlace(in DescribePlaceInput) ([]llm.Message, string) {
 	if story != "" {
 		u.WriteString("\nWhat the story has told there:\n" + story + "\n\n")
 	}
-	if w := strings.TrimSpace(in.Wish); w != "" {
-		u.WriteString("The user asks: " + w + "\n")
+	if wish != "" {
+		u.WriteString("The user asks: " + wish + "\n")
 	}
 	u.WriteString("Describe " + strings.TrimSpace(in.Place) + ". " + strings.TrimSpace(languageReminder(lang)))
 	return []llm.Message{
@@ -109,7 +110,7 @@ func BuildDescribePlace(in DescribePlaceInput) ([]llm.Message, string) {
 // own words put them in it.
 func ParseDescribePlace(answer string, in DescribePlaceInput) (BackdropReading, error) {
 	given := strings.Join([]string{in.Place, in.Holder, in.Description, in.Wish}, "\n")
-	var people []*regexp.Regexp
+	var people []string
 	for _, name := range in.People {
 		words := strings.Fields(name)
 		if len(words) == 0 {
@@ -120,17 +121,14 @@ func ParseDescribePlace(answer string, in DescribePlaceInput) (BackdropReading, 
 			if n != name && len([]rune(n)) < 4 {
 				continue
 			}
-			re := regexp.MustCompile(`(?:^|[^\p{L}\p{N}])` + regexp.QuoteMeta(n) + `(?:$|[^\p{L}\p{N}])`)
-			if !re.MatchString(given) {
-				people = append(people, re)
+			if !namedIn(given, n) {
+				people = append(people, n)
 			}
 		}
 	}
 	out, err := readPlaceAnswer(answer, in.Spots, func(sen string) string {
-		for _, re := range people {
-			if re.MatchString(sen) {
-				return ""
-			}
+		if slices.ContainsFunc(people, func(n string) bool { return namedIn(sen, n) }) {
+			return ""
 		}
 		return sen
 	})

@@ -31,9 +31,10 @@
   } = $props();
 
   let name = $state(untrack(() => current.name));
-  let description = $state(untrack(() => current.description));
-  // The place's named parts, edited as one comma-separated line.
-  let spots = $state(untrack(() => (current.spots ?? []).join(', ')));
+  // The place's named parts are edited as one comma-separated line.
+  const stored = $derived({ description: current.description, spots: (current.spots ?? []).join(', ') });
+  let description = $state(untrack(() => stored.description));
+  let spots = $state(untrack(() => stored.spots));
   const spotList = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
   let linkTo = $state('');
   let linkMinutes = $state(10);
@@ -93,9 +94,9 @@
   // A description or spots written in the background while the panel is open show in it, unless
   // the user has begun their own: a blank field left over them would look like an edit, and
   // saving it would wipe them.
-  let was = untrack(() => ({ description: current.description, spots: (current.spots ?? []).join(', ') }));
+  let was = untrack(() => stored);
   $effect(() => {
-    const now = { description: current.description, spots: (current.spots ?? []).join(', ') };
+    const now = stored;
     untrack(() => {
       if (description === was.description) description = now.description;
       if (spots === was.spots) spots = now.spots;
@@ -140,7 +141,7 @@
     const changedSpots = spotsDirty;
     await act(() => MapService.UpdateLocation(worldId, id, name, description));
     if (changedSpots) await act(() => MapService.SetSpots(worldId, id, spotList(spots)));
-    spots = (current.spots ?? []).join(', ');
+    spots = stored.spots;
   }
 
   async function link() {

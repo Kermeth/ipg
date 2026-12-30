@@ -10,7 +10,6 @@ import (
 	"ipg/internal/llm"
 	"ipg/internal/prompt"
 	"ipg/internal/store"
-	"ipg/internal/world"
 )
 
 // A new scene may need what the world does not have yet: somewhere the map lacks, or somebody
@@ -272,13 +271,11 @@ func (s *ChatService) addScenePlace(ctx context.Context, sc scene, np prompt.New
 			}
 		}
 	}
-	var nearPts []world.Point
+	nearID := ""
 	if near != nil {
-		if p := drawnOn(locs, parent, near.ID); p != nil {
-			nearPts = []world.Point{*p}
-		}
+		nearID = near.ID
 	}
-	pt := world.Place(prompt.CompassKey(np.Dir), nearPts, nil, pointsOn(locs, parent), name)
+	pt := placeBeside(locs, parent, nearID, prompt.CompassKey(np.Dir), name)
 	loc, err := s.st.CreateLocationIn(ctx, worldID, parent, name, about, pt.X, pt.Y, loreID, "")
 	if err != nil {
 		return "", codedStorageErr(err)

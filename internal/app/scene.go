@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 
@@ -160,7 +161,7 @@ type NewPlace struct {
 // Travel does, after their line if there is one. All of it happens or none of it. A place of
 // that name already on that map is gone to rather than made twice.
 func (s *ChatService) GoToNewPlace(ctx context.Context, worldID, text string, in NewPlace, companions []string) (ChatView, error) {
-	name := clipText(strings.Join(strings.Fields(in.Name), " "), maxPlaceName)
+	name := clipText(in.Name, maxPlaceName)
 	if name == "" {
 		return ChatView{}, apperr.New(apperr.CodeInvalidInput, "location name is empty")
 	}
@@ -187,29 +188,22 @@ func addPlaceFromHere(ctx context.Context, st *store.Store, worldID, name, paren
 	if open.LocationID == "" {
 		return "", apperr.New(apperr.CodeInvalidInput, "the scene has no place to leave")
 	}
-	from, ok := "", parent == open.LocationID
-	if ok {
-		from = open.LocationID
-	}
-	tree := store.PlaceTree(locs)
-	for _, id := range tree.Chain(open.LocationID) {
-		if !ok && tree[id] == parent {
-			from, ok = id, true
+	from := open.LocationID
+	if parent != open.LocationID {
+		tree := store.PlaceTree(locs)
+		chain := tree.Chain(open.LocationID)
+		i := slices.IndexFunc(chain, func(id string) bool { return tree[id] == parent })
+		if i < 0 {
+			return "", apperr.New(apperr.CodeInvalidInput, "not a map the scene is on")
 		}
-	}
-	if !ok {
-		return "", apperr.New(apperr.CodeInvalidInput, "not a map the scene is on")
+		from = chain[i]
 	}
 	for _, l := range locs {
 		if l.ParentID == parent && strings.EqualFold(l.Name, name) {
 			return l.ID, nil
 		}
 	}
-	var near []world.Point
-	if p := drawnOn(locs, parent, from); p != nil {
-		near = []world.Point{*p}
-	}
-	at := world.Place("", near, nil, pointsOn(locs, parent), name)
+	at := placeBeside(locs, parent, from, "", name)
 	l, err := st.CreateLocationIn(ctx, worldID, parent, name, "", at.X, at.Y, "", "")
 	if err != nil {
 		return "", err

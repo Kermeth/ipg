@@ -51,7 +51,7 @@ const NOT_A_PLACE = words(`door doors doorway window windows bed table workbench
   crowd group people sound noise source light voice same next first last point conclusion way place thing things
   work bed sleep school class home get see sake trouble seat exit entrance him her them me us you it someone somebody nobody
   mom mum mother dad father parents brother sister friend friends boss bartender barman waiter waitress guard guards
-  police senses rhythm password conclusion agreement
+  police senses rhythm password agreement
   puerta ventana cama mesa silla sofá mostrador nevera escritorio espejo armario ducha chimenea fuego banco lado
   borde esquina fondo final frente izquierda derecha centro resto otro otra otros otras coche autobús tren taxi caballo
   pared suelo caja cofre altar trono escaleras escalera ascensor persona hombre mujer chica chico grupo gente ruido
@@ -112,8 +112,9 @@ export function goingTo(text: string, player = '', others: string[] = []): Going
         // "back in to", "voy hasta en"; and "a" of "a la".
         if (p < toks.length && prep.has(toks[p].l)) p++;
       }
-      const article = toks[p - 1]?.l === 'al' || (!!toks[p] && (es ? ES_ART : EN_ART).has(toks[p].l));
-      if (toks[p] && (es ? ES_ART : EN_ART).has(toks[p].l)) p++;
+      const contracted = toks[p - 1]?.l === 'al';
+      const apart = !!toks[p] && (es ? ES_ART : EN_ART).has(toks[p].l);
+      if (apart) p++;
 
       const name: typeof toks = [];
       for (let q = p; q < toks.length && name.length < 6; q++) {
@@ -137,7 +138,7 @@ export function goingTo(text: string, player = '', others: string[] = []): Going
       found = {
         name: named(name.map((k) => k.w), es),
         at: name[0].at,
-        addable: (article || proper) && !isPerson && !NOT_A_PLACE.has(head),
+        addable: (contracted || apart || proper) && !isPerson && !NOT_A_PLACE.has(head),
       };
     }
   }

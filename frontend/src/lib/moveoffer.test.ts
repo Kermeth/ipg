@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { levelFor, offerFor, placeNamed } from './moveoffer.ts';
+import { lastNamed, levelFor, offerFor } from './moveoffer.ts';
 
-const near = (...names: string[]) => names.map((plain) => ({ id: plain, plain }));
-const named = (text: string, ...names: string[]) => placeNamed(text, near(...names))?.id ?? null;
+const near = (...names: string[]) => names.map((plain) => ({ id: plain, plain, near: true }));
+const named = (text: string, ...names: string[]) => lastNamed(text, near(...names))?.place.id ?? null;
 
 test('a nearby place is found by whole words, whatever its case, accents or article', () => {
   assert.equal(named('I walk into the kitchen.', 'Kitchen', 'Bedroom'), 'Kitchen');

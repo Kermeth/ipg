@@ -218,11 +218,7 @@ func (s *MapService) SetParent(ctx context.Context, worldID, id, parentID string
 		if store.PlaceTree(locs)[id] == parentID {
 			return nil
 		}
-		var beside []world.Point
-		if p := drawnOn(locs, parentID, id); p != nil {
-			beside = []world.Point{*p}
-		}
-		pt := world.Place("", beside, nil, pointsOn(locs, parentID), id)
+		pt := placeBeside(locs, parentID, id, "", id)
 		if err := tx.SetParent(ctx, id, parentID, pt.X, pt.Y); err != nil {
 			return err
 		}

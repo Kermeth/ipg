@@ -235,6 +235,16 @@ func pointsOn(locs []store.Location, parent string) []world.Point {
 	return out
 }
 
+// placeBeside is where a map draws a new place: beside another when it is on that map, on the
+// side dir says if any.
+func placeBeside(locs []store.Location, parent, near, dir, seed string) world.Point {
+	var beside []world.Point
+	if p := drawnOn(locs, parent, near); p != nil {
+		beside = []world.Point{*p}
+	}
+	return world.Place(dir, beside, nil, pointsOn(locs, parent), seed)
+}
+
 // drawnOn is where a map draws a place: itself, or whatever there holds it. It is nil when the
 // place is nowhere on that map.
 func drawnOn(locs []store.Location, parent, id string) *world.Point {

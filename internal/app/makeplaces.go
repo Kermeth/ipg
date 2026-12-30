@@ -257,11 +257,7 @@ func (s *ChatService) AddInventedPlaces(ctx context.Context, worldID string, in 
 		if in.Fill {
 			dx = besideMap(pointsOn(locs, in.ParentID), rooms)
 		} else {
-			var near []world.Point
-			if p := drawnOn(locs, in.ParentID, in.NearID); p != nil {
-				near = []world.Point{*p}
-			}
-			id, err := create(in.ParentID, in.Name, in.About, in.Indoors, world.Place("", near, nil, pointsOn(locs, in.ParentID), in.Name))
+			id, err := create(in.ParentID, in.Name, in.About, in.Indoors, placeBeside(locs, in.ParentID, in.NearID, "", in.Name))
 			if err != nil {
 				return err
 			}

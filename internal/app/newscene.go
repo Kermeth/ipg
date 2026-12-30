@@ -201,16 +201,16 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 		if m.SceneID != sc.sceneID || m.Role == store.RoleSystem {
 			continue
 		}
-		in.Recent = append(in.Recent, speakerOf(m, sc)+": "+m.Content)
+		in.Recent = append(in.Recent, speakerOf(m, sc.player.Name)+": "+m.Content)
 	}
 	return in, nil
 }
 
 // speakerOf names who wrote a message, for a transcript excerpt.
-func speakerOf(m store.Message, sc scene) string {
+func speakerOf(m store.Message, player string) string {
 	switch m.Role {
 	case store.RolePlayer:
-		return sc.player.Name
+		return player
 	case store.RoleNarrator:
 		return prompt.NarratorName
 	}

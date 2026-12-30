@@ -4,14 +4,11 @@
  */
 import { goingTo } from './going.ts';
 
-export interface NearPlace {
+export interface Place {
   id: string;
   /** The name as the story says it, without what tells it from another ("Kitchen"). */
   plain: string;
-}
-
-/** A place that may be further off than a step. */
-export interface AnyPlace extends NearPlace {
+  /** Whether it is a step away. */
   near: boolean;
 }
 
@@ -30,18 +27,16 @@ function fold(s: string): string {
     .trim();
 }
 
+const bare = (name: string) => fold(name).replace(ARTICLES, '');
+
 /** The place the text names, or null. Of several, the one named last ("from the bar to the
  *  cellar"); a name inside a longer one ("Tavern" in "Old Tavern") does not count. */
-export function placeNamed<T extends NearPlace>(text: string, near: T[]): T | null {
-  return lastNamed(text, near)?.place ?? null;
-}
-
-function lastNamed<T extends NearPlace>(text: string, near: T[]): { place: T; from: number } | null {
+export function lastNamed<T extends Place>(text: string, places: T[]): { place: T; from: number } | null {
   const hay = ` ${fold(text)} `;
   if (hay.length < 3) return null;
   const hits: { place: T; from: number; to: number }[] = [];
-  for (const place of near) {
-    const name = fold(place.plain).replace(ARTICLES, '');
+  for (const place of places) {
+    const name = bare(place.plain);
     if (!name) continue;
     const at = hay.lastIndexOf(` ${name} `);
     if (at >= 0) hits.push({ place, from: at, to: at + name.length });
@@ -50,8 +45,6 @@ function lastNamed<T extends NearPlace>(text: string, near: T[]): { place: T; fr
   whole.sort((a, b) => b.to - a.to);
   return whole[0] ?? null;
 }
-
-const bare = (name: string) => fold(name).replace(ARTICLES, '');
 
 /** Whether one name is the other, or its last words: "the station" is the Train Station. */
 function same(said: string, name: string): boolean {
@@ -64,7 +57,7 @@ function same(said: string, name: string): boolean {
  * are, which is never offered. Its spots are no reason to stay silent: the tracker notes "train
  * station" as a spot of the street from the very line that says the player went there.
  */
-export function offerFor<T extends AnyPlace>(
+export function offerFor<T extends Place>(
   text: string,
   places: T[],
   here: string,

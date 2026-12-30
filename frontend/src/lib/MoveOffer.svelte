@@ -22,18 +22,18 @@
   let renamed = $state<string | null>(null);
   let chosen = $state<string | null>(null);
   const called = $derived(renamed ?? name);
+  const label = $derived(t(levels ? 'offer.add' : 'offer.go', { name: called }));
+  const unnamed = $derived(!!levels && !called.trim());
   const on = $derived(chosen ?? levelFor(called, levels ?? [], indoors));
 
   function go() {
-    if (levels && !called.trim()) return;
+    if (unnamed) return;
     ongo(going, levels ? { name: called.trim(), parentId: on } : null);
   }
 </script>
 
-<div class="offer" role="group" aria-label={t(levels ? 'offer.add' : 'offer.go', { name: called })}>
-  <button type="button" class="btn small" disabled={!!levels && !called.trim()} onclick={go}>
-    {t(levels ? 'offer.add' : 'offer.go', { name: called })}
-  </button>
+<div class="offer" role="group" aria-label={label}>
+  <button type="button" class="btn small" disabled={unnamed} onclick={go}>{label}</button>
   {#if levels}
     <input type="text" class="input" value={called} maxlength="60" aria-label={t('offer.name')} title={t('offer.name')}
       oninput={(e) => (renamed = e.currentTarget.value)}

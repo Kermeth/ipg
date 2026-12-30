@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -78,7 +79,7 @@ func (s *ChatService) describePlace(ctx context.Context, l store.Location, wish 
 	}
 	for _, m := range msgs {
 		if text := clipRunes(strings.TrimSpace(m.Content), placeStoryRunes); text != "" {
-			in.Story = append(in.Story, speakerOf(m, scene{player: store.Character{Name: player}})+": "+text)
+			in.Story = append(in.Story, speakerOf(m, player)+": "+text)
 		}
 	}
 	seed := strings.Join(nonBlank(l.Name, in.Holder, in.Description, in.Wish), "\n")
@@ -134,7 +135,7 @@ func (s *ChatService) describeNext(ctx context.Context, worldID string) error {
 			return setUndescribed(ctx, st, worldID, slices.DeleteFunc(undescribed(ctx, st, worldID), func(x string) bool { return x == id }))
 		}
 		l, err := s.st.Location(ctx, id)
-		if err != nil && apperr.CodeOf(codedStorageErr(err)) != apperr.CodeNotFound {
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return codedStorageErr(err)
 		}
 		if err != nil || !blank(l.Description) {
