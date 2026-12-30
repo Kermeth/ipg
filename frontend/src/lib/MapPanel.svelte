@@ -13,7 +13,7 @@
   import { codeOf } from './errors';
   import { chain, holdersFor } from './mapview';
 
-  let { worldId, map, current, canSee, act, dirty = $bindable(), onselect, onopen, onrefresh, onplay, onerror }: {
+  let { worldId, map, current, canSee, act, dirty = $bindable(), onselect, onopen, onremove, onrefresh, onplay, onerror }: {
     worldId: string;
     map: MapView;
     current: Location;
@@ -22,6 +22,7 @@
     dirty: boolean;
     onselect: (id: string) => void;
     onopen: (id: string) => void;
+    onremove: () => void;
     onrefresh: () => void;
     onplay: () => void;
     onerror: (code: string) => void;
@@ -122,14 +123,6 @@
     await act(() => MapService.UpdateLocation(worldId, id, name, description));
     if (changedSpots) await act(() => MapService.SetSpots(worldId, id, spotList(spots)));
     spots = (current.spots ?? []).join(', ');
-  }
-
-  async function remove() {
-    if (!(await ask(t(holds ? 'map.confirmDeleteHolding' : 'map.confirmDelete', { name: current.name }), { ok: t('confirm.delete'), danger: true }))) return;
-    const id = current.id;
-    dirty = false;
-    onselect('');
-    await act(() => MapService.DeleteLocation(worldId, id));
   }
 
   async function link() {
@@ -286,7 +279,7 @@
     </div>
 {/if}
 
-<button class="btn small danger delete" onclick={remove}>{t('map.delete')}</button>
+<button class="btn small danger delete" title={`${t('map.delete')} (${t('map.deleteKey')})`} onclick={onremove}>{t('map.delete')}</button>
 
 <style>
   h3 {

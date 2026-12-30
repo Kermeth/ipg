@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chain, holdersFor, shownAs, waysOn, waysOut } from './mapview.ts';
+import { chain, deletes, holdersFor, shownAs, waysOn, waysOut } from './mapview.ts';
 
 const places = new Map(
   [
@@ -39,4 +39,13 @@ test('ways out are marked, but never on the world map', () => {
 test('a place cannot be moved into itself or what it holds', () => {
   assert.deepEqual(holdersFor(places, 'tavern').map((p) => p.id), ['village', 'castle']);
   assert.deepEqual(holdersFor(places, 'village').map((p) => p.id), ['city', 'tavern', 'castle', 'cellar', 'bar']);
+});
+
+test('Delete deletes a place, but not from a text field', () => {
+  const key = (over: object) => deletes({ key: 'Delete', repeat: false, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, target: null, ...over });
+  assert.equal(key({}), true);
+  assert.equal(key({ target: { tagName: 'BUTTON' } as unknown as EventTarget }), true);
+  for (const tagName of ['INPUT', 'TEXTAREA', 'SELECT']) assert.equal(key({ target: { tagName } as unknown as EventTarget }), false);
+  assert.equal(key({ target: { tagName: 'DIV', isContentEditable: true } as unknown as EventTarget }), false);
+  for (const over of [{ key: 'Backspace' }, { repeat: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }, { metaKey: true }]) assert.equal(key(over), false);
 });

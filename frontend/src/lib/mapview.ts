@@ -59,3 +59,11 @@ export function holdersFor<T extends Place>(places: Map<string, T>, id: string):
   const now = places.get(id)?.parentId ?? '';
   return [...places.values()].filter((p) => p.id !== now && !chain(places, p.id).includes(id));
 }
+
+/** Whether a key press asks to delete the selected place: the Delete key alone, and not where
+ *  it deletes text. */
+export function deletes(e: Pick<KeyboardEvent, 'key' | 'repeat' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey' | 'target'>): boolean {
+  if (e.key !== 'Delete' || e.repeat || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return false;
+  const at = e.target as { tagName?: string; isContentEditable?: boolean } | null;
+  return !at?.isContentEditable && !['INPUT', 'TEXTAREA', 'SELECT'].includes(at?.tagName ?? '');
+}

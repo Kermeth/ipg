@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ask } from './asking.svelte';
+  import { ask, asking } from './asking.svelte';
   import { Events } from '@wailsio/runtime';
   import { ChatService, LoreService, MapImportService, MapService, SettingsService } from '../../bindings/ipg/internal/app';
   import type { MapView, CastEntry } from '../../bindings/ipg/internal/app/models';
@@ -12,7 +12,7 @@
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
   import { shortDuration } from './clock';
-  import { chain, shownAs, waysOn, waysOut, type Way } from './mapview';
+  import { chain, deletes, shownAs, waysOn, waysOut, type Way } from './mapview';
 
   let { worldId, onplay }: { worldId: string; onplay: () => void } = $props();
 
@@ -332,6 +332,21 @@
     if (selected === '') show(id);
   }
 
+  /** Deletes the selected place, once asked: the panel's button and the Delete key. */
+  async function remove() {
+    const l = current;
+    if (!l || !(await ask(t(holders.has(l.id) ? 'map.confirmDeleteHolding' : 'map.confirmDelete', { name: l.name }), { ok: t('confirm.delete'), danger: true }))) return;
+    dirty = false;
+    selected = '';
+    await act(() => MapService.DeleteLocation(worldId, l.id));
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (!current || drag || pan || asking.current || document.querySelector('[role="dialog"]') || !deletes(e)) return;
+    e.preventDefault();
+    void remove();
+  }
+
   async function addPlace() {
     // New places land in the middle of the view, nudged so several in a row do not stack.
     const n = locations.length;
@@ -461,6 +476,8 @@
       .sort((a, b) => Number(hot(a)) - Number(hot(b))),
   );
 </script>
+
+<svelte:window onkeydown={keydown} />
 
 <div class="map">
   <div class="canvas">
@@ -624,7 +641,7 @@
   <aside class="panel">
     {#if current && map}
       {#key current.id}
-        <MapPanel {worldId} {map} {current} {canSee} {act} bind:dirty onselect={select} onopen={openMap}
+        <MapPanel {worldId} {map} {current} {canSee} {act} bind:dirty onselect={select} onopen={openMap} onremove={remove}
           onrefresh={() => refresh()} {onplay} onerror={(code) => (errorCode = code)} />
       {/key}
     {:else}
