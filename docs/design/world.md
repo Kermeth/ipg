@@ -130,6 +130,15 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   last named. It shows while typing and stays for the last line sent. Everyone present is ticked
   to come. Taken before sending, `SendAndTravel` stores the line in the old room, with no reply,
   and moves in one transaction, so a failure stores nothing.
+- **A place further off, or not on the map, is offered only when the words go there** (`going.ts`,
+  `offerFor`): "I went directly to the Train Station" named a place no map had, and nothing was
+  offered. No model call: a verb of going, a preposition and a name, in English and Spanish. It
+  errs towards silence: speech, wishes, memories, other people's moves, furniture and people do not
+  count, nor the scene's own place or its spots. "The station" finds the Train Station before
+  anything is added. A new place is `GoToNewPlace`: made, joined to where the player is (or to
+  what holds it on that map) and gone to, with the line, in one transaction. The user may rename it
+  and choose its map (`ChatView.NewPlaceOn`); from an indoor room it starts outside unless it is
+  named as a room (`levelFor`). **Every wording fix brings a line in `moveoffer.test.ts`.**
 - **Travel ends the scene.** `ChatService.Travel` closes every presence, opens a scene at the
   destination, moves the player and chosen companions, brings in whoever lives there, advances
   the clock by the shortest path (`world.Distance`; unreachable costs no time) and writes a

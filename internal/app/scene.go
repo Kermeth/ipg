@@ -135,7 +135,7 @@ func locateScene(ctx context.Context, st *store.Store, worldID string, open stor
 // When the current scene has no location yet, this only says where it is: no new scene, no
 // time, no line. That is how a chat begun before the map gets placed on it.
 func (s *ChatService) Travel(ctx context.Context, worldID, locationID string, companions []string) (ChatView, error) {
-	return s.goTo(ctx, worldID, locationID, companions, "")
+	return s.goTo(ctx, worldID, thePlace(locationID), companions, "")
 }
 
 // SendAndTravel posts the player's line where they are and takes them on, as Travel does, with
@@ -146,10 +146,108 @@ func (s *ChatService) SendAndTravel(ctx context.Context, worldID, text, location
 	if text == "" {
 		return ChatView{}, apperr.New(apperr.CodeInvalidInput, "nothing to send")
 	}
-	return s.goTo(ctx, worldID, locationID, companions, text)
+	return s.goTo(ctx, worldID, thePlace(locationID), companions, text)
 }
 
-func (s *ChatService) goTo(ctx context.Context, worldID, locationID string, companions []string, line string) (ChatView, error) {
+// NewPlace is a place the player's words name and the map does not have. ParentID is the place
+// whose map it goes on, one of ChatView.NewPlaceOn.
+type NewPlace struct {
+	Name     string `json:"name"`
+	ParentID string `json:"parentId"`
+}
+
+// GoToNewPlace puts a place on the map, joined to where the player is, and takes them there as
+// Travel does, after their line if there is one. All of it happens or none of it. A place of
+// that name already on that map is gone to rather than made twice.
+func (s *ChatService) GoToNewPlace(ctx context.Context, worldID, text string, in NewPlace, companions []string) (ChatView, error) {
+	name := clipText(strings.Join(strings.Fields(in.Name), " "), maxPlaceName)
+	if name == "" {
+		return ChatView{}, apperr.New(apperr.CodeInvalidInput, "location name is empty")
+	}
+	return s.goTo(ctx, worldID, func(ctx context.Context, tx *store.Store) (string, error) {
+		return addPlaceFromHere(ctx, tx, worldID, name, in.ParentID)
+	}, companions, strings.TrimSpace(text))
+}
+
+// newWayMinutes is how long the way to a place made on the go takes on the world's own map,
+// until the user says otherwise.
+const newWayMinutes = 10
+
+// addPlaceFromHere makes a place on the map the scene's place is on, one further out, or the one
+// inside it, joined there to the scene's place or to whatever holds it.
+func addPlaceFromHere(ctx context.Context, st *store.Store, worldID, name, parent string) (string, error) {
+	open, err := st.OpenScene(ctx, worldID)
+	if err != nil {
+		return "", err
+	}
+	locs, err := st.Locations(ctx, worldID)
+	if err != nil {
+		return "", err
+	}
+	if open.LocationID == "" {
+		return "", apperr.New(apperr.CodeInvalidInput, "the scene has no place to leave")
+	}
+	from, ok := "", parent == open.LocationID
+	if ok {
+		from = open.LocationID
+	}
+	tree := store.PlaceTree(locs)
+	for _, id := range tree.Chain(open.LocationID) {
+		if !ok && tree[id] == parent {
+			from, ok = id, true
+		}
+	}
+	if !ok {
+		return "", apperr.New(apperr.CodeInvalidInput, "not a map the scene is on")
+	}
+	for _, l := range locs {
+		if l.ParentID == parent && strings.EqualFold(l.Name, name) {
+			return l.ID, nil
+		}
+	}
+	var near []world.Point
+	if p := drawnOn(locs, parent, from); p != nil {
+		near = []world.Point{*p}
+	}
+	at := world.Place("", near, nil, pointsOn(locs, parent), name)
+	l, err := st.CreateLocationIn(ctx, worldID, parent, name, "", at.X, at.Y, "", "")
+	if err != nil {
+		return "", err
+	}
+	minutes := newWayMinutes
+	if parent != "" {
+		minutes = wayInMinutes
+	}
+	return l.ID, st.Connect(ctx, worldID, from, l.ID, minutes)
+}
+
+// MapLevel is a map a new place could go on: the one inside a place, or the world's with "".
+type MapLevel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// mapLevels are the maps around a place, from the one inside it out to the world's own.
+func mapLevels(here string, locs []store.Location) []MapLevel {
+	names := placeNames(locs)
+	out := []MapLevel{}
+	if here == "" {
+		return out
+	}
+	for _, id := range store.PlaceTree(locs).Chain(here) {
+		out = append(out, MapLevel{ID: id, Name: names[id]})
+	}
+	return append(out, MapLevel{})
+}
+
+// placeFinder gives the place a journey ends at, making it first when it is new.
+type placeFinder func(ctx context.Context, tx *store.Store) (string, error)
+
+func thePlace(id string) placeFinder {
+	return func(context.Context, *store.Store) (string, error) { return id, nil }
+}
+
+func (s *ChatService) goTo(ctx context.Context, worldID string, find placeFinder, companions []string, line string) (ChatView, error) {
 	if err := s.refuseWhileBusy(); err != nil {
 		return ChatView{}, err
 	}
@@ -160,7 +258,10 @@ func (s *ChatService) goTo(ctx context.Context, worldID, locationID string, comp
 	}
 	var t trip
 	if err := s.st.Atomic(ctx, func(tx *store.Store) error {
-		var err error
+		locationID, err := find(ctx, tx)
+		if err != nil {
+			return err
+		}
 		t, err = moveScene(ctx, tx, worldID, player, locationID, companions, line)
 		return err
 	}); err != nil {

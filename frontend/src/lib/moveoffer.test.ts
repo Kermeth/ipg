@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeNamed } from './moveoffer.ts';
+import { levelFor, offerFor, placeNamed } from './moveoffer.ts';
 
 const near = (...names: string[]) => names.map((plain) => ({ id: plain, plain }));
 const named = (text: string, ...names: string[]) => placeNamed(text, near(...names))?.id ?? null;
@@ -23,4 +23,91 @@ test('numbered rooms and names within names are told apart', () => {
 
 test('of several places the last named is where they are going', () => {
   assert.equal(named('From the bar I go down to the cellar', 'Cellar', 'Bar'), 'Cellar');
+});
+
+const map = [
+  { id: 'Kitchen', plain: 'Kitchen', near: true },
+  { id: 'Bar', plain: 'Bar', near: true },
+  { id: 'Harbour', plain: 'The Harbour', near: false },
+  { id: 'Train Station', plain: 'Train Station', near: false },
+];
+const offer = (text: string, places = map) => {
+  const o = offerFor(text, places, 'Main Street', 'Nora', ['Greta', 'Old Tom']);
+  return o && (o.place ? o.place.id : `+${o.fresh}`);
+};
+
+test('a place the map does not have is offered when the words go there', () => {
+  const bare = map.slice(0, 2);
+  for (const [text, want] of [
+    ['After that i went directly to the Train Station, tired and a little late.', '+Train Station'],
+    ['i went to the train station and bought a ticket', '+Train Station'],
+    ['*walks slowly to the old lighthouse*', '+Old Lighthouse'],
+    ['We head back to the Temple of Varra with the relic', '+Temple of Varra'],
+    ["I make my way to Greta's room", "+Greta's Room"],
+    ['Nora enters the shopping mall', '+Shopping Mall'],
+    ['I leave the Kitchen and walk to the park', '+Park'],
+    ['I wanted to stay, but I drove to the airport', '+Airport'],
+    ['"Bye!" I say, and run to the pharmacy', '+Pharmacy'],
+    ['Después voy a la estación de tren', '+Estación de tren'],
+    ['Me dirijo al mercado con Greta', '+Mercado'],
+    ['Entré en la biblioteca', '+Biblioteca'],
+  ]) {
+    assert.equal(offer(text, bare), want, text);
+  }
+});
+
+test('words that go nowhere offer nothing', () => {
+  for (const text of [
+    'I miss the Train Station',
+    'I want to go to the airport',
+    "I don't go to the airport",
+    'She went to the airport',
+    'Greta walks to the airport',
+    'When I went to the airport it rained',
+    '"I went to the airport," I tell her',
+    '“We could go to the airport”',
+    'I walk to the window',
+    'I go to the front door and listen',
+    'I walk over to Greta',
+    'I reach the end of the corridor',
+    'I return to my seat',
+    'I walk up to the bartender',
+    'I go to bed',
+    'I go to sleep',
+    'I went to get some water',
+    'I walk to the street',
+    'I went for a walk',
+    'I get to know her',
+    'Voy a comer algo',
+    'Voy a la puerta',
+    'Quiero ir al aeropuerto',
+    'Ella va al aeropuerto',
+  ]) {
+    assert.equal(offer(text), null, text);
+  }
+});
+
+test('a part of the place they are in is no new place', () => {
+  assert.equal(offerFor('I walk to the workbench', map, 'Shed', 'Nora', [], ['long workbench']), null);
+});
+
+test('a place further off is offered only when the words go there, by its name or the end of it', () => {
+  assert.equal(offer('I went to the Train Station'), 'Train Station');
+  assert.equal(offer('I went to the station'), 'Train Station');
+  assert.equal(offer('Then we ride to the harbour'), 'Harbour');
+  assert.equal(offer('The harbour smells of fish'), null);
+});
+
+test('a nearby place needs only its name, and the last place wins', () => {
+  assert.equal(offer('What is in the kitchen?'), 'Kitchen');
+  assert.equal(offer('I go to the counter in the bar'), 'Bar');
+  assert.equal(offer('From the bar I go to the harbour'), 'Harbour');
+});
+
+test('a new place goes outside from a room, unless it is a room itself', () => {
+  const levels = [{ id: 'living' }, { id: 'flat' }, { id: 'city' }, { id: '' }];
+  assert.equal(levelFor('Train Station', levels, true), 'city');
+  assert.equal(levelFor('Baño', levels, true), 'flat');
+  assert.equal(levelFor('Train Station', levels, false), 'flat');
+  assert.equal(levelFor('Train Station', [{ id: 'street' }, { id: '' }], false), '');
 });

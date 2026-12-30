@@ -159,3 +159,74 @@ func TestMeanwhileWaitsWhileOnlyRoomsPass(t *testing.T) {
 		t.Error("leaving the dungeon brought no update")
 	}
 }
+
+func TestGoToNewPlace(t *testing.T) {
+	f := newChatFixture(t)
+	ids := dungeon(t, f, 2)
+	mira := f.npc(t, "Mira", "")
+	id := f.world.ID
+	if _, err := f.chat.GoToNewPlace(f.ctx, id, "I go.", NewPlace{Name: "Mill"}, nil); apperr.CodeOf(err) != apperr.CodeInvalidInput {
+		t.Errorf("from nowhere: %v", err)
+	}
+	v, err := f.chat.Travel(f.ctx, id, ids["Room 1"], nil)
+	must(t, err)
+	if len(v.NewPlaceOn) != 3 || v.NewPlaceOn[0].ID != ids["Room 1"] || v.NewPlaceOn[1].ID != ids["Dungeon"] || v.NewPlaceOn[2].ID != "" {
+		t.Fatalf("levels = %+v", v.NewPlaceOn)
+	}
+	_, err = f.chat.SetPresent(f.ctx, id, mira.ID, true)
+	must(t, err)
+	count := func() int {
+		locs, err := f.st.Locations(f.ctx, id)
+		must(t, err)
+		return len(locs)
+	}
+	had := count()
+
+	// Refused, it leaves no place behind.
+	for _, in := range []NewPlace{{Name: "  "}, {Name: "Mill", ParentID: ids["Village"]}, {Name: "Mill", ParentID: "loc_gone"}, {Name: "room 1", ParentID: ids["Dungeon"]}} {
+		if _, err := f.chat.GoToNewPlace(f.ctx, id, "I go.", in, nil); apperr.CodeOf(err) != apperr.CodeInvalidInput {
+			t.Errorf("%+v: %v", in, err)
+		}
+	}
+	if count() != had {
+		t.Fatal("a refused move left a place")
+	}
+
+	// Outside: joined to the dungeon, which holds the room on the world's map.
+	v, err = f.chat.GoToNewPlace(f.ctx, id, "I go to the train station.", NewPlace{Name: " Train  Station "}, []string{mira.ID})
+	must(t, err)
+	if v.Location == nil || v.Location.Name != "Train Station" || v.Location.ParentID != "" {
+		t.Fatalf("at %+v", v.Location)
+	}
+	station := v.Location.ID
+	conns, err := f.st.Connections(f.ctx, id)
+	must(t, err)
+	joined := false
+	for _, c := range conns {
+		joined = joined || (c.Minutes == newWayMinutes && (c.A == station && c.B == ids["Dungeon"] || c.B == station && c.A == ids["Dungeon"]))
+	}
+	if !joined {
+		t.Errorf("ways = %+v", conns)
+	}
+	msgs, err := f.st.WorldMessages(f.ctx, id)
+	must(t, err)
+	if line := msgs[len(msgs)-2]; line.Content != "I go to the train station." || line.Role != store.RolePlayer {
+		t.Errorf("the line = %+v", line)
+	}
+	if !strings.Contains(msgs[len(msgs)-1].Content, "Train Station with Mira") {
+		t.Errorf("the journey = %q", msgs[len(msgs)-1].Content)
+	}
+
+	// Inside where they are, and a name the map has is gone to rather than made again.
+	v, err = f.chat.GoToNewPlace(f.ctx, id, "", NewPlace{Name: "Platform", ParentID: station}, nil)
+	must(t, err)
+	if v.Location.ParentID != station {
+		t.Errorf("platform on %q", v.Location.ParentID)
+	}
+	had = count()
+	v, err = f.chat.GoToNewPlace(f.ctx, id, "", NewPlace{Name: "village"}, nil)
+	must(t, err)
+	if v.Location.ID != ids["Village"] || count() != had {
+		t.Errorf("at %+v of %d places", v.Location, count())
+	}
+}

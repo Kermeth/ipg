@@ -227,6 +227,15 @@ export function FleshOut(worldID: string, characterID: string, hint: string): $C
 }
 
 /**
+ * GoToNewPlace puts a place on the map, joined to where the player is, and takes them there as
+ * Travel does, after their line if there is one. All of it happens or none of it. A place of
+ * that name already on that map is gone to rather than made twice.
+ */
+export function GoToNewPlace(worldID: string, text: string, $in: $models.NewPlace, companions: string[] | null): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(633809660, worldID, text, $in, companions);
+}
+
+/**
  * Impersonate writes the player's next turn and returns it for the composer. Nothing is
  * stored: the player edits and sends it like anything they typed.
  */

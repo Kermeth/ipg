@@ -476,6 +476,12 @@ export interface ChatView {
     "location": store$0.Location | null;
     "clock": world$0.Clock;
     "destinations": Destination[] | null;
+
+    /**
+     * NewPlaceOn are the maps a place made on the go could be put on, from the one inside the
+     * scene's place out to the world's own.
+     */
+    "newPlaceOn": MapLevel[] | null;
 }
 
 /**
@@ -1093,6 +1099,14 @@ export interface MapImport {
 }
 
 /**
+ * MapLevel is a map a new place could go on: the one inside a place, or the world's with "".
+ */
+export interface MapLevel {
+    "id": string;
+    "name": string;
+}
+
+/**
  * MapLoreMatch is a proposed link for a place already on the map.
  */
 export interface MapLoreMatch {
@@ -1276,6 +1290,15 @@ export interface MemoryView {
      */
     "samePlaces": { [_ in string]?: string } | null;
     "characters": CastEntry[] | null;
+}
+
+/**
+ * NewPlace is a place the player's words name and the map does not have. ParentID is the place
+ * whose map it goes on, one of ChatView.NewPlaceOn.
+ */
+export interface NewPlace {
+    "name": string;
+    "parentId": string;
 }
 
 /**

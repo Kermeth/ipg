@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { ArcService, CharacterService, ChatService } from '../../bindings/ipg/internal/app';
-  import type { ChatView, CastEntry, DiceRolled, SceneEntry, SceneStarted, SearchHit } from '../../bindings/ipg/internal/app/models';
+  import type { ChatView, CastEntry, DiceRolled, NewPlace, SceneEntry, SceneStarted, SearchHit } from '../../bindings/ipg/internal/app/models';
   import type { Result as DiceResult } from '../../bindings/ipg/internal/dice/models';
   import DiceThrow from './DiceThrow.svelte';
   import ShortcutsHelp from './ShortcutsHelp.svelte';
@@ -33,7 +33,7 @@
   import { keepTyped } from './kepttext';
   import FirstTips from './FirstTips.svelte';
   import MoveOffer from './MoveOffer.svelte';
-  import { placeNamed } from './moveoffer';
+  import { offerFor } from './moveoffer';
 
   let { worldId }: { worldId: string } = $props();
 
@@ -250,27 +250,38 @@
       errorCode = codeOf(e);
     }
   }
-  // A place a step away named in the message being written, or else in the last one sent, is
-  // offered as a move until dismissed. A note of what was dismissed: the message's id, or the
-  // place for a draft.
+  // Where the message being written leads, or else the last one sent, is offered as a move until
+  // dismissed: a place on the map, or a new one to add to it. A note of what was dismissed: the
+  // message's id, or for a draft the place, NEW for one not on the map.
+  const NEW = 'new';
   let stayed = $state('');
-  const near = $derived(view?.location ? (view.destinations ?? []).filter((d) => d.near) : []);
+  function offerIn(words: string) {
+    if (!view?.location) return null;
+    const { name, spots } = view.location;
+    const found = offerFor(words, view.destinations ?? [], name, player?.name, npcs.map((c) => c.name), spots ?? []);
+    return found && { ...found, id: found.place?.id ?? NEW };
+  }
   const lastLine = $derived([...latest].reverse().find((m) => m.role === 'player' && m.id !== removing));
   const move = $derived.by(() => {
-    if (busy || sent !== null || pending || !near.length) return null;
+    if (busy || sent !== null || pending) return null;
     const draft = text.trim();
     if (draft) {
-      const place = rollCommand(draft) ? null : placeNamed(draft, near);
-      return place && stayed !== place.id ? { place, draft: true, key: place.id } : null;
+      const offer = rollCommand(draft) ? null : offerIn(draft);
+      return offer && stayed !== offer.id ? { ...offer, draft: true, key: offer.id } : null;
     }
-    const place = lastLine ? placeNamed(lastLine.content, near) : null;
-    return place && stayed !== lastLine!.id ? { place, draft: false, key: lastLine!.id } : null;
+    const offer = lastLine && stayed !== lastLine.id ? offerIn(lastLine.content) : null;
+    return offer && { ...offer, draft: false, key: lastLine!.id };
   });
 
-  /** Goes to the place offered: a message being written is the last thing said here. */
-  async function goOffered(companions: string[]) {
+  /** Goes to the place offered, added to the map first when it is new: a message being written
+   *  is the last thing said here. */
+  async function goOffered(companions: string[], fresh: NewPlace | null) {
     if (!move) return;
-    const { place, draft } = move;
+    const { id, draft } = move;
+    const go = (line: string) => {
+      if (fresh) return ChatService.GoToNewPlace(worldId, line, fresh, companions);
+      return line ? ChatService.SendAndTravel(worldId, line, id, companions) : ChatService.Travel(worldId, id, companions);
+    };
     const typed = text;
     const { body } = resolveMention(text.trim());
     let ok: boolean;
@@ -278,13 +289,13 @@
       text = '';
       sent = body;
       scrollToEnd();
-      ok = await tryAct(() => ChatService.SendAndTravel(worldId, body, place.id, companions));
+      ok = await tryAct(() => go(body));
       sent = null;
       // Refused, nothing was stored: the words go back.
       if (!ok && !text) text = typed;
       if (ok) typedBefore = '';
     } else {
-      ok = await tryAct(() => ChatService.Travel(worldId, place.id, companions));
+      ok = await tryAct(() => go(''));
     }
     if (ok) await act(() => ChatService.Send(worldId, '', NARRATOR));
   }
@@ -586,7 +597,7 @@
     sent = body || null;
     if (sent) scrollToEnd();
     // A move declined while writing is declined for the line it becomes.
-    const declined = !!stayed && placeNamed(body, near)?.id === stayed;
+    const declined = !!stayed && offerIn(body)?.id === stayed;
     const ok = await tryAct(() => ChatService.Send(worldId, body, to));
     stayed = declined ? (lastLine?.id ?? '') : '';
     sent = null;
@@ -945,8 +956,9 @@
     {/if}
 
     {#if move}
-      {#key move.place.id}
-        <MoveOffer name={move.place.name} {present} ongo={goOffered} ondismiss={() => (stayed = move?.key ?? '')} />
+      {#key move.id}
+        <MoveOffer name={move.place?.name ?? move.fresh} levels={move.place ? null : (view?.newPlaceOn ?? [])}
+          indoors={view?.location?.indoors ?? false} {present} ongo={goOffered} ondismiss={() => (stayed = move?.key ?? '')} />
       {/key}
     {/if}
 

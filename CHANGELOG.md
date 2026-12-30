@@ -30,6 +30,8 @@ Maps inside maps: an apartment with rooms, a city with buildings, a dungeon to w
 
 - Name a nearby place in your message and ipg offers to go, with a tick for each person coming
   along. It never moves you by itself, and you can send your message as usual.
+- Say you go somewhere the map does not have ("I went to the train station") and ipg offers to add
+  it and take you there. You can correct the name and choose its map first.
 - You can also choose who comes along when you travel from the map.
 - The travel list shows nearby places first.
 

@@ -75,6 +75,9 @@ type ChatView struct {
 	Location     *store.Location `json:"location"`
 	Clock        world.Clock     `json:"clock"`
 	Destinations []Destination   `json:"destinations"`
+	// NewPlaceOn are the maps a place made on the go could be put on, from the one inside the
+	// scene's place out to the world's own.
+	NewPlaceOn []MapLevel `json:"newPlaceOn"`
 }
 
 // Played says whether the player has written a message in any world: until then the chat shows
@@ -136,6 +139,7 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 		PlayerUnnamed: player.Name == defaultPlayerName,
 		Clock:         world.At(w.Clock, w.CalendarStart),
 		Destinations:  destinations(sc.LocationID, locs, conns),
+		NewPlaceOn:    mapLevels(sc.LocationID, locs),
 	}
 	for i := range locs {
 		if locs[i].ID == sc.LocationID {

@@ -277,7 +277,15 @@ The clock moves by the quickest route, whoever lives there joins you, and a new 
 You can also just say it. When your message names a nearby place ("I walk into the kitchen"), ipg
 offers to go there, with a tick for each person coming along. Take the offer and your message is
 the last thing said here; the narrator then describes where you arrive. Or send the message as
-usual and stay. Going from room to room is a new scene too, but without the title card.
+usual and stay.
+
+If the map does not have the place yet ("I went to the train station"), the offer is **Add Train
+Station and go**: correct the name or choose which map it goes on first, and it is added with a way
+from where you are. For this, and for a place further away, your message has to say you are going
+there. It is read by its wording, in English or Spanish, so an unusual phrase can be missed; add
+the place on the **Map** tab then.
+
+Going from room to room is a new scene too, but without the title card.
 
 ![Choosing where to go](images/travel.png)
 
