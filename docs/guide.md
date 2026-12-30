@@ -85,6 +85,7 @@ The **Map** tab holds the places of your world and the ways between them.
   the quickest route and moves the clock by that much.
 - Drag places to arrange them, drag the background to pan and scroll to zoom. **Tidy layout**
   spreads them out for you and can be undone.
+- **Del** deletes the selected place, after asking.
 - **People here** lists who is at the selected place.
 
 ![The map, with three people at the tavern](images/map.png)
@@ -92,6 +93,40 @@ The **Map** tab holds the places of your world and the ways between them.
 You do not have to draw every place by hand. With **Grow from lore** on, places in your
 lorebooks are added to the map when the story first mentions them. **From an image…** reads
 a map picture with a vision model, and **Match with lore** links places to lore entries.
+
+### Places inside places
+
+Any place can hold a map of its own: an apartment its rooms, a city its buildings, a dungeon its
+chambers. Double-click a place, or select it and press **Map its inside**, and add places
+there as on the world map. A blue badge marks a place with a map inside; click it to open the
+map, and use the trail at the top to go back out.
+
+![Inside the tavern, with its rooms](images/map-inside.png)
+
+- A small arrow marks the rooms that lead out. A room added by hand gets such a way; remove it
+  for a room you can only reach through its neighbours.
+- **Is inside** in the side panel moves a place, and everything in it, onto another place's map.
+- **Set picture** puts a picture under the open map, such as a floor plan.
+- Two places may share a name: the story tells one apartment's kitchen from another's.
+- Deleting a place keeps what was inside it, one map up.
+- Places your lorebooks put inside others go on the right map. For lore read before version
+  0.5.0, press **Read again**. It asks the model about every entry, so a big lorebook takes a while.
+
+### Inventing places
+
+**✨ Invent…** makes places from your idea: one place, or one with a small map inside, of up to 14
+rooms. **✨ Invent its inside** in the side panel fills a place you already have; leave the idea
+empty to go by its name and description.
+
+![Rooms made for the tavern, to review before adding them](images/map-invent.png)
+
+Nothing is on your map yet. Change names and descriptions, untick rooms you do not want (those
+beyond them stay reachable), or **Try again**. **Add to the map** stores it, and **Undo last
+additions** takes it back, except a place somebody is in.
+
+Name the rooms you want ("a messy flat with two bedrooms and a home gym"), and pick a bigger size
+for more than the basics. Whoever or whatever lives there is only in the descriptions: no
+characters are made.
 
 ## Characters
 
@@ -238,6 +273,11 @@ A scene is one place and the people in it. There are two ways to move on.
 **Travel.** Click the **Place** chip at the top of the chat. Pick a destination (the time it
 takes is shown), tick who comes along, and choose whether the narrator describes the arrival.
 The clock moves by the quickest route, whoever lives there joins you, and a new scene opens.
+
+You can also just say it. When your message names a nearby place ("I walk into the kitchen"), ipg
+offers to go there, with a tick for each person coming along. Take the offer and your message is
+the last thing said here; the narrator then describes where you arrive. Or send the message as
+usual and stay. Going from room to room is a new scene too, but without the title card.
 
 ![Choosing where to go](images/travel.png)
 
