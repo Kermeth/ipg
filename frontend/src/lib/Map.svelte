@@ -3,15 +3,16 @@
   import { Events } from '@wailsio/runtime';
   import { ChatService, LoreService, MapImportService, MapService, SettingsService } from '../../bindings/ipg/internal/app';
   import type { MapView, CastEntry } from '../../bindings/ipg/internal/app/models';
-  import type { Location, Connection, LocationPoint } from '../../bindings/ipg/internal/store/models';
+  import type { Location, LocationPoint } from '../../bindings/ipg/internal/store/models';
   import Avatar from './Avatar.svelte';
-  import BackdropPicker from './BackdropPicker.svelte';
+  import MapPanel from './MapPanel.svelte';
   import MapImport from './MapImport.svelte';
   import LoreMatch from './LoreMatch.svelte';
   import { t, tError } from './i18n/index.svelte';
   import { codeOf } from './errors';
   import { markUnsaved } from './unsaved.svelte';
   import { shortDuration } from './clock';
+  import { chain, shownAs, waysOn, waysOut, type Way } from './mapview';
 
   let { worldId, onplay }: { worldId: string; onplay: () => void } = $props();
 
@@ -28,15 +29,6 @@
   let map = $state<MapView | null>(null);
   let selected = $state('');
   let errorCode = $state('');
-  // Editing the selected location.
-  let name = $state('');
-  let description = $state('');
-  // The place's named parts, edited as one comma-separated line.
-  let spots = $state('');
-  const spotList = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
-  let linkTo = $state('');
-  let linkMinutes = $state(10);
-  let placeWho = $state('');
   let svg: SVGSVGElement | undefined = $state();
   // A drag in progress: which location and whether it has moved enough to count.
   let drag: { id: string; moved: boolean; dx: number; dy: number } | null = null;
@@ -53,24 +45,21 @@
   // The world whose map the view was last fitted to: a world's map is fitted when it first loads.
   let fitted = '';
 
-  const locations = $derived(map?.locations ?? []);
-  const connections = $derived(map?.connections ?? []);
+  // The place whose map is open, or '' for the world's own. It opens where the scene is.
+  let level = $state('');
+  const all = $derived(map?.locations ?? []);
+  const byId = $derived(new Map(all.map((l) => [l.id, l])));
+  const locations = $derived(all.filter((l) => l.parentId === level));
+  const connections = $derived(waysOn(byId, level, map?.connections ?? []));
+  const doors = $derived(waysOut(byId, level, map?.connections ?? []));
+  const holders = $derived(new Set(all.map((l) => l.parentId).filter(Boolean)));
+  // The open map and those it is in, the world's first.
+  const crumbs = $derived(chain(byId, level).reverse().map((id) => byId.get(id)!));
+  const hereAt = $derived(map?.hereId ? shownAs(byId, level, map.hereId) : '');
   const characters = $derived(map?.characters ?? []);
-  const byId = $derived(new Map(locations.map((l) => [l.id, l])));
   const current = $derived(locations.find((l) => l.id === selected));
-  const spotsDirty = $derived(!!current && spotList(spots).join('|') !== (current.spots ?? []).join('|'));
-  const dirty = $derived(!!current && (name !== current.name || description !== current.description || spotsDirty));
-  const here = $derived(characters.filter((c) => c.locationId === selected));
-  const links = $derived(
-    connections
-      .filter((c) => c.a === selected || c.b === selected)
-      .map((c) => ({ conn: c, other: byId.get(c.a === selected ? c.b : c.a) }))
-      .filter((l) => l.other),
-  );
-  const linkable = $derived(
-    locations.filter((l) => l.id !== selected && !links.some((x) => x.other?.id === l.id)),
-  );
-  const placeable = $derived(characters.filter((c) => !c.isPlayer && c.locationId !== selected));
+  // Whether the panel holds unsaved edits of the selected place.
+  let dirty = $state(false);
   const offstage = $derived(characters.filter((c) => !c.isPlayer && !c.locationId));
 
   // True while the lorebooks are being read for places.
@@ -83,37 +72,8 @@
     .catch(() => (canSee = false));
   let importing = $state(false);
   let matchingLore = $state(false);
-  // What the selected place's backdrop suggests (ChatService.ReadBackdrop), kept until another
-  // place is selected; each part goes into the panel's fields, saved as any edit is.
-  let suggestion = $state<{ id: string; description: string; indoors: boolean; spots: string[] } | null>(null);
-  let readingBackdrop = $state(false);
-
-  async function readBackdrop() {
-    if (!current || readingBackdrop) return;
-    readingBackdrop = true;
-    errorCode = '';
-    const id = current.id;
-    try {
-      const r = await ChatService.ReadBackdrop(id);
-      suggestion = { id, description: r.description, indoors: r.indoors, spots: r.spots ?? [] };
-    } catch (e) {
-      errorCode = codeOf(e);
-    } finally {
-      readingBackdrop = false;
-    }
-  }
-
-  function useSuggestedDescription() {
-    if (suggestion) description = suggestion.description;
-  }
-
-  function addSuggestedSpots() {
-    if (!suggestion) return;
-    const have = spotList(spots);
-    spots = [...have, ...suggestion.spots.filter((x) => !have.some((h) => h.toLowerCase() === x.toLowerCase()))].join(', ');
-  }
   // Places with no lore entry, offered "Match with lore" while the world has lore at all.
-  const unlinked = $derived(locations.filter((l) => !l.loreEntryId).length);
+  const unlinked = $derived(all.filter((l) => !l.loreEntryId).length);
 
   async function loreMatched(applied: boolean) {
     matchingLore = false;
@@ -123,10 +83,12 @@
   // The picture under the map (from an import), fetched once per version. Whether it shows and
   // how strongly are this viewer's to choose, kept in localStorage.
   let backdrop = $state('');
-  let backdropVersion = -1;
+  // Which map's picture it is, and its version.
+  let backdropKey = '';
   let showPicture = $state(readPref('ipg.map.picture', '1') !== '0');
   let pictureOpacity = $state(Number(readPref('ipg.map.pictureOpacity', '0.85')) || 0.85);
-  const picture = $derived(map?.background?.has ? map.background : null);
+  const background = $derived(level ? map?.pictures?.[level] : map?.background);
+  const picture = $derived(background?.has ? background : null);
   // Over the picture the map is drawn the way the import's review draws it: small bright dots
   // that leave the picture's own icons visible, bright outlined ways, and names only where they
   // matter, since the picture carries its own.
@@ -157,17 +119,16 @@
   }
 
   $effect(() => {
-    const bg = map?.background;
+    const bg = background;
     const id = worldId;
-    if (!bg?.has) {
-      backdrop = '';
-      backdropVersion = -1;
-      return;
-    }
-    if (bg.version === backdropVersion) return;
-    backdropVersion = bg.version;
-    void MapService.MapBackground(id).then((uri) => {
-      if (id === worldId) backdrop = uri;
+    const at = level;
+    const key = bg?.has ? `${id}|${at}|${bg.version}` : '';
+    if (key === backdropKey) return;
+    backdropKey = key;
+    backdrop = '';
+    if (!key) return;
+    void MapService.MapBackground(id, at).then((uri) => {
+      if (key === backdropKey) backdrop = uri;
     });
   });
 
@@ -187,14 +148,14 @@
     if (!file) return;
     const fr = new FileReader();
     fr.onload = () => {
-      void act(() => MapService.SetMapBackground(worldId, String(fr.result ?? ''))).then(() => fit());
+      void act(() => MapService.SetMapBackground(worldId, level, String(fr.result ?? ''))).then(() => fit());
     };
     fr.readAsDataURL(file);
   }
 
   async function removePicture() {
     if (!(await ask(t('map.picture.removeConfirm'), { ok: t('confirm.delete'), danger: true }))) return;
-    await act(() => MapService.ClearMapBackground(worldId));
+    await act(() => MapService.ClearMapBackground(worldId, level));
   }
 
   async function imported(applied: boolean) {
@@ -214,9 +175,12 @@
   $effect(() => {
     const id = worldId;
     undo = null;
+    level = '';
+    selected = '';
     void refresh(id).then(() => {
       if (fitted !== id && worldId === id && map) {
         fitted = id;
+        level = byId.get(map.hereId)?.parentId ?? '';
         fit();
       }
     });
@@ -242,6 +206,11 @@
 
   $effect(() => {
     markUnsaved(dirty);
+  });
+
+  // The place whose map is open may be gone (deleted, or taken back by a regenerated reply).
+  $effect(() => {
+    if (map && level && !byId.has(level)) show('');
   });
 
   // Track the SVG's size, and zoom on the wheel (a listener that may prevent scrolling).
@@ -275,14 +244,14 @@
     let y0 = 0;
     let x1 = W;
     let y1 = H;
-    const bg = map?.background;
+    const bg = background;
     if (bg?.has && showPicture) {
       x0 = Math.min(x0, bg.x);
       y0 = Math.min(y0, bg.y);
       x1 = Math.max(x1, bg.x + bg.w);
       y1 = Math.max(y1, bg.y + bg.h);
     }
-    for (const l of map?.locations ?? []) {
+    for (const l of locations) {
       const half = Math.max(R, labelWidth(l.name) / 2) + 12;
       x0 = Math.min(x0, l.x - half);
       x1 = Math.max(x1, l.x + half);
@@ -301,10 +270,10 @@
   }
 
   async function tidy() {
-    if (map?.background?.has && !(await ask(t('map.picture.tidyConfirm')))) return;
+    if (background?.has && !(await ask(t('map.picture.tidyConfirm')))) return;
     errorCode = '';
     try {
-      const r = await MapService.Tidy(worldId);
+      const r = await MapService.Tidy(worldId, level);
       map = r.view;
       undo = r.before ?? null;
       fit();
@@ -342,13 +311,25 @@
   async function select(id: string) {
     if (id === selected) return;
     if (dirty && !(await ask(t('nav.discard'), { ok: t('confirm.discard'), danger: true }))) return;
+    const at = byId.get(id)?.parentId ?? level;
+    dirty = false;
     selected = id;
-    const l = locations.find((x) => x.id === id);
-    name = l?.name ?? '';
-    description = l?.description ?? '';
-    spots = (l?.spots ?? []).join(', ');
-    linkTo = '';
-    placeWho = '';
+    // A place on another map (a road's far end) is shown there.
+    if (at !== level) show(at);
+  }
+
+  function show(at: string) {
+    level = at;
+    undo = null;
+    hovered = '';
+    fit();
+  }
+
+  /** Opens the map inside a place, or the world's own with ''. */
+  async function openMap(id: string) {
+    if (id === level) return;
+    await select('');
+    if (selected === '') show(id);
   }
 
   async function addPlace() {
@@ -356,58 +337,10 @@
     const n = locations.length;
     const x = Math.round(view.x + view.w / 2 + ((n * 47) % 260) - 130);
     const y = Math.round(view.y + view.h / 2 + ((n * 83) % 200) - 100);
-    const before = new Set(locations.map((l) => l.id));
-    await act(() => MapService.CreateLocation(worldId, { name: t('map.newPlace'), description: '', x, y }));
+    const before = new Set(all.map((l) => l.id));
+    await act(() => MapService.CreateLocation(worldId, { parentId: level, name: t('map.newPlace'), description: '', x, y }));
     const made = locations.find((l) => !before.has(l.id));
-    if (made) select(made.id);
-  }
-
-  async function save() {
-    if (!current) return;
-    const id = current.id;
-    const changedSpots = spotsDirty;
-    await act(() => MapService.UpdateLocation(worldId, id, name, description));
-    if (changedSpots) await act(() => MapService.SetSpots(worldId, id, spotList(spots)));
-    spots = (locations.find((l) => l.id === id)?.spots ?? []).join(', ');
-    markUnsaved(false);
-  }
-
-  async function remove() {
-    if (!current || !(await ask(t('map.confirmDelete', { name: current.name }), { ok: t('confirm.delete'), danger: true }))) return;
-    const id = current.id;
-    selected = '';
-    markUnsaved(false);
-    await act(() => MapService.DeleteLocation(worldId, id));
-  }
-
-  async function link() {
-    if (!current || !linkTo) return;
-    await act(() => MapService.Connect(worldId, current.id, linkTo, Math.max(0, Math.round(linkMinutes))));
-    linkTo = '';
-  }
-
-  async function setMinutes(c: Connection, value: string) {
-    const m = parseInt(value, 10);
-    if (Number.isNaN(m) || m < 0 || m === c.minutes) return;
-    await act(() => MapService.Connect(worldId, c.a, c.b, m));
-  }
-
-  async function place(c: CastEntry | undefined, locationId: string) {
-    if (!c) return;
-    await act(() => MapService.PlaceCharacter(worldId, c.id, locationId));
-    placeWho = '';
-  }
-
-  async function travelHere() {
-    if (!current || !map) return;
-    // From the map, everyone present comes along; the chat's travel panel lets you choose.
-    const company = characters.filter((c) => c.present).map((c) => c.id);
-    try {
-      await ChatService.Travel(worldId, current.id, company);
-      onplay();
-    } catch (e) {
-      errorCode = codeOf(e);
-    }
+    if (made) await select(made.id);
   }
 
   // Pointer position in map coordinates.
@@ -479,19 +412,20 @@
     return Math.min(hi, Math.max(lo, v));
   }
 
+  // Everybody at a place, or somewhere inside it.
   function residents(id: string): CastEntry[] {
-    return characters.filter((c) => c.locationId === id);
+    return characters.filter((c) => c.locationId && shownAs(byId, level, c.locationId) === id);
   }
 
   // A way is lit when it touches the selected or hovered place; lit ways are drawn last.
-  function lit(c: Connection) {
+  function lit(c: Way) {
     return [c.a, c.b].some((id) => id === selected || id === hovered);
   }
   const ways = $derived([...connections].sort((a, b) => Number(lit(a)) - Number(lit(b))));
   // Names that show even zoomed far out: the selected and hovered places, the scene's, and
   // anywhere with people. The selected and hovered ones are drawn last, on top.
   function important(l: Location) {
-    return l.id === selected || l.id === hovered || l.id === map?.hereId || residents(l.id).length > 0;
+    return l.id === selected || l.id === hovered || l.id === hereAt || residents(l.id).length > 0;
   }
   function hot(l: Location) {
     return l.id === selected || l.id === hovered;
@@ -530,6 +464,15 @@
 
 <div class="map">
   <div class="canvas">
+    {#if holders.size || level}
+      <nav class="crumbs" aria-label={t('map.levels')}>
+        <button class="link" aria-current={level === '' ? 'page' : undefined} onclick={() => openMap('')}>{t('map.world')}</button>
+        {#each crumbs as c (c.id)}
+          <span aria-hidden="true">›</span>
+          <button class="link" aria-current={level === c.id ? 'page' : undefined} onclick={() => openMap(c.id)}>{c.name}</button>
+        {/each}
+      </nav>
+    {/if}
     <div class="toolbar">
       <button class="btn small" onclick={addPlace}>{t('map.addPlace')}</button>
       {#if locations.length > 1}
@@ -538,10 +481,10 @@
       {#if undo}
         <button class="btn small ghost" onclick={undoTidy}>{t('map.undoTidy')}</button>
       {/if}
-      {#if canSee}
+      {#if canSee && !level}
         <button class="btn small ghost" onclick={() => (importing = true)} title={t('mapimport.hint')}>{t('mapimport.open')}</button>
       {/if}
-      {#if map?.importUndo}
+      {#if map?.importUndo && !level}
         <button class="btn small ghost" onclick={undoImport}>{t('mapimport.undo')}</button>
       {/if}
       {#if map && map.places.total > 0 && unlinked > 0}
@@ -560,7 +503,7 @@
             title={t('map.picture.opacity')} />
         {/if}
         <button class="btn small ghost" onclick={removePicture} title={t('map.picture.removeHint')}>{t('map.picture.remove')}</button>
-      {:else if map && locations.length > 0}
+      {:else if map && (level || locations.length > 0)}
         <input bind:this={pictureInput} type="file" accept="image/png,image/jpeg,image/webp" hidden
           onchange={(e) => setPicture(e.currentTarget.files?.[0])} />
         <button class="btn small ghost" onclick={() => pictureInput?.click()} title={t('map.picture.setHint')}>{t('map.picture.set')}</button>
@@ -610,9 +553,10 @@
       {/each}
       {#each locations as l (l.id)}
         {@const people = residents(l.id)}
-        <g class="node" class:selected={l.id === selected} class:here={l.id === map?.hereId}
+        <g class="node" class:selected={l.id === selected} class:here={l.id === hereAt} class:holds={holders.has(l.id)}
           transform="translate({l.x} {l.y})" role="button" tabindex="0" aria-label={l.name}
           onpointerdown={(e) => down(e, l)}
+          ondblclick={() => openMap(l.id)}
           onpointerup={(e) => {
             e.stopPropagation();
             up(l);
@@ -628,10 +572,17 @@
             }
           }}>
           {#if pictured}<circle r={PR * 2.2} class="hit" />{/if}
+          {#if holders.has(l.id)}<circle r={nodeR + (pictured ? 3 : 4)} class="rim" />{/if}
           <circle r={nodeR} class="dot" />
-          {#if l.id === map?.hereId}<circle r={nodeR + (pictured ? 4 : 6)} class="ring" />{/if}
+          {#if l.id === hereAt}<circle r={nodeR + (pictured ? 6 : 9)} class="ring" />{/if}
           {#if people.length}
             <text y={pictured ? -PR - 4 : 5} class="count">{people.length}</text>
+          {/if}
+          {#if doors.has(l.id)}
+            <g class="door" transform="translate({nodeR * 0.75} {-nodeR * 0.75})">
+              <title>{t('map.leadsOut')}</title>
+              <circle r={pictured ? 5 : 8} /><path d={pictured ? 'M0 2.5V-2.5M-2-0.5L0-2.5L2-0.5' : 'M0 4V-4M-3-1L0-4L3-1'} />
+            </g>
           {/if}
         </g>
       {/each}
@@ -640,6 +591,7 @@
         <!-- A name takes the same clicks and drags as its place. -->
         <text x={l.x} y={l.y + nodeR + (pictured ? 14 : 16) + nameLift} class="name" class:hot={hot(l)}
           style:font-size="{nameSize}px" aria-hidden="true"
+          ondblclick={() => openMap(l.id)}
           onpointerdown={(e) => down(e, l)}
           onpointerup={(e) => {
             e.stopPropagation();
@@ -657,7 +609,7 @@
       <button class="icon-btn" onclick={fit} title={t('map.fit')} aria-label={t('map.fit')}>⤢</button>
     </div>
     {#if locations.length === 0}
-      <p class="empty overlay">{t('map.empty')}</p>
+      <p class="empty overlay">{level ? t('map.emptyInside', { name: byId.get(level)?.name ?? '' }) : t('map.empty')}</p>
     {/if}
   </div>
 
@@ -669,119 +621,11 @@
   {/if}
 
   <aside class="panel">
-    {#if current}
-      <label class="field">
-        <span class="label">{t('map.name')}</span>
-        <input class="input" bind:value={name} />
-      </label>
-      <label class="field">
-        <span class="label">{t('map.description')}</span>
-        <textarea class="input" rows="5" bind:value={description} placeholder={t('map.descriptionHint')}></textarea>
-      </label>
-      <label class="field">
-        <span class="label">{t('map.spots')}</span>
-        <input class="input" bind:value={spots} placeholder={t('map.spotsHint')} />
-      </label>
-      {#if current.loreEntryId}<p class="hint">{t('map.fromLore')}</p>{/if}
-      <label class="check" title={t('map.indoorsHint')}>
-        <input type="checkbox" checked={current.indoors}
-          onchange={(e) => act(() => MapService.SetIndoors(worldId, current.id, (e.currentTarget as HTMLInputElement).checked))} />
-        {t('map.indoors')}
-      </label>
-      <BackdropPicker place={current} onchange={() => refresh()} />
-      {#if canSee && current.hasBackdrop}
-        <div class="row">
-          <button class="btn small ghost" disabled={readingBackdrop} onclick={readBackdrop} title={t('map.backdrop.readHint')}>
-            {readingBackdrop ? t('map.backdrop.reading') : t('map.backdrop.read')}
-          </button>
-        </div>
-      {/if}
-      {#if suggestion && suggestion.id === current.id}
-        <div class="suggestion">
-          <span class="label">{t('map.backdrop.suggests')}</span>
-          {#if suggestion.description && suggestion.description !== description}
-            <p class="hint">{suggestion.description}</p>
-            <button class="btn small ghost" onclick={useSuggestedDescription}>
-              {description.trim() ? t('map.backdrop.replaceDescription') : t('map.backdrop.useDescription')}
-            </button>
-          {/if}
-          {#if suggestion.spots.some((x) => !spotList(spots).some((h) => h.toLowerCase() === x.toLowerCase()))}
-            <p class="hint">{suggestion.spots.join(', ')}</p>
-            <button class="btn small ghost" onclick={addSuggestedSpots}>{t('map.backdrop.addSpots')}</button>
-          {/if}
-          {#if suggestion.indoors !== current.indoors}
-            <button class="btn small ghost"
-              onclick={() => act(() => MapService.SetIndoors(worldId, current.id, suggestion!.indoors))}>
-              {suggestion.indoors ? t('map.backdrop.markIndoors') : t('map.backdrop.markOutdoors')}
-            </button>
-          {/if}
-        </div>
-      {/if}
-      <div class="row">
-        <button class="btn small" disabled={!dirty} onclick={save}>{t('map.save')}</button>
-        {#if current.id !== map?.hereId}
-          <button class="btn small ghost" disabled={dirty} onclick={travelHere}>
-            {map?.hereId ? t('map.goHere') : t('map.startHere')}
-          </button>
-        {:else}
-          <span class="hint">{t('map.youAreHere')}</span>
-        {/if}
-      </div>
-
-      <h3>{t('map.people')}</h3>
-      {#each here as c (c.id)}
-        <div class="person">
-          <Avatar characterId={c.id} version={c.portraitVersion} name={c.name} size="sm" />
-          <span class="grow">{c.name}{c.isPlayer ? ` (${t('cast.player')})` : ''}</span>
-          {#if !c.isPlayer}
-            <button class="icon-btn" onclick={() => place(c, '')} title={t('map.sendOffstage')}>×</button>
-          {/if}
-        </div>
-      {:else}
-        <p class="hint">{t('map.nobody')}</p>
-      {/each}
-      {#if placeable.length}
-        <div class="row">
-          <select class="input" bind:value={placeWho}>
-            <option value="">{t('map.putSomeone')}</option>
-            {#each placeable as c (c.id)}
-              <option value={c.id}>{c.name}{c.locationName ? ` — ${c.locationName}` : ''}</option>
-            {/each}
-          </select>
-          <button class="btn small ghost" disabled={!placeWho}
-            onclick={() => place(placeable.find((c) => c.id === placeWho), selected)}>{t('map.put')}</button>
-        </div>
-      {/if}
-
-      <h3>{t('map.ways')}</h3>
-      {#each links as l (l.conn.a + l.conn.b)}
-        <div class="way-row">
-          <button class="link grow" onclick={() => select(l.other!.id)}>{l.other!.name}</button>
-          <input class="input mins-in" type="number" min="0" value={l.conn.minutes}
-            aria-label={t('map.minutesTo', { name: l.other!.name })}
-            onchange={(e) => setMinutes(l.conn, (e.currentTarget as HTMLInputElement).value)} />
-          <span class="hint">min</span>
-          <button class="icon-btn" onclick={() => act(() => MapService.Disconnect(worldId, l.conn.a, l.conn.b))}
-            title={t('map.disconnect')}>×</button>
-        </div>
-      {:else}
-        <p class="hint">{t('map.noWays')}</p>
-      {/each}
-      {#if linkable.length}
-        <div class="row">
-          <select class="input" bind:value={linkTo}>
-            <option value="">{t('map.connectTo')}</option>
-            {#each linkable as l (l.id)}
-              <option value={l.id}>{l.name}</option>
-            {/each}
-          </select>
-          <input class="input mins-in" type="number" min="0" bind:value={linkMinutes} aria-label={t('map.minutes')} />
-          <span class="hint">min</span>
-          <button class="btn small ghost" disabled={!linkTo} onclick={link}>{t('map.connect')}</button>
-        </div>
-      {/if}
-
-      <button class="btn small danger delete" onclick={remove}>{t('map.delete')}</button>
+    {#if current && map}
+      {#key current.id}
+        <MapPanel {worldId} {map} {current} {canSee} {act} bind:dirty onselect={select} onopen={openMap}
+          onrefresh={() => refresh()} {onplay} onerror={(code) => (errorCode = code)} />
+      {/key}
     {:else}
       <p class="hint">{t('map.selectHint')}</p>
       {#if offstage.length}
@@ -821,16 +665,20 @@
     gap: 0.8rem;
   }
 
-  .grow-toggle {
-    font-size: 0.85rem;
+  .crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--fg-faint);
   }
 
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
+  .crumbs [aria-current] {
+    font-weight: 600;
+  }
+
+  .grow-toggle {
     font-size: 0.85rem;
-    cursor: pointer;
   }
 
   svg {
@@ -912,6 +760,26 @@
     stroke-width: 3;
   }
 
+  /* A place with a map of its own has a second rim. */
+  .node .rim {
+    fill: none;
+    stroke-width: 1.5;
+  }
+
+  .door circle {
+    fill: var(--bg-raised);
+    stroke: var(--fg-faint);
+    stroke-width: 1.5;
+  }
+
+  .door path {
+    fill: none;
+    stroke: var(--fg);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
   .node .ring {
     fill: none;
     stroke: var(--ok);
@@ -958,35 +826,16 @@
     color: var(--fg-faint);
   }
 
-  .row,
-  .way-row,
   .person {
     display: flex;
     align-items: center;
     gap: 0.4rem;
-  }
-
-  .person {
     font-size: 0.9rem;
   }
 
   .grow {
     flex: 1;
     min-inline-size: 0;
-  }
-
-  /* A picker and its button share a row while they fit, else the button goes under. */
-  .row {
-    flex-wrap: wrap;
-  }
-
-  .row select {
-    flex: 1 1 10rem;
-    min-inline-size: 0;
-  }
-
-  .mins-in {
-    inline-size: 4.5rem;
   }
 
   .link {
@@ -1002,11 +851,6 @@
 
   .link:hover {
     color: var(--accent);
-  }
-
-  .delete {
-    align-self: flex-start;
-    margin-block-start: 1rem;
   }
 
   .picture {
@@ -1080,18 +924,4 @@
     fill: #fff;
   }
 
-  .suggestion {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.35rem;
-    padding: 0.5rem 0.6rem;
-    border-inline-start: 3px solid var(--accent);
-    border-radius: 4px;
-    background: var(--bg-raised);
-  }
-
-  .suggestion p {
-    margin: 0;
-  }
 </style>

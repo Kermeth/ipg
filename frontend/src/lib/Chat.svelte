@@ -32,6 +32,8 @@
   import { loadDraft, saveDraft } from './drafts';
   import { keepTyped } from './kepttext';
   import FirstTips from './FirstTips.svelte';
+  import MoveOffer from './MoveOffer.svelte';
+  import { placeNamed } from './moveoffer';
 
   let { worldId }: { worldId: string } = $props();
 
@@ -248,6 +250,44 @@
       errorCode = codeOf(e);
     }
   }
+  // A place a step away named in the message being written, or else in the last one sent, is
+  // offered as a move until dismissed. A note of what was dismissed: the message's id, or the
+  // place for a draft.
+  let stayed = $state('');
+  const near = $derived(view?.location ? (view.destinations ?? []).filter((d) => d.near) : []);
+  const lastLine = $derived([...latest].reverse().find((m) => m.role === 'player' && m.id !== removing));
+  const move = $derived.by(() => {
+    if (busy || sent !== null || pending || !near.length) return null;
+    const draft = text.trim();
+    if (draft) {
+      const place = rollCommand(draft) ? null : placeNamed(draft, near);
+      return place && stayed !== place.id ? { place, draft: true, key: place.id } : null;
+    }
+    const place = lastLine ? placeNamed(lastLine.content, near) : null;
+    return place && stayed !== lastLine!.id ? { place, draft: false, key: lastLine!.id } : null;
+  });
+
+  /** Goes to the place offered: a message being written is the last thing said here. */
+  async function goOffered(companions: string[]) {
+    if (!move) return;
+    const { place, draft } = move;
+    const typed = text;
+    const { body } = resolveMention(text.trim());
+    let ok: boolean;
+    if (draft && body) {
+      text = '';
+      sent = body;
+      scrollToEnd();
+      ok = await tryAct(() => ChatService.SendAndTravel(worldId, body, place.id, companions));
+      sent = null;
+      // Refused, nothing was stored: the words go back.
+      if (!ok && !text) text = typed;
+      if (ok) typedBefore = '';
+    } else {
+      ok = await tryAct(() => ChatService.Travel(worldId, place.id, companions));
+    }
+    if (ok) await act(() => ChatService.Send(worldId, '', NARRATOR));
+  }
   const states = $derived(new Map((trackers?.characters ?? []).map((c) => [c.id, c.state])));
 
   // The player's dice, thrown on screen as Go rolls them; n keys each throw.
@@ -342,8 +382,10 @@
       const d = e.data as SceneStarted | undefined;
       if (!d || d.worldId !== id) return;
       clearTimeout(titleTimer);
-      titleCard = d;
-      titleTimer = setTimeout(() => (titleCard = null), TITLE_MS);
+      // From room to room there is no title card: it would be up more often than not.
+      titleCard = d.within ? null : d;
+      if (titleCard) titleTimer = setTimeout(() => (titleCard = null), TITLE_MS);
+      stayed = '';
       reading = null;
       readMsgs = [];
       previousOpen = false;
@@ -543,7 +585,10 @@
     text = '';
     sent = body || null;
     if (sent) scrollToEnd();
+    // A move declined while writing is declined for the line it becomes.
+    const declined = !!stayed && placeNamed(body, near)?.id === stayed;
     const ok = await tryAct(() => ChatService.Send(worldId, body, to));
+    stayed = declined ? (lastLine?.id ?? '') : '';
     sent = null;
     if (ok) typedBefore = '';
     // A send refused before the line was saved (busy, a storage error) gives it back to the
@@ -896,6 +941,12 @@
 
     {#if view && !busy && sent === null && !live}
       <FirstTips {view} {npcs} {present} />
+    {/if}
+
+    {#if move}
+      {#key move.place.id}
+        <MoveOffer name={move.place.name} {present} ongo={goOffered} ondismiss={() => (stayed = move?.key ?? '')} />
+      {/key}
     {/if}
 
     <div class="composer">
