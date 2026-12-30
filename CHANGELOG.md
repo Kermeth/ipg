@@ -22,6 +22,7 @@ Maps inside maps: an apartment with rooms, a city with buildings, a dungeon to w
 
 - **Invent…** on the **Map** tab asks your model for one place or a small map, such as a dungeon of
   up to 14 rooms. **Invent its inside** fills a place you already have.
+  A home gets its kitchen and bathroom before a balcony, and everyday rooms have everyday names.
 - You read and change everything first. Nothing is on the map until you add it, and one button
   takes it back.
 

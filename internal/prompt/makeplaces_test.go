@@ -53,3 +53,35 @@ func TestMakePlacesReadsUntrustedRooms(t *testing.T) {
 		t.Error("a map with no rooms read")
 	}
 }
+
+func TestEverydayRoomsAreCalledWhatTheyAre(t *testing.T) {
+	about := "The light is low and there is a smell of rain on the old floor."
+	read := func(everyday bool, idea string, rooms ...[3]string) string {
+		var raw []string
+		for _, r := range rooms {
+			raw = append(raw, fmt.Sprintf(`{"kind":%q,"name":%q,"about":%q,"from":[%q]}`, r[0], r[1], about, r[2]))
+		}
+		got, err := ParseMakePlaces(fmt.Sprintf(`{"name":"Home","about":"x","everyday":%v,"needs":["kitchen"],"rooms":[%s]}`, everyday, strings.Join(raw, ",")),
+			MakePlacesInput{Idea: idea, Size: SizeMedium})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s []string
+		for _, r := range got.Rooms {
+			s = append(s, fmt.Sprintf("%s%v", r.Name, r.From))
+		}
+		return strings.Join(s, " ")
+	}
+	flat := [][3]string{{"living room", "The Neon Lounge", ""}, {"kitchen", "The Culinary Gallery", "The Neon Lounge"},
+		{"bedroom", "Kim's Bedroom", "Living Room"}, {"bedroom", "Guest Bedroom", "The Neon Lounge"}, {"garage", "The Pit", "The Culinary Gallery"}}
+	if got := read(true, "a flat over a garage called the Pit", flat...); got != "Living Room[] Kitchen[0] Kim's Bedroom[0] Guest Bedroom[0] The Pit[1]" {
+		t.Errorf("a flat: %s", got)
+	}
+	if got := read(false, "a crypt", flat[:2]...); got != "The Neon Lounge[] The Culinary Gallery[0]" {
+		t.Errorf("somewhere strange: %s", got)
+	}
+	about = "La luz es baja y hay un olor a lluvia en el suelo, que está muy frío por la noche."
+	if got := read(true, "un piso", [3]string{"cuarto de baño", "El Rincón Azul", ""}); got != "Cuarto de baño[]" {
+		t.Errorf("in Spanish: %s", got)
+	}
+}

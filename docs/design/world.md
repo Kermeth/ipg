@@ -116,7 +116,12 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   go beside them. Inhabitants are in the text only: no cast is made. The undo is the map import's
   record, so it takes back the last batch of either kind, and keeps a place somebody is in. Asked
   only to "branch", Gemma 4 26B wrote 13 rooms in one line; `forks` states how many forks and dead
-  ends (3 forks in 14 rooms). `TestLiveInventPlaces` (`IPG_INVENT` picks cases).
+  ends (3 forks in 14 rooms). Asked for rooms alone it gave an apartment a gallery and a terrace and
+  no kitchen or bathroom, so the answer first lists what such a place cannot do without (`needs`),
+  and each room says its plain `kind` before its name (5 of 5 small apartments then had all four
+  rooms). It would not stop writing "The Culinary Gallery", so in an `everyday` place Go names a room
+  by its kind (`everydayName`), unless two share it or the idea gave the name: "I go to the kitchen"
+  must find it. `TestLiveOrdinaryRooms` checks both. `TestLiveInventPlaces` (`IPG_INVENT` picks cases).
 - **Room to room is a move like any other, only quieter.** Within one outermost place the line
   says "went to", there is no title card (`SceneStarted.Within`) and the off-screen update waits
   (`memory.md`).
