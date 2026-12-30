@@ -662,6 +662,11 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 			in.Absent = append(in.Absent, c.Name)
 		}
 	}
+	nextDoor, err := s.nextDoor(ctx, sc)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	in.NextDoor = nextDoor
 	var threads threadInfo
 	if kinds.Threads {
 		var err error
@@ -935,4 +940,30 @@ func trackedState(c store.Character, sc scene, st store.CharacterState) prompt.T
 		Position:  visiblePosition(st, sc.sceneID, sc.joined),
 		Spot:      visibleSpot(st, sc.sceneID, sc.joined),
 	}
+}
+
+// nextDoor names, for each absent character in another part of whatever outermost place the scene
+// is in, the place they are at.
+func (s *ChatService) nextDoor(ctx context.Context, sc scene) ([]prompt.PersonAt, error) {
+	here := sc.open.LocationID
+	if here == "" {
+		return nil, nil
+	}
+	locs, err := s.st.Locations(ctx, sc.world.ID)
+	if err != nil {
+		return nil, err
+	}
+	tree := store.PlaceTree(locs)
+	var out []prompt.PersonAt
+	for _, c := range sc.cast {
+		if c.IsPlayer || c.LocationID == "" || c.LocationID == here || isPresent(sc.present, c.ID) || tree.Root(c.LocationID) != tree.Root(here) {
+			continue
+		}
+		for _, l := range locs {
+			if l.ID == c.LocationID {
+				out = append(out, prompt.PersonAt{Name: c.Name, Place: l.Name})
+			}
+		}
+	}
+	return out, nil
 }

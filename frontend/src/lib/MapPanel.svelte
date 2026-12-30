@@ -277,7 +277,7 @@
       <select class="input" bind:value={linkTo}>
         <option value="">{t('map.connectTo')}</option>
         {#each linkable as l (l.id)}
-          <option value={l.id}>{fullName(l)}</option>
+          <option value={l.id}>{wayName(l)}</option>
         {/each}
       </select>
       <input class="input mins-in" type="number" min="0" bind:value={linkMinutes} aria-label={t('map.minutes')} />

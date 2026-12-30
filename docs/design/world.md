@@ -26,7 +26,12 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   is linked instead. "Read places now" (`LoreService.ReadPlaces`) reads, then draws every known
   place at once (`drawPlaces`: no `origin_msg`, so nothing ungrows them; clusters grow from
   what is drawn, a near name resolves through the other entries' keys). `ParsePlaces` drops a
-  place whose name is not in the entry's own title or keys. The current place's own lore entry is skipped in `loreBlocks`, since its
+  place whose name is not in the entry's own title or keys. It also keeps which place one is
+  `inside` (`lore_entries.place_inside`), only when the entry itself names it: the place is then
+  drawn on that one's map, its container first when only the lore knows it, with a way in unless
+  something in there already leads to it. A container the user took off is passed over for what
+  held it. `ungrow` takes both off, but nothing that holds somebody or another place. "Read
+  again" (`ReadPlacesAgain`) rereads entries read before 0.5; it moves nothing already drawn. The current place's own lore entry is skipped in `loreBlocks`, since its
   text is already the location description. Growth never writes to the transcript: it reports
   `map.updated` and the chat shows a passing note. The map is not bounded to the default
   1000×640 canvas: `world.Place` stays within the canvas widened to every existing place,
@@ -89,6 +94,27 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   letter apart, or up to two words more, with one word per kind of place (inn, tavern, posada).
   A word for a part, a building or a counterpart ("cellar", "docks", "new", "north") or a
   number keeps two places apart. "Same place" dismisses the suggestion; the other is untouched.
+- **A place may hold places** (`locations.parent_id`, NULL for the world's own map; `world.Tree`,
+  `store/nested.go`). A room is a place like any other, and x/y are on the map of whatever holds
+  it. Being in a city is not being in its tavern: presence is exact. The way in is an ordinary
+  `connections` row, so a deep room without one is reached only through its neighbours, and
+  journeys need no rule of their own. Ways may cross levels; each map draws them between what it
+  shows (`mapview.ts`). Deleting a place moves what it held up a level. Each place may have its
+  own map picture; places are read from a picture on the world's map only. A spot stays a part of
+  one room, with no scene of its own.
+- **A model only reads and writes labelled place names** (`app/placelabels.go`). A name two
+  places share becomes "Kitchen (Apartment)", with as many holders as it takes; `findPlace` reads
+  one back. Never store a labelled name, and never look a place up by its plain lowercase name.
+  Prompts list at most `maxListedPlaces` places and `maxExits` ways, the nearest first
+  (`listedPlaces` keeps any a thread or wish names): a map with rooms outgrows a 16k context.
+- **Room to room is a move like any other, only quieter.** Within one outermost place the line
+  says "went to", there is no title card (`SceneStarted.Within`) and the off-screen update waits
+  (`memory.md`).
+- **A nearby place named in a message is offered, never entered** (`moveoffer.ts`,
+  `MoveOffer.svelte`): no model call, whole words, the longest name over one inside it, then the
+  last named. It shows while typing and stays for the last line sent. Everyone present is ticked
+  to come. Taken before sending, `SendAndTravel` stores the line in the old room, with no reply,
+  and moves in one transaction, so a failure stores nothing.
 - **Travel ends the scene.** `ChatService.Travel` closes every presence, opens a scene at the
   destination, moves the player and chosen companions, brings in whoever lives there, advances
   the clock by the shortest path (`world.Distance`; unreachable costs no time) and writes a
@@ -200,7 +226,8 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   an unusable reading, or no wish, keeps here with everyone present. Before the scene starts,
   `growScene` (`app/scenegrowth.go`) draws a new place beside the one it is near
   (`addScenePlace`: an existing place or lore entry by that name is used instead; no
-  `origin_msg`, so nothing ungrows it; `map.updated`), and invents each newcomer with the
+  `origin_msg`, so nothing ungrows it; `map.updated`; one `inside` a listed place goes on that
+  place's map, and one `leavesTheMap` minutes from a room is out in the world), and invents each newcomer with the
   Conceive call (`conceiveIn`, idea plus pitch plus what the player witnessed of them) and
   stores them (`storeConceived`) so they join; their appearance is drafted after the opening.
   The narrator never moves the scene or brings people: that is all app state.
@@ -229,6 +256,10 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   is set up, before the narrator writes; the chat shows the card over the stage (on a strip of
   its own while the stage is hidden or empty) for a few seconds and reloads the view at once,
   so the new place and company are up while the opening streams. Nothing is stored for it.
+- **Go decides what a wish's place is a part of when the words say so** (`partOf`): "the Gilded
+  Eel's cellar" is a Cellar inside the Gilded Eel even if the model left `inside` empty, which
+  Gemma 4 26B did; "north of Giran" is beside it. `TestLivePlacesInside` checks the lore and the
+  wish (7 of 7 lore places right on that model).
 - **Searching the story reads the whole transcript, and only when asked** (`app/search.go`,
   `store.SearchMessages`): a row at a time, newest first, up to `searchLimit` lines holding every
   word. `fold` keeps one rune for one rune, so a match's place in the folded text is its place in

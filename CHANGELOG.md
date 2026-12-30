@@ -2,6 +2,33 @@
 
 Each release's section here becomes its release notes (`.github/workflows/release.yml`).
 
+## 0.5.0
+
+Maps inside maps: an apartment with rooms, a city with buildings, a dungeon to walk through.
+
+**Places inside places**
+
+- Any place can have a map of its own. On the **Map** tab, double-click a place or press **Open
+  its map**, and add its rooms or buildings there. **Is inside** moves a place you already have.
+- Moving to another room starts a new scene, like any journey, without the title card.
+- Each place can have its own picture under its map, such as a floor plan.
+- Two places may share a name: the story keeps one apartment's kitchen apart from another's.
+- Deleting a place keeps what was inside it, on the map above.
+- Your worlds stay as they are until you put something inside a place.
+
+**Going there**
+
+- Name a nearby place in your message and ipg offers to go, with a tick for each person coming
+  along. It never moves you by itself, and you can send your message as usual.
+- You can also choose who comes along when you travel from the map.
+- The travel list shows nearby places first.
+
+**Lore and new scenes**
+
+- Places your lorebooks put inside others appear on the right map. For lore read before this
+  version, press **Read again** on the **Map** tab. Places already on the map do not move.
+- A new scene can open somewhere new inside a place, such as the cellar of the tavern.
+
 ## 0.4.1
 
 - When the story calls a place by another name ("Old Mill", "Abandoned Mill"), the **Memory**

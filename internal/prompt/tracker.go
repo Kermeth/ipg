@@ -44,6 +44,9 @@ type TrackerKinds struct {
 	Positions bool `json:"positions"`
 }
 
+// PersonAt is somebody and the place they are at.
+type PersonAt struct{ Name, Place string }
+
 // TrackerInput is one tracker pass.
 type TrackerInput struct {
 	PlayerName string
@@ -52,6 +55,9 @@ type TrackerInput struct {
 	Present []TrackedChar
 	// Absent names the cast members who could walk in.
 	Absent []string
+	// NextDoor is where those of the absent are who are in another room of the same house (or
+	// anything else holding both places): they can be seen and heard from here without coming in.
+	NextDoor []PersonAt `json:",omitempty"`
 	// Before is a little context ahead of the new lines; New is what to read.
 	Before []Line
 	New    []Line
@@ -245,6 +251,9 @@ func BuildTracker(in TrackerInput) ([]llm.Message, string) {
 	}
 	if len(in.Absent) > 0 {
 		u.WriteString("\nCast not in the scene: " + strings.Join(in.Absent, ", ") + "\n")
+		for _, p := range in.NextDoor {
+			u.WriteString(p.Name + " is in another place near by, " + p.Place + ". Seen, heard or spoken to from here, " + p.Name + " is still there and has not arrived; only coming in here is arriving.\n")
+		}
 	}
 	if in.Kinds.Threads {
 		threadState(&u, in)
@@ -469,13 +478,14 @@ func ParseTracker(answer string, in TrackerInput) (TrackerDelta, error) {
 		// A spot or position says where someone is in this place, so the model that gives one to
 		// somebody of the absent cast has seen them here, whatever its arrived list says: small
 		// models describe a person found in the room in full and leave arrived empty, since to
-		// them she was there all along. The new lines must name them, or be theirs.
+		// them she was there all along. The new lines must name them, or be theirs. Somebody next
+		// door whose room the lines name is seen in there, through the doorway.
 		for _, c := range raw.Characters {
 			name, ok := absent[strings.ToLower(strings.TrimSpace(c.Name))]
 			if !ok || slices.Contains(d.Arrived, name) || (clip(c.Position, MaxPosition) == nil && clip(c.Spot, MaxSpot) == nil) {
 				continue
 			}
-			if (in.Kinds.Positions || in.spotsOn()) && shownIn(in.New, name) {
+			if (in.Kinds.Positions || in.spotsOn()) && shownIn(in.New, name) && !slices.ContainsFunc(in.NextDoor, func(p PersonAt) bool { return p.Name == name && namesPlace(in.New, p.Place) }) {
 				d.Arrived = append(d.Arrived, name)
 			}
 		}
@@ -768,6 +778,12 @@ func shownIn(lines []Line, name string) bool {
 		}
 	}
 	return false
+}
+
+// namesPlace reports whether any of the lines names a place, as whole words.
+func namesPlace(lines []Line, place string) bool {
+	words := placeWords(place)
+	return len(words) > 0 && slices.ContainsFunc(lines, func(l Line) bool { return containsRun(placeWords(l.Content), words) })
 }
 
 // clip trims a changed value; a blank one, or one that only says "null", is no change.

@@ -117,6 +117,11 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   an exit cue (`exitCues`), since small models list whoever the talk moved away from; and
   `dropStalePositions` strips the clauses naming someone who moved away ("behind the bar,
   beside Aria" keeps "behind the bar"), also when the delta copies the old position back.
+- **Somebody next door has not arrived** (`TrackerInput.NextDoor`): with rooms as places, a person
+  can be seen through a doorway. The prompt says where the absent in the same outermost place are,
+  and a position given to one of them does not bring them in when the new lines name their room.
+  `TestLiveNextDoor` checks seen, heard and walking in (9 of 9 on Gemma 4 26B). Other worlds'
+  prompts are unchanged.
 - **Spots are the named parts of a place, and they give memory earshot** (phase 2;
   `locations.spots`, `character_state.spot`, `messages.spots`). With positions on and a place
   on the scene, the pass writes a `spot` per person before the position phrase; `spotOf` maps

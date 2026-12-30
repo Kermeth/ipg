@@ -206,6 +206,9 @@ Windows and `~/.config/ipg` on Linux.
 - **Lore activates per book; one query embedding serves the whole turn** (`world.md`).
 - **The map grows from lore with no model call per turn; a place the user deleted never grows
   back** (`world.md`). Lorebook people join as cast only when the story names them.
+- **A place may hold places, and a room is a place** (`world.md`, `app/placelabels.go`): models
+  read and write labelled names ("Kitchen (Apartment)"), never stored; look places up with
+  `findPlace`, and list them with `listedPlaces`. Naming a nearby place offers a move, never makes one.
 - **Travel ends the scene; the clock is app state** (`world.md`). Place and company of an
   opening or new scene are app state decided before the narrator writes; the narrator never
   moves the scene or brings people.
