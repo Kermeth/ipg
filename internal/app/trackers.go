@@ -645,11 +645,7 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 			if err != nil {
 				return codedStorageErr(err)
 			}
-			for _, l := range locs {
-				if l.ID != sc.location.ID {
-					in.OtherPlaces = append(in.OtherPlaces, l.Name)
-				}
-			}
+			in.OtherPlaces = aroundPlace(locs, sc.location.ID)
 		}
 	}
 	// Hide later corrections in the historical request. Applying the pass
@@ -669,7 +665,7 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 	var threads threadInfo
 	if kinds.Threads {
 		var err error
-		if threads, err = s.threadPassInput(ctx, worldID, ths, lastRead.Idx, &in); err != nil {
+		if threads, err = s.threadPassInput(ctx, worldID, sc.open.LocationID, ths, lastRead.Idx, &in); err != nil {
 			return codedStorageErr(err)
 		}
 	}

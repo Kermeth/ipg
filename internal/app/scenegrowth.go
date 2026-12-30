@@ -58,10 +58,8 @@ func (s *ChatService) growScene(ctx context.Context, sc scene, choice SceneChoic
 		if err != nil {
 			return choice, nil, codedStorageErr(err)
 		}
-		for _, l := range locs {
-			if strings.EqualFold(l.Name, p) {
-				dest = l.ID
-			}
+		if l, ok := findPlace(locs, p, dest); ok {
+			dest = l.ID
 		}
 	}
 	mentioned, _ := s.st.Suggestions(ctx, sc.world.ID)

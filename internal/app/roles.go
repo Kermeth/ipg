@@ -294,7 +294,8 @@ func (s *ChatService) unnamedAt(ctx context.Context, worldID, locationID string)
 	return out
 }
 
-// placeNames maps a world's places by id to their names.
+// placeNames maps a world's places by id to their plain names, as a character's role keeps
+// them ("cook · Kitchen"); the package's placeNames tells two kitchens apart.
 func (s *ChatService) placeNames(ctx context.Context, worldID string) map[string]string {
 	out := map[string]string{}
 	if locs, err := s.st.Locations(ctx, worldID); err == nil {

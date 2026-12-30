@@ -176,10 +176,7 @@ func castOf(ctx context.Context, st *store.Store, worldID, sceneID string) ([]Ca
 	if err != nil {
 		return nil, err
 	}
-	names := map[string]string{}
-	for _, l := range locs {
-		names[l.ID] = l.Name
-	}
+	names := placeNames(locs)
 	in := map[string]bool{}
 	for _, id := range present {
 		in[id] = true

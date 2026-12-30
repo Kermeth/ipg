@@ -165,10 +165,7 @@ func (s *ChatService) conceiveInput(ctx context.Context, sc scene, req ConceiveR
 	if err != nil {
 		return in, "", codedStorageErr(err)
 	}
-	locName := map[string]string{}
-	for _, l := range locs {
-		locName[l.ID] = l.Name
-	}
+	locName := placeNames(locs)
 	placeID := ""
 	if n, ok := locName[req.PlaceID]; ok {
 		in.Place, placeID = n, req.PlaceID
@@ -417,7 +414,7 @@ func (s *ChatService) sparksInput(ctx context.Context, sc scene, hint string, tr
 		}
 	}
 	ids, names := map[string]string{}, map[string]string{}
-	for _, l := range locs {
+	for _, l := range labelled(locs) {
 		ids[l.Name], names[l.ID] = l.ID, l.Name
 		in.Places = append(in.Places, prompt.SparkPlace{Name: l.Name, Residents: residents[l.ID]})
 	}

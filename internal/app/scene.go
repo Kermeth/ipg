@@ -90,27 +90,6 @@ func destinations(here string, locs []store.Location, conns []store.Connection) 
 	return out
 }
 
-// exitsOf lists the ways on from a location for the prompt, quickest first.
-// Each says which way it lies on the map, as the user sees it.
-func exitsOf(here string, locs []store.Location, conns []store.Connection) []prompt.Exit {
-	byID := map[string]store.Location{}
-	for _, l := range locs {
-		byID[l.ID] = l
-	}
-	from, placed := byID[here]
-	var out []prompt.Exit
-	for _, n := range world.Neighbours(here, edgesOf(conns)) {
-		if to, ok := byID[n.ID]; ok {
-			e := prompt.Exit{Name: to.Name, Minutes: n.Minutes, Took: world.Duration(n.Minutes)}
-			if placed {
-				e.Dir = world.Compass(from.X, from.Y, to.X, to.Y)
-			}
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
 // locateScene gives a scene with no location one, without a journey: the player and everyone
 // present are there now, and whoever lives there joins. It returns the scene as located.
 func locateScene(ctx context.Context, st *store.Store, worldID string, open store.Scene, playerID string,

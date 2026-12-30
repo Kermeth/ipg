@@ -87,7 +87,7 @@ func (s *ChatService) SuggestScenes(ctx context.Context, worldID string, req Sce
 			return err
 		}
 		rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(lastIdx(sc.msgs))))
-		in.Briefs = sceneBriefs(s.hookCands(ctx, sc, rng), req, recentShown(s.loadShown(ctx, worldID), sc.sceneID), rng)
+		in.Briefs = sceneBriefs(s.hookCands(ctx, sc, in.Places, rng), req, recentShown(s.loadShown(ctx, worldID), sc.sceneID), rng)
 		s.queue.stage(worldID, StageScenes)
 		msgs, grammar := prompt.BuildSceneCards(in)
 		cctx, cancel := context.WithTimeout(ctx, sceneCardsTimeout)
@@ -133,26 +133,48 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 	here := ""
 	if sc.location != nil {
 		here = sc.location.ID
-		in.Here = sc.location.Name
+		in.Here = sc.here
 	}
-	for _, l := range locs {
+	keep := map[string]bool{}
+	placesNamedIn(keep, locs, hint)
+	for _, c := range sc.cast {
+		keep[c.LocationID] = true
+	}
+	ths, _ := s.st.Threads(ctx, sc.world.ID)
+	for _, t := range ths {
+		if t.Status == store.ThreadOpen || t.Status == store.ThreadSeed {
+			keep[t.LocationID] = true
+		}
+	}
+	tree := store.PlaceTree(locs)
+	all := labelled(locs)
+	for _, l := range all {
 		locName[l.ID] = l.Name
+	}
+	locs = listedPlaces(all, conns, here, keep)
+	for _, l := range locs {
 		minutes := -1
 		if here != "" {
 			minutes = world.Distance(here, l.ID, edgesOf(conns))
 		}
 		in.Places = append(in.Places, prompt.ScenePlace{Name: l.Name, Minutes: minutes})
 	}
-	byID := map[string]store.Location{}
+	byID, any := map[string]store.Location{}, map[string]store.Location{}
 	for _, l := range locs {
 		byID[l.ID] = l
+	}
+	for _, l := range all {
+		any[l.ID] = l
 	}
 	for _, c := range conns {
 		a, okA := byID[c.A]
 		b, okB := byID[c.B]
 		if okA && okB {
-			in.Ways = append(in.Ways, prompt.SceneWay{From: a.Name, To: b.Name, Minutes: c.Minutes,
-				Dir: world.Compass(a.X, a.Y, b.X, b.Y)})
+			dir := ""
+			if x, y, ok := tree.Lift(a.ID, b.ID); ok {
+				dir = world.Compass(any[x].X, any[x].Y, any[y].X, any[y].Y)
+			}
+			in.Ways = append(in.Ways, prompt.SceneWay{From: a.Name, To: b.Name, Minutes: c.Minutes, Dir: dir})
 		}
 	}
 	look := s.loadArcLook(ctx, sc, sc.player.ID, "")
@@ -316,16 +338,11 @@ func (s *ChatService) startNextScene(ctx context.Context, sc scene, choice Scene
 		if err != nil {
 			return store.Scene{}, 0, codedStorageErr(err)
 		}
-		found := false
-		for _, l := range locs {
-			if strings.EqualFold(l.Name, p) {
-				dest, destName, found = l.ID, l.Name, true
-				break
-			}
-		}
-		if !found {
+		l, ok := findPlace(locs, p, from)
+		if !ok {
 			return store.Scene{}, 0, apperr.New(apperr.CodeNotFound, "no place %q", p)
 		}
+		dest, destName = l.ID, l.Name
 	}
 	minutes := min(max(choice.Hours, 0), prompt.MaxSceneHours) * 60
 	if dest != from && from != "" && dest != "" {

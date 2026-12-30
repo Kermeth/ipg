@@ -82,9 +82,10 @@ func entryOf(l store.SceneListing, n int, w store.World, places map[string]strin
 	return e
 }
 
+// placeNames maps places by id to their names, each its own (labelled).
 func placeNames(locs []store.Location) map[string]string {
 	out := map[string]string{}
-	for _, l := range locs {
+	for _, l := range labelled(locs) {
 		out[l.ID] = l.Name
 	}
 	return out

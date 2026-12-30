@@ -88,7 +88,7 @@ func TestSceneHookCandsReadTheStory(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := map[string]prompt.SceneHook{}
-	for _, c := range f.chat.hookCands(ctx, sc, nil) {
+	for _, c := range f.chat.hookCands(ctx, sc, nil, nil) {
 		got[c.hook.Kind+":"+c.hook.Label] = c.hook
 	}
 	for _, want := range []string{"thread:Rin's missing brother", "rumour:Lights on the drowned temple", "want:to win back her staff",
