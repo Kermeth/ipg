@@ -88,7 +88,7 @@ The **Map** tab holds the places of your world and the ways between them.
 - **Del** deletes the selected place, after asking.
 - **People here** lists who is at the selected place.
 
-![The map, with three people at the tavern](images/map.png)
+![The map, with the tavern selected and its badge for the map inside](images/map.png)
 
 You do not have to draw every place by hand. With **Grow from lore** on, places in your
 lorebooks are added to the map when the story first mentions them. **From an image…** reads
