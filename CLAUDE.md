@@ -13,9 +13,13 @@ It is developed on **both Windows and Linux** (see Commands); releases and CI ar
 - `main` holds released code only; every release is a `v<Version>` tag on it. It stays GitHub's
   default branch, so visitors and people building from source get the released app.
 - `develop` is where the next release gathers. Work happens on `feature/<name>`, branched off
-  `develop` and merged back into it with `--no-ff`. Pull requests target `develop`.
-- `release/<version>`, off `develop`: the version bump, the changelog and last fixes only. Merge
-  it into `main`, tag there, then merge `main` back into `develop`.
+  `develop`, and goes back **through a pull request into `develop`**, never a local merge: the repo
+  is public, and CI must pass before the merge. Merge with a merge commit, which keeps the branch's
+  commits. Only a typo or a small docs change goes straight to `develop`.
+- Before pushing, check the diff for private data (keys, personal paths, text from real stories):
+  a pushed branch is public. Fill in the pull request template, and say what was not tried.
+- `release/<version>`, off `develop`: the version bump, the changelog and last fixes only. A pull
+  request takes it into `main`; tag there, then merge `main` back into `develop`.
 - `hotfix/<version>`, off `main`: an urgent fix to the released app. Same ending as a release.
 - GitHub reads the issue forms, the pull request template and `dependabot.yml` from `main`, so a
   change to those takes effect at the next release.
