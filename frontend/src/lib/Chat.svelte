@@ -383,7 +383,7 @@
       if (!d || d.worldId !== id) return;
       clearTimeout(titleTimer);
       // From room to room there is no title card: it would be up more often than not.
-      titleCard = d.within ? null : d;
+      titleCard = d.kind === 'room' ? null : d;
       if (titleCard) titleTimer = setTimeout(() => (titleCard = null), TITLE_MS);
       stayed = '';
       reading = null;

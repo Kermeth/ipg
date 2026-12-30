@@ -111,13 +111,11 @@ func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
 			if err != nil {
 				return sc, codedStorageErr(err)
 			}
+			sc.here = placeNames(locs)[open.LocationID]
 			sc.exits = exitsOf(open.LocationID, locs, conns)
 			byID := map[string]store.Location{}
-			for i, l := range labelled(locs) {
-				byID[l.ID] = locs[i]
-				if l.ID == open.LocationID {
-					sc.here = l.Name
-				}
+			for _, l := range locs {
+				byID[l.ID] = l
 			}
 			for i, id := range store.PlaceTree(locs).Chain(open.LocationID) {
 				if i > 0 {

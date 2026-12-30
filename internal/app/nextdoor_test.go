@@ -26,8 +26,9 @@ func TestNextDoorIsTheSameHouse(t *testing.T) {
 	must(t, err)
 	sc, err := f.chat.load(f.ctx, id)
 	must(t, err)
-	got, err := f.chat.nextDoor(f.ctx, sc)
+	locs, err := f.st.Locations(f.ctx, id)
 	must(t, err)
+	got := nextDoor(sc, locs)
 	if len(got) != 1 || got[0].Name != "Sam" || got[0].Place != "Cellar" {
 		t.Errorf("next door = %v", got)
 	}

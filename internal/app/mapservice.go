@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"ipg/internal/apperr"
 	"ipg/internal/portrait"
@@ -163,7 +162,7 @@ func (s *MapService) ClearMapBackground(ctx context.Context, worldID, placeID st
 
 // wayInMinutes is how long the way between a place and the one holding it takes until the user
 // says otherwise.
-const wayInMinutes = 1
+const wayInMinutes = prompt.DefaultInsideMinutes
 
 // CreateLocation adds a place to a map. One inside another place gets a way in from it, which
 // the user removes for a room reached only through its neighbours.
@@ -216,20 +215,14 @@ func (s *MapService) SetParent(ctx context.Context, worldID, id, parentID string
 		if err != nil {
 			return err
 		}
-		tree := store.PlaceTree(locs)
-		if tree[id] == parentID {
+		if store.PlaceTree(locs)[id] == parentID {
 			return nil
 		}
-		var there, beside []world.Point
-		for _, l := range locs {
-			if l.ParentID == parentID && l.ID != id {
-				there = append(there, world.Point{X: l.X, Y: l.Y})
-				if tree.Holds(l.ID, id) {
-					beside = []world.Point{{X: l.X, Y: l.Y}}
-				}
-			}
+		var beside []world.Point
+		if p := drawnOn(locs, parentID, id); p != nil {
+			beside = []world.Point{*p}
 		}
-		pt := world.Place("", beside, nil, there, id)
+		pt := world.Place("", beside, nil, pointsOn(locs, parentID), id)
 		if err := tx.SetParent(ctx, id, parentID, pt.X, pt.Y); err != nil {
 			return err
 		}
@@ -247,8 +240,6 @@ func (s *MapService) SetParent(ctx context.Context, worldID, id, parentID string
 	return s.View(ctx, worldID)
 }
 
-// SetSpots replaces a place's named parts ("bar", "hearth"), as the user lists them: blanks
-// and repeats are dropped, names are clipped, at most prompt.MaxSpots are kept. People whose
 // SetIndoors says whether a place is under a roof: the stage lights it with lamps at night
 // rather than moonlight. Presentation only.
 func (s *MapService) SetIndoors(ctx context.Context, worldID, id string, indoors bool) (MapView, error) {
@@ -261,6 +252,8 @@ func (s *MapService) SetIndoors(ctx context.Context, worldID, id string, indoors
 	return s.View(ctx, worldID)
 }
 
+// SetSpots replaces a place's named parts ("bar", "hearth"), as the user lists them: blanks
+// and repeats are dropped, names are clipped, at most prompt.MaxSpots are kept. People whose
 // spot is no longer listed keep it until the story moves them.
 func (s *MapService) SetSpots(ctx context.Context, worldID, id string, spots []string) (MapView, error) {
 	if err := s.locationIn(ctx, worldID, id); err != nil {
@@ -276,10 +269,7 @@ func (s *MapService) SetSpots(ctx context.Context, worldID, id string, spots []s
 func cleanSpots(spots []string) []string {
 	out := []string{}
 	for _, sp := range spots {
-		sp = strings.Join(strings.Fields(sp), " ")
-		if r := []rune(sp); len(r) > prompt.MaxSpot {
-			sp = string(r[:prompt.MaxSpot])
-		}
+		sp = clipText(sp, prompt.MaxSpot)
 		if sp == "" || len(out) >= prompt.MaxSpots || slices.ContainsFunc(out, func(k string) bool { return prompt.SpotKey(k) == prompt.SpotKey(sp) }) {
 			continue
 		}
@@ -305,9 +295,9 @@ type TidyResult struct {
 	Before []store.LocationPoint `json:"before"`
 }
 
-// Tidy lays a map out again (a place's, or with placeID "" the world's own) (world.Layout): places joined by a way sit at a distance
-// that grows with the journey, and no two places or names overlap. It moves places the user
-// arranged by hand, so it hands back where they were; MoveLocations with Before undoes it.
+// Tidy lays out again (world.Layout) a place's map, or with placeID "" the world's own: places
+// joined by a way sit at a distance that grows with the journey, and no two places or names
+// overlap. It moves places the user arranged by hand, so it hands back where they were; MoveLocations with Before undoes it.
 func (s *MapService) Tidy(ctx context.Context, worldID, placeID string) (TidyResult, error) {
 	if _, err := s.st.World(ctx, worldID); err != nil {
 		return TidyResult{}, codedStorageErr(err)

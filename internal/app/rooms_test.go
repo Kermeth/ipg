@@ -73,7 +73,7 @@ func TestRoomToRoomIsAScene(t *testing.T) {
 	for _, e := range f.events {
 		if s, ok := e.(SceneStarted); ok {
 			started++
-			if !s.Within {
+			if s.Kind != SceneKindRoom {
 				t.Error("a step between rooms is a title card")
 			}
 		}

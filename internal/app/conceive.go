@@ -198,13 +198,19 @@ func (s *ChatService) conceiveInput(ctx context.Context, sc scene, req ConceiveR
 		in.Existing, in.Name = e, self.Name
 		seed = strings.Join(nonBlank(seed, self.Name, self.Core, self.Description, self.Personality), "\n")
 	}
-	lr := s.loreBlocks(ctx, sc.world.ID, []store.Message{{Role: store.RoleNarrator, Content: seed}}, s.lazyEmbed(ctx, seed), req.skipLore)
-	in.Lore = clipRunes(strings.TrimSpace(strings.Join(nonBlank(lr.before, lr.after), "\n\n")), conceiveLoreRunes)
+	in.Lore, _ = s.seededLore(ctx, sc.world.ID, seed, conceiveLoreRunes, req.skipLore)
 	// Only KoboldCpp enforces the grammar; anywhere else the prompt must state the shape.
 	if info, _ := s.settings.serverInfo(ctx); !info.Kobold {
 		in.Shape = true
 	}
 	return in, placeID, nil
+}
+
+// seededLore is the lore that words from outside the story call up, such as the user's idea, cut
+// to maxRunes, and the entries hit.
+func (s *ChatService) seededLore(ctx context.Context, worldID, seed string, maxRunes int, skip ...string) (string, []LoreHit) {
+	lr := s.loreBlocks(ctx, worldID, []store.Message{{Role: store.RoleNarrator, Content: seed}}, s.lazyEmbed(ctx, seed), skip...)
+	return clipRunes(strings.TrimSpace(strings.Join(nonBlank(lr.before, lr.after), "\n\n")), maxRunes), lr.hits
 }
 
 // conceivedOf turns the model's character into the fields the review screen edits.
@@ -436,9 +442,9 @@ func (s *ChatService) sparksInput(ctx context.Context, sc scene, hint string, tr
 	// enabled book goes by title and the gist of its first sentence, within tight caps.
 	shown := map[string]bool{}
 	if seed := strings.Join(nonBlank(in.Hint, strings.Join(in.Traits, "\n")), "\n"); seed != "" {
-		lr := s.loreBlocks(ctx, sc.world.ID, []store.Message{{Role: store.RoleNarrator, Content: seed}}, s.lazyEmbed(ctx, seed))
-		in.LoreText = clipRunes(strings.TrimSpace(strings.Join(nonBlank(lr.before, lr.after), "\n\n")), prompt.MaxSparkLoreText)
-		for _, h := range lr.hits {
+		text, hits := s.seededLore(ctx, sc.world.ID, seed, prompt.MaxSparkLoreText)
+		in.LoreText = text
+		for _, h := range hits {
 			shown[h.ID] = !h.Dropped
 		}
 	}

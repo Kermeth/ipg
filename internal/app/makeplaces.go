@@ -97,8 +97,7 @@ func (s *ChatService) InventPlaces(ctx context.Context, worldID string, req Inve
 			in.Taken = in.Taken[:maxListedPlaces]
 		}
 		seed := strings.Join(nonBlank(in.Idea, in.Holder, in.HolderAbout), "\n")
-		lr := s.loreBlocks(ctx, worldID, []store.Message{{Role: store.RoleNarrator, Content: seed}}, s.lazyEmbed(ctx, seed), "")
-		in.Lore = clipRunes(strings.TrimSpace(strings.Join(nonBlank(lr.before, lr.after), "\n\n")), conceiveLoreRunes)
+		in.Lore, _ = s.seededLore(ctx, worldID, seed, conceiveLoreRunes)
 		if info, _ := s.settings.serverInfo(ctx); !info.Kobold {
 			in.Shape = true
 		}
@@ -201,11 +200,11 @@ func (s *ChatService) AddInventedPlaces(ctx context.Context, worldID string, in 
 	if err != nil {
 		return InventedAdded{}, codedStorageErr(err)
 	}
-	onMap := func(id, parent string) bool {
-		return slices.ContainsFunc(locs, func(l store.Location) bool { return l.ID == id && (parent == "*" || l.ParentID == parent) })
-	}
 	rooms := keptRooms(in.Rooms)
-	if (in.ParentID != "" && !onMap(in.ParentID, "*")) || (in.NearID != "" && !onMap(in.NearID, in.ParentID)) {
+	tree := store.PlaceTree(locs)
+	_, holderHere := tree[in.ParentID]
+	nearOn, nearHere := tree[in.NearID]
+	if (in.ParentID != "" && !holderHere) || (in.NearID != "" && (!nearHere || nearOn != in.ParentID)) {
 		return InventedAdded{}, apperr.New(apperr.CodeNotFound, "location not in world")
 	}
 	if in.Fill && (in.ParentID == "" || len(rooms) == 0) {
@@ -244,7 +243,7 @@ func (s *ChatService) AddInventedPlaces(ctx context.Context, worldID string, in 
 			return tx.Connect(ctx, worldID, a, b, max(minutes, 0))
 		}
 		create := func(parent, name, about string, indoors bool, at world.Point) (string, error) {
-			l, err := tx.CreateLocationIn(ctx, worldID, parent, clipRunes(strings.Join(strings.Fields(name), " "), 60), about, at.X, at.Y, "", "")
+			l, err := tx.CreateLocationIn(ctx, worldID, parent, clipText(name, maxPlaceName), about, at.X, at.Y, "", "")
 			if err != nil {
 				return "", err
 			}
@@ -259,7 +258,7 @@ func (s *ChatService) AddInventedPlaces(ctx context.Context, worldID string, in 
 			dx = besideMap(pointsOn(locs, in.ParentID), rooms)
 		} else {
 			var near []world.Point
-			if p := drawnOn(locs, in.ParentID, in.NearID); p != nil && in.NearID != "" {
+			if p := drawnOn(locs, in.ParentID, in.NearID); p != nil {
 				near = []world.Point{*p}
 			}
 			id, err := create(in.ParentID, in.Name, in.About, in.Indoors, world.Place("", near, nil, pointsOn(locs, in.ParentID), in.Name))

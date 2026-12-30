@@ -445,10 +445,16 @@
     return Math.min(hi, Math.max(lo, v));
   }
 
-  // Everybody at a place, or somewhere inside it.
-  function residents(id: string): CastEntry[] {
-    return characters.filter((c) => c.locationId && shownAs(byId, level, c.locationId) === id);
-  }
+  // Everybody at a place, or somewhere inside it, by the place this map shows. Worked out once
+  // for the map, as names and circles ask on every hover and zoom.
+  const residents = $derived.by(() => {
+    const out = new Map<string, CastEntry[]>();
+    for (const c of characters) {
+      const at = c.locationId && shownAs(byId, level, c.locationId);
+      if (at) out.set(at, [...(out.get(at) ?? []), c]);
+    }
+    return out;
+  });
 
   // A way is lit when it touches the selected or hovered place; lit ways are drawn last.
   function lit(c: Way) {
@@ -458,7 +464,7 @@
   // Names that show even zoomed far out: the selected and hovered places, the scene's, and
   // anywhere with people. The selected and hovered ones are drawn last, on top.
   function important(l: Location) {
-    return l.id === selected || l.id === hovered || l.id === hereAt || residents(l.id).length > 0;
+    return l.id === selected || l.id === hovered || l.id === hereAt || residents.has(l.id);
   }
   function hot(l: Location) {
     return l.id === selected || l.id === hovered;
@@ -589,8 +595,8 @@
         {/if}
       {/each}
       {#each locations as l (l.id)}
-        {@const people = residents(l.id)}
-        <g class="node" class:selected={l.id === selected} class:here={l.id === hereAt} class:holds={holders.has(l.id)}
+        {@const people = residents.get(l.id) ?? []}
+        <g class="node" class:selected={l.id === selected} class:here={l.id === hereAt}
           transform="translate({l.x} {l.y})" role="button" tabindex="0" aria-label={holders.has(l.id) ? t('map.nameInside', { name: l.name }) : l.name}
           onpointerdown={(e) => down(e, l)}
           ondblclick={() => openMap(l.id)}

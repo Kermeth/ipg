@@ -26,6 +26,9 @@ func (t Tree) Root(id string) string {
 	return c[len(c)-1]
 }
 
+// Together reports whether two places lie in one outermost place.
+func (t Tree) Together(a, b string) bool { return t.Root(a) == t.Root(b) }
+
 // Holds reports whether id is outer, or lies somewhere inside it.
 func (t Tree) Holds(outer, id string) bool {
 	for _, a := range t.Chain(id) {

@@ -149,19 +149,7 @@ func BuildMakePlaces(in MakePlacesInput) ([]llm.Message, string) {
 	}
 
 	var u strings.Builder
-	world := strings.TrimSpace(in.WorldName)
-	if d := strings.TrimSpace(in.WorldDescription); d != "" {
-		world += ": " + d
-	}
-	if world != "" {
-		u.WriteString("World: " + world + "\n\n")
-	}
-	if r := rulesFacts(in.WorldRules); r != "" {
-		u.WriteString(r + "\n")
-	}
-	if l := strings.TrimSpace(in.Lore); l != "" {
-		u.WriteString("What the world's lore says that may matter:\n" + l + "\n\n")
-	}
+	u.WriteString(worldPreamble(in.WorldName, in.WorldDescription, in.WorldRules, in.Lore))
 	if in.Holder != "" {
 		lead := "The new place is inside "
 		if in.Fill {
@@ -246,7 +234,7 @@ func ParseMakePlaces(answer string, in MakePlacesInput) (MadePlaces, error) {
 			taken[key(n)] = true
 		}
 	} else {
-		if out.Name = madeName(string(raw.Name)); out.Name == "" {
+		if out.Name = newPlaceName(string(raw.Name)); out.Name == "" {
 			return MadePlaces{}, ErrNoTrackerAnswer
 		}
 		out.About, out.Indoors = clipText(string(raw.About), maxMadeAbout), bool(raw.Indoors)
@@ -255,7 +243,7 @@ func ParseMakePlaces(answer string, in MakePlacesInput) (MadePlaces, error) {
 	_, most := roomsOf(in.Size)
 	at := map[string]int{}
 	for _, r := range raw.Rooms {
-		name := madeName(string(r.Name))
+		name := newPlaceName(string(r.Name))
 		k := key(name)
 		if k == "" || taken[k] || len(out.Rooms) == most {
 			continue
@@ -285,4 +273,5 @@ func ParseMakePlaces(answer string, in MakePlacesInput) (MadePlaces, error) {
 	return out, nil
 }
 
-func madeName(s string) string { return strings.Trim(clipText(s, maxNewPlaceName), `"*_ .`) }
+// newPlaceName tidies the name a model gave a new place.
+func newPlaceName(s string) string { return strings.Trim(clipText(s, maxNewPlaceName), `"*_ .`) }

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"slices"
 	"strings"
 
 	"ipg/internal/apperr"
@@ -475,22 +474,11 @@ func (s *ChatService) ungrow(ctx context.Context, worldID string, m store.Messag
 	if err != nil {
 		return err
 	}
-	tree := store.PlaceTree(all)
-	occupied := map[string]bool{}
-	keep := func(id string) {
-		for _, x := range tree.Chain(id) {
-			occupied[x] = true
-		}
+	batch := make([]string, len(locs))
+	for i, l := range locs {
+		batch[i] = l.ID
 	}
-	keep(open.LocationID)
-	for _, c := range chars {
-		keep(c.LocationID)
-	}
-	for _, l := range all {
-		if !slices.ContainsFunc(locs, func(b store.Location) bool { return b.ID == l.ID }) {
-			keep(l.ID)
-		}
-	}
+	occupied := keptPlaces(all, chars, open.LocationID, batch)
 	for _, l := range locs {
 		if occupied[l.ID] {
 			continue

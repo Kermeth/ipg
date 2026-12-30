@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -12,6 +13,9 @@ import (
 // maxListedPlaces caps the places a prompt lists: a map with rooms in it soon has more than a
 // small context has room for, and nearly all of them are beside the point.
 const maxListedPlaces = 24
+
+// maxPlaceName caps the name of a place a model or the user's idea made.
+const maxPlaceName = 60
 
 // maxExits caps the ways on a story prompt lists, the quickest first.
 const maxExits = 8
@@ -193,6 +197,28 @@ func outermostNames(locs []store.Location) map[string]store.Location {
 		k := strings.ToLower(l.Name)
 		if _, taken := out[k]; !taken {
 			out[k] = l
+		}
+	}
+	return out
+}
+
+// keptPlaces are the places that may not be taken back with the batch that brought them: those
+// somebody is at or in, the scene's, and those holding a place from outside the batch.
+func keptPlaces(locs []store.Location, chars []store.Character, sceneAt string, batch []string) map[string]bool {
+	tree := store.PlaceTree(locs)
+	out := map[string]bool{}
+	keep := func(id string) {
+		for _, x := range tree.Chain(id) {
+			out[x] = true
+		}
+	}
+	keep(sceneAt)
+	for _, c := range chars {
+		keep(c.LocationID)
+	}
+	for _, l := range locs {
+		if !slices.Contains(batch, l.ID) {
+			keep(l.ParentID)
 		}
 	}
 	return out

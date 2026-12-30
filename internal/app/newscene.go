@@ -129,7 +129,6 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 	if err != nil {
 		return in, codedStorageErr(err)
 	}
-	locName := map[string]string{}
 	here := ""
 	if sc.location != nil {
 		here = sc.location.ID
@@ -148,31 +147,23 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 	}
 	tree := store.PlaceTree(locs)
 	all := labelled(locs)
+	byID, listed := map[string]store.Location{}, map[string]bool{}
 	for _, l := range all {
-		locName[l.ID] = l.Name
+		byID[l.ID] = l
 	}
-	locs = listedPlaces(all, conns, here, keep)
-	for _, l := range locs {
+	for _, l := range listedPlaces(all, conns, here, keep) {
+		listed[l.ID] = true
 		minutes := -1
 		if here != "" {
 			minutes = world.Distance(here, l.ID, edgesOf(conns))
 		}
-		in.Places = append(in.Places, prompt.ScenePlace{Name: l.Name, Minutes: minutes, Inside: locName[l.ParentID]})
-	}
-	byID, any := map[string]store.Location{}, map[string]store.Location{}
-	for _, l := range locs {
-		byID[l.ID] = l
-	}
-	for _, l := range all {
-		any[l.ID] = l
+		in.Places = append(in.Places, prompt.ScenePlace{Name: l.Name, Minutes: minutes, Inside: byID[l.ParentID].Name})
 	}
 	for _, c := range conns {
-		a, okA := byID[c.A]
-		b, okB := byID[c.B]
-		if okA && okB {
+		if a, b := byID[c.A], byID[c.B]; listed[c.A] && listed[c.B] {
 			dir := ""
 			if x, y, ok := tree.Lift(a.ID, b.ID); ok {
-				dir = world.Compass(any[x].X, any[x].Y, any[y].X, any[y].Y)
+				dir = world.Compass(byID[x].X, byID[x].Y, byID[y].X, byID[y].Y)
 			}
 			in.Ways = append(in.Ways, prompt.SceneWay{From: a.Name, To: b.Name, Minutes: c.Minutes, Dir: dir})
 		}
@@ -182,7 +173,7 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 		if c.IsPlayer {
 			continue
 		}
-		where := locName[c.LocationID]
+		where := byID[c.LocationID].Name
 		if isPresent(sc.present, c.ID) {
 			where = "here"
 		}
@@ -193,7 +184,7 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 	// People the story keeps bringing up who have no card yet, most mentioned first: a newcomer
 	// may be one of them.
 	if gs, err := s.st.Suggestions(ctx, sc.world.ID); err == nil {
-		places := s.placeNames(ctx, sc.world.ID)
+		places := s.plainPlaceNames(ctx, sc.world.ID)
 		evs, _ := s.st.Events(ctx, sc.world.ID)
 		for _, g := range strangers(gs, sc.cast, places, evs) {
 			in.Mentioned = append(in.Mentioned, prompt.OpeningChar{Name: suggestionLabel(g, places), Core: g.Note})
@@ -293,7 +284,7 @@ func (s *ChatService) NewScene(ctx context.Context, worldID string, choice Scene
 		if sc, err = s.load(ctx, worldID); err != nil {
 			return err
 		}
-		s.announceScene(ctx, sc, SceneKindScene, strings.TrimSpace(choice.Title), passed, false)
+		s.announceScene(ctx, sc, SceneKindScene, strings.TrimSpace(choice.Title), passed)
 		res, err := s.generate(ctx, genRequest{sc: sc, history: sc.msgs, mode: genSceneOpening, noRoll: true,
 			hint: pitch, elapsed: elapsed})
 		if res.text == "" {

@@ -36,12 +36,8 @@ type threadInfo struct {
 }
 
 // threadPassInput fills the pass's threads, rumours and places.
-func (s *ChatService) threadPassInput(ctx context.Context, worldID, here string, ths []store.Thread, through int, in *prompt.TrackerInput) (threadInfo, error) {
+func (s *ChatService) threadPassInput(ctx context.Context, worldID, here string, locs []store.Location, ths []store.Thread, through int, in *prompt.TrackerInput) (threadInfo, error) {
 	info := threadInfo{byID: map[string]store.Thread{}, placeID: map[string]string{}}
-	locs, err := s.st.Locations(ctx, worldID)
-	if err != nil {
-		return info, err
-	}
 	conns, err := s.st.Connections(ctx, worldID)
 	if err != nil {
 		return info, err
@@ -53,8 +49,8 @@ func (s *ChatService) threadPassInput(ctx context.Context, worldID, here string,
 	for _, t := range ths {
 		keep[t.LocationID] = true
 	}
-	locs = labelled(locs)
 	name := placeNames(locs)
+	locs = labelled(locs)
 	for _, l := range locs {
 		info.placeID[strings.ToLower(l.Name)] = l.ID
 	}

@@ -67,7 +67,7 @@ func (s *ChatService) growScene(ctx context.Context, sc scene, choice SceneChoic
 		}
 	}
 	mentioned, _ := s.st.Suggestions(ctx, sc.world.ID)
-	places := s.placeNames(ctx, sc.world.ID)
+	places := s.plainPlaceNames(ctx, sc.world.ID)
 	var ids []string
 	for i, n := range choice.Newcomers {
 		if i >= maxSceneNewcomers {
@@ -194,17 +194,14 @@ func (s *ChatService) readWish(ctx context.Context, client *llm.Client, sc scene
 // belongs to no message, so no regeneration takes it off; the user may delete it.
 func (s *ChatService) addScenePlace(ctx context.Context, sc scene, np prompt.NewPlace) (string, error) {
 	worldID := sc.world.ID
-	name := clipRunes(strings.Join(strings.Fields(np.Name), " "), 60)
+	name := clipText(np.Name, maxPlaceName)
 	locs, err := s.st.Locations(ctx, worldID)
 	if err != nil {
 		return "", codedStorageErr(err)
 	}
 	here := sc.open.LocationID
 	tree := store.PlaceTree(locs)
-	labels := map[string]string{}
-	for _, l := range labelled(locs) {
-		labels[l.ID] = l.Name
-	}
+	labels := placeNames(locs)
 	holder, within := findPlace(locs, np.Inside, here)
 	if within {
 		if strings.EqualFold(name, holder.Name) {
@@ -296,10 +293,5 @@ func (s *ChatService) addScenePlace(ctx context.Context, sc scene, np prompt.New
 	}
 	s.resolvePlaceSuggestion(ctx, worldID, loc.Name)
 	s.queue.report(EventMap, MapUpdated{WorldID: worldID, Added: []string{loc.Name}})
-	for _, l := range labelled(append(locs, loc)) {
-		if l.ID == loc.ID {
-			return l.Name, nil
-		}
-	}
-	return loc.Name, nil
+	return placeNames(append(locs, loc))[loc.ID], nil
 }

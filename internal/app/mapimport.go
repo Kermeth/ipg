@@ -510,30 +510,15 @@ func (s *MapImportService) UndoMapImport(ctx context.Context, worldID string) (M
 	if err != nil {
 		return MapView{}, codedStorageErr(err)
 	}
-	tree := store.PlaceTree(locs)
-	occupied := map[string]bool{}
-	keep := func(id string) {
-		for _, x := range tree.Chain(id) {
-			occupied[x] = true
-		}
-	}
-	for _, l := range locs {
-		if l.ParentID != "" && !slices.Contains(undo.Created, l.ID) {
-			keep(l.ParentID)
-		}
-	}
 	chars, err := c.st.Characters(ctx, worldID)
 	if err != nil {
 		return MapView{}, codedStorageErr(err)
 	}
-	for _, ch := range chars {
-		if ch.LocationID != "" {
-			keep(ch.LocationID)
-		}
+	sceneAt := ""
+	if sc, err := c.st.OpenScene(ctx, worldID); err == nil {
+		sceneAt = sc.LocationID
 	}
-	if sc, err := c.st.OpenScene(ctx, worldID); err == nil && sc.LocationID != "" {
-		keep(sc.LocationID)
-	}
+	occupied := keptPlaces(locs, chars, sceneAt, undo.Created)
 	removed := map[string]bool{}
 	for _, id := range slices.Backward(undo.Created) { // rooms before the place holding them
 		if occupied[id] {

@@ -61,7 +61,7 @@ func (s *ChatService) Begin(ctx context.Context, worldID, hint string) (ChatView
 		if sc, err = s.load(ctx, worldID); err != nil {
 			return err
 		}
-		s.announceScene(ctx, sc, SceneKindOpening, "", 0, false)
+		s.announceScene(ctx, sc, SceneKindOpening, "", 0)
 		res, err := s.generate(ctx, genRequest{sc: sc, mode: genOpening, noRoll: true, hint: hint})
 		if res.text == "" {
 			return err
@@ -126,7 +126,7 @@ func (s *ChatService) setUpOpening(ctx context.Context, sc scene, hint string) e
 		PlayerName: sc.player.Name, PlayerAbout: sc.player.Description, Hint: hint,
 	}
 	if sc.location != nil {
-		in.Here = sc.location.Name
+		in.Here = sc.here
 	} else {
 		for _, l := range listedPlaces(locs, nil, "", keep) {
 			in.Places = append(in.Places, l.Name)

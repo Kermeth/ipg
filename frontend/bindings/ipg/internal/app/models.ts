@@ -1567,11 +1567,6 @@ export interface SceneStarted {
      */
     "elapsed": number;
     "clock": world$0.Clock;
-
-    /**
-     * Within says the scene moved inside one outermost place, from room to room: no title card.
-     */
-    "within": boolean;
 }
 
 /**

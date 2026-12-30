@@ -638,13 +638,13 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 		New:        toLines(fresh),
 		Kinds:      kinds,
 	}
+	locs, err := s.st.Locations(ctx, worldID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
 	if sc.location != nil {
 		in.Place, in.Spots = sc.location.Name, prompt.PlaceSpots(sc.location.Name, sc.location.Spots)
 		if kinds.Positions {
-			locs, err := s.st.Locations(ctx, worldID)
-			if err != nil {
-				return codedStorageErr(err)
-			}
 			in.OtherPlaces = aroundPlace(locs, sc.location.ID)
 		}
 	}
@@ -662,15 +662,10 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 			in.Absent = append(in.Absent, c.Name)
 		}
 	}
-	nextDoor, err := s.nextDoor(ctx, sc)
-	if err != nil {
-		return codedStorageErr(err)
-	}
-	in.NextDoor = nextDoor
+	in.NextDoor = nextDoor(sc, locs)
 	var threads threadInfo
 	if kinds.Threads {
-		var err error
-		if threads, err = s.threadPassInput(ctx, worldID, sc.open.LocationID, ths, lastRead.Idx, &in); err != nil {
+		if threads, err = s.threadPassInput(ctx, worldID, sc.open.LocationID, locs, ths, lastRead.Idx, &in); err != nil {
 			return codedStorageErr(err)
 		}
 	}
@@ -944,19 +939,15 @@ func trackedState(c store.Character, sc scene, st store.CharacterState) prompt.T
 
 // nextDoor names, for each absent character in another part of whatever outermost place the scene
 // is in, the place they are at.
-func (s *ChatService) nextDoor(ctx context.Context, sc scene) ([]prompt.PersonAt, error) {
+func nextDoor(sc scene, locs []store.Location) []prompt.PersonAt {
 	here := sc.open.LocationID
 	if here == "" {
-		return nil, nil
-	}
-	locs, err := s.st.Locations(ctx, sc.world.ID)
-	if err != nil {
-		return nil, err
+		return nil
 	}
 	tree := store.PlaceTree(locs)
 	var out []prompt.PersonAt
 	for _, c := range sc.cast {
-		if c.IsPlayer || c.LocationID == "" || c.LocationID == here || isPresent(sc.present, c.ID) || tree.Root(c.LocationID) != tree.Root(here) {
+		if c.IsPlayer || c.LocationID == "" || c.LocationID == here || isPresent(sc.present, c.ID) || !tree.Together(c.LocationID, here) {
 			continue
 		}
 		for _, l := range locs {
@@ -965,5 +956,5 @@ func (s *ChatService) nextDoor(ctx context.Context, sc scene) ([]prompt.PersonAt
 			}
 		}
 	}
-	return out, nil
+	return out
 }

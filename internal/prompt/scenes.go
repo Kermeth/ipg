@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -616,17 +617,12 @@ type rawNewPlace struct {
 // apply puts on the card what is truly new. A new place already on the map is that place, one
 // with no name is nothing, its "near" must be a listed place (else here) and its way is
 // clamped. One said to be inside a listed place is not the same as a room of another: a second
-// house may have a kitchen too. A newcomer named like one of the cast is that person, joining With while there is
-// room; the player, a blank name and a repeat are dropped.
+// house may have a kitchen too. A newcomer named like one of the cast is that person, joining
+// With while there is room; the player, a blank name and a repeat are dropped.
 func (g rawGrowth) apply(card *SceneCard, in SceneCardsInput, maxWith, maxNew int) {
 	if np := g.NewPlace; np != nil {
-		name := strings.Trim(clipText(np.Name, maxNewPlaceName), `"*_ .`)
-		known, inside := "", ""
-		for _, p := range in.Places {
-			if strings.EqualFold(strings.TrimSpace(np.Inside), p.Name) {
-				inside = p.Name
-			}
-		}
+		name := newPlaceName(np.Name)
+		known, inside := "", listedPlace(np.Inside, in).Name
 		for _, p := range in.Places {
 			if strings.EqualFold(p.Name, name) && (inside == "" || p.Inside == "" || p.Inside == inside) {
 				known = p.Name
@@ -637,12 +633,7 @@ func (g rawGrowth) apply(card *SceneCard, in SceneCardsInput, maxWith, maxNew in
 		case known != "":
 			card.Place = known
 		default:
-			near := in.Here
-			for _, p := range in.Places {
-				if strings.EqualFold(strings.TrimSpace(np.Near), p.Name) {
-					near = p.Name
-				}
-			}
+			near := cmp.Or(listedPlace(np.Near, in).Name, in.Here)
 			minutes := int(np.Minutes)
 			if minutes <= 0 {
 				minutes = DefaultNewPlaceMinutes
@@ -761,11 +752,7 @@ func ParseSceneWish(answer string, in SceneCardsInput) (SceneCard, bool) {
 		}
 	}
 	if raw.Place != nil {
-		for _, p := range in.Places {
-			if strings.EqualFold(strings.TrimSpace(*raw.Place), p.Name) {
-				card.Place = p.Name
-			}
-		}
+		card.Place = cmp.Or(listedPlace(*raw.Place, in).Name, card.Place)
 	}
 	card.With = sceneWith(raw.With, in, MaxWishWith)
 	raw.rawGrowth.apply(&card, in, MaxWishWith, MaxWishNewcomers)

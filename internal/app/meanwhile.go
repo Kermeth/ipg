@@ -130,8 +130,7 @@ func (s *ChatService) stillThere(ctx context.Context, sc scene, mark string, mar
 	if err != nil {
 		return false, err
 	}
-	tree := store.PlaceTree(locs)
-	return tree.Root(last.LocationID) == tree.Root(sc.open.LocationID), nil
+	return store.PlaceTree(locs).Together(last.LocationID, sc.open.LocationID), nil
 }
 
 // commitMeanwhile publishes one complete pass. Never hold the one database
