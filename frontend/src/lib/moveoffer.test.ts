@@ -102,6 +102,19 @@ test('a nearby place needs only its name, and the last place wins', () => {
   assert.equal(offer('From the bar I go to the harbour'), 'Harbour');
 });
 
+test('only words that go somewhere are asked about before they are sent', () => {
+  const goes = (text: string) => offerFor(text, map, 'Main Street', 'Nora', ['Greta'])?.goes ?? null;
+  const ride = '*I pull my coat tight and get inside the tram car and then take the tram to Harbour';
+  assert.equal(offer(ride), 'Harbour');
+  for (const text of [ride, 'I walk into the kitchen', 'I go to the counter in the bar', 'I drove to the airport', 'Entro en la biblioteca']) {
+    assert.equal(goes(text), true, text);
+  }
+  for (const text of ['What is in the kitchen?', 'I look towards the bar', 'I walk to the window. The bar is empty.', 'I want to go to the kitchen']) {
+    assert.equal(goes(text), false, text);
+  }
+  assert.equal(goes('I sit down'), null);
+});
+
 test('a new place goes outside from a room, unless it is a room itself', () => {
   const levels = [{ id: 'living' }, { id: 'flat' }, { id: 'city' }, { id: '' }];
   assert.equal(levelFor('Train Station', levels, true), 'city');

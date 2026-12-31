@@ -1389,6 +1389,7 @@
   "err.ERR_FILE_EXISTS": "Ya hay un archivo con ese nombre. Elige otro nombre, o selecciona ese archivo para reemplazarlo.",
   "offer.go": "Ir a {name}",
   "offer.stay": "Quedarse aquí",
+  "offer.back": "Seguir escribiendo",
   "offer.add": "Añadir {name} e ir",
   "offer.name": "Nombre del lugar nuevo",
   "offer.on": "En qué mapa va",

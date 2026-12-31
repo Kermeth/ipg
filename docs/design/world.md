@@ -127,9 +127,12 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   (`memory.md`).
 - **A nearby place named in a message is offered, never entered** (`moveoffer.ts`,
   `MoveOffer.svelte`): no model call, whole words, the longest name over one inside it, then the
-  last named. It shows while typing and stays for the last line sent. Everyone present is ticked
-  to come. Taken before sending, `SendAndTravel` stores the line in the old room, with no reply,
-  and moves in one transaction, so a failure stores nothing.
+  last named. Everyone present is ticked to come.
+- **Where a message goes is asked when it is sent, never while it is written** (`Chat.svelte`,
+  `send`): an offer shown while typing, once taken, sent half a sentence. Only words that go there
+  ask (`Offer.goes`); a nearby place merely named is offered after sending, or every mention of a
+  room would hold a message up. Enter goes, but not one held down. Going,
+  `SendAndTravel` stores the line in the old room, with no reply, and moves in one transaction, so a failure stores nothing.
 - **A place further off, or not on the map, is offered only when the words go there** (`going.ts`,
   `offerFor`): "I went directly to the Train Station" named a place no map had, and nothing was
   offered. No model call: a verb of going, a preposition and a name, in English and Spanish. It

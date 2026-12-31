@@ -274,10 +274,11 @@ A scene is one place and the people in it. There are two ways to move on.
 takes is shown), tick who comes along, and choose whether the narrator describes the arrival.
 The clock moves by the quickest route, whoever lives there joins you, and a new scene opens.
 
-You can also just say it. When your message names a nearby place ("I walk into the kitchen"), ipg
-offers to go there, with a tick for each person coming along. Take the offer and your message is
-the last thing said here; the narrator then describes where you arrive. Or send the message as
-usual and stay.
+You can also just say it. When you send a message that goes somewhere ("I walk into the kitchen"),
+ipg asks first, with a tick for each person coming along. **Go to Kitchen** makes your message the
+last thing said here, and the narrator then describes where you arrive. **Stay here** sends it as
+usual. **Esc** takes you back to writing, with nothing sent. A message that only names a nearby
+place is sent straight away, and the offer to go there waits below the story.
 
 If the map does not have the place yet ("I went to the train station"), the offer is **Add Train
 Station and go**: correct the name or choose which map it goes on first, and it is added with a way

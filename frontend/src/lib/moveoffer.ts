@@ -12,8 +12,9 @@ export interface Place {
   near: boolean;
 }
 
-/** Where to offer to go: a place on the map, or the name of one it does not have. */
-export type Offer<T> = { place: T; fresh: '' } | { place: null; fresh: string };
+/** Where to offer to go: a place on the map, or the name of one it does not have. goes is whether
+ *  the words say the player goes there, rather than only naming a place nearby. */
+export type Offer<T> = { goes: boolean } & ({ place: T; fresh: '' } | { place: null; fresh: string });
 
 const ARTICLES = /^(?:the|an?|el|la|los|las|una?)\s+/;
 
@@ -65,22 +66,25 @@ export function offerFor<T extends Place>(
   others: string[] = [],
 ): Offer<T> | null {
   const near = lastNamed(text, places.filter((p) => p.near));
-  const nearest: Offer<T> | null = near && { place: near.place, fresh: '' };
+  const nearest: Offer<T> | null = near && { goes: false, place: near.place, fresh: '' };
   const going = goingTo(text, player, others);
   if (!going) return nearest;
   // A nearby place named after the move is where it ends ("to the counter in the Bar").
-  if (near && near.from >= fold(text.slice(0, going.at)).length) return nearest;
+  if (near && near.from >= fold(text.slice(0, going.at)).length) {
+    const sentence = text.slice(going.at).split(/[.!?\n]/)[0];
+    return { goes: !!lastNamed(sentence, [near.place]), place: near.place, fresh: '' };
+  }
 
   const said = bare(going.name);
   const exact = places.filter((p) => bare(p.plain) === said);
   const place = exact.find((p) => p.near) ?? exact[0];
-  if (place) return { place, fresh: '' };
+  if (place) return { goes: true, place, fresh: '' };
   if (same(said, bare(here))) return nearest;
   const partly = places.filter((p) => same(said, bare(p.plain)));
-  if (partly.length === 1) return { place: partly[0], fresh: '' };
+  if (partly.length === 1) return { goes: true, place: partly[0], fresh: '' };
   // Several it could be: adding one more would only make it worse.
   if (partly.length || !going.addable) return nearest;
-  return { place: null, fresh: going.name };
+  return { goes: true, place: null, fresh: going.name };
 }
 
 // Rooms are named for what they are; any other place said from a room is taken to lie outside.

@@ -1389,6 +1389,7 @@
   "err.ERR_FILE_EXISTS": "There is already a file with that name. Choose another name, or pick the file itself to replace it.",
   "offer.go": "Go to {name}",
   "offer.stay": "Stay here",
+  "offer.back": "Keep writing",
   "offer.add": "Add {name} and go",
   "offer.name": "Name of the new place",
   "offer.on": "Which map it goes on",

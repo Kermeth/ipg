@@ -28,9 +28,9 @@ Maps inside maps: an apartment with rooms, a city with buildings, a dungeon to w
 
 **Going there**
 
-- Name a nearby place in your message and ipg offers to go, with a tick for each person coming
-  along. It never moves you by itself, and you can send your message as usual.
-- Say you go somewhere the map does not have ("I went to the train station") and ipg offers to add
+- Send a message that goes to a place and ipg asks whether to take you there, with a tick for each
+  person coming along, or to stay. It never moves you by itself.
+- Say you go somewhere the map does not have ("I went to the train station") and it offers to add
   it and take you there. You can correct the name and choose its map first.
 - A place added that way gets its description from how the narrator showed it, once you carry on.
 - **✨ Describe** on the **Map** tab suggests a description for any place from the story so far and
