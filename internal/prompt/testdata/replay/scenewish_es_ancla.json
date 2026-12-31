@@ -1,0 +1,45 @@
+{
+  "v": 1,
+  "purpose": "scenewish",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Aden",
+    "PlayerName": "Kael",
+    "Hint": "cenamos en el Ancla",
+    "Here": "Cocina",
+    "Places": [
+      {
+        "Name": "Cocina",
+        "Minutes": 0,
+        "Inside": "Apartamento"
+      },
+      {
+        "Name": "El Ancla Oxidada",
+        "Minutes": 3
+      },
+      {
+        "Name": "Apartamento",
+        "Minutes": 1
+      },
+      {
+        "Name": "Dion",
+        "Minutes": 60
+      }
+    ],
+    "Cast": [],
+    "Recent": [
+      "La lluvia cae sobre los tejados y ella mira por la ventana, pero no dice nada de lo que pasó en el puerto."
+    ]
+  },
+  "raw": "{\"where\":\"en el Ancla\",\"about\":\"\",\"inside\":\"\",\"near\":\"\",\"dir\":\"\",\"minutes\":0,\"with\":[],\"newcomers\":[]}",
+  "flag": {
+    "note": "a listed place after a Spanish preposition and article",
+    "at": 0
+  },
+  "want": {
+    "place": "El Ancla Oxidada",
+    "newPlace": null
+  }
+}

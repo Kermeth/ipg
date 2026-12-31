@@ -176,6 +176,47 @@ func TestAWishNamesTheWholeAndThePart(t *testing.T) {
 	}
 }
 
+func TestAWishInSpanish(t *testing.T) {
+	in := SceneCardsInput{PlayerName: "Kael", Here: "Cocina (Apartamento)",
+		Recent: []string{"La lluvia cae sobre los tejados y ella mira por la ventana, pero no dice nada de lo que pasó en el puerto con los otros."},
+		Places: []ScenePlace{
+			{Name: "Cocina (Apartamento)", Inside: "Apartamento"}, {Name: "Cocina (El Ancla Oxidada)", Inside: "El Ancla Oxidada"},
+			{Name: "El Ancla Oxidada", Inside: "Durnhal"}, {Name: "Apartamento", Inside: "Durnhal"}, {Name: "Durnhal"}, {Name: "Dion"}}}
+	here := "Cocina (Apartamento)"
+	for _, x := range []struct{ where, inside, place, name, in string }{
+		{"aquí", "Durnhal", here, "", ""},
+		{"Aquí mismo.", "", here, "", ""},
+		{"el mismo lugar", "", here, "", ""},
+		{"donde estamos", "", here, "", ""},
+		{"en la cocina", "", here, "", ""},
+		{"La cocina", "Durnhal", here, "", ""},
+		{"la cocina", "Dion", "", "Cocina", "Dion"},
+		{"en el Ancla", "", "El Ancla Oxidada", "", ""},
+		{"de vuelta en el Ancla Oxidada", "", "El Ancla Oxidada", "", ""},
+		{"a Dion", "", "Dion", "", ""},
+		{"la bodega del Ancla Oxidada", "", "", "Bodega", "El Ancla Oxidada"},
+		{"el mercado de Dion", "", "", "Mercado", "Dion"},
+		{"una habitación en el Ancla Oxidada", "", "", "Habitación", "El Ancla Oxidada"},
+		{"al norte de Dion", "", "", "Norte de Dion", ""},
+		{"el camino que sale de Dion", "", "", "Camino que sale de Dion", ""},
+		{"en el viejo molino", "", "", "Viejo molino", ""},
+		{"El Paso", "", "", "El Paso", ""},
+	} {
+		card, ok := ParseSceneWish(`{"where": "`+x.where+`", "inside": "`+x.inside+`", "near": "", "minutes": 5, "with": []}`, in)
+		if !ok {
+			t.Fatal("unread")
+		}
+		np := card.NewPlace
+		if x.name == "" {
+			if np != nil || card.Place != x.place {
+				t.Errorf("%q in %q: %+v at %q", x.where, x.inside, np, card.Place)
+			}
+		} else if np == nil || np.Name != x.name || np.Inside != x.in {
+			t.Errorf("%q in %q: %+v at %q", x.where, x.inside, np, card.Place)
+		}
+	}
+}
+
 func TestAWishKnowsWhatHoldsWhat(t *testing.T) {
 	in := SceneCardsInput{PlayerName: "Kael", Here: "Kitchen (Apartment)", Places: []ScenePlace{
 		{Name: "Kitchen (Apartment)", Inside: "Apartment"}, {Name: "Kitchen (The Rusty Anchor)", Inside: "The Rusty Anchor"},
@@ -223,7 +264,7 @@ func TestResolveWhere(t *testing.T) {
 		{"the Anchor", "The Rusty Anchor", "", ""},
 		{"the old lighthouse", "", "Old Lighthouse", ""},
 		{"Mira's house", "", "Mira's house", ""},
-		{"the docks of Giran", "", "docks of Giran", "Giran"},
+		{"the docks of Giran", "", "Docks of Giran", "Giran"},
 		{"Ysolde's Rest", "", "Ysolde's Rest", ""},
 	} {
 		place, name, near := resolveWhere(c.where, in)

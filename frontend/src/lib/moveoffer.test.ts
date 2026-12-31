@@ -67,6 +67,21 @@ test('a place the map does not have is offered when the words go there', () => {
     ['I follow her to the garage', '+Garage'],
     ['No espero más y voy a la estación', '+Estación'],
     ['Ella sonríe y yo voy al parque', '+Parque'],
+    ['Tomo un taxi al aeropuerto', '+Aeropuerto'],
+    ['Cojo el tren a Sevilla', '+Sevilla'],
+    ['Sigo a Greta hasta el garaje', '+Garaje'],
+    ['La llevo al hospital', '+Hospital'],
+    ['Llevo a Greta al hospital', '+Hospital'],
+    ['Me acerco a la taberna', '+Taberna'],
+    ['Paso al salón', '+Salón'],
+    ['Decido ir al museo', '+Museo'],
+    ['He ido al mercado', '+Mercado'],
+    ['Vuelvo a casa de Greta', '+Casa de Greta'],
+    ['Subo las escaleras hasta el ático', '+Ático'],
+    ['Salgo un momento al jardín', '+Jardín'],
+    ['Corro un rato hasta el faro', '+Faro'],
+    ['Regreso a la 5ª Avenida', '+5ª Avenida'],
+    ['Al menos voy al parque', '+Parque'],
   ]) {
     assert.equal(offer(text, bare), want, text);
   }
@@ -97,6 +112,24 @@ test('words that go nowhere offer nothing', () => {
     'I get to know her',
     'Voy a comer algo',
     'Voy a la puerta',
+    'Subo la caja al ático',
+    'Bajo la mirada al parque',
+    'Llevo la llave a la caja fuerte',
+    'Llevo la llave al sótano',
+    'Vuelvo al 3er piso',
+    'Regreso al tercer piso',
+    'Vuelvo a la carga',
+    'Vuelvo a casa',
+    'Me acerco a Greta',
+    'Me acerco al guardia',
+    'Paso la mano por la mesa',
+    'Paso a la acción',
+    'Tomo un café en la terraza',
+    'Tomo el tren en el puerto',
+    'Tomo la llave al vuelo',
+    'Sigo al guardia',
+    'Decido no ir al museo',
+    'Quiero decidir si he ido al mercado',
     'Quiero ir al aeropuerto',
     'Ella va al aeropuerto',
     "I don't want to get up and go to the airport",
@@ -158,7 +191,7 @@ test('somebody the story has only mentioned is no place to add', () => {
   assert.equal(said('Voy hacia Harlan y me paro frente a él'), null);
   // By how the story speaks of them.
   assert.equal(said('I go towards Harlan'), '+Harlan');
-  for (const line of ['Harlan nods slowly.', '"Trouble," Harlan said.', 'Mr. Harlan is at the bar.', "The lamp lights Harlan's tired eyes.", 'Harlan asiente.']) {
+  for (const line of ['Harlan nods slowly.', '"Trouble," Harlan said.', 'Mr. Harlan is at the bar.', "The lamp lights Harlan's tired eyes.", 'Harlan asiente.', 'La mano de Harlan tiembla.']) {
     assert.equal(said('I go towards Harlan', [], 'Rain falls.', line), null, line);
   }
   assert.equal(said('I walk over to Captain Harlan'), null);

@@ -306,6 +306,9 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   Gemma 4 26B did; "north of Giran" and "the road out of Giran" are beside it, and "Dion's Rest" is a
   name of its own unless the model says it is inside. `TestLivePlacesInside` checks the lore and the
   wish (7 of 7 lore places right on that model).
+  These word lists are in English and Spanish, because the model answers in the story's language:
+  "aquí" is here, "en el Ancla" the listed inn, "el mercado de Dion" a Mercado inside Dion.
+  `TestLiveWishInSpanish` checks it.
 - **Searching the story reads the whole transcript, and only when asked** (`app/search.go`,
   `store.SearchMessages`): a row at a time, newest first, up to `searchLimit` lines holding every
   word. `fold` keeps one rune for one rune, so a match's place in the folded text is its place in

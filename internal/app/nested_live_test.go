@@ -73,3 +73,57 @@ func TestLivePlacesInside(t *testing.T) {
 		}
 	}
 }
+
+// TestLiveWishInSpanish asks the real model, in a Spanish story, where scenes open. Its own words
+// for "here", for a listed place and for a part of one must each come out as that.
+func TestLiveWishInSpanish(t *testing.T) {
+	r := newLiveRig(t, TrackerOptions{}, false)
+	ctx, c, wid := r.ctx, r.chat, r.w.ID
+	ms := NewMapService(c.st, c.queue)
+	add := func(name, in string) string {
+		v, err := ms.CreateLocation(ctx, wid, LocationInput{Name: name, ParentID: in})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return placeNamed(t, v, name).ID
+	}
+	flat, inn := add("Apartamento", ""), add("El Ancla Oxidada", "")
+	add("Dion", "")
+	kitchen := add("Cocina", flat)
+	open, err := c.st.OpenScene(ctx, wid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.st.SetSceneLocation(ctx, open.ID, kitchen); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.st.AppendMessage(ctx, store.NewMessage{WorldID: wid, SceneID: open.ID, Role: store.RoleNarrator, SpeakerName: "Narrator",
+		Swipes: []string{"La lluvia cae sobre los tejados de la ciudad. En la cocina del apartamento huele a café, pero no queda nadie más que ella y el ruido de los platos."}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct{ wish, at, inside string }{
+		{"A la mañana siguiente seguimos aquí, desayunando sin decir nada", kitchen, ""},
+		{"Esa misma noche, cenando en el Ancla con mucho ruido alrededor", inn, ""},
+		{"Bajamos a la bodega del Ancla Oxidada, donde alguien ha escondido un cofre", "", "El Ancla Oxidada"},
+		{"Al día siguiente, de compras en el mercado de Dion", "", "Dion"},
+		{"Dos días después, en un viejo molino abandonado junto al río", "", ""},
+	} {
+		sc, err := c.load(ctx, wid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch, err := c.readWish(ctx, c.settings.llmClient(), sc, SceneChoice{Pitch: x.wish})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%q: at %q, new %+v", x.wish, ch.Place, ch.NewPlace)
+		if x.at != "" {
+			locs, _ := c.st.Locations(ctx, wid)
+			if l, ok := findPlace(locs, ch.Place, kitchen); ch.NewPlace != nil || !ok || l.ID != x.at {
+				t.Errorf("%q: at %q, new %+v", x.wish, ch.Place, ch.NewPlace)
+			}
+		} else if ch.NewPlace == nil || ch.NewPlace.Inside != x.inside {
+			t.Errorf("%q: new %+v, want one inside %q", x.wish, ch.NewPlace, x.inside)
+		}
+	}
+}

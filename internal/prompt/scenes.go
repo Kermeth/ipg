@@ -738,7 +738,7 @@ func ParseSceneWish(answer string, in SceneCardsInput) (SceneCard, bool) {
 		place, name, near := resolveWhere(*raw.Where, in)
 		if p := listedPlace(place, in); holds.Name != "" && p.Inside != "" && !lies(p, holds.Name, in) && !vague(*raw.Where) {
 			// The kitchen of another house than the one the map's kitchen is in.
-			name = titleWords(strings.Join(placeWords(*raw.Where), " "))
+			name = placeCase(whereName(*raw.Where), in)
 		}
 		if name != "" {
 			if rest, of := partOf(name, holds.Name, in); of != "" {
@@ -856,12 +856,21 @@ func dirRule() string {
 	return "dir ::= " + strings.Join(alts, " | ")
 }
 
+// The words below are in both languages the stories come in: a model answers in the story's.
+
 // vagueWhere are answers for "where" that name no place: the scene stays where it is.
 var vagueWhere = []string{"here", "there", "same place", "where we are", "where we were", "where they are",
-	"current place", "current location", "nowhere", "none", "unchanged", "unknown", "n/a"}
+	"current place", "current location", "nowhere", "none", "unchanged", "unknown", "n a",
+	"aquí", "aqui", "aquí mismo", "allí", "alli", "ahí", "allá", "mismo lugar", "mismo sitio", "este lugar", "lugar actual",
+	"ubicación actual", "donde estamos", "donde estábamos", "donde están", "donde estaban", "donde está", "ninguno",
+	"ninguna", "ningún lugar", "ninguna parte", "sin cambios", "desconocido", "igual"}
 
 // whereLead are words a copied "where" may start with that are not part of the name.
-var whereLead = []string{"back to ", "back at ", "to ", "at ", "in ", "into ", "inside ", "on ", "the ", "a ", "an "}
+var whereLead = []string{"back to ", "back at ", "to ", "at ", "in ", "into ", "inside ", "on ", "the ", "a ", "an ",
+	"here in ", "here at ", "aquí en ", "de vuelta en ", "de vuelta a ", "de vuelta al ", "dentro de ", "dentro del ", "en ", "al ", "hasta ", "hacia "}
+
+// esArticles may start a Spanish answer; "El Paso" and "Las Vegas" keep theirs.
+var esArticles = []string{"el", "la", "los", "las", "un", "una", "unos", "unas"}
 
 // resolveWhere decides, in Go, what the wish's place is: a listed place (place), or a new one
 // (name, with near when the words name the listed place it belongs to, as in "the docks of
@@ -890,10 +899,7 @@ func resolveWhere(where string, in SceneCardsInput) (place, name, near string) {
 			break
 		}
 	}
-	if w == strings.ToLower(w) {
-		w = titleWords(w)
-	}
-	return "", w, near
+	return "", placeCase(w, in), near
 }
 
 // ownName is a listed place's name without the label that tells it from another of that name.
@@ -933,8 +939,26 @@ func whereName(where string) string {
 				w, again = strings.TrimSpace(w[len(lead):]), true
 			}
 		}
+		if art, rest, ok := strings.Cut(w, " "); ok && slices.Contains(esArticles, strings.ToLower(art)) {
+			if r, _ := utf8.DecodeRuneInString(rest); art == strings.ToLower(art) || unicode.IsLower(r) {
+				w, again = rest, true
+			}
+		}
 	}
 	return w
+}
+
+// placeCase writes a new place's name as a map does: every word of an all-lowercase one in
+// English, the first alone in Spanish.
+func placeCase(name string, in SceneCardsInput) string {
+	if name == strings.ToLower(name) && sceneLanguage(in, nil) != "Spanish" {
+		return titleWords(name)
+	}
+	r, n := utf8.DecodeRuneInString(name)
+	if n == 0 {
+		return name
+	}
+	return string(unicode.ToUpper(r)) + name[n:]
 }
 
 // listedPlace is the listed place of that name, or none.
@@ -950,7 +974,9 @@ func listedPlace(name string, in SceneCardsInput) ScenePlace {
 // besideWords, before "of" or "in", say a place is by another and not a part of it ("north of
 // Giran").
 var besideWords = []string{"north", "south", "east", "west", "north-east", "north-west", "south-east", "south-west",
-	"northeast", "northwest", "southeast", "southwest", "out", "away", "far", "outside", "front", "edge", "side", "back", "outskirts", "left", "right"}
+	"northeast", "northwest", "southeast", "southwest", "out", "away", "far", "outside", "front", "edge", "side", "back", "outskirts", "left", "right",
+	"norte", "sur", "este", "oeste", "noreste", "noroeste", "sureste", "suroeste", "fuera", "afueras", "alrededores", "lejos", "cerca",
+	"frente", "delante", "detrás", "lado", "borde", "izquierda", "derecha", "sale", "viene", "camino", "carretera"}
 
 // partWords are parts a place has. "Dion's Cellar" is one; "Dion's Rest" is a name of its own.
 var partWords = strings.Fields(`room bedroom bathroom kitchen cellar basement attic loft hall hallway corridor lobby lounge
@@ -965,34 +991,36 @@ var partWords = strings.Fields(`room bedroom bathroom kitchen cellar basement at
 func partOf(name, inside string, in SceneCardsInput) (rest, of string) {
 	name = strings.ReplaceAll(name, "’", "'")
 	for _, p := range in.Places {
-		n := regexp.QuoteMeta(strings.TrimPrefix(strings.ToLower(p.Name), "the "))
+		n := strings.TrimPrefix(strings.ToLower(p.Name), "the ")
+		if art, rest, ok := strings.Cut(n, " "); ok && slices.Contains(esArticles, art) {
+			n = rest // "la bodega del Ancla Oxidada" for "El Ancla Oxidada"
+		}
+		n = regexp.QuoteMeta(n)
 		if m := regexp.MustCompile(`(?i)^(?:the )?` + n + `'s? (.+)$`).FindStringSubmatch(name); m != nil {
 			f := strings.Fields(m[1])
 			last := f[len(f)-1]
 			if last == strings.ToLower(last) || inside == p.Name || slices.Contains(partWords, strings.ToLower(last)) {
 				rest = m[1]
 			}
-		} else if m := regexp.MustCompile(`(?i)^(.+?) (?:at|in|of|inside|under|beneath|above) (?:the )?` + n + `$`).FindStringSubmatch(name); m != nil {
+		} else if m := regexp.MustCompile(`(?i)^(.+?) (?:at|in|of|inside|under|beneath|above|del?|en|dentro del?|debajo del?|bajo|encima del?|sobre) (?:the |el |la |los |las )?` + n + `$`).FindStringSubmatch(name); m != nil {
 			if f := strings.Fields(strings.ToLower(m[1])); !slices.Contains(besideWords, f[len(f)-1]) {
 				rest = m[1]
 			}
 		}
 		if rest = strings.TrimSpace(rest); rest != "" {
-			if rest == strings.ToLower(rest) {
-				rest = titleWords(rest)
-			}
-			return rest, p.Name
+			return placeCase(rest, in), p.Name
 		}
 	}
 	return "", ""
 }
 
-// placeWords are a place name's words, lowercased, without a leading article or punctuation.
+// placeWords are a place name's words, lowercased, without a leading article (English or
+// Spanish) or punctuation.
 func placeWords(s string) []string {
 	f := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\''
 	})
-	if len(f) > 1 && (f[0] == "the" || f[0] == "a" || f[0] == "an") {
+	if len(f) > 1 && (f[0] == "the" || f[0] == "a" || f[0] == "an" || slices.Contains(esArticles, f[0])) {
 		f = f[1:]
 	}
 	return f

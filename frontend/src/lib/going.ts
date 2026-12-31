@@ -45,9 +45,24 @@ const ES_TO = words(`voy vamos vayamos fui fuimos va van fue vuelvo volvemos vol
   regresé regresa regresó camino caminamos caminé camina caminó corro corremos corrí corre corrió entro entramos
   entré entra entró llego llegamos llegué llega llegó salgo salimos salí sale salió dirijo dirigimos dirigí dirige
   dirigió subo subimos subí sube subió bajo bajamos bajé baja bajó viajo viajamos viajé viaja viajó marcho marché
-  marcha marchó conduzco conduje conduce condujo`);
+  marcha marchó conduzco conduje conduce condujo sigo seguimos seguí tomo tomamos tomé toma tomó cojo cogemos cogí coge cogió
+  llevo llevamos llevé acerco acercamos acerqué acerca acercó paso pasamos pasé`);
+// These go somewhere only as said here. "Tomo un taxi a": with something to ride.
+const ES_RIDE = words('tomo tomamos tomé toma tomó cojo cogemos cogí coge cogió');
+// "Sigo a Greta hasta": who is followed comes first.
+const ES_FOLLOW = words('sigo seguimos seguí');
+// "La llevo al", "llevo a Greta al": with somebody, not something.
+const ES_BRING = words('llevo llevamos llevé');
+// "Me acerco al", "paso a": as often to a person or a task, so a new place must say its kind.
+const ES_NEARER = words('acerco acercamos acerqué acerca acercó paso pasamos pasé');
+// "He ido al", and "decido ir al".
+const ES_GONE = words('ido vuelto regresado entrado salido llegado subido bajado caminado');
+const ES_GO = words('ir volver regresar caminar entrar subir bajar salir viajar');
+const ES_DECIDE = words('decido decidimos decidí');
 const EN_PREP = words('to into inside onto toward towards at');
 const ES_PREP = words('a al hacia hasta en');
+const ES_ON = words('a al hacia hasta');
+const ES_AS_FAR = words('hacia hasta');
 const EN_ART = words('the a an my our his her their your this that');
 const ES_ART = words('el la los las un una mi nuestro nuestra su tu ese esa este esta');
 
@@ -58,6 +73,13 @@ const HOLDS = words(`if when whenever while before until unless hope hopes hoped
 const CARRIES = words('move moves moved moving run runs ran running take takes took get gets got make makes made catch catches caught return returns returned returning');
 const RIDES = words(`train taxi cab bus car bike bicycle motorcycle horse boat ferry tram subway metro plane flight ship carriage
   cart wagon elevator lift stairs staircase escalator way road path route street trail tunnel bridge shortcut detour ride walk trip`);
+// The same in Spanish: "Bajo la mirada al suelo", "subo la caja al ático".
+const ES_CARRIES = words(`subo subimos subí sube subió bajo bajamos bajé baja bajó vuelvo volvemos volví vuelve volvió dirijo dirigimos
+  dirigí dirige dirigió corro corremos corrí corre corrió paso pasamos pasé`);
+const ES_RIDES = words(`tren taxi autobús bus coche carro moto bici bicicleta caballo barco ferry tranvía metro avión vuelo nave carruaje
+  carreta ascensor escalera escaleras camino calle carretera sendero ruta túnel puente atajo cuesta colina pasillo`);
+const ES_WHILE = words('momento rato instante poco vez segundo minuto minutos hora horas día tarde noche mañana');
+const ORDINAL = /^(?:\d+\p{L}*|primer[ao]?|segund[ao]|tercer[ao]?|cuart[ao]|quint[ao]|últim[ao])$/u;
 // Before the verb in its clause, these make it no move of the player's now.
 const NOT_NOW = new Set([
   ...HOLDS,
@@ -87,7 +109,7 @@ const NOT_A_PLACE = words(`door doors doorway window windows bed table workbench
   puerta ventana cama mesa silla sofá mostrador nevera escritorio espejo armario ducha chimenea fuego banco lado
   borde esquina fondo final frente izquierda derecha centro resto otro otra otros otras coche autobús tren taxi caballo
   pared suelo caja cofre altar trono escaleras escalera ascensor persona hombre mujer chica chico grupo gente ruido
-  sonido luz voz trabajo casa mismo misma siguiente lugar sitio vez salida entrada asiento
+  sonido luz voz trabajo casa mismo misma siguiente lugar sitio vez salida entrada asiento carga planta barra
   madre padre padres hermano hermana amigo amiga amigos jefe jefa camarero camarera policía conclusión acuerdo`);
 const STOP = words(`and then to with where while who that which for in on from because so but as ready when before after
   again now together by at into until since if looking i we he she they you is are was were has have had without
@@ -129,6 +151,7 @@ const DOES = anyOf(`say says said ask asks asked reply replies replied nod nods 
   thought himself herself
   dice dijo pregunta preguntó responde respondió asiente asintió sonríe sonrió suspira suspiró murmura murmuró mira miró
   susurra susurró`);
+const ES_HAS = anyOf('mano manos ojos voz cara rostro mirada cabeza hombro hombros sonrisa');
 const HAS = anyOf(`eye eyes face hand hands voice head shoulder shoulders gaze smile jaw lips brow arm arms expression`);
 const PERSON_AFTER = ` ${DOES}| stands? up| crosses (?:his|her)| ?['’]s (?:\\w+ )?${HAS}`;
 // What is said of a person walked up to.
@@ -151,7 +174,7 @@ export function isSomebody(name: string, text: string, at: number, mentioned: st
   if (mentioned.some((m) => fold(m) === said || fold(m).split(' ').at(0) === said || fold(m).split(' ').at(-1) === said)) return true;
   if (new RegExp(`^${TITLE} `, 'iu').test(name) || WALKED_UP_TO.test(restOfSentence(narrated(text), at))) return true;
   const told = escapeRegExp(name);
-  const spoken = whole(`${TITLE}\\.? ${told}|${told}(?:${PERSON_AFTER})`);
+  const spoken = whole(`${TITLE}\\.? ${told}|${told}(?:${PERSON_AFTER})|${ES_HAS} de ${told}`);
   return story.some((s) => spoken.test(s));
 }
 
@@ -195,7 +218,23 @@ function movesTo(toks: Token[], i: number): boolean {
 
 /** Whether the words between a verb and its preposition say that some thing is what moves. */
 function movesThing(verb: string, between: Token[]): boolean {
+  if (ES_CARRIES.has(verb)) {
+    return between.some((k, i) => ES_ART.has(k.l) && i < between.length - 1) && !between.some((k) => ES_RIDES.has(k.l) || ES_WHILE.has(k.l));
+  }
   return CARRIES.has(verb) && between.some((k, i) => k.l === 'it' || (EN_ART.has(k.l) && i < between.length - 1)) && !between.some((k) => RIDES.has(k.l));
+}
+
+/** The Spanish prepositions that lead to a place from the verb at i, or null when it goes nowhere. */
+function spanishTo(toks: Token[], i: number, isCast: (k: Token) => boolean): Set<string> | null {
+  const { l } = toks[i];
+  if (ES_RIDE.has(l)) return toks.slice(i + 1, i + 4).some((k) => ES_RIDES.has(k.l)) ? ES_ON : null;
+  if (ES_FOLLOW.has(l)) return ES_AS_FAR;
+  if (ES_NEARER.has(l)) return ES_ON;
+  if (ES_BRING.has(l)) {
+    const somebody = /^(?:l[aeo]s?|te|os)$/.test(toks[i - 1]?.l ?? '') || (toks[i + 1]?.l === 'a' && !!toks[i + 2] && isCast(toks[i + 2]));
+    return somebody ? ES_ON : null;
+  }
+  return ES_PREP;
 }
 
 const upper = (w: string) => /^\p{Lu}/u.test(w);
@@ -208,6 +247,7 @@ export function goingTo(text: string, player = '', others: string[] = []): Going
   const lower = (s: string) => s.toLowerCase().replace(/’/g, "'");
   const self = words(lower(player));
   const cast = new Set(others.flatMap((n) => [...words(lower(n))]).filter((w) => !self.has(w) && !JOIN.has(w)));
+  const isCast = (k: Token) => cast.has(k.l);
   let found: Going | null = null;
 
   // Each clause apart, so a wish in one does not hide a move in the next.
@@ -227,17 +267,20 @@ export function goingTo(text: string, player = '', others: string[] = []): Going
     for (let i = 0; i < toks.length; i++) {
       const anew = selfAfter(toks, i, self);
       if (anew >= 0) from = anew;
-      const es = ES_TO.has(toks[i].l);
+      const had = ES_GONE.has(toks[i].l) && /^(?:he|hemos)$/.test(toks[i - 1]?.l ?? '');
+      const es = ES_TO.has(toks[i].l) || had || (ES_GO.has(toks[i].l) && ES_DECIDE.has(toks[i - 1]?.l));
       const direct = EN_DIRECT.has(toks[i].l);
       if (!es && !direct && !movesTo(toks, i)) continue;
-      const before = toks.slice(from, i).filter((_, j) => !past.has(from + j));
+      const before = toks.slice(from, had ? i - 1 : i).filter((_, j) => !past.has(from + j));
       if (before.some((k) => NOT_NOW.has(k.l) || cast.has(k.l.replace(/'s$/, '')))) continue;
 
       // The place follows a preposition a few words on: "went directly to", "make my way to".
       let p = i + 1;
       if (!direct) {
-        const prep = es ? ES_PREP : EN_PREP;
-        const leads = (q: number) => prep.has(toks[q].l) || (toks[q].l === 'for' && EN_FOR.has(toks[q - 1].l));
+        const prep = es ? spanishTo(toks, i, isCast) : EN_PREP;
+        if (!prep) continue;
+        // "Llevo a Greta al": the first "a" is hers.
+        const leads = (q: number) => (prep.has(toks[q].l) && !(ES_BRING.has(toks[i].l) && toks[q + 1] && isCast(toks[q + 1]))) || (toks[q].l === 'for' && EN_FOR.has(toks[q - 1].l));
         while (p < toks.length && p <= i + 4 && !leads(p)) p++;
         if (p >= toks.length || !leads(p) || movesThing(toks[i].l, toks.slice(i + 1, p))) continue;
         p++;
@@ -267,10 +310,19 @@ export function goingTo(text: string, player = '', others: string[] = []): Going
       const head = es ? name[0].l : name[of > 0 ? of - 1 : name.length - 1].l;
       const proper = upper(name[0].w);
       const isPerson = name.every((k) => cast.has(k.l) || self.has(k.l));
+      const text = name.map((k) => k.w).join(' ');
+      // "Casa de Greta" is a place where "casa" is only home; "el tercer piso" is none.
+      const homeOf = es && head === 'casa' && name[1]?.l === 'de';
+      const floor = es && ORDINAL.test(head) && name.some((k) => k.l === 'piso' || k.l === 'planta');
       found = {
         name: named(name.map((k) => k.w), es),
         at: name[0].at,
-        addable: (contracted || apart || proper) && !isPerson && !NOT_A_PLACE.has(head),
+        addable:
+          (contracted || apart || proper || homeOf) &&
+          !isPerson &&
+          (homeOf || !NOT_A_PLACE.has(head)) &&
+          !floor &&
+          (!ES_NEARER.has(toks[i].l) || says(text, KIND)),
       };
     }
   }
