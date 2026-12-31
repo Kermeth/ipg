@@ -20,10 +20,10 @@ import * as store$0 from "../store/models.js";
 import * as $models from "./models.js";
 
 /**
- * ClearMapBackground takes the picture off a world's map; the places stay where they are.
+ * ClearMapBackground takes the picture off a map; the places stay where they are.
  */
-export function ClearMapBackground(worldID: string): $CancellablePromise<$models.MapView> {
-    return $Call.ByID(661332309, worldID);
+export function ClearMapBackground(worldID: string, placeID: string): $CancellablePromise<$models.MapView> {
+    return $Call.ByID(661332309, worldID, placeID);
 }
 
 /**
@@ -34,7 +34,8 @@ export function Connect(worldID: string, a: string, b: string, minutes: number):
 }
 
 /**
- * CreateLocation adds a place to the map.
+ * CreateLocation adds a place to a map. One inside another place gets a way in from it, which
+ * the user removes for a room reached only through its neighbours.
  */
 export function CreateLocation(worldID: string, $in: $models.LocationInput): $CancellablePromise<$models.MapView> {
     return $Call.ByID(3954476831, worldID, $in);
@@ -55,11 +56,11 @@ export function Disconnect(worldID: string, a: string, b: string): $CancellableP
 }
 
 /**
- * MapBackground returns the picture under a world's map as a data URI, or "" when it has
- * none (MapView.Background says where it lies).
+ * MapBackground returns the picture under a map (a place's, or with placeID "" the world's own)
+ * as a data URI, or "" when it has none (MapView says where it lies).
  */
-export function MapBackground(worldID: string): $CancellablePromise<string> {
-    return $Call.ByID(321071058, worldID);
+export function MapBackground(worldID: string, placeID: string): $CancellablePromise<string> {
+    return $Call.ByID(321071058, worldID, placeID);
 }
 
 /**
@@ -92,8 +93,6 @@ export function SetGrow(worldID: string, on: boolean): $CancellablePromise<$mode
 }
 
 /**
- * SetSpots replaces a place's named parts ("bar", "hearth"), as the user lists them: blanks
- * and repeats are dropped, names are clipped, at most prompt.MaxSpots are kept. People whose
  * SetIndoors says whether a place is under a roof: the stage lights it with lamps at night
  * rather than moonlight. Presentation only.
  */
@@ -102,15 +101,26 @@ export function SetIndoors(worldID: string, id: string, indoors: boolean): $Canc
 }
 
 /**
- * SetMapBackground puts a picture (a data URL) under a world's map at one map unit per
+ * SetMapBackground puts a picture (a data URL) under a map (MapBackground) at one map unit per
  * picture pixel from the origin, which is where a map import puts places read off it: a map
  * imported without its picture gets it back with every place on its mark.
  */
-export function SetMapBackground(worldID: string, dataURL: string): $CancellablePromise<$models.MapView> {
-    return $Call.ByID(2373522810, worldID, dataURL);
+export function SetMapBackground(worldID: string, placeID: string, dataURL: string): $CancellablePromise<$models.MapView> {
+    return $Call.ByID(2373522810, worldID, placeID, dataURL);
 }
 
 /**
+ * SetParent moves a place, with all it holds, onto another place's map, or the world's own with
+ * "". Its ways stay, whatever map they now cross, and it gets a way in from its new holder if
+ * it has none. Moving out one level, it is drawn beside the place it left.
+ */
+export function SetParent(worldID: string, id: string, parentID: string): $CancellablePromise<$models.MapView> {
+    return $Call.ByID(506924092, worldID, id, parentID);
+}
+
+/**
+ * SetSpots replaces a place's named parts ("bar", "hearth"), as the user lists them: blanks
+ * and repeats are dropped, names are clipped, at most prompt.MaxSpots are kept. People whose
  * spot is no longer listed keep it until the story moves them.
  */
 export function SetSpots(worldID: string, id: string, spots: string[] | null): $CancellablePromise<$models.MapView> {
@@ -118,12 +128,12 @@ export function SetSpots(worldID: string, id: string, spots: string[] | null): $
 }
 
 /**
- * Tidy lays the whole map out again (world.Layout): places joined by a way sit at a distance
- * that grows with the journey, and no two places or names overlap. It moves places the user
- * arranged by hand, so it hands back where they were; MoveLocations with Before undoes it.
+ * Tidy lays out again (world.Layout) a place's map, or with placeID "" the world's own: places
+ * joined by a way sit at a distance that grows with the journey, and no two places or names
+ * overlap. It moves places the user arranged by hand, so it hands back where they were; MoveLocations with Before undoes it.
  */
-export function Tidy(worldID: string): $CancellablePromise<$models.TidyResult> {
-    return $Call.ByID(361036308, worldID);
+export function Tidy(worldID: string, placeID: string): $CancellablePromise<$models.TidyResult> {
+    return $Call.ByID(361036308, worldID, placeID);
 }
 
 /**

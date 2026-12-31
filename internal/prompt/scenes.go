@@ -1,7 +1,9 @@
 package prompt
 
 import (
+	"cmp"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -145,13 +147,17 @@ const (
 	// DefaultNewPlaceMinutes is the way to a new place when the model gives no time;
 	// MaxNewPlaceMinutes caps it (ten hours).
 	DefaultNewPlaceMinutes = 20
-	MaxNewPlaceMinutes     = 600
+	// DefaultInsideMinutes is the same for a place inside a listed one.
+	DefaultInsideMinutes = 1
+	MaxNewPlaceMinutes   = 600
 )
 
 // NewPlace is a place a new scene opens at that is not on the map yet.
 type NewPlace struct {
 	Name  string `json:"name"`
 	About string `json:"about"`
+	// Inside is the map place it is part of (a room of a house, a shop in a town), or "".
+	Inside string `json:"inside"`
 	// Near is the map place it lies beside, or "" for beside here.
 	Near string `json:"near"`
 	// Dir is which way it lies from Near, as a world compass key ("n", "se", …), or "".
@@ -181,6 +187,8 @@ type ScenePlace struct {
 	Name string
 	// Minutes is the quickest journey from here; -1 when no way leads there.
 	Minutes int
+	// Inside is the listed name of the place holding it, or "".
+	Inside string
 }
 
 // SceneCardsInput is what the cards are proposed from.
@@ -258,7 +266,8 @@ func BuildSceneCards(in SceneCardsInput) ([]llm.Message, string) {
 		"an evening needs the hours until morning); and who of the cast is there (at most " + strconv.Itoa(MaxSceneWith) +
 		", names exactly as written; whoever the pitch names). Keep the world, the people and what has happened " +
 		"consistent. Follow the player's wish when there is one: each pitch takes its brief as the twist. " +
-		"A pitch may open somewhere the places lack (newPlace: its name, a sentence about it, the listed place it lies " +
+		"A pitch may open somewhere the places lack (newPlace: its name, a sentence about it, the listed place it is inside when it is a part of one " +
+		"(a room of a house, a shop in a town), else \"\", the listed place it lies " +
 		"near, which way it lies from there (a compass direction, or \"\" if nothing says) and the minutes from there; " +
 		"place is then ignored) or bring one person who is not in the cast (newcomers: a name that fits the world and a " +
 		"sentence of who they are). Do that only when the brief or the player's wish asks for it, or the story truly " +
@@ -327,12 +336,18 @@ func sceneFacts(in SceneCardsInput, places []ScenePlace) string {
 	if len(places) > 0 {
 		var ps []string
 		for _, pl := range places {
-			switch {
-			case pl.Name == in.Here:
-				ps = append(ps, pl.Name+" (here)")
-			case pl.Minutes > 0:
-				ps = append(ps, pl.Name+" ("+strconv.Itoa(pl.Minutes)+" minutes away)")
-			default:
+			var about []string
+			if pl.Name == in.Here {
+				about = append(about, "here")
+			} else if pl.Minutes > 0 {
+				about = append(about, strconv.Itoa(pl.Minutes)+" minutes away")
+			}
+			if pl.Inside != "" {
+				about = append(about, "inside "+pl.Inside)
+			}
+			if len(about) > 0 {
+				ps = append(ps, pl.Name+" ("+strings.Join(about, ", ")+")")
+			} else {
 				ps = append(ps, pl.Name)
 			}
 		}
@@ -487,8 +502,9 @@ func sceneRules(places []ScenePlace, cast []OpeningChar, maxWith, maxNew int) []
 	}
 	return []string{
 		place,
-		`newplace ::= "null" | "{" ws "\"name\":" ws str "," ws "\"about\":" ws str "," ws "\"near\":" ws place "," ws ` +
-			`"\"dir\":" ws dir "," ws "\"minutes\":" ws hours ws "}"`,
+		`newplace ::= "null" | "{" ws "\"name\":" ws str "," ws "\"about\":" ws str "," ws "\"inside\":" ws holder "," ws ` +
+			`"\"near\":" ws place "," ws "\"dir\":" ws dir "," ws "\"minutes\":" ws hours ws "}"`,
+		`holder ::= "\"\"" | place`,
 		dirRule(),
 		with,
 		newcomers,
@@ -592,6 +608,7 @@ type rawGrowth struct {
 type rawNewPlace struct {
 	Name    string  `json:"name"`
 	About   string  `json:"about"`
+	Inside  string  `json:"inside"`
 	Near    string  `json:"near"`
 	Dir     string  `json:"dir"`
 	Minutes float64 `json:"minutes"`
@@ -599,14 +616,15 @@ type rawNewPlace struct {
 
 // apply puts on the card what is truly new. A new place already on the map is that place, one
 // with no name is nothing, its "near" must be a listed place (else here) and its way is
-// clamped. A newcomer named like one of the cast is that person, joining With while there is
-// room; the player, a blank name and a repeat are dropped.
+// clamped. One said to be inside a listed place is not the same as a room of another: a second
+// house may have a kitchen too. A newcomer named like one of the cast is that person, joining
+// With while there is room; the player, a blank name and a repeat are dropped.
 func (g rawGrowth) apply(card *SceneCard, in SceneCardsInput, maxWith, maxNew int) {
 	if np := g.NewPlace; np != nil {
-		name := strings.Trim(clipText(np.Name, maxNewPlaceName), `"*_ .`)
-		known := ""
+		name := newPlaceName(np.Name)
+		known, inside := "", listedPlace(np.Inside, in).Name
 		for _, p := range in.Places {
-			if strings.EqualFold(p.Name, name) {
+			if strings.EqualFold(p.Name, name) && (inside == "" || p.Inside == "" || lies(p, inside, in)) {
 				known = p.Name
 			}
 		}
@@ -615,17 +633,15 @@ func (g rawGrowth) apply(card *SceneCard, in SceneCardsInput, maxWith, maxNew in
 		case known != "":
 			card.Place = known
 		default:
-			near := in.Here
-			for _, p := range in.Places {
-				if strings.EqualFold(strings.TrimSpace(np.Near), p.Name) {
-					near = p.Name
-				}
-			}
+			near := cmp.Or(listedPlace(np.Near, in).Name, in.Here)
 			minutes := int(np.Minutes)
 			if minutes <= 0 {
 				minutes = DefaultNewPlaceMinutes
+				if inside != "" {
+					minutes = DefaultInsideMinutes
+				}
 			}
-			card.NewPlace = &NewPlace{Name: name, About: clipText(np.About, maxNewPlaceAbout), Near: near,
+			card.NewPlace = &NewPlace{Name: name, About: clipText(np.About, maxNewPlaceAbout), Inside: inside, Near: near,
 				Dir: CompassKey(np.Dir), Minutes: min(minutes, MaxNewPlaceMinutes)}
 		}
 	}
@@ -671,6 +687,7 @@ func BuildSceneWish(in SceneCardsInput) ([]llm.Message, string) {
 		"\"Mira's house\"), whether or not it is one of the places; a place the wish needs but does not name gets a " +
 		"name that fits the world. \"\" when the wish says nothing of where: it then opens at " + here + ".\n" +
 		"- about: when where is not one of the places, one sentence about it that fits the world and the wish; else \"\".\n" +
+		"- inside: the listed place it is a part of (a room of a house, a shop in a town), or \"\" when it stands on its own.\n" +
 		"- near: the listed place it lies beside or belongs to (" + here + " when nothing says otherwise).\n" +
 		"- dir: which way it lies from near, a compass direction, when the wish or the story says; else \"\".\n" +
 		"- minutes: the journey from near to it.\n" +
@@ -681,12 +698,12 @@ func BuildSceneWish(in SceneCardsInput) ([]llm.Message, string) {
 		"Somebody mentioned in the story with no card yet keeps that name. Otherwise [].\n" +
 		"Never decide anything for " + p + " beyond what the wish says. Write about and the newcomers' sentences " +
 		inLanguage(sceneLanguage(in, nil), "in the language of the wish") + ". " +
-		`Answer with JSON only: {"where": "", "about": "", "near": "", "dir": "", "minutes": 0, "with": [], "newcomers": []}`
+		`Answer with JSON only: {"where": "", "about": "", "inside": "", "near": "", "dir": "", "minutes": 0, "with": [], "newcomers": []}`
 	// The model copies where from the wish and Go decides whether it is on the map: asked to pick
 	// a listed place before saying whether one is new, a small model picks here and writes null.
 	grammar := strings.Join(append([]string{
-		`root ::= "{" ws "\"where\":" ws str "," ws "\"about\":" ws str "," ws "\"near\":" ws place "," ws ` +
-			`"\"dir\":" ws dir "," ws "\"minutes\":" ws hours "," ws "\"with\":" ws with "," ws ` +
+		`root ::= "{" ws "\"where\":" ws str "," ws "\"about\":" ws str "," ws "\"inside\":" ws holder "," ws ` +
+			`"\"near\":" ws place "," ws "\"dir\":" ws dir "," ws "\"minutes\":" ws hours "," ws "\"with\":" ws with "," ws ` +
 			`"\"newcomers\":" ws newcomers ws "}"`,
 	}, sceneRules(places, in.Cast, MaxWishWith, MaxWishNewcomers)...), "\n")
 	return []llm.Message{
@@ -701,6 +718,7 @@ func ParseSceneWish(answer string, in SceneCardsInput) (SceneCard, bool) {
 	var raw struct {
 		Where   *string  `json:"where"`
 		About   string   `json:"about"`
+		Inside  string   `json:"inside"`
 		Near    string   `json:"near"`
 		Dir     string   `json:"dir"`
 		Minutes float64  `json:"minutes"`
@@ -716,21 +734,25 @@ func ParseSceneWish(answer string, in SceneCardsInput) (SceneCard, bool) {
 	if raw.Where != nil {
 		// Answers before "where" (kept captures) say place and newPlace instead.
 		raw.Place, raw.NewPlace = nil, nil
-		if place, name, near := resolveWhere(*raw.Where, in); name != "" {
-			if near == "" {
+		holds := listedPlace(raw.Inside, in)
+		place, name, near := resolveWhere(*raw.Where, in)
+		if p := listedPlace(place, in); holds.Name != "" && p.Inside != "" && !lies(p, holds.Name, in) && !vague(*raw.Where) {
+			// The kitchen of another house than the one the map's kitchen is in.
+			name = placeCase(whereName(*raw.Where), in)
+		}
+		if name != "" {
+			if rest, of := partOf(name, holds.Name, in); of != "" {
+				name, raw.Inside, near = rest, of, of
+			} else if n := listedPlace(near, in); n.Name == "" || (holds.Name != "" && !lies(n, holds.Name, in)) {
 				near = raw.Near
 			}
-			raw.NewPlace = &rawNewPlace{Name: name, About: raw.About, Near: near, Dir: raw.Dir, Minutes: raw.Minutes}
+			raw.NewPlace = &rawNewPlace{Name: name, About: raw.About, Inside: raw.Inside, Near: near, Dir: raw.Dir, Minutes: raw.Minutes}
 		} else {
 			card.Place = place
 		}
 	}
 	if raw.Place != nil {
-		for _, p := range in.Places {
-			if strings.EqualFold(strings.TrimSpace(*raw.Place), p.Name) {
-				card.Place = p.Name
-			}
-		}
+		card.Place = cmp.Or(listedPlace(*raw.Place, in).Name, card.Place)
 	}
 	card.With = sceneWith(raw.With, in, MaxWishWith)
 	raw.rawGrowth.apply(&card, in, MaxWishWith, MaxWishNewcomers)
@@ -834,38 +856,40 @@ func dirRule() string {
 	return "dir ::= " + strings.Join(alts, " | ")
 }
 
+// The words below are in both languages the stories come in: a model answers in the story's.
+
 // vagueWhere are answers for "where" that name no place: the scene stays where it is.
 var vagueWhere = []string{"here", "there", "same place", "where we are", "where we were", "where they are",
-	"current place", "current location", "nowhere", "none", "unchanged", "unknown", "n/a"}
+	"current place", "current location", "nowhere", "none", "unchanged", "unknown", "n a",
+	"aquí", "aqui", "aquí mismo", "allí", "alli", "ahí", "allá", "mismo lugar", "mismo sitio", "este lugar", "lugar actual",
+	"ubicación actual", "donde estamos", "donde estábamos", "donde están", "donde estaban", "donde está", "ninguno",
+	"ninguna", "ningún lugar", "ninguna parte", "sin cambios", "desconocido", "igual"}
 
 // whereLead are words a copied "where" may start with that are not part of the name.
-var whereLead = []string{"back to ", "back at ", "to ", "at ", "in ", "into ", "inside ", "on ", "the ", "a ", "an "}
+var whereLead = []string{"back to ", "back at ", "to ", "at ", "in ", "into ", "inside ", "on ", "the ", "a ", "an ",
+	"here in ", "here at ", "aquí en ", "de vuelta en ", "de vuelta a ", "de vuelta al ", "dentro de ", "dentro del ", "en ", "al ", "hasta ", "hacia "}
+
+// esArticles may start a Spanish answer; "El Paso" and "Las Vegas" keep theirs.
+var esArticles = []string{"el", "la", "los", "las", "un", "una", "unos", "unas"}
 
 // resolveWhere decides, in Go, what the wish's place is: a listed place (place), or a new one
 // (name, with near when the words name the listed place it belongs to, as in "the docks of
 // Giran"). Nothing or a vague answer is here. A listed name said in full, or shortened to whole
 // words of it ("the Anchor" for "The Rusty Anchor"), is that place.
 func resolveWhere(where string, in SceneCardsInput) (place, name, near string) {
-	w := strings.Trim(clipText(where, maxNewPlaceName), "\"'*_ .,;:!?")
-	for again := true; again; {
-		again = false
-		for _, lead := range whereLead {
-			if len(w) > len(lead) && strings.EqualFold(w[:len(lead)], lead) {
-				w, again = strings.TrimSpace(w[len(lead):]), true
-			}
-		}
-	}
-	key := placeWords(w)
-	if len(key) == 0 || slices.Contains(vagueWhere, strings.Join(key, " ")) {
+	if vague(where) {
 		return in.Here, "", ""
 	}
+	w := whereName(where)
+	key := placeWords(w)
 	for _, p := range in.Places {
 		if slices.Equal(key, placeWords(p.Name)) {
 			return p.Name, "", ""
 		}
 	}
+	// By its own name before what holds it: "the Anchor" is the inn, not "Kitchen (The Rusty Anchor)".
 	for _, p := range in.Places {
-		if containsRun(placeWords(p.Name), key) {
+		if containsRun(placeWords(ownName(p)), key) {
 			return p.Name, "", ""
 		}
 	}
@@ -875,18 +899,128 @@ func resolveWhere(where string, in SceneCardsInput) (place, name, near string) {
 			break
 		}
 	}
-	if w == strings.ToLower(w) {
-		w = titleWords(w)
-	}
-	return "", w, near
+	return "", placeCase(w, in), near
 }
 
-// placeWords are a place name's words, lowercased, without a leading article or punctuation.
+// ownName is a listed place's name without the label that tells it from another of that name.
+func ownName(p ScenePlace) string {
+	if i := strings.LastIndex(p.Name, " ("); i > 0 && p.Inside != "" && strings.HasSuffix(p.Name, ")") {
+		return p.Name[:i]
+	}
+	return p.Name
+}
+
+// lies says whether a listed place is the one named or anywhere inside it.
+func lies(p ScenePlace, holder string, in SceneCardsInput) bool {
+	for range in.Places { // no further than there are places, should they hold each other
+		if p.Name == holder || p.Inside == holder {
+			return true
+		}
+		if p = listedPlace(p.Inside, in); p.Name == "" {
+			return false
+		}
+	}
+	return false
+}
+
+// vague says whether an answer for "where" names no place.
+func vague(where string) bool {
+	key := placeWords(whereName(where))
+	return len(key) == 0 || slices.Contains(vagueWhere, strings.Join(key, " "))
+}
+
+// whereName is an answer for "where" without the words that only lead up to the name.
+func whereName(where string) string {
+	w := strings.Trim(clipText(where, maxNewPlaceName), "\"'*_ .,;:!?")
+	for again := true; again; {
+		again = false
+		for _, lead := range whereLead {
+			if len(w) > len(lead) && strings.EqualFold(w[:len(lead)], lead) {
+				w, again = strings.TrimSpace(w[len(lead):]), true
+			}
+		}
+		if art, rest, ok := strings.Cut(w, " "); ok && slices.Contains(esArticles, strings.ToLower(art)) {
+			if r, _ := utf8.DecodeRuneInString(rest); art == strings.ToLower(art) || unicode.IsLower(r) {
+				w, again = rest, true
+			}
+		}
+	}
+	return w
+}
+
+// placeCase writes a new place's name as a map does: every word of an all-lowercase one in
+// English, the first alone in Spanish.
+func placeCase(name string, in SceneCardsInput) string {
+	if name == strings.ToLower(name) && sceneLanguage(in, nil) != "Spanish" {
+		return titleWords(name)
+	}
+	r, n := utf8.DecodeRuneInString(name)
+	if n == 0 {
+		return name
+	}
+	return string(unicode.ToUpper(r)) + name[n:]
+}
+
+// listedPlace is the listed place of that name, or none.
+func listedPlace(name string, in SceneCardsInput) ScenePlace {
+	for _, p := range in.Places {
+		if strings.EqualFold(strings.TrimSpace(name), p.Name) {
+			return p
+		}
+	}
+	return ScenePlace{}
+}
+
+// besideWords, before "of" or "in", say a place is by another and not a part of it ("north of
+// Giran").
+var besideWords = []string{"north", "south", "east", "west", "north-east", "north-west", "south-east", "south-west",
+	"northeast", "northwest", "southeast", "southwest", "out", "away", "far", "outside", "front", "edge", "side", "back", "outskirts", "left", "right",
+	"norte", "sur", "este", "oeste", "noreste", "noroeste", "sureste", "suroeste", "fuera", "afueras", "alrededores", "lejos", "cerca",
+	"frente", "delante", "detrás", "lado", "borde", "izquierda", "derecha", "sale", "viene", "camino", "carretera"}
+
+// partWords are parts a place has. "Dion's Cellar" is one; "Dion's Rest" is a name of its own.
+var partWords = strings.Fields(`room bedroom bathroom kitchen cellar basement attic loft hall hallway corridor lobby lounge
+	library study office chamber chambers quarters pantry larder balcony terrace porch roof rooftop garden gardens yard courtyard
+	stable stables barn garage workshop shop store storeroom warehouse vault crypt dungeon cells cell tower gate gates wall walls
+	market marketplace square plaza harbour harbor docks dock port pier temple chapel shrine church inn tavern bar street alley
+	district quarter park cemetery graveyard bridge well fountain entrance door stage kitchens baths bath house`)
+
+// partOf reads a name that says which listed place it is a part of ("the Gilded Eel's cellar",
+// "attic room at the Gilded Eel") into what is left of it and that place. of is "" when the
+// words say no such thing. inside is the place the answer itself put it in, or "".
+func partOf(name, inside string, in SceneCardsInput) (rest, of string) {
+	name = strings.ReplaceAll(name, "’", "'")
+	for _, p := range in.Places {
+		n := strings.TrimPrefix(strings.ToLower(p.Name), "the ")
+		if art, rest, ok := strings.Cut(n, " "); ok && slices.Contains(esArticles, art) {
+			n = rest // "la bodega del Ancla Oxidada" for "El Ancla Oxidada"
+		}
+		n = regexp.QuoteMeta(n)
+		if m := regexp.MustCompile(`(?i)^(?:the )?` + n + `'s? (.+)$`).FindStringSubmatch(name); m != nil {
+			f := strings.Fields(m[1])
+			last := f[len(f)-1]
+			if last == strings.ToLower(last) || inside == p.Name || slices.Contains(partWords, strings.ToLower(last)) {
+				rest = m[1]
+			}
+		} else if m := regexp.MustCompile(`(?i)^(.+?) (?:at|in|of|inside|under|beneath|above|del?|en|dentro del?|debajo del?|bajo|encima del?|sobre) (?:the |el |la |los |las )?` + n + `$`).FindStringSubmatch(name); m != nil {
+			if f := strings.Fields(strings.ToLower(m[1])); !slices.Contains(besideWords, f[len(f)-1]) {
+				rest = m[1]
+			}
+		}
+		if rest = strings.TrimSpace(rest); rest != "" {
+			return placeCase(rest, in), p.Name
+		}
+	}
+	return "", ""
+}
+
+// placeWords are a place name's words, lowercased, without a leading article (English or
+// Spanish) or punctuation.
 func placeWords(s string) []string {
 	f := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '\''
 	})
-	if len(f) > 1 && (f[0] == "the" || f[0] == "a" || f[0] == "an") {
+	if len(f) > 1 && (f[0] == "the" || f[0] == "a" || f[0] == "an" || slices.Contains(esArticles, f[0])) {
 		f = f[1:]
 	}
 	return f

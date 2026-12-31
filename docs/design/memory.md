@@ -168,6 +168,8 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   and embedding may still follow it. The first run records the scene and story clock
   without generating. Later passes can show up to `prompt.MaxOffstage` absent characters
   and record `origin = meanwhile` events. Moves exclude the player's location.
+  Going from room to room inside one outermost place runs none, and marks nothing, until
+  `meanwhileWithin` (30) story minutes have added up since the last: five rooms are not five calls.
   The model call runs outside the SQLite transaction. One transaction then checks that
   the scene is still open and the prior mark still matches, writes the events with
   their witnesses and search entries, moves the cast, replaces any unheard rumour and

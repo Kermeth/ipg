@@ -172,7 +172,8 @@ func (s *ChatService) scheduleBackground(worldID string) {
 	ctx := context.Background()
 	topts, mopts := loadTrackerOptions(ctx, s.st), loadMemoryOptions(ctx, s.st)
 	grow := loadMapGrow(ctx, s.st)
-	if !topts.Auto && !mopts.Auto && !grow {
+	describe := len(undescribed(ctx, s.st, worldID)) > 0
+	if !topts.Auto && !mopts.Auto && !grow && !describe {
 		return
 	}
 	s.queue.runBackground(worldID, backgroundTimeout, func(ctx context.Context) error {
@@ -194,6 +195,9 @@ func (s *ChatService) scheduleBackground(worldID string) {
 					break
 				}
 			}
+		}
+		if describe && !s.step(ctx, worldID, KindMap, func(ctx context.Context) error { return s.describeNext(ctx, worldID) }) {
+			return nil
 		}
 		if grow && !s.step(ctx, worldID, KindMap, grown) {
 			return nil
@@ -439,8 +443,22 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 	}
 	in.KnownRoles = knownRoles(sc.cast, place{locationID, location})
 	in.Unnamed = s.unnamedAt(ctx, worldID, locationID)
-	for _, l := range locs {
+	conns, err := s.st.Connections(ctx, worldID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	named := map[string]bool{}
+	for _, m := range win {
+		placesNamedIn(named, locs, m.Content)
+	}
+	// Plain names here: the lines say "the kitchen", and that is no new place.
+	for _, l := range listedPlaces(locs, conns, locationID, named) {
 		in.KnownPlaces = append(in.KnownPlaces, l.Name)
+	}
+	in.KnownPlaces = dedupeFold(in.KnownPlaces)
+	var onMap []string
+	for _, l := range locs {
+		onMap = append(onMap, l.Name)
 	}
 	earlier, err := s.st.MessagesBefore(ctx, worldID, from, 4*extractContext)
 	if err != nil {
@@ -520,7 +538,7 @@ func (s *ChatService) extractWindow(ctx context.Context, sc scene, windowID, sce
 		return codedStorageErr(err)
 	}
 	s.notePeople(ctx, worldID, x, sc.cast, windowAt{SceneID: sceneID, Place: place{locationID, location}, MsgID: last.ID})
-	s.notePlaces(ctx, worldID, x.NewPlaces, in.KnownPlaces, last.ID)
+	s.notePlaces(ctx, worldID, x.NewPlaces, onMap, last.ID)
 	s.mem.invalidate(worldID)
 	s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
 	noted(ctx, func(n *ActivityEntry) {
@@ -755,9 +773,7 @@ func (s *ChatService) recallBlocks(ctx context.Context, sc scene, scope recallSc
 	if budget := min(o.ChapterBudget, o.RecentBudget); budget > 0 && len(chapters) > 0 {
 		places := map[string]string{}
 		if locs, err := s.st.Locations(ctx, sc.world.ID); err == nil {
-			for _, l := range locs {
-				places[l.ID] = l.Name
-			}
+			places = placeNames(locs)
 		}
 		items := make([]memory.Item, len(chapters))
 		for i, e := range chapters {

@@ -3,6 +3,7 @@
   import type { ChatView } from '../../bindings/ipg/internal/app/models';
   import { t, locale } from './i18n/index.svelte';
   import NewScene from './NewScene.svelte';
+  import Companions from './Companions.svelte';
   import { PART_HOURS, calendarLabel, hhmm, partEmoji, shortDuration, untilNext } from './clock';
 
   // Where and when the scene is, with travel and the clock beside it. Every change returns a
@@ -23,7 +24,7 @@
 
   let panel = $state<'' | 'travel' | 'clock' | 'end'>('');
   // Travel panel.
-  let companions = $state<Record<string, boolean>>({});
+  let going = $state<string[]>([]);
   let narrate = $state(true);
   // Clock panel.
   let day = $state(1);
@@ -35,6 +36,22 @@
   const present = $derived((view.cast ?? []).filter((c) => c.present));
   const dests = $derived(view.destinations ?? []);
   const placed = $derived(view.location != null);
+  // What the scene's place lies in, shown beside its name.
+  const holder = $derived(dests.find((d) => d.id === view.location?.parentId)?.name ?? '');
+  // Where to go, a step away first, then by the map each place is on ("" is the world's own).
+  const groups = $derived.by(() => {
+    const out: { title: string; places: typeof dests }[] = [];
+    const near = dests.filter((d) => d.near);
+    if (near.length) out.push({ title: t('scene.nearby'), places: near });
+    for (const d of dests) {
+      if (d.near) continue;
+      const title = d.in || (near.length ? t('scene.elsewhere') : '');
+      const g = out.find((x) => x.title === title);
+      if (g) g.places.push(d);
+      else out.push({ title, places: [d] });
+    }
+    return out;
+  });
   const dateLabel = $derived(calendarLabel(clock.date, locale()));
 
   function open(next: 'travel' | 'clock' | 'end') {
@@ -43,9 +60,7 @@
       return;
     }
     panel = next;
-    if (next === 'travel') {
-      companions = Object.fromEntries(present.map((c) => [c.id, true]));
-    } else {
+    if (next !== 'travel') {
       day = clock.day;
       time = hhmm(clock);
       calendar = clock.calendarStart ?? '';
@@ -54,7 +69,7 @@
   }
 
   async function go(id: string) {
-    const with_ = Object.entries(companions).filter(([, on]) => on).map(([cid]) => cid);
+    const with_ = going;
     const wasPlaced = placed;
     panel = '';
     await act(() => ChatService.Travel(worldId, id, with_));
@@ -83,6 +98,7 @@
     title={t('scene.travelHint')}>
     <span class="label">{t('scene.place')}</span>
     <span>{view.location?.name ?? t('scene.nowhere')}</span>
+    {#if holder}<span class="holder">{holder}</span>{/if}
   </button>
   <button class="chip" class:open={panel === 'clock'} onclick={() => open('clock')} title={t('scene.clockHint')}>
     <span class="label">{t('scene.time')}</span>
@@ -103,8 +119,10 @@
       <p class="hint">{t('scene.noOtherPlaces')}</p>
     {:else}
       <p class="hint">{placed ? t('scene.travelIntro') : t('scene.placeIntro')}</p>
+      {#each groups as g (g.title)}
+      {#if g.title}<span class="label">{g.title}</span>{/if}
       <ul class="dests">
-        {#each dests as d (d.id)}
+        {#each g.places as d (d.id)}
           <li>
             <button class="dest" onclick={() => go(d.id)}>
               <span>{d.name}</span>
@@ -115,14 +133,8 @@
           </li>
         {/each}
       </ul>
-      {#if placed && present.length > 0}
-        <div class="with">
-          <span class="label">{t('scene.companions')}</span>
-          {#each present as c (c.id)}
-            <label><input type="checkbox" bind:checked={companions[c.id]} /> {c.name}</label>
-          {/each}
-        </div>
-      {/if}
+      {/each}
+      {#if placed}<Companions {present} bind:going />{/if}
       {#if placed}
         <label class="narrate"><input type="checkbox" bind:checked={narrate} /> {t('scene.narrateArrival')}</label>
       {/if}
@@ -271,12 +283,15 @@
     border-color: var(--accent);
   }
 
+  .holder {
+    color: var(--fg-muted);
+  }
+
   .mins {
     color: var(--fg-faint);
     font-variant-numeric: tabular-nums;
   }
 
-  .with,
   .quick,
   .set {
     display: flex;

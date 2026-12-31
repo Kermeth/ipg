@@ -87,6 +87,19 @@ func (s *ChatService) planMeanwhile(ctx context.Context, sc scene, markClock int
 	if err != nil {
 		return plan, err
 	}
+	conns, err := s.st.Connections(ctx, w.ID)
+	if err != nil {
+		return plan, err
+	}
+	keep := map[string]bool{}
+	for _, c := range away {
+		keep[c.LocationID] = true
+	}
+	locs = labelled(locs)
+	listed := map[string]bool{}
+	for _, l := range listedPlaces(locs, conns, sc.open.LocationID, keep) {
+		listed[l.ID] = true
+	}
 	places := map[string]string{}
 	placeCount := map[string]int{}
 	plan.placeID = map[string]string{}
@@ -105,6 +118,9 @@ func (s *ChatService) planMeanwhile(ctx context.Context, sc scene, markClock int
 			continue
 		}
 		plan.placeID[strings.ToLower(l.Name)] = l.ID
+		if !listed[l.ID] {
+			continue
+		}
 		if !in.Focused() && l.ID != sc.open.LocationID {
 			in.Places = append(in.Places, l.Name)
 		}

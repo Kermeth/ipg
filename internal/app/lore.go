@@ -408,9 +408,15 @@ type PlaceStatus struct {
 // from the lore on the map, whether the story has reached it or not (a place the user deleted
 // stays deleted). The user waits; Stop aborts it.
 func (s *LoreService) ReadPlaces(ctx context.Context, worldID string) (PlaceStatus, error) {
+	return s.readAndDraw(ctx, worldID, func(ctx context.Context, worldID string) (int, error) {
+		return s.chat.readPlaces(ctx, worldID, 40)
+	})
+}
+
+func (s *LoreService) readAndDraw(ctx context.Context, worldID string, read func(context.Context, string) (int, error)) (PlaceStatus, error) {
 	c := s.chat
 	err := c.queue.run(ctx, worldID, func(ctx context.Context) error {
-		if _, err := c.readPlaces(ctx, worldID, 40); err != nil {
+		if _, err := read(ctx, worldID); err != nil {
 			return err
 		}
 		_, err := c.drawPlaces(ctx, worldID)
@@ -420,6 +426,13 @@ func (s *LoreService) ReadPlaces(ctx context.Context, worldID string) (PlaceStat
 		return PlaceStatus{}, err
 	}
 	return placeStatus(ctx, c.st, worldID)
+}
+
+// ReadPlacesAgain reads every entry as a place once more, for lore read before the app knew of
+// places inside places. An entry keeps its old reading until the new one is in, so a model that
+// cannot answer costs nothing. Nothing already on the map moves, and nothing taken off it returns.
+func (s *LoreService) ReadPlacesAgain(ctx context.Context, worldID string) (PlaceStatus, error) {
+	return s.readAndDraw(ctx, worldID, s.chat.rereadPlaces)
 }
 
 func placeStatus(ctx context.Context, st *store.Store, worldID string) (PlaceStatus, error) {

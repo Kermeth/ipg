@@ -137,11 +137,15 @@ func pickHooks(cands []hookCand, avoid []string, n int) []prompt.SceneHook {
 
 // hookCands gathers every hook the story offers now, scored, with the places named as the
 // cards' input names them, and places the story has not been yet.
-func (s *ChatService) hookCands(ctx context.Context, sc scene, rng *rand.Rand) []hookCand {
-	locName := map[string]string{}
+func (s *ChatService) hookCands(ctx context.Context, sc scene, listed []prompt.ScenePlace, rng *rand.Rand) []hookCand {
 	locs, _ := s.st.Locations(ctx, sc.world.ID)
-	for _, l := range locs {
-		locName[l.ID] = l.Name
+	locName := placeNames(locs)
+	locs = labelled(locs)
+	if listed != nil {
+		// A card can only open at a place its prompt lists.
+		locs = slices.DeleteFunc(locs, func(l store.Location) bool {
+			return !slices.ContainsFunc(listed, func(p prompt.ScenePlace) bool { return p.Name == l.Name })
+		})
 	}
 	out := s.sceneHookCands(ctx, sc, s.loadArcLook(ctx, sc, sc.player.ID, ""), locName)
 	if scenes, err := s.st.SceneList(ctx, sc.world.ID); err == nil {

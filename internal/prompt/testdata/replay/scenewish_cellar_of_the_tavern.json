@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "purpose": "scenewish",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Varra",
+    "PlayerName": "Aria",
+    "Hint": "Down in the Gilded Eel's cellar, Odo shows Aria a hidden crate",
+    "Here": "Gilded Eel",
+    "Places": [
+      {
+        "Name": "Gilded Eel",
+        "Minutes": 0
+      }
+    ],
+    "Cast": [
+      {
+        "Name": "Odo",
+        "Where": "here"
+      }
+    ]
+  },
+  "raw": "{\"where\": \"Gilded Eel's cellar\", \"about\": \"A damp, dimly lit storage area.\", \"inside\": \"\", \"near\": \"Gilded Eel\", \"dir\": \"\", \"minutes\": 1, \"with\": [\"Odo\"], \"newcomers\": []}",
+  "flag": {
+    "note": "the tavern's cellar was put beside the tavern: the model left inside empty",
+    "at": 0
+  },
+  "want": {
+    "newPlace": {
+      "name": "Cellar",
+      "inside": "Gilded Eel",
+      "near": "Gilded Eel",
+      "minutes": 1
+    }
+  }
+}

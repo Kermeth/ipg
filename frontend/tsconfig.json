@@ -13,7 +13,10 @@
      */
     "allowJs": true,
     "checkJs": true,
-    "isolatedModules": true
+    "isolatedModules": true,
+    /* node's own test runner needs ".ts" on what a tested module imports. Vite emits. */
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["src/**/*.ts", "src/**/*.js", "src/**/*.svelte", "bindings"],
   /* Tests run under `npm test` with node's own runner and its own globals, and importing

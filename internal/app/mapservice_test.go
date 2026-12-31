@@ -195,7 +195,7 @@ func TestTidyMovesEveryPlaceAndUndoes(t *testing.T) {
 	if _, err := m.MoveLocations(f.ctx, f.world.ID, pile); err != nil {
 		t.Fatal(err)
 	}
-	res, err := m.Tidy(f.ctx, f.world.ID)
+	res, err := m.Tidy(f.ctx, f.world.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}

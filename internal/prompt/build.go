@@ -151,7 +151,11 @@ type Input struct {
 	// description and the ways on from it.
 	Location            string
 	LocationDescription string
-	Exits               []Exit
+	// Inside names the places it lies in, the nearest first, and InsideAbout describes the
+	// nearest.
+	Inside      []string
+	InsideAbout string
+	Exits       []Exit
 	// Spots are the location's named parts ("bar", "hearth"), shown with it.
 	Spots []string
 	// NotHere names cast the player knows who are not in the scene, never where they are.
@@ -502,14 +506,22 @@ func (in Input) marker(id string, ex func(string) string) string {
 	return ""
 }
 
+// placeLine is the scene's place and what it lies in: "Kitchen, in Apartment, in Durnhal".
+func (in Input) placeLine() string {
+	return strings.Join(append([]string{in.Location}, in.Inside...), ", in ")
+}
+
 // locationBlock describes where the scene is and the ways on from there.
 func (in Input) locationBlock(ex func(string) string) string {
 	if in.Location == "" {
 		return ""
 	}
-	s := "Current location: " + in.Location
+	s := "Current location: " + in.placeLine()
 	if d := ex(in.LocationDescription); d != "" {
 		s += "\n" + d
+	}
+	if d := ex(in.InsideAbout); d != "" && len(in.Inside) > 0 {
+		s += "\nAbout " + in.Inside[0] + ", which it is in: " + d
 	}
 	if len(in.Exits) > 0 {
 		ways := make([]string, len(in.Exits))
@@ -545,7 +557,7 @@ func (in Input) trackerBlock() string {
 		lines = append(lines, "Time: "+in.Now)
 	}
 	if in.Location != "" {
-		lines = append(lines, "Place: "+in.Location)
+		lines = append(lines, "Place: "+in.placeLine())
 	}
 	if in.Now != "" || in.Location != "" {
 		names := []string{}

@@ -87,7 +87,7 @@ func (s *ChatService) SuggestScenes(ctx context.Context, worldID string, req Sce
 			return err
 		}
 		rng := rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(lastIdx(sc.msgs))))
-		in.Briefs = sceneBriefs(s.hookCands(ctx, sc, rng), req, recentShown(s.loadShown(ctx, worldID), sc.sceneID), rng)
+		in.Briefs = sceneBriefs(s.hookCands(ctx, sc, in.Places, rng), req, recentShown(s.loadShown(ctx, worldID), sc.sceneID), rng)
 		s.queue.stage(worldID, StageScenes)
 		msgs, grammar := prompt.BuildSceneCards(in)
 		cctx, cancel := context.WithTimeout(ctx, sceneCardsTimeout)
@@ -129,30 +129,43 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 	if err != nil {
 		return in, codedStorageErr(err)
 	}
-	locName := map[string]string{}
 	here := ""
 	if sc.location != nil {
 		here = sc.location.ID
-		in.Here = sc.location.Name
+		in.Here = sc.here
 	}
-	for _, l := range locs {
-		locName[l.ID] = l.Name
+	keep := map[string]bool{}
+	placesNamedIn(keep, locs, hint)
+	for _, c := range sc.cast {
+		keep[c.LocationID] = true
+	}
+	ths, _ := s.st.Threads(ctx, sc.world.ID)
+	for _, t := range ths {
+		if t.Status == store.ThreadOpen || t.Status == store.ThreadSeed {
+			keep[t.LocationID] = true
+		}
+	}
+	tree := store.PlaceTree(locs)
+	all := labelled(locs)
+	byID, listed := map[string]store.Location{}, map[string]bool{}
+	for _, l := range all {
+		byID[l.ID] = l
+	}
+	for _, l := range listedPlaces(all, conns, here, keep) {
+		listed[l.ID] = true
 		minutes := -1
 		if here != "" {
 			minutes = world.Distance(here, l.ID, edgesOf(conns))
 		}
-		in.Places = append(in.Places, prompt.ScenePlace{Name: l.Name, Minutes: minutes})
-	}
-	byID := map[string]store.Location{}
-	for _, l := range locs {
-		byID[l.ID] = l
+		in.Places = append(in.Places, prompt.ScenePlace{Name: l.Name, Minutes: minutes, Inside: byID[l.ParentID].Name})
 	}
 	for _, c := range conns {
-		a, okA := byID[c.A]
-		b, okB := byID[c.B]
-		if okA && okB {
-			in.Ways = append(in.Ways, prompt.SceneWay{From: a.Name, To: b.Name, Minutes: c.Minutes,
-				Dir: world.Compass(a.X, a.Y, b.X, b.Y)})
+		if a, b := byID[c.A], byID[c.B]; listed[c.A] && listed[c.B] {
+			dir := ""
+			if x, y, ok := tree.Lift(a.ID, b.ID); ok {
+				dir = world.Compass(byID[x].X, byID[x].Y, byID[y].X, byID[y].Y)
+			}
+			in.Ways = append(in.Ways, prompt.SceneWay{From: a.Name, To: b.Name, Minutes: c.Minutes, Dir: dir})
 		}
 	}
 	look := s.loadArcLook(ctx, sc, sc.player.ID, "")
@@ -160,7 +173,7 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 		if c.IsPlayer {
 			continue
 		}
-		where := locName[c.LocationID]
+		where := byID[c.LocationID].Name
 		if isPresent(sc.present, c.ID) {
 			where = "here"
 		}
@@ -171,7 +184,7 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 	// People the story keeps bringing up who have no card yet, most mentioned first: a newcomer
 	// may be one of them.
 	if gs, err := s.st.Suggestions(ctx, sc.world.ID); err == nil {
-		places := s.placeNames(ctx, sc.world.ID)
+		places := s.plainPlaceNames(ctx, sc.world.ID)
 		evs, _ := s.st.Events(ctx, sc.world.ID)
 		for _, g := range strangers(gs, sc.cast, places, evs) {
 			in.Mentioned = append(in.Mentioned, prompt.OpeningChar{Name: suggestionLabel(g, places), Core: g.Note})
@@ -188,16 +201,16 @@ func (s *ChatService) sceneCardsInput(ctx context.Context, sc scene, hint string
 		if m.SceneID != sc.sceneID || m.Role == store.RoleSystem {
 			continue
 		}
-		in.Recent = append(in.Recent, speakerOf(m, sc)+": "+m.Content)
+		in.Recent = append(in.Recent, speakerOf(m, sc.player.Name)+": "+m.Content)
 	}
 	return in, nil
 }
 
 // speakerOf names who wrote a message, for a transcript excerpt.
-func speakerOf(m store.Message, sc scene) string {
+func speakerOf(m store.Message, player string) string {
 	switch m.Role {
 	case store.RolePlayer:
-		return sc.player.Name
+		return player
 	case store.RoleNarrator:
 		return prompt.NarratorName
 	}
@@ -316,16 +329,11 @@ func (s *ChatService) startNextScene(ctx context.Context, sc scene, choice Scene
 		if err != nil {
 			return store.Scene{}, 0, codedStorageErr(err)
 		}
-		found := false
-		for _, l := range locs {
-			if strings.EqualFold(l.Name, p) {
-				dest, destName, found = l.ID, l.Name, true
-				break
-			}
-		}
-		if !found {
+		l, ok := findPlace(locs, p, from)
+		if !ok {
 			return store.Scene{}, 0, apperr.New(apperr.CodeNotFound, "no place %q", p)
 		}
+		dest, destName = l.ID, l.Name
 	}
 	minutes := min(max(choice.Hours, 0), prompt.MaxSceneHours) * 60
 	if dest != from && from != "" && dest != "" {

@@ -78,12 +78,9 @@ func (s *MemoryService) View(ctx context.Context, worldID string) (MemoryView, e
 	if err != nil {
 		return MemoryView{}, codedStorageErr(err)
 	}
-	names, places := map[string]string{}, map[string]string{}
+	names, places := map[string]string{}, placeNames(locs)
 	for _, ch := range sc.cast {
 		names[ch.ID] = ch.Name
-	}
-	for _, l := range locs {
-		places[l.ID] = l.Name
 	}
 	v.Events = make([]EventView, 0, len(evs))
 	for i := len(evs) - 1; i >= 0; i-- {

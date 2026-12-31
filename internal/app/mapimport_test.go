@@ -165,7 +165,7 @@ func TestApplyMapImportKeepsThePictureUnderTheMap(t *testing.T) {
 	if len(view.Locations) != 1 || view.Locations[0].X != 200 || view.Locations[0].Y != 150 {
 		t.Errorf("the place should sit on its mark: %+v", view.Locations)
 	}
-	if uri, err := maps.MapBackground(f.ctx, f.world.ID); err != nil || len(uri) < 30 {
+	if uri, err := maps.MapBackground(f.ctx, f.world.ID, ""); err != nil || len(uri) < 30 {
 		t.Errorf("picture %q %v", uri[:min(len(uri), 30)], err)
 	}
 	after, err := mi.UndoMapImport(f.ctx, f.world.ID)
@@ -173,14 +173,14 @@ func TestApplyMapImportKeepsThePictureUnderTheMap(t *testing.T) {
 		t.Errorf("undo should take the picture off: %+v %v", after.Background, err)
 	}
 	// A map imported without its picture gets it back at the import's own scale.
-	set, err := maps.SetMapBackground(f.ctx, f.world.ID, pngDataURL(t, 1200, 600))
+	set, err := maps.SetMapBackground(f.ctx, f.world.ID, "", pngDataURL(t, 1200, 600))
 	if err != nil || !set.Background.Has || set.Background.W != 1200 || set.Background.H != 600 {
 		t.Errorf("set by hand: %+v %v", set.Background, err)
 	}
-	if _, err := maps.SetMapBackground(f.ctx, f.world.ID, "data:image/png;base64,bm9wZQ=="); apperr.CodeOf(err) != apperr.CodeImageUnreadable {
+	if _, err := maps.SetMapBackground(f.ctx, f.world.ID, "", "data:image/png;base64,bm9wZQ=="); apperr.CodeOf(err) != apperr.CodeImageUnreadable {
 		t.Errorf("not a picture: %v", err)
 	}
-	if cleared, err := maps.ClearMapBackground(f.ctx, f.world.ID); err != nil || cleared.Background.Has {
+	if cleared, err := maps.ClearMapBackground(f.ctx, f.world.ID, ""); err != nil || cleared.Background.Has {
 		t.Errorf("cleared: %+v %v", cleared.Background, err)
 	}
 }

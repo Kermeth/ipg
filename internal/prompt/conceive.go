@@ -116,19 +116,7 @@ func BuildConceive(in ConceiveInput) ([]llm.Message, string) {
 			"past add to the description, they never replace it. Bonds they already have are listed; add only new ones."
 	}
 	var u strings.Builder
-	world := strings.TrimSpace(in.WorldName)
-	if d := strings.TrimSpace(in.WorldDescription); d != "" {
-		world += ": " + d
-	}
-	if world != "" {
-		u.WriteString("World: " + world + "\n\n")
-	}
-	if r := rulesFacts(in.WorldRules); r != "" {
-		u.WriteString(r + "\n")
-	}
-	if l := strings.TrimSpace(in.Lore); l != "" {
-		u.WriteString("What the world's lore says that may matter:\n" + l + "\n\n")
-	}
+	u.WriteString(worldPreamble(in.WorldName, in.WorldDescription, in.WorldRules, in.Lore))
 	if len(in.Cast) > 0 {
 		u.WriteString("Already in the cast:\n")
 		for _, c := range in.Cast {
@@ -358,4 +346,24 @@ func sentences(s string) []string {
 		}
 	}
 	return out
+}
+
+// worldPreamble opens a request to make something that fits the world: what the world is, its
+// rules, and the lore called up.
+func worldPreamble(name, description, rules, lore string) string {
+	var u strings.Builder
+	world := strings.TrimSpace(name)
+	if d := strings.TrimSpace(description); d != "" {
+		world += ": " + d
+	}
+	if world != "" {
+		u.WriteString("World: " + world + "\n\n")
+	}
+	if r := rulesFacts(rules); r != "" {
+		u.WriteString(r + "\n")
+	}
+	if l := strings.TrimSpace(lore); l != "" {
+		u.WriteString("What the world's lore says that may matter:\n" + l + "\n\n")
+	}
+	return u.String()
 }

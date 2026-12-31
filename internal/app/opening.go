@@ -109,6 +109,12 @@ func (s *ChatService) setUpOpening(ctx context.Context, sc scene, hint string) e
 	if err != nil {
 		return codedStorageErr(err)
 	}
+	keep := map[string]bool{}
+	placesNamedIn(keep, locs, hint)
+	for _, c := range sc.cast {
+		keep[c.LocationID] = true
+	}
+	locs = labelled(locs)
 	locName := map[string]string{}
 	byName := map[string]string{}
 	for _, l := range locs {
@@ -120,9 +126,9 @@ func (s *ChatService) setUpOpening(ctx context.Context, sc scene, hint string) e
 		PlayerName: sc.player.Name, PlayerAbout: sc.player.Description, Hint: hint,
 	}
 	if sc.location != nil {
-		in.Here = sc.location.Name
+		in.Here = sc.here
 	} else {
-		for _, l := range locs {
+		for _, l := range listedPlaces(locs, nil, "", keep) {
 			in.Places = append(in.Places, l.Name)
 		}
 	}

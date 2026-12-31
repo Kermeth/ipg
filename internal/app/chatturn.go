@@ -41,8 +41,13 @@ type scene struct {
 	msgs    []store.Message   // the world's whole transcript
 	// location is where the scene is, or nil; exits are the ways on from it.
 	location *store.Location
-	exits    []prompt.Exit
-	clock    world.Clock
+	// here is the place's own name among all (labelled); inside names what it lies in, from the
+	// nearest out, and insideAbout describes the nearest.
+	here        string
+	inside      []string
+	insideAbout string
+	exits       []prompt.Exit
+	clock       world.Clock
 	// states holds tracked state by character id; joined is the message counter each person
 	// present joined the open scene at, for telling a position from before they left.
 	states map[string]store.CharacterState
@@ -106,7 +111,20 @@ func (s *ChatService) load(ctx context.Context, worldID string) (scene, error) {
 			if err != nil {
 				return sc, codedStorageErr(err)
 			}
+			sc.here = placeNames(locs)[open.LocationID]
 			sc.exits = exitsOf(open.LocationID, locs, conns)
+			byID := map[string]store.Location{}
+			for _, l := range locs {
+				byID[l.ID] = l
+			}
+			for i, id := range store.PlaceTree(locs).Chain(open.LocationID) {
+				if i > 0 {
+					sc.inside = append(sc.inside, byID[id].Name)
+				}
+				if i == 1 {
+					sc.insideAbout = clipText(byID[id].Description, maxContainerAbout)
+				}
+			}
 		}
 	}
 	if sc.cast, err = s.st.Characters(ctx, worldID); err != nil {
@@ -637,6 +655,7 @@ func (s *ChatService) buildPlan(ctx context.Context, req genRequest) genPlan {
 	if l := req.sc.location; l != nil {
 		in.Location = l.Name
 		in.LocationDescription = l.Description
+		in.Inside, in.InsideAbout = req.sc.inside, req.sc.insideAbout
 		in.Exits = req.sc.exits
 		if loadTrackerOptions(ctx, s.st).Positions {
 			in.Spots = prompt.PlaceSpots(l.Name, l.Spots)
