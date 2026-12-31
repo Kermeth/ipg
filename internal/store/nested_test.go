@@ -80,6 +80,37 @@ func TestDeletingAContainerKeepsItsContents(t *testing.T) {
 	}
 }
 
+func TestDeletingAnOutermostPlaceJoinsItsRoomsToItsNeighbours(t *testing.T) {
+	ctx := context.Background()
+	st, w, ls := nestedWorld(t)
+	add := func(name, in string, to string, minutes int) {
+		t.Helper()
+		l, err := st.CreateLocationIn(ctx, w.ID, ls[in].ID, name, "", 0, 0, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ls[name] = l
+		if err := st.Connect(ctx, w.ID, l.ID, ls[to].ID, minutes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("Village", "", "City", 30)
+	add("Market", "City", "City", 5)
+	if err := st.DeleteLocation(ctx, ls["City"].ID); err != nil {
+		t.Fatal(err)
+	}
+	conns, _ := st.Connections(ctx, w.ID)
+	// The apartment, two minutes from the way out, is where the city was.
+	for name, want := range map[string]int{"Village": 32, "Market": 7} {
+		if m, _ := WayBetween(conns, ls["Apartment"].ID, ls[name].ID); m != want {
+			t.Errorf("to the %s: %d, want %d", name, m, want)
+		}
+	}
+	if m, _ := WayBetween(conns, ls["Apartment"].ID, ls["Kitchen"].ID); m != 2 {
+		t.Errorf("its own way changed to %d", m)
+	}
+}
+
 func TestNestedArchiveRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	st, w, _ := nestedWorld(t)

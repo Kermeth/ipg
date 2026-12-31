@@ -54,7 +54,8 @@ func (s *Store) SetParent(ctx context.Context, id, parentID string, x, y float64
 // DeleteLocation removes a location. Its connections go with it, characters there go
 // offstage, and scenes that were there forget where they were. Places inside it move up onto
 // the map it was on, gathered where it stood, and those with a way out to it get one to the
-// place that map belongs to, so nothing inside is cut off.
+// place that map belongs to, or on the world's own map to its neighbours, so nothing inside is
+// cut off.
 func (s *Store) DeleteLocation(ctx context.Context, id string) error {
 	return s.Atomic(ctx, func(tx *Store) error {
 		gone, err := tx.Location(ctx, id)
@@ -103,6 +104,42 @@ func (s *Store) liftContents(ctx context.Context, gone Location) error {
 			if err := s.Connect(ctx, gone.WorldID, l.ID, gone.ParentID, out); err != nil {
 				return err
 			}
+		}
+	}
+	if gone.ParentID == "" {
+		return s.bridge(ctx, gone, inside, conns)
+	}
+	return nil
+}
+
+// bridge joins what a place on the world's own map held as the place itself did: the room nearest
+// its way out takes its place, with a way to each of its neighbours and each other room that led
+// out.
+func (s *Store) bridge(ctx context.Context, gone Location, inside []Location, conns []Connection) error {
+	door, out := "", 0
+	for _, l := range inside {
+		if m, ok := WayBetween(conns, l.ID, gone.ID); ok && (door == "" || m < out) {
+			door, out = l.ID, m
+		}
+	}
+	if door == "" {
+		return nil
+	}
+	for _, c := range conns {
+		other := c.A
+		if c.A == gone.ID {
+			other = c.B
+		} else if c.B != gone.ID {
+			continue
+		}
+		if other == door {
+			continue
+		}
+		if had, ok := WayBetween(conns, door, other); ok && had <= out+c.Minutes {
+			continue
+		}
+		if err := s.Connect(ctx, gone.WorldID, door, other, out+c.Minutes); err != nil {
+			return err
 		}
 	}
 	return nil

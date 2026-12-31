@@ -118,7 +118,8 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   `dropStalePositions` strips the clauses naming someone who moved away ("behind the bar,
   beside Aria" keeps "behind the bar"), also when the delta copies the old position back.
 - **Somebody next door has not arrived** (`TrackerInput.NextDoor`): with rooms as places, a person
-  can be seen through a doorway. The prompt says where the absent in the same outermost place are,
+  can be seen through a doorway. The prompt says where the absent in the same outermost place are
+  (`nextDoor`: the nearest four at most, within two minutes, or a city's whole cast would be in earshot),
   and a position given to one of them does not bring them in when the new lines name their room.
   `TestLiveNextDoor` checks seen, heard and walking in (9 of 9 on Gemma 4 26B). Other worlds'
   prompts are unchanged.

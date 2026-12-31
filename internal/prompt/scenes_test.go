@@ -176,6 +176,40 @@ func TestAWishNamesTheWholeAndThePart(t *testing.T) {
 	}
 }
 
+func TestAWishKnowsWhatHoldsWhat(t *testing.T) {
+	in := SceneCardsInput{PlayerName: "Kael", Here: "Kitchen (Apartment)", Places: []ScenePlace{
+		{Name: "Kitchen (Apartment)", Inside: "Apartment"}, {Name: "Kitchen (The Rusty Anchor)", Inside: "The Rusty Anchor"},
+		{Name: "The Rusty Anchor", Inside: "Durnhal"}, {Name: "Apartment", Inside: "Durnhal"}, {Name: "Durnhal"}, {Name: "Dion"}}}
+	for _, x := range []struct{ where, inside, place, name, in string }{
+		// An outer holder is no reason for a second one, and here is no name.
+		{"here", "Durnhal", "Kitchen (Apartment)", "", ""},
+		{"", "Dion", "Kitchen (Apartment)", "", ""},
+		{"the kitchen", "Durnhal", "Kitchen (Apartment)", "", ""},
+		{"the kitchen", "Dion", "", "Kitchen", "Dion"},
+		// What holds a room is not its name.
+		{"at the Anchor", "", "The Rusty Anchor", "", ""},
+		{"Kitchen (The Rusty Anchor)", "", "Kitchen (The Rusty Anchor)", "", ""},
+		// By a place, or named for it, is not in it.
+		{"the road out of Dion", "", "", "Road Out of Dion", ""},
+		{"Dion's Rest", "", "", "Dion's Rest", ""},
+		{"Dion's Rest", "Dion", "", "Rest", "Dion"},
+		{"Dion's Market", "", "", "Market", "Dion"},
+	} {
+		card, ok := ParseSceneWish(`{"where": "`+x.where+`", "inside": "`+x.inside+`", "near": "", "minutes": 5, "with": []}`, in)
+		if !ok {
+			t.Fatal("unread")
+		}
+		np := card.NewPlace
+		if x.name == "" {
+			if np != nil || card.Place != x.place {
+				t.Errorf("%q in %q: %+v at %q", x.where, x.inside, np, card.Place)
+			}
+		} else if np == nil || !strings.EqualFold(np.Name, x.name) || np.Inside != x.in {
+			t.Errorf("%q in %q: %+v at %q", x.where, x.inside, np, card.Place)
+		}
+	}
+}
+
 func TestResolveWhere(t *testing.T) {
 	in := sceneInput()
 	in.Places = append(in.Places, ScenePlace{Name: "The Rusty Anchor", Minutes: 10})

@@ -624,7 +624,7 @@ func (g rawGrowth) apply(card *SceneCard, in SceneCardsInput, maxWith, maxNew in
 		name := newPlaceName(np.Name)
 		known, inside := "", listedPlace(np.Inside, in).Name
 		for _, p := range in.Places {
-			if strings.EqualFold(p.Name, name) && (inside == "" || p.Inside == "" || p.Inside == inside) {
+			if strings.EqualFold(p.Name, name) && (inside == "" || p.Inside == "" || lies(p, inside, in)) {
 				known = p.Name
 			}
 		}
@@ -736,14 +736,14 @@ func ParseSceneWish(answer string, in SceneCardsInput) (SceneCard, bool) {
 		raw.Place, raw.NewPlace = nil, nil
 		holds := listedPlace(raw.Inside, in)
 		place, name, near := resolveWhere(*raw.Where, in)
-		if p := listedPlace(place, in); holds.Name != "" && p.Inside != "" && p.Inside != holds.Name && p.Name != holds.Name {
+		if p := listedPlace(place, in); holds.Name != "" && p.Inside != "" && !lies(p, holds.Name, in) && !vague(*raw.Where) {
 			// The kitchen of another house than the one the map's kitchen is in.
 			name = titleWords(strings.Join(placeWords(*raw.Where), " "))
 		}
 		if name != "" {
-			if rest, of := partOf(name, in); of != "" {
+			if rest, of := partOf(name, holds.Name, in); of != "" {
 				name, raw.Inside, near = rest, of, of
-			} else if n := listedPlace(near, in); n.Name == "" || (holds.Name != "" && n.Name != holds.Name && n.Inside != holds.Name) {
+			} else if n := listedPlace(near, in); n.Name == "" || (holds.Name != "" && !lies(n, holds.Name, in)) {
 				near = raw.Near
 			}
 			raw.NewPlace = &rawNewPlace{Name: name, About: raw.About, Inside: raw.Inside, Near: near, Dir: raw.Dir, Minutes: raw.Minutes}
@@ -868,26 +868,19 @@ var whereLead = []string{"back to ", "back at ", "to ", "at ", "in ", "into ", "
 // Giran"). Nothing or a vague answer is here. A listed name said in full, or shortened to whole
 // words of it ("the Anchor" for "The Rusty Anchor"), is that place.
 func resolveWhere(where string, in SceneCardsInput) (place, name, near string) {
-	w := strings.Trim(clipText(where, maxNewPlaceName), "\"'*_ .,;:!?")
-	for again := true; again; {
-		again = false
-		for _, lead := range whereLead {
-			if len(w) > len(lead) && strings.EqualFold(w[:len(lead)], lead) {
-				w, again = strings.TrimSpace(w[len(lead):]), true
-			}
-		}
-	}
-	key := placeWords(w)
-	if len(key) == 0 || slices.Contains(vagueWhere, strings.Join(key, " ")) {
+	if vague(where) {
 		return in.Here, "", ""
 	}
+	w := whereName(where)
+	key := placeWords(w)
 	for _, p := range in.Places {
 		if slices.Equal(key, placeWords(p.Name)) {
 			return p.Name, "", ""
 		}
 	}
+	// By its own name before what holds it: "the Anchor" is the inn, not "Kitchen (The Rusty Anchor)".
 	for _, p := range in.Places {
-		if containsRun(placeWords(p.Name), key) {
+		if containsRun(placeWords(ownName(p)), key) {
 			return p.Name, "", ""
 		}
 	}
@@ -903,6 +896,47 @@ func resolveWhere(where string, in SceneCardsInput) (place, name, near string) {
 	return "", w, near
 }
 
+// ownName is a listed place's name without the label that tells it from another of that name.
+func ownName(p ScenePlace) string {
+	if i := strings.LastIndex(p.Name, " ("); i > 0 && p.Inside != "" && strings.HasSuffix(p.Name, ")") {
+		return p.Name[:i]
+	}
+	return p.Name
+}
+
+// lies says whether a listed place is the one named or anywhere inside it.
+func lies(p ScenePlace, holder string, in SceneCardsInput) bool {
+	for range in.Places { // no further than there are places, should they hold each other
+		if p.Name == holder || p.Inside == holder {
+			return true
+		}
+		if p = listedPlace(p.Inside, in); p.Name == "" {
+			return false
+		}
+	}
+	return false
+}
+
+// vague says whether an answer for "where" names no place.
+func vague(where string) bool {
+	key := placeWords(whereName(where))
+	return len(key) == 0 || slices.Contains(vagueWhere, strings.Join(key, " "))
+}
+
+// whereName is an answer for "where" without the words that only lead up to the name.
+func whereName(where string) string {
+	w := strings.Trim(clipText(where, maxNewPlaceName), "\"'*_ .,;:!?")
+	for again := true; again; {
+		again = false
+		for _, lead := range whereLead {
+			if len(w) > len(lead) && strings.EqualFold(w[:len(lead)], lead) {
+				w, again = strings.TrimSpace(w[len(lead):]), true
+			}
+		}
+	}
+	return w
+}
+
 // listedPlace is the listed place of that name, or none.
 func listedPlace(name string, in SceneCardsInput) ScenePlace {
 	for _, p := range in.Places {
@@ -916,17 +950,28 @@ func listedPlace(name string, in SceneCardsInput) ScenePlace {
 // besideWords, before "of" or "in", say a place is by another and not a part of it ("north of
 // Giran").
 var besideWords = []string{"north", "south", "east", "west", "north-east", "north-west", "south-east", "south-west",
-	"northeast", "northwest", "southeast", "southwest", "outside", "front", "edge", "side", "back", "outskirts", "left", "right"}
+	"northeast", "northwest", "southeast", "southwest", "out", "away", "far", "outside", "front", "edge", "side", "back", "outskirts", "left", "right"}
+
+// partWords are parts a place has. "Dion's Cellar" is one; "Dion's Rest" is a name of its own.
+var partWords = strings.Fields(`room bedroom bathroom kitchen cellar basement attic loft hall hallway corridor lobby lounge
+	library study office chamber chambers quarters pantry larder balcony terrace porch roof rooftop garden gardens yard courtyard
+	stable stables barn garage workshop shop store storeroom warehouse vault crypt dungeon cells cell tower gate gates wall walls
+	market marketplace square plaza harbour harbor docks dock port pier temple chapel shrine church inn tavern bar street alley
+	district quarter park cemetery graveyard bridge well fountain entrance door stage kitchens baths bath house`)
 
 // partOf reads a name that says which listed place it is a part of ("the Gilded Eel's cellar",
 // "attic room at the Gilded Eel") into what is left of it and that place. of is "" when the
-// words say no such thing.
-func partOf(name string, in SceneCardsInput) (rest, of string) {
+// words say no such thing. inside is the place the answer itself put it in, or "".
+func partOf(name, inside string, in SceneCardsInput) (rest, of string) {
 	name = strings.ReplaceAll(name, "’", "'")
 	for _, p := range in.Places {
 		n := regexp.QuoteMeta(strings.TrimPrefix(strings.ToLower(p.Name), "the "))
 		if m := regexp.MustCompile(`(?i)^(?:the )?` + n + `'s? (.+)$`).FindStringSubmatch(name); m != nil {
-			rest = m[1]
+			f := strings.Fields(m[1])
+			last := f[len(f)-1]
+			if last == strings.ToLower(last) || inside == p.Name || slices.Contains(partWords, strings.ToLower(last)) {
+				rest = m[1]
+			}
 		} else if m := regexp.MustCompile(`(?i)^(.+?) (?:at|in|of|inside|under|beneath|above) (?:the )?` + n + `$`).FindStringSubmatch(name); m != nil {
 			if f := strings.Fields(strings.ToLower(m[1])); !slices.Contains(besideWords, f[len(f)-1]) {
 				rest = m[1]

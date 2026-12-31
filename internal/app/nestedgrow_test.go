@@ -158,3 +158,86 @@ func TestLorePlacesGrowInsideTheirs(t *testing.T) {
 		t.Errorf("without the tavern: %+v", v.Locations)
 	}
 }
+
+func TestLoreRoomsOfOneName(t *testing.T) {
+	f := newChatFixture(t)
+	ls := NewLoreService(f.chat)
+	ms := NewMapService(f.st, f.chat.queue)
+	id := f.world.ID
+	f.st.SetSetting(f.ctx, mapGrowKey, "0")
+	v, err := ms.CreateLocation(f.ctx, id, LocationInput{Name: "Apartment"})
+	must(t, err)
+	flat := placeNamed(t, v, "Apartment").ID
+	_, err = ms.CreateLocation(f.ctx, id, LocationInput{Name: "Cellar", ParentID: flat})
+	must(t, err)
+	bv, err := ls.CreateBook(f.ctx, id, "Inns")
+	must(t, err)
+	for _, e := range []store.LoreEntry{
+		{Title: "Gilded Eel", Keys: []string{"Gilded Eel"}, Content: "An inn."},
+		{Title: "Cellar", Keys: []string{"Cellar"}, Content: "The cellar of the Gilded Eel."},
+		{Title: "Red Lion", Keys: []string{"Red Lion"}, Content: "An inn."},
+		{Title: "Cellar", Keys: []string{"Cellar"}, Content: "The cellar of the Red Lion."},
+	} {
+		e.LorebookID, e.Enabled, e.WholeWords = bv.Books[0].ID, true, true
+		_, err := ls.SaveEntry(f.ctx, id, e)
+		must(t, err)
+	}
+	f.model.picks = []string{`{"entries":[
+		{"i":0,"place":true,"name":"Gilded Eel","inside":"","near":[],"dir":""},
+		{"i":1,"place":true,"name":"Cellar","inside":"Gilded Eel","near":[],"dir":""},
+		{"i":2,"place":true,"name":"Red Lion","inside":"","near":[],"dir":""},
+		{"i":3,"place":true,"name":"Cellar","inside":"Red Lion","near":[],"dir":""}]}`}
+	if n, err := f.chat.readPlaces(f.ctx, id, 1); err != nil || n != 4 {
+		t.Fatalf("read %d %v", n, err)
+	}
+	cellars := func() map[string]string {
+		t.Helper()
+		locs, err := f.st.Locations(f.ctx, id)
+		must(t, err)
+		name, out := map[string]string{}, map[string]string{}
+		for _, l := range locs {
+			name[l.ID] = l.Name
+		}
+		for _, l := range locs {
+			if l.Name == "Cellar" {
+				out[name[l.ParentID]] = l.LoreEntryID
+			}
+		}
+		return out
+	}
+
+	// Named with its inn, only that one comes; the name alone could be any of them.
+	say := func(text string) {
+		t.Helper()
+		sc, err := f.st.OpenScene(f.ctx, id)
+		must(t, err)
+		_, err = f.st.AppendMessage(f.ctx, store.NewMessage{WorldID: id, SceneID: sc.ID, Role: store.RoleNarrator, SpeakerName: "Narrator", Swipes: []string{text}})
+		must(t, err)
+		_, err = f.chat.growMap(f.ctx, id)
+		must(t, err)
+	}
+	say("The cellar is cold.")
+	if got := cellars(); len(got) != 1 {
+		t.Errorf("a cellar named alone drew %v", got)
+	}
+	say("They go down to the cellar of the Gilded Eel.")
+	if got := cellars(); len(got) != 2 || got["Gilded Eel"] == "" || got["Apartment"] != "" {
+		t.Errorf("with its inn: %v", got)
+	}
+	for range 2 {
+		_, err = f.chat.drawPlaces(f.ctx, id)
+		must(t, err)
+		if got := cellars(); len(got) != 3 || got["Red Lion"] == "" || got["Red Lion"] == got["Gilded Eel"] || got["Apartment"] != "" {
+			t.Errorf("all drawn: %v", got)
+		}
+	}
+
+	// Read again by a model that fails, nothing known is lost.
+	f.model.picks = []string{"no answer"}
+	if _, err := ls.ReadPlacesAgain(f.ctx, id); err == nil {
+		t.Error("a useless answer passed")
+	}
+	if places, err := f.st.PlaceEntries(f.ctx, id); err != nil || len(places) != 4 {
+		t.Errorf("%d places known after a failed reading (%v)", len(places), err)
+	}
+}

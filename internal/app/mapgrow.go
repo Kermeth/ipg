@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"ipg/internal/apperr"
@@ -47,6 +48,31 @@ func loadMapGrow(ctx context.Context, st *store.Store) bool {
 
 // readPlaces runs up to maxBatches of the place pass. It reports how many entries it read.
 func (s *ChatService) readPlaces(ctx context.Context, worldID string, maxBatches int) (int, error) {
+	return s.readPlaceBatches(ctx, worldID, func() ([]store.LoreEntry, error) {
+		if maxBatches--; maxBatches < 0 {
+			return nil, nil
+		}
+		return s.st.UnreadPlaces(ctx, worldID, prompt.PlacesBatch)
+	})
+}
+
+// rereadPlaces reads every entry of the world's enabled books, read before or not.
+func (s *ChatService) rereadPlaces(ctx context.Context, worldID string) (int, error) {
+	entries, err := s.st.WorldLore(ctx, worldID)
+	if err != nil {
+		return 0, codedStorageErr(err)
+	}
+	entries = slices.DeleteFunc(entries, func(e store.LoreEntry) bool { return !e.Enabled })
+	return s.readPlaceBatches(ctx, worldID, func() ([]store.LoreEntry, error) {
+		n := min(len(entries), prompt.PlacesBatch)
+		batch := entries[:n]
+		entries = entries[n:]
+		return batch, nil
+	})
+}
+
+// readPlaceBatches reads the batches next gives until it gives none, storing each as it comes.
+func (s *ChatService) readPlaceBatches(ctx context.Context, worldID string, next func() ([]store.LoreEntry, error)) (int, error) {
 	client := s.settings.llmClient()
 	if client == nil {
 		return 0, apperr.New(apperr.CodeNoModel, "no endpoint configured")
@@ -56,11 +82,8 @@ func (s *ChatService) readPlaces(ctx context.Context, worldID string, maxBatches
 		return 0, codedStorageErr(err)
 	}
 	read := 0
-	for range maxBatches {
-		if ctx.Err() != nil {
-			break
-		}
-		batch, err := s.st.UnreadPlaces(ctx, worldID, prompt.PlacesBatch)
+	for ctx.Err() == nil {
+		batch, err := next()
 		if err != nil {
 			return read, codedStorageErr(err)
 		}
@@ -185,8 +208,58 @@ func (s *ChatService) addPlaces(ctx context.Context, worldID string, all bool) (
 	}
 
 	entryOf := map[string]store.PlaceEntry{}
+	named := map[string]int{} // how many entries give a place that name
 	for _, p := range places {
 		entryOf[p.ID] = p
+		named[strings.ToLower(p.PlaceName)]++
+	}
+	// onMap is the place already drawn for an entry, by any of its names. A place inside something
+	// is it only when that is what the lore puts it in: two inns may each have a cellar. One on the
+	// world's own map was drawn before anything held it.
+	onMap := func(p store.PlaceEntry) (store.Location, bool) {
+		inside := strings.ToLower(strings.TrimSpace(p.Inside))
+		for seen := map[string]bool{}; inside != "" && !seen[inside]; { // a holder taken off is passed over
+			seen[inside] = true
+			outer, ok := entryOf[keyOf[inside]]
+			if !ok || outer.MapState != "removed" {
+				break
+			}
+			inside = strings.ToLower(strings.TrimSpace(outer.Inside))
+		}
+		known := keyOf[inside]
+		if _, drawn := m.byName[inside]; !drawn && known == "" {
+			inside = "" // held by nothing the map or the lore has
+		}
+		byID := map[string]store.Location{}
+		for _, l := range m.all {
+			byID[l.ID] = l
+		}
+		tree := store.PlaceTree(m.all)
+		fits := func(l store.Location) bool {
+			return inside == "" || l.ParentID == "" || slices.ContainsFunc(tree.Chain(l.ParentID), func(id string) bool {
+				return strings.ToLower(byID[id].Name) == inside || (known != "" && byID[id].LoreEntryID == known)
+			})
+		}
+		for _, k := range append([]string{p.PlaceName}, p.Keys...) {
+			for _, l := range m.all {
+				if strings.EqualFold(l.Name, strings.TrimSpace(k)) && fits(l) {
+					return l, true
+				}
+			}
+		}
+		return store.Location{}, false
+	}
+	// meant says whether a message naming an entry's place means that one: when others share the
+	// name, only if the message names what holds it too, or the scene is in there.
+	meant := func(p store.PlaceEntry, text string) bool {
+		if _, taken := m.byName[strings.ToLower(p.PlaceName)]; p.Inside == "" || (!taken && named[strings.ToLower(p.PlaceName)] < 2) {
+			return true
+		}
+		if _, ok := lore.Matches(lore.Entry{Keys: []string{p.Inside}, WholeWords: true}, text); ok {
+			return true
+		}
+		l, ok := resolve(p.Inside, p.ID)
+		return ok && sc.location != nil && store.PlaceTree(m.all).Holds(l.ID, sc.location.ID)
 	}
 	var added []string
 	drawing := map[string]bool{}
@@ -208,7 +281,7 @@ func (s *ChatService) addPlaces(ctx context.Context, worldID string, all bool) (
 				if drawing[outer.ID] { // each says it is inside the other
 					return "", nil
 				}
-				if l, ok := findByNames(m.byName, outer); ok {
+				if l, ok := onMap(outer); ok {
 					return l.ID, nil
 				}
 				err := add(outer, origin)
@@ -288,7 +361,7 @@ func (s *ChatService) addPlaces(ctx context.Context, worldID string, all bool) (
 		}
 		// A place already on the map under one of its names (drawn by hand, or by another
 		// entry for the same place): link it, add nothing.
-		if l, ok := findByNames(m.byName, p); ok {
+		if l, ok := onMap(p); ok {
 			if l.LoreEntryID == "" {
 				_ = s.st.LinkLocationLore(ctx, l.ID, p.ID)
 				l.LoreEntryID = p.ID
@@ -304,7 +377,7 @@ func (s *ChatService) addPlaces(ctx context.Context, worldID string, all bool) (
 		}
 		keys := placeKeys(p)
 		for i := range recent {
-			if _, ok := lore.Matches(lore.Entry{Keys: keys, CaseSensitive: p.CaseSensitive, WholeWords: true}, recent[i].Content); ok {
+			if _, ok := lore.Matches(lore.Entry{Keys: keys, CaseSensitive: p.CaseSensitive, WholeWords: true}, recent[i].Content); ok && meant(p, recent[i].Content) {
 				if err := add(p, recent[i].ID); err != nil {
 					return added, err
 				}
@@ -356,7 +429,7 @@ func (s *ChatService) addPlaces(ctx context.Context, worldID string, all bool) (
 		if _, ok := m.byEntry[p.ID]; ok { // drawn already, for something inside it
 			continue
 		}
-		if l, ok := findByNames(m.byName, p); ok { // another entry drew it this run
+		if l, ok := onMap(p); ok { // another entry drew it this run
 			if l.LoreEntryID == "" {
 				_ = s.st.LinkLocationLore(ctx, l.ID, p.ID)
 			}

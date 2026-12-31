@@ -370,14 +370,6 @@ func (s *Store) SetPlaceInfo(ctx context.Context, entryID string, p PlaceInfo) e
 		place, strings.TrimSpace(p.Name), p.Dir, string(raw), strings.TrimSpace(p.Inside), entryID)
 }
 
-// ForgetPlaceReadings has every entry of a world's enabled books read as a place again. What is
-// on the map, and what the user took off it, stays so.
-func (s *Store) ForgetPlaceReadings(ctx context.Context, worldID string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE lore_entries SET place = '' WHERE enabled = 1 AND lorebook_id IN
-		(SELECT id FROM lorebooks WHERE world_id = ? AND enabled = 1)`, worldID)
-	return err
-}
-
 // PlaceEntries lists the entries of a world's enabled books known to be places.
 func (s *Store) PlaceEntries(ctx context.Context, worldID string) ([]PlaceEntry, error) {
 	rows, err := s.db.QueryContext(ctx,

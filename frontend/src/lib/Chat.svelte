@@ -253,16 +253,23 @@
   // Where the player's words lead: a place on the map, or a new one to add to it. A message that
   // goes somewhere is asked about when it is sent, never while it is written: taking an offer
   // made meanwhile sent half a sentence. One already sent keeps an offer until dismissed.
-  let asked = $state<{ text: string; offer: NonNullable<ReturnType<typeof offerIn>> } | null>(null);
+  let asked = $state<string | null>(null);
   // The question stands while the words it is about do.
-  const question = $derived(asked && asked.text === text && !busy && sent === null && !pending ? asked.offer : null);
+  const question = $derived(
+    asked !== null && asked === text && !busy && sent === null && !pending ? offerIn(resolveMention(text.trim()).body) : null,
+  );
   let offerBar = $state<ReturnType<typeof MoveOffer>>();
   // The message whose offer was dismissed.
   let stayed = $state('');
   function offerIn(words: string) {
     if (!view?.location) return null;
-    return offerFor(words, view.destinations ?? [], view.location.name, player?.name, npcs.map((c) => c.name),
-      view.mentioned ?? [], latest.filter((m) => m.role !== 'player' && m.role !== 'system').map((m) => m.content));
+    return offerFor(words, view.destinations ?? [], {
+      here: view.location.name,
+      player: player?.name,
+      others: npcs.map((c) => c.name),
+      mentioned: view.mentioned ?? [],
+      story: latest.filter((m) => m.role !== 'player' && m.role !== 'system').map((m) => m.content),
+    });
   }
   const lastLine = $derived([...latest].reverse().find((m) => m.role === 'player' && m.id !== removing));
   const move = $derived.by(() => {
@@ -282,25 +289,15 @@
   async function goOffered(companions: string[], fresh: NewPlace | null) {
     if (!move) return;
     const id = move.place?.id ?? '';
-    const waiting = !!question;
     const go = (line: string) => {
       if (fresh) return ChatService.GoToNewPlace(worldId, line, fresh, companions);
       return line ? ChatService.SendAndTravel(worldId, line, id, companions) : ChatService.Travel(worldId, id, companions);
     };
-    const typed = text;
     let ok: boolean;
-    if (waiting) {
-      const { body } = resolveMention(text.trim());
+    if (question) {
       composer?.focus();
-      text = '';
-      sent = body;
-      scrollToEnd();
-      ok = await tryAct(() => go(body));
-      sent = null;
-      asked = null;
-      // Refused, nothing was stored: the words go back.
-      if (!ok && !text) text = typed;
-      if (ok) typedBefore = '';
+      const { body } = resolveMention(text.trim());
+      ok = await deliver(body, () => go(body), true);
     } else {
       ok = await tryAct(() => go(''));
     }
@@ -599,23 +596,28 @@
       await rollThenReply(command, 'normal', []);
       return;
     }
-    const typed = text;
-    const { body, to } = resolveMention(text.trim());
     if (question && !stay) {
       offerBar?.focus();
       return;
     }
-    const offer = stay || pending ? null : offerIn(body);
-    if (offer?.goes) {
-      asked = { text, offer };
+    const { body, to } = resolveMention(text.trim());
+    if (!stay && !pending && offerIn(body)?.goes) {
+      asked = text;
       return;
     }
+    await deliver(body, () => ChatService.Send(worldId, body, to));
+    if (stay) stayed = lastLine?.id ?? '';
+  }
+
+  /** Empties the composer into the transcript through call, saying whether it succeeded. whole is
+   *  for a call that stores all or nothing: refused, it never kept the line. */
+  async function deliver(body: string, call: () => Promise<ChatView>, whole = false): Promise<boolean> {
+    const typed = text;
     asked = null;
     text = '';
     sent = body || null;
     if (sent) scrollToEnd();
-    const ok = await tryAct(() => ChatService.Send(worldId, body, to));
-    stayed = stay ? (lastLine?.id ?? '') : '';
+    const ok = await tryAct(call);
     sent = null;
     if (ok) typedBefore = '';
     // A send refused before the line was saved (busy, a storage error) gives it back to the
@@ -623,8 +625,9 @@
     // model) has the line in the transcript already.
     if (!ok && body && !text) {
       const last = [...messages].reverse().find((m) => m.role === 'player');
-      if (last?.content !== body) text = typed;
+      if (whole || last?.content !== body) text = typed;
     }
+    return ok;
   }
 
   /** A manual roll goes into the transcript, then the story answers it. */

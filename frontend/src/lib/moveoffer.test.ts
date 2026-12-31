@@ -32,7 +32,7 @@ const map = [
   { id: 'Train Station', plain: 'Train Station', near: false },
 ];
 const offer = (text: string, places = map) => {
-  const o = offerFor(text, places, 'Main Street', 'Nora', ['Greta', 'Old Tom']);
+  const o = offerFor(text, places, { here: 'Main Street', player: 'Nora', others: ['Greta', 'Old Tom'] });
   return o && (o.place ? o.place.id : `+${o.fresh}`);
 };
 
@@ -57,6 +57,11 @@ test('a place the map does not have is offered when the words go there', () => {
     ['She smiles and I walk to the park', '+Park'],
     ["I can't stay here so I go to the hotel", '+Hotel'],
     ['I leave for the airport', '+Airport'],
+    ['I take the last train to the airport', '+Airport'],
+    ['I make my way to the lighthouse', '+Lighthouse'],
+    ['I take her to the hospital', '+Hospital'],
+    ['I walk to Pier 9', '+Pier 9'],
+    ['I walk to the 5th Avenue', '+5th Avenue'],
     ['We set off for the lighthouse', '+Lighthouse'],
     ["I'm on my way to the beach", '+Beach'],
     ['I follow her to the garage', '+Garage'],
@@ -96,6 +101,13 @@ test('words that go nowhere offer nothing', () => {
     'Ella va al aeropuerto',
     "I don't want to get up and go to the airport",
     'If he calls and I go to the airport',
+    'Unless I go to the airport',
+    'I return to the 3rd floor',
+    'I arrive at 5',
+    'I move my hand to the lamp',
+    'I run my hand into the bag',
+    'I take the key to the safe',
+    'I take it to the counter',
     'I remember the rain and we walked to the airport',
     'She gets up and goes to the airport',
     'Ella se ríe y va al aeropuerto',
@@ -123,7 +135,7 @@ test('a nearby place needs only its name, and the last place wins', () => {
 });
 
 test('only words that go somewhere are asked about before they are sent', () => {
-  const goes = (text: string) => offerFor(text, map, 'Main Street', 'Nora', ['Greta'])?.goes ?? null;
+  const goes = (text: string) => offerFor(text, map, { here: 'Main Street', player: 'Nora', others: ['Greta'] })?.goes ?? null;
   const ride = '*I pull my coat tight and get inside the tram car and then take the tram to Harbour';
   assert.equal(offer(ride), 'Harbour');
   for (const text of [ride, 'I walk into the kitchen', 'I go to the counter in the bar', 'I drove to the airport', 'Entro en la biblioteca']) {
@@ -137,7 +149,7 @@ test('only words that go somewhere are asked about before they are sent', () => 
 
 test('somebody the story has only mentioned is no place to add', () => {
   const said = (text: string, mentioned: string[] = [], ...story: string[]) => {
-    const o = offerFor(text, map, 'Main Street', 'Nora', ['Greta'], mentioned, story);
+    const o = offerFor(text, map, { here: 'Main Street', player: 'Nora', others: ['Greta'], mentioned, story });
     return o && (o.place ? o.place.id : `+${o.fresh}`);
   };
   // By what the player goes on to say.
@@ -155,6 +167,9 @@ test('somebody the story has only mentioned is no place to add', () => {
   // A place stays one, whoever is there or shares its name.
   assert.equal(said('I go to Downtown', [], 'Downtown is loud tonight. People look up at the towers of Downtown.'), '+Downtown');
   assert.equal(said('I go to the Harlan Hotel and stand in front of him', ['Harlan'], 'Harlan nods.'), '+Harlan Hotel');
+  assert.equal(said('I walk to the study and take her hand'), '+Study');
+  assert.equal(said('Voy a la Biblioteca Harlan y me paro junto a él'), '+Biblioteca Harlan');
+  assert.equal(said('I go to the depot', ['Depot Master']), '+Depot');
   assert.equal(said('I go to the harbour and take her hand', ['Harbour']), 'Harbour');
 });
 

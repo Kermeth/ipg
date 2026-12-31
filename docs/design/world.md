@@ -31,7 +31,10 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   drawn on that one's map, its container first when only the lore knows it, with a way in unless
   something in there already leads to it. A container the user took off is passed over for what
   held it. `ungrow` takes both off, but nothing that holds somebody or another place. "Read
-  again" (`ReadPlacesAgain`) rereads entries read before 0.5; it moves nothing already drawn. The current place's own lore entry is skipped in `loreBlocks`, since its
+  again" (`ReadPlacesAgain`) rereads entries read before 0.5; it moves nothing already drawn, and
+  an entry keeps its old reading until the new one is in. Two inns may each have a "Common Room":
+  a place inside something is an entry's only when the lore puts it there, and the name alone
+  draws none of them unless its holder is named too or the scene is in there. The current place's own lore entry is skipped in `loreBlocks`, since its
   text is already the location description. Growth never writes to the transcript: it reports
   `map.updated` and the chat shows a passing note. The map is not bounded to the default
   1000×640 canvas: `world.Place` stays within the canvas widened to every existing place,
@@ -136,13 +139,14 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
 - **A place further off, or not on the map, is offered only when the words go there** (`going.ts`,
   `offerFor`): "I went directly to the Train Station" named a place no map had, and nothing was
   offered. No model call: a verb of going, a preposition and a name, in English and Spanish. It
-  errs towards silence: speech, wishes, memories, other people's moves, furniture and people do not
-  count, nor the scene's own place. Somebody with no card is told from a place three ways
+  errs towards silence: speech, wishes, memories, other people's moves, furniture, people and
+  things moved ("I move my hand to the lamp") do not count, nor the scene's own place. Somebody with no card is told from a place three ways
   (`isSomebody`, `ChatView.Mentioned`), as "I go towards Harlan" offered to add Harlan: memory has
   noted them, the open scene speaks of them as a person ("Harlan nods"), or the message does ("in
-  front of him"). A name that says its kind ("Harlan Hotel") is a place all the same. The spots of the place they are in do not silence an offer: the tracker makes "train
-  station" a spot of the street from the very line that goes there. "The station" finds the Train Station before
-  anything is added. A new place is `GoToNewPlace`: made, joined to where the player is (or to
+  front of him"). A name that says its kind ("Harlan Hotel", `KIND` in `going.ts`) is a place all
+  the same. The spots of the place they are in do not silence an offer: the tracker makes "train
+  station" a spot of the street from the very line that goes there. "The station" finds the Train
+  Station before anything is added. A new place is `GoToNewPlace`: made, joined to where the player is (or to
   what holds it on that map) and gone to, with the line, in one transaction. The user may rename it
   and choose its map (`ChatView.NewPlaceOn`); from an indoor room it starts outside unless it is
   named as a room (`levelFor`). **Every wording fix brings a line in `moveoffer.test.ts`.**
@@ -299,7 +303,8 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   so the new place and company are up while the opening streams. Nothing is stored for it.
 - **Go decides what a wish's place is a part of when the words say so** (`partOf`): "the Gilded
   Eel's cellar" is a Cellar inside the Gilded Eel even if the model left `inside` empty, which
-  Gemma 4 26B did; "north of Giran" is beside it. `TestLivePlacesInside` checks the lore and the
+  Gemma 4 26B did; "north of Giran" and "the road out of Giran" are beside it, and "Dion's Rest" is a
+  name of its own unless the model says it is inside. `TestLivePlacesInside` checks the lore and the
   wish (7 of 7 lore places right on that model).
 - **Searching the story reads the whole transcript, and only when asked** (`app/search.go`,
   `store.SearchMessages`): a row at a time, newest first, up to `searchLimit` lines holding every
