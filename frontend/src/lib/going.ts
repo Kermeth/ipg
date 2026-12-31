@@ -21,7 +21,10 @@ const EN_TO = words(`go goes going went gone head heads headed heading walk walk
   return returns returned returning hurry hurries hurried rush rushes rushed move moves moved moving step steps
   stepped stepping come comes came get gets got sneak sneaks sneaked stroll strolls strolled wander wanders
   wandered fly flies flew climb climbs climbed descend descends descended make makes made arrive arrives arrived
-  take takes took jog jogs jogged continue continues continued sail sails sailed cycle cycles cycled`);
+  take takes took catch catches caught follow follows followed jog jogs jogged continue continues continued sail sails sailed cycle cycles cycled`);
+// "leave for", "set off to": only with the word right after, or "I leave a note for" would count.
+const EN_FOR = words('leave leaves leaving left head heads headed heading make makes made off out');
+const EN_OFF = words('set sets setting');
 const EN_DIRECT = words('enter enters entered entering reach reaches reached reaching visit visits visited');
 const ES_TO = words(`voy vamos vayamos fui fuimos va van fue vuelvo volvemos volví vuelve volvió regreso regresamos
   regresé regresa regresó camino caminamos caminé camina caminó corro corremos corrí corre corrió entro entramos
@@ -41,6 +44,13 @@ const NOT_NOW = words(`not never no don't didn't doesn't won't can't cannot coul
   nunca jamás quiero quiere quería querría quisiera podría debería si ojalá recuerdo recordé pienso pensé antes cuando
   mientras había mañana ayer después él ella ellos ellas usted`);
 // "After that I went", "después fui": only these make "after" a place in time already past.
+// "I do not linger and I go": a new subject begins anew, and what was denied before it is no
+// part of it. In Spanish the verb alone says who. What sets a condition or a memory still holds.
+const AND = words('and but so then or y e pero entonces');
+const SELF = words('i we yo nosotros nosotras');
+const ES_SELF = /(?:o|oy|mos|é|í|fui|duje)$/;
+const HOLDS = words(`if when whenever while before until unless hope hopes hoped wish wishes wished imagine imagined remember remembers
+  remembered si cuando mientras antes ojalá recuerdo recordé`);
 const AFTER_THAT = /\b(?:after (?:that|this|which|(?:a|some|the) \w+)|después(?: de (?:eso|esto))?|soon after|shortly after)\b/giu;
 
 // What people walk to that is no place of its own.
@@ -63,6 +73,12 @@ const STOP = words(`and then to with where while who that which for in on from b
   y e luego con donde mientras quien que para por en desde porque pero como lista listo cuando antes después otra
   ahora juntos junto hasta sin a al hacia si yo nosotros él ella ellos es era está estaba más solo sola`);
 const JOIN = words('of the de del la las los el');
+// "the Fire station": a kind of place belongs to the name in capitals before it.
+const KIND = words(`station depot stop shop store market mall park garden square street road avenue bridge pier harbour harbor
+  port airport office building tower house hotel inn tavern pub bar cafe café restaurant club theatre theater cinema museum
+  library school university college hospital clinic pharmacy church temple chapel cathedral shrine cemetery graveyard
+  castle palace fort prison jail barracks headquarters gym pool beach lake river forest woods cave mine mill farm ruins
+  room kitchen bedroom bathroom hall cellar garage district quarter center centre village town city camp bank bakery`);
 const ENDING_IN_ING = words('building landing parking living dining shopping training waiting meeting changing dressing sitting swimming clearing crossing wedding');
 
 /** Speech blanked out, every other character where it was. */
@@ -96,9 +112,18 @@ export function goingTo(text: string, player = '', others: string[] = []): Going
     }
     let from = 0;
     for (let i = 0; i < toks.length; i++) {
+      if (AND.has(toks[i].l) && !toks.slice(0, i).some((k) => HOLDS.has(k.l))) {
+        let s = i + 1;
+        while (AND.has(toks[s]?.l)) s++;
+        const verb = /^(?:me|nos)$/.test(toks[s]?.l ?? '') ? toks[s + 1] : toks[s];
+        if (SELF.has(toks[s]?.l) || self.has(toks[s]?.l) || (verb && ES_TO.has(verb.l) && ES_SELF.test(verb.l))) from = s;
+      }
       const es = ES_TO.has(toks[i].l);
       const direct = EN_DIRECT.has(toks[i].l);
-      if (!es && !direct && !EN_TO.has(toks[i].l)) continue;
+      const off = EN_OFF.has(toks[i].l) && /^(?:off|out)$/.test(toks[i + 1]?.l ?? '');
+      const onWay = toks[i].l === 'way' && /^(?:my|our)$/.test(toks[i - 1]?.l ?? '');
+      const leaves = toks[i + 1]?.l === 'for' && EN_FOR.has(toks[i].l);
+      if (!es && !direct && !off && !onWay && !leaves && !EN_TO.has(toks[i].l)) continue;
       const before = toks.slice(from, i).filter((_, j) => !past.has(from + j));
       if (before.some((k) => NOT_NOW.has(k.l) || cast.has(k.l.replace(/'s$/, '')))) continue;
 
@@ -106,8 +131,9 @@ export function goingTo(text: string, player = '', others: string[] = []): Going
       let p = i + 1;
       if (!direct) {
         const prep = es ? ES_PREP : EN_PREP;
-        while (p < toks.length && p <= i + 4 && !prep.has(toks[p].l)) p++;
-        if (p >= toks.length || !prep.has(toks[p].l)) continue;
+        const leads = (q: number) => prep.has(toks[q].l) || (toks[q].l === 'for' && EN_FOR.has(toks[q - 1].l));
+        while (p < toks.length && p <= i + 4 && !leads(p)) p++;
+        if (p >= toks.length || !leads(p)) continue;
         p++;
         // "back in to", "voy hasta en"; and "a" of "a la".
         if (p < toks.length && prep.has(toks[p].l)) p++;
@@ -122,7 +148,7 @@ export function goingTo(text: string, player = '', others: string[] = []): Going
         const last = name.at(-1);
         const joins = JOIN.has(l) && !!last;
         // A name in capitals ends where they do; "Greta's room" goes on past the owner.
-        if (last && capital(name[0].w) && !capital(w) && !joins && !/['’]s$/.test(last.w) && !JOIN.has(last.l)) break;
+        if (last && capital(name[0].w) && !capital(w) && !joins && !/['’]s$/.test(last.w) && !JOIN.has(last.l) && !KIND.has(l)) break;
         if (!joins && !capital(w) && (STOP.has(l) || (/ing$/.test(l) && !ENDING_IN_ING.has(l)) || (last && /ly$|mente$/.test(l)))) break;
         name.push(toks[q]);
       }

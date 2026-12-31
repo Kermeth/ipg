@@ -52,6 +52,16 @@ test('a place the map does not have is offered when the words go there', () => {
     ['Después voy a la estación de tren', '+Estación de tren'],
     ['Me dirijo al mercado con Greta', '+Mercado'],
     ['Entré en la biblioteca', '+Biblioteca'],
+    ['I do not linger here and i head towards the Bus depot "I am late already"', '+Bus Depot'],
+    ['I walk to the Coffee shop quietly', '+Coffee Shop'],
+    ['She smiles and I walk to the park', '+Park'],
+    ["I can't stay here so I go to the hotel", '+Hotel'],
+    ['I leave for the airport', '+Airport'],
+    ['We set off for the lighthouse', '+Lighthouse'],
+    ["I'm on my way to the beach", '+Beach'],
+    ['I follow her to the garage', '+Garage'],
+    ['No espero más y voy a la estación', '+Estación'],
+    ['Ella sonríe y yo voy al parque', '+Parque'],
   ]) {
     assert.equal(offer(text, bare), want, text);
   }
@@ -84,6 +94,16 @@ test('words that go nowhere offer nothing', () => {
     'Voy a la puerta',
     'Quiero ir al aeropuerto',
     'Ella va al aeropuerto',
+    "I don't want to get up and go to the airport",
+    'If he calls and I go to the airport',
+    'I remember the rain and we walked to the airport',
+    'She gets up and goes to the airport',
+    'Ella se ríe y va al aeropuerto',
+    'I leave a note for the landlord',
+    'I left for a while',
+    'I head for the door',
+    'I take out the map for the others',
+    'I follow her to the window',
   ]) {
     assert.equal(offer(text), null, text);
   }
