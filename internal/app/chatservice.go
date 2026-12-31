@@ -78,6 +78,9 @@ type ChatView struct {
 	// NewPlaceOn are the maps a place made on the go could be put on, from the one inside the
 	// scene's place out to the world's own.
 	NewPlaceOn []MapLevel `json:"newPlaceOn"`
+	// Mentioned are the people the story has named who have no card: no place is offered by
+	// their name.
+	Mentioned []string `json:"mentioned"`
 }
 
 // Played says whether the player has written a message in any world: until then the chat shows
@@ -145,6 +148,9 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 		if locs[i].ID == sc.LocationID {
 			v.Location = &locs[i]
 		}
+	}
+	if v.Mentioned, err = s.st.SuggestedNames(ctx, worldID, "person"); err != nil {
+		return ChatView{}, codedStorageErr(err)
 	}
 	if !started {
 		if v.OpeningHint, err = s.st.Setting(ctx, openingHintKey(worldID), ""); err != nil {

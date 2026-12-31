@@ -482,6 +482,12 @@ export interface ChatView {
      * scene's place out to the world's own.
      */
     "newPlaceOn": MapLevel[] | null;
+
+    /**
+     * Mentioned are the people the story has named who have no card: no place is offered by
+     * their name.
+     */
+    "mentioned": string[] | null;
 }
 
 /**

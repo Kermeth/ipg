@@ -135,6 +135,29 @@ test('only words that go somewhere are asked about before they are sent', () => 
   assert.equal(goes('I sit down'), null);
 });
 
+test('somebody the story has only mentioned is no place to add', () => {
+  const said = (text: string, mentioned: string[] = [], ...story: string[]) => {
+    const o = offerFor(text, map, 'Main Street', 'Nora', ['Greta'], mentioned, story);
+    return o && (o.place ? o.place.id : `+${o.fresh}`);
+  };
+  // By what the player goes on to say.
+  assert.equal(said('"What?" *I go towards Harlan and stand in front of him, looking him in the eyes* "A storm?"'), null);
+  assert.equal(said('I walk to the merchant and take her hand'), null);
+  assert.equal(said('Voy hacia Harlan y me paro frente a él'), null);
+  // By how the story speaks of them.
+  assert.equal(said('I go towards Harlan'), '+Harlan');
+  for (const line of ['Harlan nods slowly.', '"Trouble," Harlan said.', 'Mr. Harlan is at the bar.', "The lamp lights Harlan's tired eyes.", 'Harlan asiente.']) {
+    assert.equal(said('I go towards Harlan', [], 'Rain falls.', line), null, line);
+  }
+  assert.equal(said('I walk over to Captain Harlan'), null);
+  // By what memory has noted.
+  assert.equal(said('I go towards Harlan', ['Tom Harlan']), null);
+  // A place stays one, whoever is there or shares its name.
+  assert.equal(said('I go to Downtown', [], 'Downtown is loud tonight. People look up at the towers of Downtown.'), '+Downtown');
+  assert.equal(said('I go to the Harlan Hotel and stand in front of him', ['Harlan'], 'Harlan nods.'), '+Harlan Hotel');
+  assert.equal(said('I go to the harbour and take her hand', ['Harbour']), 'Harbour');
+});
+
 test('a new place goes outside from a room, unless it is a room itself', () => {
   const levels = [{ id: 'living' }, { id: 'flat' }, { id: 'city' }, { id: '' }];
   assert.equal(levelFor('Train Station', levels, true), 'city');

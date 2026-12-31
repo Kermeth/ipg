@@ -79,6 +79,25 @@ const KIND = words(`station depot stop shop store market mall park garden square
   library school university college hospital clinic pharmacy church temple chapel cathedral shrine cemetery graveyard
   castle palace fort prison jail barracks headquarters gym pool beach lake river forest woods cave mine mill farm ruins
   room kitchen bedroom bathroom hall cellar garage district quarter center centre village town city camp bank bakery`);
+/** Whether a name says what kind of place it is ("Fire Station"). */
+export const saysPlace = (name: string) => name.toLowerCase().split(/\s+/).some((w) => KIND.has(w));
+
+// What only a person does or has, after a name; and what is said of one walked up to.
+const PERSON_AFTER = String.raw`(?:says?|said|asks?|asked|repl(?:y|ies|ied)|nods?|nodded|shrugs?|shrugged|smiles?|smiled|grins?|grinned|frowns?|frowned|laughs?|laughed|sighs?|sighed|mutters?|muttered|whispers?|whispered|looks?|looked|glances?|glanced|stares?|stared|turns?|turned|leans?|leaned|steps?|stepped|walks?|walked|stands? up|crosses his|crosses her|shakes|shook|raises?|raised|wipes?|wiped|speaks?|spoke|thinks?|thought|himself|herself|dice|dijo|pregunta|preguntó|responde|respondió|asiente|asintió|sonríe|sonrió|suspira|suspiró|murmura|murmuró|mira|miró|susurra|susurró|(?:'s|’s) (?:\w+ )?(?:eyes?|face|hands?|voice|head|shoulders?|gaze|smile|jaw|lips|brow|arms?|expression))`;
+const TITLE = String.raw`(?:mr|mrs|ms|miss|dr|doctor|sir|lady|lord|officer|captain|sergeant|detective|chief|father|sister|brother|uncle|aunt|señor|señora|don|doña|doctora|capitán|sargento|tío|tía)`;
+const WALKED_UP_TO = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?:in front of|beside|next to|behind|facing|face|hug|kiss|greet) (?:him|her|them)|(?:him|her|them) in the eyes?|(?:his|her|their) (?:eyes?|face|hands?|shoulders?|arms?|side|collar)|(?:frente|junto|al lado|detrás|delante) (?:a|de) (?:él|ella|ellos|ellas)|a los ojos|sus ojos|su (?:lado|hombro|mano|cara))(?![\p{L}\p{N}])`, 'iu');
+
+/** Whether a name in the text at at, that no map has, is somebody the story has told of: by what
+ *  the text goes on to say, or how the story speaks of them. */
+export function isSomebody(name: string, text: string, at: number, story: string[]): boolean {
+  if (saysPlace(name)) return false;
+  if (new RegExp(`^${TITLE} `, 'iu').test(name)) return true;
+  if (WALKED_UP_TO.test(narrated(text).slice(at).split(/[.!?\n]/)[0])) return true;
+  const said = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const told = new RegExp(`(?<![\\p{L}\\p{N}])(?:${TITLE}\\.? ${said}(?![\\p{L}\\p{N}])|${said} ?${PERSON_AFTER}(?![\\p{L}\\p{N}]))`, 'iu');
+  return story.some((s) => told.test(s));
+}
+
 const ENDING_IN_ING = words('building landing parking living dining shopping training waiting meeting changing dressing sitting swimming clearing crossing wedding');
 
 /** Speech blanked out, every other character where it was. */

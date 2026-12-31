@@ -2,7 +2,7 @@
  * Spots where the player's words lead, so the chat can offer to go there. It never moves
  * anybody: naming the kitchen is not going to it.
  */
-import { goingTo } from './going.ts';
+import { goingTo, isSomebody } from './going.ts';
 
 export interface Place {
   id: string;
@@ -56,7 +56,8 @@ function same(said: string, name: string): boolean {
  * What the text gives reason to offer. A nearby place needs only its name. One further off, or
  * one the map does not have, needs the words to say the player goes there. here is where they
  * are, which is never offered. Its spots are no reason to stay silent: the tracker notes "train
- * station" as a spot of the street from the very line that says the player went there.
+ * station" as a spot of the street from the very line that says the player went there. mentioned
+ * are people with no card and story the latest messages: nobody in them is a place to add.
  */
 export function offerFor<T extends Place>(
   text: string,
@@ -64,6 +65,8 @@ export function offerFor<T extends Place>(
   here: string,
   player = '',
   others: string[] = [],
+  mentioned: string[] = [],
+  story: string[] = [],
 ): Offer<T> | null {
   const near = lastNamed(text, places.filter((p) => p.near));
   const nearest: Offer<T> | null = near && { goes: false, place: near.place, fresh: '' };
@@ -84,6 +87,8 @@ export function offerFor<T extends Place>(
   if (partly.length === 1) return { goes: true, place: partly[0], fresh: '' };
   // Several it could be: adding one more would only make it worse.
   if (partly.length || !going.addable) return nearest;
+  const known = mentioned.map(bare).some((n) => n === said || n.split(' ').at(0) === said || n.split(' ').at(-1) === said);
+  if (known || isSomebody(going.name, text, going.at, story)) return nearest;
   return { goes: true, place: null, fresh: going.name };
 }
 

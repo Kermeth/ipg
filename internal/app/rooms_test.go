@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -165,6 +166,7 @@ func TestGoToNewPlace(t *testing.T) {
 	ids := dungeon(t, f, 2)
 	mira := f.npc(t, "Mira", "")
 	id := f.world.ID
+	must(t, f.st.AddSuggestion(f.ctx, id, "person", "Harlan", "", ""))
 	if _, err := f.chat.GoToNewPlace(f.ctx, id, "I go.", NewPlace{Name: "Mill"}, nil); apperr.CodeOf(err) != apperr.CodeInvalidInput {
 		t.Errorf("from nowhere: %v", err)
 	}
@@ -181,6 +183,9 @@ func TestGoToNewPlace(t *testing.T) {
 		return len(locs)
 	}
 	had := count()
+	if !slices.Equal(v.Mentioned, []string{"Harlan"}) {
+		t.Errorf("mentioned = %v", v.Mentioned)
+	}
 
 	// Refused, it leaves no place behind.
 	for _, in := range []NewPlace{{Name: "  "}, {Name: "Mill", ParentID: ids["Village"]}, {Name: "Mill", ParentID: "loc_gone"}, {Name: "room 1", ParentID: ids["Dungeon"]}} {
