@@ -101,7 +101,7 @@ chambers. Double-click a place, or select it and press **Map its inside**, and a
 there as on the world map. A blue badge marks a place with a map inside; click it to open the
 map, and use the trail at the top to go back out.
 
-![Inside the tavern, with its rooms](images/map-inside.png)
+![Opening the map inside the tavern, picking a room and going back out](images/nested-map.gif)
 
 - A small arrow marks the rooms that lead out. A room added by hand gets such a way; remove it
   for a room you can only reach through its neighbours.
