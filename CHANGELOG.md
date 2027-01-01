@@ -6,6 +6,8 @@ Each release's section here becomes its release notes (`.github/workflows/releas
 
 Maps inside maps: an apartment with rooms, a city with buildings, a dungeon to walk through.
 
+The first start updates your stories' database, and backs it up first.
+
 **Places inside places**
 
 - Any place can have a map of its own. On the **Map** tab, double-click a place or press **Open
