@@ -26,7 +26,15 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   is linked instead. "Read places now" (`LoreService.ReadPlaces`) reads, then draws every known
   place at once (`drawPlaces`: no `origin_msg`, so nothing ungrows them; clusters grow from
   what is drawn, a near name resolves through the other entries' keys). `ParsePlaces` drops a
-  place whose name is not in the entry's own title or keys. The current place's own lore entry is skipped in `loreBlocks`, since its
+  place whose name is not in the entry's own title or keys. It also keeps which place one is
+  `inside` (`lore_entries.place_inside`), only when the entry itself names it: the place is then
+  drawn on that one's map, its container first when only the lore knows it, with a way in unless
+  something in there already leads to it. A container the user took off is passed over for what
+  held it. `ungrow` takes both off, but nothing that holds somebody or another place. "Read
+  again" (`ReadPlacesAgain`) rereads entries read before 0.5; it moves nothing already drawn, and
+  an entry keeps its old reading until the new one is in. Two inns may each have a "Common Room":
+  a place inside something is an entry's only when the lore puts it there, and the name alone
+  draws none of them unless its holder is named too or the scene is in there. The current place's own lore entry is skipped in `loreBlocks`, since its
   text is already the location description. Growth never writes to the transcript: it reports
   `map.updated` and the chat shows a passing note. The map is not bounded to the default
   1000×640 canvas: `world.Place` stays within the canvas widened to every existing place,
@@ -89,6 +97,69 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   letter apart, or up to two words more, with one word per kind of place (inn, tavern, posada).
   A word for a part, a building or a counterpart ("cellar", "docks", "new", "north") or a
   number keeps two places apart. "Same place" dismisses the suggestion; the other is untouched.
+- **A place may hold places** (`locations.parent_id`, NULL for the world's own map; `world.Tree`,
+  `store/nested.go`). A room is a place like any other, and x/y are on the map of whatever holds
+  it. Being in a city is not being in its tavern: presence is exact. The way in is an ordinary
+  `connections` row, so a deep room without one is reached only through its neighbours, and
+  journeys need no rule of their own. Ways may cross levels; each map draws them between what it
+  shows (`mapview.ts`). Deleting a place moves what it held up a level. Each place may have its
+  own map picture; places are read from a picture on the world's map only. A spot stays a part of
+  one room, with no scene of its own.
+- **A model only reads and writes labelled place names** (`app/placelabels.go`). A name two
+  places share becomes "Kitchen (Apartment)", with as many holders as it takes; `findPlace` reads
+  one back. Never store a labelled name, and never look a place up by its plain lowercase name.
+  Prompts list at most `maxListedPlaces` places and `maxExits` ways, the nearest first
+  (`listedPlaces` keeps any a thread or wish names): a map with rooms outgrows a 16k context.
+- **Places can be made from an idea; nothing is stored until it is added** (`app/makeplaces.go`,
+  `prompt/makeplaces.go`, `InventPlaces.svelte`): one place, a place with rooms, or the inside of
+  one there is. One call sees the world, the lore the idea activates and the holding place, never
+  the story. The model says which earlier rooms each is reached from; Go drops repeats, gives a
+  room that names none the one before it, joins the neighbours of an unticked room, lets only the
+  first lead out and draws the map, so every room can be reached. Rooms added to a map with places
+  go beside them. Inhabitants are in the text only: no cast is made. The undo is the map import's
+  record, so it takes back the last batch of either kind, and keeps a place somebody is in. Asked
+  only to "branch", Gemma 4 26B wrote 13 rooms in one line; `forks` states how many forks and dead
+  ends (3 forks in 14 rooms). Asked for rooms alone it gave an apartment a gallery and a terrace and
+  no kitchen or bathroom, so the answer first lists what such a place cannot do without (`needs`),
+  and each room says its plain `kind` before its name (5 of 5 small apartments then had all four
+  rooms). It would not stop writing "The Culinary Gallery", so in an `everyday` place Go names a room
+  by its kind (`everydayName`), unless two share it or the idea gave the name: "I go to the kitchen"
+  must find it. `TestLiveOrdinaryRooms` checks both. `TestLiveInventPlaces` (`IPG_INVENT` picks cases).
+- **Room to room is a move like any other, only quieter.** Within one outermost place the line
+  says "went to", there is no title card (`SceneStarted.Within`) and the off-screen update waits
+  (`memory.md`).
+- **A nearby place named in a message is offered, never entered** (`moveoffer.ts`,
+  `MoveOffer.svelte`): no model call, whole words, the longest name over one inside it, then the
+  last named. Everyone present is ticked to come.
+- **Where a message goes is asked when it is sent, never while it is written** (`Chat.svelte`,
+  `send`): an offer shown while typing, once taken, sent half a sentence. Only words that go there
+  ask (`Offer.goes`); a nearby place merely named is offered after sending, or every mention of a
+  room would hold a message up. Enter goes, but not one held down. Going,
+  `SendAndTravel` stores the line in the old room, with no reply, and moves in one transaction, so a failure stores nothing.
+- **A place further off, or not on the map, is offered only when the words go there** (`going.ts`,
+  `offerFor`): "I went directly to the Train Station" named a place no map had, and nothing was
+  offered. No model call: a verb of going, a preposition and a name, in English and Spanish. It
+  errs towards silence: speech, wishes, memories, other people's moves, furniture, people and
+  things moved ("I move my hand to the lamp") do not count, nor the scene's own place. Somebody with no card is told from a place three ways
+  (`isSomebody`, `ChatView.Mentioned`), as "I go towards Harlan" offered to add Harlan: memory has
+  noted them, the open scene speaks of them as a person ("Harlan nods"), or the message does ("in
+  front of him"). A name that says its kind ("Harlan Hotel", `KIND` in `going.ts`) is a place all
+  the same. The spots of the place they are in do not silence an offer: the tracker makes "train
+  station" a spot of the street from the very line that goes there. "The station" finds the Train
+  Station before anything is added. A new place is `GoToNewPlace`: made, joined to where the player is (or to
+  what holds it on that map) and gone to, with the line, in one transaction. The user may rename it
+  and choose its map (`ChatView.NewPlaceOn`); from an indoor room it starts outside unless it is
+  named as a room (`levelFor`). **Every wording fix brings a line in `moveoffer.test.ts`.**
+- **A place is described from what was told there** (`prompt/describeplace.go`,
+  `app/describeplace.go`). `DescribePlace` suggests a description, indoors and spots to the Map
+  panel, which offers them as it does a backdrop's reading; nothing is stored. It reads the first
+  messages told at the place (an arrival) and the latest (`LocationStory`), the user's wish, the
+  holder and the lore. A description outlives the moment, so the prompt leaves out weather, hour
+  and deeds, and Go drops any sentence naming one of the cast, unless the place's name, its
+  description or the wish has them. **Only a place made by `GoToNewPlace` is described unasked**
+  (`places.undescribed.<world>`): in the background, once, while its description is blank, and
+  not before the player writes on or leaves, since until then the arrival may be regenerated.
+  `TestLiveDescribePlace` checks the wording.
 - **Travel ends the scene.** `ChatService.Travel` closes every presence, opens a scene at the
   destination, moves the player and chosen companions, brings in whoever lives there, advances
   the clock by the shortest path (`world.Distance`; unreachable costs no time) and writes a
@@ -200,7 +271,8 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   an unusable reading, or no wish, keeps here with everyone present. Before the scene starts,
   `growScene` (`app/scenegrowth.go`) draws a new place beside the one it is near
   (`addScenePlace`: an existing place or lore entry by that name is used instead; no
-  `origin_msg`, so nothing ungrows it; `map.updated`), and invents each newcomer with the
+  `origin_msg`, so nothing ungrows it; `map.updated`; one `inside` a listed place goes on that
+  place's map, and one `leavesTheMap` minutes from a room is out in the world), and invents each newcomer with the
   Conceive call (`conceiveIn`, idea plus pitch plus what the player witnessed of them) and
   stores them (`storeConceived`) so they join; their appearance is drafted after the opening.
   The narrator never moves the scene or brings people: that is all app state.
@@ -229,6 +301,14 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   is set up, before the narrator writes; the chat shows the card over the stage (on a strip of
   its own while the stage is hidden or empty) for a few seconds and reloads the view at once,
   so the new place and company are up while the opening streams. Nothing is stored for it.
+- **Go decides what a wish's place is a part of when the words say so** (`partOf`): "the Gilded
+  Eel's cellar" is a Cellar inside the Gilded Eel even if the model left `inside` empty, which
+  Gemma 4 26B did; "north of Giran" and "the road out of Giran" are beside it, and "Dion's Rest" is a
+  name of its own unless the model says it is inside. `TestLivePlacesInside` checks the lore and the
+  wish (7 of 7 lore places right on that model).
+  These word lists are in English and Spanish, because the model answers in the story's language:
+  "aquí" is here, "en el Ancla" the listed inn, "el mercado de Dion" a Mercado inside Dion.
+  `TestLiveWishInSpanish` checks it.
 - **Searching the story reads the whole transcript, and only when asked** (`app/search.go`,
   `store.SearchMessages`): a row at a time, newest first, up to `searchLimit` lines holding every
   word. `fold` keeps one rune for one rune, so a match's place in the folded text is its place in

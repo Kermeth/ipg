@@ -36,6 +36,15 @@ export function Activity(worldID: string): $CancellablePromise<$models.ActivityV
 }
 
 /**
+ * AddInventedPlaces stores what the user reviewed: the new place on its map, the rooms on the
+ * map inside it, and their ways, all or nothing. Only the first room leads out. Rooms added to a
+ * map that has places go beside them; nothing there moves. UndoMapImport takes it all back.
+ */
+export function AddInventedPlaces(worldID: string, $in: $models.Invented): $CancellablePromise<$models.InventedAdded> {
+    return $Call.ByID(3852411584, worldID, $in);
+}
+
+/**
  * AddThread opens a thread by hand.
  */
 export function AddThread(worldID: string, $in: $models.ThreadInput): $CancellablePromise<$models.TrackerView> {
@@ -137,6 +146,15 @@ export function DeleteThread(worldID: string, threadID: string): $CancellablePro
 }
 
 /**
+ * DescribePlace suggests a description of a place, whether it is indoors, and parts it lacks,
+ * from what the story has told there and the user's wish. description is what the Map panel holds
+ * now, reworked when there is any. Nothing is stored: the panel offers each part to keep.
+ */
+export function DescribePlace(locationID: string, description: string, wish: string): $CancellablePromise<prompt$0.BackdropReading> {
+    return $Call.ByID(3433975930, locationID, description, wish);
+}
+
+/**
  * DraftAppearance asks the model for how a character looks, as image tags, and stores it over
  * whatever was there. A character with no description is ERR_INVALID_INPUT.
  */
@@ -218,6 +236,15 @@ export function FleshOut(worldID: string, characterID: string, hint: string): $C
 }
 
 /**
+ * GoToNewPlace puts a place on the map, joined to where the player is, and takes them there as
+ * Travel does, after their line if there is one. All of it happens or none of it. A place of
+ * that name already on that map is gone to rather than made twice.
+ */
+export function GoToNewPlace(worldID: string, text: string, $in: $models.NewPlace, companions: string[] | null): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(633809660, worldID, text, $in, companions);
+}
+
+/**
  * Impersonate writes the player's next turn and returns it for the composer. Nothing is
  * stored: the player edits and sends it like anything they typed.
  */
@@ -233,6 +260,13 @@ export function Impersonate(worldID: string): $CancellablePromise<string> {
  */
 export function Interview(worldID: string, req: $models.InterviewRequest): $CancellablePromise<string> {
     return $Call.ByID(1206467865, worldID, req);
+}
+
+/**
+ * InventPlaces makes one place, or a small map, from an idea, to fit the world. Nothing is stored.
+ */
+export function InventPlaces(worldID: string, req: $models.InventRequest): $CancellablePromise<$models.Invented> {
+    return $Call.ByID(1490806462, worldID, req);
 }
 
 /**
@@ -399,6 +433,15 @@ export function Search(worldID: string, query: string): $CancellablePromise<$mod
  */
 export function Send(worldID: string, text: string, addressee: string): $CancellablePromise<$models.ChatView> {
     return $Call.ByID(4177418768, worldID, text, addressee);
+}
+
+/**
+ * SendAndTravel posts the player's line where they are and takes them on, as Travel does, with
+ * no reply in between: "I walk into the kitchen" is the last thing said here, and the arrival
+ * answers it. Either both happen or neither.
+ */
+export function SendAndTravel(worldID: string, text: string, locationID: string, companions: string[] | null): $CancellablePromise<$models.ChatView> {
+    return $Call.ByID(2612502237, worldID, text, locationID, companions);
 }
 
 /**

@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "purpose": "scenewish",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Aden",
+    "PlayerName": "Kael",
+    "Hint": "supper at the Anchor",
+    "Here": "Kitchen (Apartment)",
+    "Places": [
+      {
+        "Name": "Kitchen (Apartment)",
+        "Minutes": 0,
+        "Inside": "Apartment"
+      },
+      {
+        "Name": "Kitchen (Rusty Anchor)",
+        "Minutes": 4,
+        "Inside": "Rusty Anchor"
+      },
+      {
+        "Name": "Rusty Anchor",
+        "Minutes": 3,
+        "Inside": "Durnhal"
+      },
+      {
+        "Name": "Apartment",
+        "Minutes": 1,
+        "Inside": "Durnhal"
+      },
+      {
+        "Name": "Durnhal",
+        "Minutes": 2
+      },
+      {
+        "Name": "Dion",
+        "Minutes": 60
+      }
+    ],
+    "Cast": []
+  },
+  "raw": "{\"where\":\"the Anchor\",\"about\":\"\",\"inside\":\"\",\"near\":\"\",\"dir\":\"\",\"minutes\":0,\"with\":[],\"newcomers\":[]}",
+  "flag": {
+    "note": "a room labelled with its inn is not the inn",
+    "at": 0
+  },
+  "want": {
+    "place": "Rusty Anchor",
+    "newPlace": null
+  }
+}

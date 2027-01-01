@@ -476,6 +476,18 @@ export interface ChatView {
     "location": store$0.Location | null;
     "clock": world$0.Clock;
     "destinations": Destination[] | null;
+
+    /**
+     * NewPlaceOn are the maps a place made on the go could be put on, from the one inside the
+     * scene's place out to the world's own.
+     */
+    "newPlaceOn": MapLevel[] | null;
+
+    /**
+     * Mentioned are the people the story has named who have no card: no place is offered by
+     * their name.
+     */
+    "mentioned": string[] | null;
 }
 
 /**
@@ -620,6 +632,19 @@ export interface DeletedWorld {
 export interface Destination {
     "id": string;
     "name": string;
+
+    /**
+     * Plain is the name as the story says it ("Kitchen"), where Name may tell it from another
+     * ("Kitchen (Apartment)"). In names the place whose map it is on, or "".
+     */
+    "plain": string;
+    "in": string;
+
+    /**
+     * Near is somewhere a step away: one way leads there, or it lies inside this place, holds
+     * it, or shares its map with it inside some other place.
+     */
+    "near": boolean;
 
     /**
      * Minutes is the quickest journey there; meaningless when Reachable is false.
@@ -852,9 +877,89 @@ export interface InterviewStream {
 }
 
 /**
- * LocationInput is a new location.
+ * InventRequest asks for places from the user's own words.
+ */
+export interface InventRequest {
+    /**
+     * ParentID is the place whose map they go on, "" for the world's own.
+     */
+    "parentId": string;
+
+    /**
+     * Fill lays out the inside of ParentID; otherwise a new place is made on its map.
+     */
+    "fill": boolean;
+    "idea": string;
+
+    /**
+     * Size is prompt.SizeOne, SizeSmall, SizeMedium or SizeLarge.
+     */
+    "size": string;
+}
+
+/**
+ * Invented is what was made, to be reviewed and handed back to AddInventedPlaces.
+ */
+export interface Invented {
+    "parentId": string;
+    "fill": boolean;
+
+    /**
+     * Name, About and Indoors are the new place's; empty when an existing one is filled.
+     */
+    "name": string;
+    "about": string;
+    "indoors": boolean;
+    "rooms": InventedRoom[] | null;
+
+    /**
+     * NearID, when set, is a place on the same map with a way to the new one, taking NearMinutes.
+     */
+    "nearId": string;
+    "nearMinutes": number;
+}
+
+/**
+ * InventedAdded is the map with them on it, and the new or filled place.
+ */
+export interface InventedAdded {
+    "view": MapView;
+    "placeId": string;
+}
+
+/**
+ * InventedRoom is a room to review, and where its map draws it.
+ */
+export interface InventedRoom {
+    "name": string;
+    "about": string;
+    "spots": string[] | null;
+    "indoors": boolean;
+
+    /**
+     * From are the earlier rooms it is reached from, by index; empty for the first alone.
+     */
+    "from": number[] | null;
+
+    /**
+     * Minutes is the way from each of them.
+     */
+    "minutes": number;
+    "x": number;
+    "y": number;
+
+    /**
+     * Skip leaves the room out: what it led to is reached from what led to it.
+     */
+    "skip": boolean;
+}
+
+/**
+ * LocationInput is a new location. ParentID is the place whose map it goes on, "" for the
+ * world's own.
  */
 export interface LocationInput {
+    "parentId": string;
     "name": string;
     "description": string;
     "x": number;
@@ -1000,6 +1105,14 @@ export interface MapImport {
 }
 
 /**
+ * MapLevel is a map a new place could go on: the one inside a place, or the world's with "".
+ */
+export interface MapLevel {
+    "id": string;
+    "name": string;
+}
+
+/**
  * MapLoreMatch is a proposed link for a place already on the map.
  */
 export interface MapLoreMatch {
@@ -1077,7 +1190,7 @@ export interface MapView {
     "places": PlaceStatus;
 
     /**
-     * ImportUndo says the last map import (MapImportService) can still be undone.
+     * ImportUndo says the last map import (MapImportService) or invented places can still be undone.
      */
     "importUndo": boolean;
 
@@ -1085,6 +1198,11 @@ export interface MapView {
      * Background is the picture drawn under the map, if any (MapBackground fetches it).
      */
     "background": store$0.MapImageInfo;
+
+    /**
+     * Pictures are the pictures under the places' own maps, by place id.
+     */
+    "pictures": { [_ in string]?: store$0.MapImageInfo } | null;
 }
 
 /**
@@ -1178,6 +1296,15 @@ export interface MemoryView {
      */
     "samePlaces": { [_ in string]?: string } | null;
     "characters": CastEntry[] | null;
+}
+
+/**
+ * NewPlace is a place the player's words name and the map does not have. ParentID is the place
+ * whose map it goes on, one of ChatView.NewPlaceOn.
+ */
+export interface NewPlace {
+    "name": string;
+    "parentId": string;
 }
 
 /**

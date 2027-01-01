@@ -75,6 +75,12 @@ type ChatView struct {
 	Location     *store.Location `json:"location"`
 	Clock        world.Clock     `json:"clock"`
 	Destinations []Destination   `json:"destinations"`
+	// NewPlaceOn are the maps a place made on the go could be put on, from the one inside the
+	// scene's place out to the world's own.
+	NewPlaceOn []MapLevel `json:"newPlaceOn"`
+	// Mentioned are the people the story has named who have no card: no place is offered by
+	// their name.
+	Mentioned []string `json:"mentioned"`
 }
 
 // Played says whether the player has written a message in any world: until then the chat shows
@@ -136,11 +142,15 @@ func (s *ChatService) View(ctx context.Context, worldID string) (ChatView, error
 		PlayerUnnamed: player.Name == defaultPlayerName,
 		Clock:         world.At(w.Clock, w.CalendarStart),
 		Destinations:  destinations(sc.LocationID, locs, conns),
+		NewPlaceOn:    mapLevels(sc.LocationID, locs),
 	}
 	for i := range locs {
 		if locs[i].ID == sc.LocationID {
 			v.Location = &locs[i]
 		}
+	}
+	if v.Mentioned, err = s.st.SuggestedNames(ctx, worldID, "person"); err != nil {
+		return ChatView{}, codedStorageErr(err)
 	}
 	if !started {
 		if v.OpeningHint, err = s.st.Setting(ctx, openingHintKey(worldID), ""); err != nil {
@@ -176,10 +186,7 @@ func castOf(ctx context.Context, st *store.Store, worldID, sceneID string) ([]Ca
 	if err != nil {
 		return nil, err
 	}
-	names := map[string]string{}
-	for _, l := range locs {
-		names[l.ID] = l.Name
-	}
+	names := placeNames(locs)
 	in := map[string]bool{}
 	for _, id := range present {
 		in[id] = true

@@ -17,7 +17,7 @@ type Mention = { at: number; colour: string };
 
 const LETTER = /[\p{L}\p{N}]/u;
 
-function escape(s: string): string {
+export function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
@@ -32,7 +32,7 @@ function mentions(text: string, voices: Voice[]): Mention[] {
     if (first.length >= 3) forms.add(first);
     for (const form of forms) {
       if (!form) continue;
-      const re = new RegExp(escape(form), 'giu');
+      const re = new RegExp(escapeRegExp(form), 'giu');
       // A name written with a capital needs one where it appears, as Go's namedIn: "Odo mira
       // a Aria" ("looks at") does not name Mira.
       const capital = form[0] !== form[0].toLowerCase();

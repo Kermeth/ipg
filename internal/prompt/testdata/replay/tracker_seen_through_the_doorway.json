@@ -1,0 +1,56 @@
+{
+  "v": 1,
+  "purpose": "tracker",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "PlayerName": "Kim",
+    "Present": [
+      {
+        "Name": "Kim",
+        "IsPlayer": true
+      },
+      {
+        "Name": "Rae"
+      }
+    ],
+    "Absent": [
+      "Tom"
+    ],
+    "NextDoor": [
+      {
+        "Name": "Tom",
+        "Place": "Living Room"
+      }
+    ],
+    "New": [
+      {
+        "Name": "Kim",
+        "Role": "player",
+        "Content": "I glance at the living room."
+      },
+      {
+        "Name": "Narrator",
+        "Role": "narrator",
+        "Content": "*Through the open doorway of the living room, Tom is hunched over the coffee table, arguing with himself over the board game.*"
+      }
+    ],
+    "Kinds": {
+      "time": true,
+      "wardrobe": true,
+      "relations": true,
+      "presence": true,
+      "positions": true
+    },
+    "Place": "Kitchen"
+  },
+  "raw": "{\"minutes\":1,\"arrived\":[],\"left\":[],\"characters\":[{\"name\":\"Tom\",\"spot\":null,\"position\":\"hunched over the coffee table\",\"outfit\":null,\"gained\":[],\"lost\":[],\"mood\":\"arguing\",\"relation\":null,\"closeness\":0}]}",
+  "flag": {
+    "note": "somebody seen in the next room was brought into the scene: the model gave him a position",
+    "at": 0
+  },
+  "want": {
+    "arrived": []
+  }
+}

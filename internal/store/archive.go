@@ -60,7 +60,8 @@ var archiveTables = []archiveTable{
 	{name: "worlds", where: "id = ?", own: "id", prefix: prefixWorld,
 		refs: map[string]string{"meanwhile_scene": "scenes"}},
 	{name: "locations", where: "world_id = ?", own: "id", prefix: prefixLocation,
-		refs: map[string]string{"world_id": "worlds", "lore_entry_id": "lore_entries", "origin_msg": "messages"}},
+		refs:     map[string]string{"world_id": "worlds", "parent_id": "locations", "lore_entry_id": "lore_entries", "origin_msg": "messages"},
+		nullRefs: map[string]bool{"parent_id": true}},
 	{name: "connections", where: "world_id = ?",
 		refs: map[string]string{"world_id": "worlds", "a": "locations", "b": "locations"}},
 	{name: "characters", where: "world_id = ?", own: "id", prefix: prefixCharacter,
@@ -202,6 +203,11 @@ func (s *Store) ImportWorld(ctx context.Context, a Archive) (string, error) {
 		return "", err
 	}
 	defer tx.Rollback()
+	// A place may be written before the one it lies inside; every reference is checked at the
+	// commit instead. The setting ends with the transaction.
+	if _, err := tx.ExecContext(ctx, `PRAGMA defer_foreign_keys = ON`); err != nil {
+		return "", err
+	}
 
 	var worldID string
 	for _, t := range archiveTables {

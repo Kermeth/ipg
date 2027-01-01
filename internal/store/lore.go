@@ -55,6 +55,8 @@ type PlaceInfo struct {
 	// or "".
 	Dir  string
 	Near []Near
+	// Inside names the place it is a part of, or "".
+	Inside string
 }
 
 // PlaceEntry is a lore entry known to be a place, with where it lies.
@@ -62,6 +64,7 @@ type PlaceEntry struct {
 	LoreEntry
 	Dir      string
 	Near     []Near
+	Inside   string
 	MapState string
 }
 
@@ -363,8 +366,8 @@ func (s *Store) SetPlaceInfo(ctx context.Context, entryID string, p PlaceInfo) e
 	}
 	raw, _ := json.Marshal(near)
 	return s.affectOne(ctx, "recording place",
-		`UPDATE lore_entries SET place = ?, place_name = ?, place_dir = ?, place_near = ? WHERE id = ?`,
-		place, strings.TrimSpace(p.Name), p.Dir, string(raw), entryID)
+		`UPDATE lore_entries SET place = ?, place_name = ?, place_dir = ?, place_near = ?, place_inside = ? WHERE id = ?`,
+		place, strings.TrimSpace(p.Name), p.Dir, string(raw), strings.TrimSpace(p.Inside), entryID)
 }
 
 // PlaceEntries lists the entries of a world's enabled books known to be places.
@@ -372,7 +375,7 @@ func (s *Store) PlaceEntries(ctx context.Context, worldID string) ([]PlaceEntry,
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT e.id, e.lorebook_id, e.title, e.keys, e.secondary_keys, e.logic, e.content, e.constant, e.enabled,
 		     e.position, e.sort_order, e.case_sensitive, e.whole_words, e.semantic, e.place, e.place_name,
-		     e.place_dir, e.place_near, e.map_state
+		     e.place_dir, e.place_near, e.place_inside, e.map_state
 		 FROM lore_entries e JOIN lorebooks b ON b.id = e.lorebook_id
 		 WHERE b.world_id = ? AND b.enabled = 1 AND e.enabled = 1 AND e.place = 'yes'
 		 ORDER BY e.sort_order, e.rowid`, worldID)
@@ -386,7 +389,7 @@ func (s *Store) PlaceEntries(ctx context.Context, worldID string) ([]PlaceEntry,
 		var keys, sec, near string
 		if err := rows.Scan(&p.ID, &p.LorebookID, &p.Title, &keys, &sec, &p.Logic, &p.Content, &p.Constant, &p.Enabled,
 			&p.Position, &p.Order, &p.CaseSensitive, &p.WholeWords, &p.Semantic, &p.Place, &p.PlaceName,
-			&p.Dir, &near, &p.MapState); err != nil {
+			&p.Dir, &near, &p.Inside, &p.MapState); err != nil {
 			return nil, err
 		}
 		p.Keys, p.SecondaryKeys = parseList(keys), parseList(sec)

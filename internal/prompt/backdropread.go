@@ -77,6 +77,18 @@ func BuildBackdropRead(in BackdropReadInput, image string) ([]llm.Message, strin
 // picture, capped at a sentence end; spots trimmed, lower-cased like the tracker's, short
 // enough to be a name, not already the place's, at most MaxSpots.
 func ParseBackdropRead(answer string, in BackdropReadInput) (BackdropReading, error) {
+	return readPlaceAnswer(answer, in.Spots, func(sen string) string {
+		sen = aboutThePicture.ReplaceAllString(sen, "")
+		if pictureWords.MatchString(sen) || viewerWords.MatchString(sen) {
+			return ""
+		}
+		return sen
+	})
+}
+
+// readPlaceAnswer reads a description of a place, whether it is indoors, and the spots it does
+// not have yet. keep gives back each sentence as it should stand, or "" to drop it.
+func readPlaceAnswer(answer string, spots []string, keep func(string) string) (BackdropReading, error) {
 	s := strings.TrimSpace(answer)
 	i := strings.Index(s, "{")
 	if i < 0 {
@@ -99,8 +111,7 @@ func ParseBackdropRead(answer string, in BackdropReadInput) (BackdropReading, er
 	var kept []string
 	n := 0
 	for _, sen := range sentences(strings.Join(strings.Fields(raw.Description), " ")) {
-		sen = aboutThePicture.ReplaceAllString(strings.TrimSpace(sen), "")
-		if sen == "" || pictureWords.MatchString(sen) || viewerWords.MatchString(sen) {
+		if sen = keep(strings.TrimSpace(sen)); sen == "" {
 			continue
 		}
 		if n+len([]rune(sen)) > maxBackdropDescRunes {
@@ -113,7 +124,7 @@ func ParseBackdropRead(answer string, in BackdropReadInput) (BackdropReading, er
 	}
 	out.Description = strings.Join(kept, " ")
 	have := map[string]bool{}
-	for _, sp := range in.Spots {
+	for _, sp := range spots {
 		have[SpotKey(sp)] = true
 	}
 	for _, sp := range raw.Spots {
@@ -124,7 +135,7 @@ func ParseBackdropRead(answer string, in BackdropReadInput) (BackdropReading, er
 		}
 		have[k] = true
 		out.Spots = append(out.Spots, sp)
-		if len(out.Spots)+len(in.Spots) >= MaxSpots {
+		if len(out.Spots)+len(spots) >= MaxSpots {
 			break
 		}
 	}

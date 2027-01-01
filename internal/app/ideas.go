@@ -53,6 +53,7 @@ func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, e
 	if err != nil {
 		return nil, codedStorageErr(err)
 	}
+	label := placeNames(locs)
 	placeName := map[string]string{}
 	for _, l := range locs {
 		placeName[l.ID] = l.Name
@@ -79,7 +80,7 @@ func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, e
 		return nil, codedStorageErr(err)
 	}
 	for _, g := range strangers(sugg, cast, placeName, evs) {
-		people = append(people, Idea{Kind: "person", Name: g.Name, Role: g.Role, Place: placeName[g.LocationID], Note: g.Note,
+		people = append(people, Idea{Kind: "person", Name: g.Name, Role: g.Role, Place: label[g.LocationID], Note: g.Note,
 			SuggestionID: g.ID, Mentions: g.Mentions, Scenes: g.Scenes, MessageID: g.MessageID})
 	}
 	out = append(out, people[:min(len(people), maxIdeas)]...)
@@ -93,7 +94,7 @@ func (s *CharacterService) Ideas(ctx context.Context, worldID string) ([]Idea, e
 	n = 0
 	for _, l := range locs {
 		if !lived[l.ID] && n < maxIdeas {
-			out = append(out, Idea{Kind: "place", Name: l.Name, Note: ideaNote(l.Description), PlaceID: l.ID})
+			out = append(out, Idea{Kind: "place", Name: label[l.ID], Note: ideaNote(l.Description), PlaceID: l.ID})
 			n++
 		}
 	}

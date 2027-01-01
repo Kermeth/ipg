@@ -1,0 +1,47 @@
+{
+  "v": 1,
+  "purpose": "makeplaces",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Aden",
+    "Idea": "a flooded crypt",
+    "Size": "small"
+  },
+  "raw": "{\"name\":\"The Drowned Crypt\",\"about\":\"Black water laps the steps.\",\"indoors\":true,\"rooms\":[{\"name\":\"Broken Stair\",\"about\":\"a\",\"spots\":[],\"indoors\":true,\"from\":[\"Drowned Crypt\"],\"minutes\":1},{\"name\":\"Ossuary\",\"about\":\"b\",\"spots\":[\"bone wall\"],\"indoors\":true,\"from\":[\"Vault\"],\"minutes\":0},{\"name\":\"the ossuary\",\"about\":\"c\",\"spots\":[],\"indoors\":true,\"from\":[],\"minutes\":1},{\"name\":\"Vault\",\"about\":\"d\",\"spots\":[],\"indoors\":true,\"from\":[\"Ossuary\",\"Broken Stair\"],\"minutes\":2},{\"name\":\"Well\",\"about\":\"cut o",
+  "flag": {
+    "note": "a repeated room, one reached only from a later one, and an answer cut off: every room must still be reachable",
+    "at": 0
+  },
+  "want": {
+    "name": "The Drowned Crypt",
+    "rooms": [
+      {
+        "name": "Broken Stair",
+        "from": []
+      },
+      {
+        "name": "Ossuary",
+        "from": [
+          0
+        ],
+        "minutes": 1
+      },
+      {
+        "name": "Vault",
+        "from": [
+          1,
+          0
+        ],
+        "minutes": 2
+      },
+      {
+        "name": "Well",
+        "from": [
+          2
+        ]
+      }
+    ]
+  }
+}

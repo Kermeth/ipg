@@ -638,18 +638,14 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 		New:        toLines(fresh),
 		Kinds:      kinds,
 	}
+	locs, err := s.st.Locations(ctx, worldID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
 	if sc.location != nil {
 		in.Place, in.Spots = sc.location.Name, prompt.PlaceSpots(sc.location.Name, sc.location.Spots)
 		if kinds.Positions {
-			locs, err := s.st.Locations(ctx, worldID)
-			if err != nil {
-				return codedStorageErr(err)
-			}
-			for _, l := range locs {
-				if l.ID != sc.location.ID {
-					in.OtherPlaces = append(in.OtherPlaces, l.Name)
-				}
-			}
+			in.OtherPlaces = aroundPlace(locs, sc.location.ID)
 		}
 	}
 	// Hide later corrections in the historical request. Applying the pass
@@ -666,10 +662,14 @@ func (s *ChatService) trackBatch(ctx context.Context, sc scene, read int, before
 			in.Absent = append(in.Absent, c.Name)
 		}
 	}
+	conns, err := s.st.Connections(ctx, worldID)
+	if err != nil {
+		return codedStorageErr(err)
+	}
+	in.NextDoor = nextDoor(sc, locs, conns)
 	var threads threadInfo
 	if kinds.Threads {
-		var err error
-		if threads, err = s.threadPassInput(ctx, worldID, ths, lastRead.Idx, &in); err != nil {
+		if threads, err = s.threadPassInput(ctx, worldID, sc.open.LocationID, locs, ths, lastRead.Idx, &in); err != nil {
 			return codedStorageErr(err)
 		}
 	}
@@ -939,4 +939,39 @@ func trackedState(c store.Character, sc scene, st store.CharacterState) prompt.T
 		Position:  visiblePosition(st, sc.sceneID, sc.joined),
 		Spot:      visibleSpot(st, sc.sceneID, sc.joined),
 	}
+}
+
+// Who counts as next door: a few people, within a call. The rooms of a flat are two minutes apart
+// through its door; a city holds its places the same way, and its whole cast is not in earshot.
+const (
+	nextDoorMinutes = 2
+	maxNextDoor     = 4
+)
+
+// nextDoor names, for each absent character close by in another part of whatever outermost place
+// the scene is in, the place they are at, the nearest first.
+func nextDoor(sc scene, locs []store.Location, conns []store.Connection) []prompt.PersonAt {
+	here := sc.open.LocationID
+	if here == "" {
+		return nil
+	}
+	tree := store.PlaceTree(locs)
+	away := world.Distances(here, edgesOf(conns))
+	var near []store.Character
+	for _, c := range sc.cast {
+		m, reached := away[c.LocationID]
+		if !c.IsPlayer && reached && m <= nextDoorMinutes && c.LocationID != here && !isPresent(sc.present, c.ID) && tree.Together(c.LocationID, here) {
+			near = append(near, c)
+		}
+	}
+	slices.SortStableFunc(near, func(a, b store.Character) int { return away[a.LocationID] - away[b.LocationID] })
+	var out []prompt.PersonAt
+	for _, c := range near[:min(len(near), maxNextDoor)] {
+		for _, l := range locs {
+			if l.ID == c.LocationID {
+				out = append(out, prompt.PersonAt{Name: c.Name, Place: l.Name})
+			}
+		}
+	}
+	return out
 }

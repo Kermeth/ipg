@@ -66,13 +66,17 @@ jobs:
         run: cd bin && sha256sum ipg.exe ipg-amd64-installer.exe > SHA256SUMS.txt
 
       # The notes are this version's section of CHANGELOG.md (from its "## <version>" heading
-      # to the next one).
+      # to the next one). GitHub shows every line break in them, so wrapped lines are joined:
+      # a line goes on the one before unless it is blank, a list item or a heading.
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{p = ($2 == v)} p' CHANGELOG.md > notes.md
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{p = ($2 == v)} p' CHANGELOG.md |
+            awk '/^$/ || /^ *- / || /^#/ || line == "" {if (NR > 1) print line; line = $0; next}
+                 {sub(/^ +/, ""); line = line " " $0}
+                 END {if (NR) print line}' > notes.md
           test -s notes.md || { echo "CHANGELOG.md has no section for ${GITHUB_REF_NAME#v}"; exit 1; }
           gh release create "$GITHUB_REF_NAME" --draft --title "ipg $GITHUB_REF_NAME" \
             --notes-file notes.md \

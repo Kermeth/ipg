@@ -18,6 +18,8 @@ const (
 	SceneKindOpening = "opening"
 	SceneKindTravel  = "travel"
 	SceneKindScene   = "scene"
+	// SceneKindRoom is a journey inside one outermost place, from room to room: no title card.
+	SceneKindRoom = "room"
 )
 
 // SceneStarted is the payload of EventScene.

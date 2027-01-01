@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { ArcService, CharacterService, ChatService } from '../../bindings/ipg/internal/app';
-  import type { ChatView, CastEntry, DiceRolled, SceneEntry, SceneStarted, SearchHit } from '../../bindings/ipg/internal/app/models';
+  import type { ChatView, CastEntry, DiceRolled, NewPlace, SceneEntry, SceneStarted, SearchHit } from '../../bindings/ipg/internal/app/models';
   import type { Result as DiceResult } from '../../bindings/ipg/internal/dice/models';
   import DiceThrow from './DiceThrow.svelte';
   import ShortcutsHelp from './ShortcutsHelp.svelte';
@@ -32,6 +32,8 @@
   import { loadDraft, saveDraft } from './drafts';
   import { keepTyped } from './kepttext';
   import FirstTips from './FirstTips.svelte';
+  import MoveOffer from './MoveOffer.svelte';
+  import { offerFor } from './moveoffer';
 
   let { worldId }: { worldId: string } = $props();
 
@@ -248,6 +250,59 @@
       errorCode = codeOf(e);
     }
   }
+  // Where the player's words lead: a place on the map, or a new one to add to it. A message that
+  // goes somewhere is asked about when it is sent, never while it is written: taking an offer
+  // made meanwhile sent half a sentence. One already sent keeps an offer until dismissed.
+  let asked = $state<string | null>(null);
+  // The question stands while the words it is about do.
+  const question = $derived(
+    asked !== null && asked === text && !busy && sent === null && !pending ? offerIn(resolveMention(text.trim()).body) : null,
+  );
+  let offerBar = $state<ReturnType<typeof MoveOffer>>();
+  // The message whose offer was dismissed.
+  let stayed = $state('');
+  function offerIn(words: string) {
+    if (!view?.location) return null;
+    return offerFor(words, view.destinations ?? [], {
+      here: view.location.name,
+      player: player?.name,
+      others: npcs.map((c) => c.name),
+      mentioned: view.mentioned ?? [],
+      story: latest.filter((m) => m.role !== 'player' && m.role !== 'system').map((m) => m.content),
+    });
+  }
+  const lastLine = $derived([...latest].reverse().find((m) => m.role === 'player' && m.id !== removing));
+  const move = $derived.by(() => {
+    if (question) return question;
+    if (busy || sent !== null || pending || text.trim()) return null;
+    return lastLine && stayed !== lastLine.id ? offerIn(lastLine.content) : null;
+  });
+
+  /** Back to the message as it was written, nothing sent. */
+  function keepWriting() {
+    asked = null;
+    composer?.focus();
+  }
+
+  /** Goes to the place offered, added to the map first when it is new: a message waiting to be
+   *  sent is the last thing said here. */
+  async function goOffered(companions: string[], fresh: NewPlace | null) {
+    if (!move) return;
+    const id = move.place?.id ?? '';
+    const go = (line: string) => {
+      if (fresh) return ChatService.GoToNewPlace(worldId, line, fresh, companions);
+      return line ? ChatService.SendAndTravel(worldId, line, id, companions) : ChatService.Travel(worldId, id, companions);
+    };
+    let ok: boolean;
+    if (question) {
+      composer?.focus();
+      const { body } = resolveMention(text.trim());
+      ok = await deliver(body, () => go(body), true);
+    } else {
+      ok = await tryAct(() => go(''));
+    }
+    if (ok) await act(() => ChatService.Send(worldId, '', NARRATOR));
+  }
   const states = $derived(new Map((trackers?.characters ?? []).map((c) => [c.id, c.state])));
 
   // The player's dice, thrown on screen as Go rolls them; n keys each throw.
@@ -342,8 +397,10 @@
       const d = e.data as SceneStarted | undefined;
       if (!d || d.worldId !== id) return;
       clearTimeout(titleTimer);
-      titleCard = d;
-      titleTimer = setTimeout(() => (titleCard = null), TITLE_MS);
+      // From room to room there is no title card: it would be up more often than not.
+      titleCard = d.kind === 'room' ? null : d;
+      if (titleCard) titleTimer = setTimeout(() => (titleCard = null), TITLE_MS);
+      stayed = '';
       reading = null;
       readMsgs = [];
       previousOpen = false;
@@ -530,7 +587,8 @@
     return hit ? { body: hit.body, to: hit.to ?? NARRATOR } : { body: raw, to: addressee };
   }
 
-  async function send() {
+  /** Sends what is written. One that goes somewhere asks first; stay is the answer not to go. */
+  async function send(stay = false) {
     if (busy) return;
     const command = rollCommand(text.trim());
     if (command) {
@@ -538,12 +596,28 @@
       await rollThenReply(command, 'normal', []);
       return;
     }
-    const typed = text;
+    if (question && !stay) {
+      offerBar?.focus();
+      return;
+    }
     const { body, to } = resolveMention(text.trim());
+    if (!stay && !pending && offerIn(body)?.goes) {
+      asked = text;
+      return;
+    }
+    await deliver(body, () => ChatService.Send(worldId, body, to));
+    if (stay) stayed = lastLine?.id ?? '';
+  }
+
+  /** Empties the composer into the transcript through call, saying whether it succeeded. whole is
+   *  for a call that stores all or nothing: refused, it never kept the line. */
+  async function deliver(body: string, call: () => Promise<ChatView>, whole = false): Promise<boolean> {
+    const typed = text;
+    asked = null;
     text = '';
     sent = body || null;
     if (sent) scrollToEnd();
-    const ok = await tryAct(() => ChatService.Send(worldId, body, to));
+    const ok = await tryAct(call);
     sent = null;
     if (ok) typedBefore = '';
     // A send refused before the line was saved (busy, a storage error) gives it back to the
@@ -551,8 +625,9 @@
     // model) has the line in the transcript already.
     if (!ok && body && !text) {
       const last = [...messages].reverse().find((m) => m.role === 'player');
-      if (last?.content !== body) text = typed;
+      if (whole || last?.content !== body) text = typed;
     }
+    return ok;
   }
 
   /** A manual roll goes into the transcript, then the story answers it. */
@@ -575,7 +650,8 @@
   function keydown(e: KeyboardEvent) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      void send();
+      // Held down it would answer, or send, more than was meant.
+      if (!e.repeat) void send();
     } else if (e.key === 'ArrowUp' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && text === '' && !busy) {
       // An empty box: ↑ edits your last message, as in chat apps.
       const mine = [...messages].reverse().find((m) => m.role === 'player');
@@ -625,6 +701,9 @@
       if (busy) {
         e.preventDefault();
         void ChatService.Abort();
+      } else if (question) {
+        e.preventDefault();
+        keepWriting();
       } else if (rolling) {
         e.preventDefault();
         rolling = false;
@@ -686,6 +765,8 @@
     if (stage === 'setting') return t('chat.setting');
     if (stage === 'scenes') return t('scene.end.suggesting');
     if (stage === 'conceiving') return t('newchar.conceiving');
+    if (stage === 'inventingplaces') return t('invent.working');
+    if (stage === 'describingplace') return t('map.describe.working');
     if (stage === 'sparking') return t('newchar.sparking');
     if (stage === 'lorecast') return t('chat.loreCast');
     if (stage === 'reworking') return t('rework.working');
@@ -898,6 +979,15 @@
       <FirstTips {view} {npcs} {present} />
     {/if}
 
+    {#if move}
+      {#key move.place?.id}
+        <MoveOffer bind:this={offerBar} name={move.place?.name ?? move.fresh} levels={move.place ? null : (view?.newPlaceOn ?? [])}
+          indoors={view?.location?.indoors ?? false} {present} ongo={goOffered}
+          onstay={question ? () => { composer?.focus(); void send(true); } : undefined}
+          ondismiss={() => { if (question) keepWriting(); else stayed = lastLine?.id ?? ''; }} />
+      {/key}
+    {/if}
+
     <div class="composer">
       <div class="status-row">
         {#if busy}
@@ -948,7 +1038,7 @@
         {#if busy}
           <button class="btn danger" onclick={() => ChatService.Abort()} title={withKey(t('chat.stop'), 'escape')}>{t('chat.stop')}</button>
         {:else}
-          <button class="btn" onclick={send}>{t('chat.send')}</button>
+          <button class="btn" onclick={() => send()}>{t('chat.send')}</button>
           <button class="btn ghost" onclick={() => act(() => ChatService.Regenerate(worldId))}
             disabled={messages.length === 0} title={withKey(t('chat.regenerate'), 'regenerate')}>{t('chat.regenerate')}</button>
           <button class="btn ghost" onclick={() => act(() => ChatService.Continue(worldId))}

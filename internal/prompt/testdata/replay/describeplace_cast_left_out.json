@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "purpose": "describeplace",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Aden",
+    "Place": "Tom's Boatyard",
+    "Spots": [
+      "slipway"
+    ],
+    "People": [
+      "Nora",
+      "Old Tom",
+      "Greta Moss"
+    ],
+    "Story": [
+      "Narrator: Fog hangs over the slipway. Greta leans on a tarred hull."
+    ]
+  },
+  "raw": "{\"description\":\"A tarred shed stands over a stone slipway. Greta leans on the nearest hull. Old Tom's tools hang along the back wall. It smells of pitch and salt.\",\"indoors\":false,\"spots\":[\"The Slipway\",\"tool wall\"]}",
+  "flag": {
+    "note": "people come and go, so no sentence about one of the cast stands, except whose name the place has",
+    "at": 0
+  },
+  "want": {
+    "description": "A tarred shed stands over a stone slipway. It smells of pitch and salt.",
+    "indoors": false,
+    "spots": [
+      "tool wall"
+    ]
+  }
+}

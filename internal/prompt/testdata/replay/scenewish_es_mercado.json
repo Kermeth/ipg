@@ -1,0 +1,47 @@
+{
+  "v": 1,
+  "purpose": "scenewish",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Aden",
+    "PlayerName": "Kael",
+    "Hint": "en el mercado de Dion",
+    "Here": "Cocina",
+    "Places": [
+      {
+        "Name": "Cocina",
+        "Minutes": 0,
+        "Inside": "Apartamento"
+      },
+      {
+        "Name": "El Ancla Oxidada",
+        "Minutes": 3
+      },
+      {
+        "Name": "Apartamento",
+        "Minutes": 1
+      },
+      {
+        "Name": "Dion",
+        "Minutes": 60
+      }
+    ],
+    "Cast": [],
+    "Recent": [
+      "La lluvia cae sobre los tejados y ella mira por la ventana, pero no dice nada de lo que pasó en el puerto."
+    ]
+  },
+  "raw": "{\"where\":\"el mercado de Dion\",\"about\":\"\",\"inside\":\"\",\"near\":\"\",\"dir\":\"\",\"minutes\":0,\"with\":[],\"newcomers\":[]}",
+  "flag": {
+    "note": "what \"de\" says a place is a part of",
+    "at": 0
+  },
+  "want": {
+    "newPlace": {
+      "name": "Mercado",
+      "inside": "Dion"
+    }
+  }
+}

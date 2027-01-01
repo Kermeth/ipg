@@ -84,6 +84,16 @@ func (s *Store) LatestSceneStory(ctx context.Context, sceneID string, limit int)
 		sceneID, limit)
 }
 
+// LocationStory returns the first and the last story messages told at a place, over every scene
+// there, oldest first.
+func (s *Store) LocationStory(ctx context.Context, locationID string, first, last int) ([]Message, error) {
+	const at = `SELECT ` + messageColumns + ` FROM messages WHERE scene_id IN (SELECT id FROM scenes WHERE location_id = ?)
+		 AND role <> 'system' AND hidden = 0 ORDER BY idx`
+	return s.messagesArgs(ctx,
+		`SELECT * FROM (SELECT * FROM (`+at+` LIMIT ?) UNION SELECT * FROM (`+at+` DESC LIMIT ?)) ORDER BY idx`,
+		locationID, first, locationID, last)
+}
+
 // CountSceneMessages counts a scene's messages.
 func (s *Store) CountSceneMessages(ctx context.Context, sceneID string) (int, error) {
 	var n int

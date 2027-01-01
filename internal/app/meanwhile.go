@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"ipg/internal/apperr"
@@ -38,6 +39,10 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 	}
 	if mark == "" {
 		return false, done()
+	}
+
+	if near, err := s.stillThere(ctx, sc, mark, markClock); err != nil || near {
+		return false, codedStorageErr(err)
 	}
 
 	plan, err := s.planMeanwhile(ctx, sc, markClock)
@@ -100,6 +105,32 @@ func (s *ChatService) meanwhile(ctx context.Context, worldID string) (bool, erro
 	})
 	s.queue.report(EventMemory, MemoryUpdated{WorldID: worldID})
 	return true, nil
+}
+
+// meanwhileWithin is how many minutes must pass before going from room to room is worth an
+// off-screen update.
+const meanwhileWithin = 30
+
+// stillThere reports whether the player has only gone from one place to another within the same
+// outermost place (rooms of a dungeon) a little while since the last update. Every such step is
+// a scene, and a generation each would cost more than it tells. Nothing is marked, so the time
+// adds up and a later step, or staying put, brings the update.
+func (s *ChatService) stillThere(ctx context.Context, sc scene, mark string, markClock int) (bool, error) {
+	if markClock < 0 || sc.world.Clock-markClock >= meanwhileWithin || sc.open.LocationID == "" {
+		return false, nil
+	}
+	last, err := s.st.Scene(ctx, mark)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || last.LocationID == "" || last.LocationID == sc.open.LocationID {
+		return false, err
+	}
+	locs, err := s.st.Locations(ctx, sc.world.ID)
+	if err != nil {
+		return false, err
+	}
+	return store.PlaceTree(locs).Together(last.LocationID, sc.open.LocationID), nil
 }
 
 // commitMeanwhile publishes one complete pass. Never hold the one database

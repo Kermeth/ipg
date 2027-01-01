@@ -108,8 +108,9 @@ room, or quietly at the other end of it, it stays out of that character's replie
 
 Places sit on a map, joined by routes with travel times. Every scene has a place and the people
 present in it. Travelling ends the scene, moves you and your chosen companions, advances the
-story clock and opens a new scene where you arrive. The map can grow by itself as the story
-mentions places from your lorebooks.
+story clock and opens a new scene where you arrive. A place can hold a map of its own, such as an
+apartment's rooms or a dungeon, and your model can invent one from an idea. The map can grow by
+itself as the story mentions places from your lorebooks.
 
 ![The map, with places joined by routes and the people at the selected place](docs/images/map.png)
 

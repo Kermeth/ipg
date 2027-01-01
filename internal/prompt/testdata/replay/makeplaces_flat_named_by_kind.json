@@ -1,0 +1,44 @@
+{
+  "v": 1,
+  "purpose": "makeplaces",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Aden",
+    "Idea": "a luxurious apartment high up in a tower",
+    "Size": "small"
+  },
+  "raw": "{\"name\":\"Sky-Glass Penthouse\",\"about\":\"Glass walls over the rain.\",\"indoors\":true,\"everyday\":true,\"needs\":[\"living room\",\"kitchen\",\"bathroom\",\"bedroom\"],\"rooms\":[{\"kind\":\"living room\",\"name\":\"The Neon Lounge\",\"about\":\"The city glows in the window.\",\"spots\":[],\"indoors\":true,\"from\":[],\"minutes\":1},{\"kind\":\"kitchen\",\"name\":\"The Culinary Gallery\",\"about\":\"Steel counters and the smell of coffee.\",\"spots\":[],\"indoors\":true,\"from\":[\"The Neon Lounge\"],\"minutes\":1},{\"kind\":\"bathroom\",\"name\":\"The Azure Bath\",\"about\":\"Steam on the blue tiles.\",\"spots\":[],\"indoors\":true,\"from\":[\"The Neon Lounge\"],\"minutes\":1},{\"kind\":\"bedroom\",\"name\":\"The Cloud Chamber\",\"about\":\"A low bed by the glass.\",\"spots\":[],\"indoors\":true,\"from\":[\"The Culinary Gallery\"],\"minutes\":1}]}",
+  "flag": {
+    "note": "the kitchen was called The Culinary Gallery, so going to the kitchen found nothing: an everyday room is called what it is",
+    "at": 0
+  },
+  "want": {
+    "name": "Sky-Glass Penthouse",
+    "rooms": [
+      {
+        "name": "Living Room",
+        "from": []
+      },
+      {
+        "name": "Kitchen",
+        "from": [
+          0
+        ]
+      },
+      {
+        "name": "Bathroom",
+        "from": [
+          0
+        ]
+      },
+      {
+        "name": "Bedroom",
+        "from": [
+          1
+        ]
+      }
+    ]
+  }
+}

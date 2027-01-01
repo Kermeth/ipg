@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "purpose": "scenewish",
+  "app": "hand",
+  "worldId": "example",
+  "msgIdx": -1,
+  "input": {
+    "WorldName": "Aden",
+    "PlayerName": "Kael",
+    "Hint": "the next morning, still here",
+    "Here": "Kitchen (Apartment)",
+    "Places": [
+      {
+        "Name": "Kitchen (Apartment)",
+        "Minutes": 0,
+        "Inside": "Apartment"
+      },
+      {
+        "Name": "Kitchen (Rusty Anchor)",
+        "Minutes": 4,
+        "Inside": "Rusty Anchor"
+      },
+      {
+        "Name": "Rusty Anchor",
+        "Minutes": 3,
+        "Inside": "Durnhal"
+      },
+      {
+        "Name": "Apartment",
+        "Minutes": 1,
+        "Inside": "Durnhal"
+      },
+      {
+        "Name": "Durnhal",
+        "Minutes": 2
+      },
+      {
+        "Name": "Dion",
+        "Minutes": 60
+      }
+    ],
+    "Cast": []
+  },
+  "raw": "{\"where\":\"here\",\"about\":\"\",\"inside\":\"Durnhal\",\"near\":\"\",\"dir\":\"\",\"minutes\":0,\"with\":[],\"newcomers\":[]}",
+  "flag": {
+    "note": "naming what holds everything makes no place called Here",
+    "at": 0
+  },
+  "want": {
+    "place": "Kitchen (Apartment)",
+    "newPlace": null
+  }
+}

@@ -2,6 +2,50 @@
 
 Each release's section here becomes its release notes (`.github/workflows/release.yml`).
 
+## 0.5.0
+
+Maps inside maps: an apartment with rooms, a city with buildings, a dungeon to walk through.
+
+The first start updates your stories' database, and backs it up first.
+
+**Places inside places**
+
+- Any place can have a map of its own. On the **Map** tab, double-click a place or press **Open
+  its map**, and add its rooms or buildings there. **Is inside** moves a place you already have.
+- A blue badge marks each place with a map inside. Click it to open that map.
+- Moving to another room starts a new scene, like any journey, without the title card.
+- Each place can have its own picture under its map, such as a floor plan.
+- Two places may share a name: the story keeps one apartment's kitchen apart from another's.
+- Deleting a place keeps what was inside it, on the map above.
+- Press **Del** to delete the selected place.
+- Your worlds stay as they are until you put something inside a place.
+
+**Places from an idea**
+
+- **Invent…** on the **Map** tab asks your model for one place or a small map, such as a dungeon of
+  up to 14 rooms. **Invent its inside** fills a place you already have.
+  A home gets its kitchen and bathroom before a balcony, and everyday rooms have everyday names.
+- You read and change everything first. Nothing is on the map until you add it, and one button
+  takes it back.
+
+**Going there**
+
+- Send a message that goes to a place and ipg asks whether to take you there, with a tick for each
+  person coming along, or to stay. It never moves you by itself.
+- Say you go somewhere the map does not have ("I went to the train station") and it offers to add
+  it and take you there. You can correct the name and choose its map first.
+- A place added that way gets its description from how the narrator showed it, once you carry on.
+- **✨ Describe** on the **Map** tab suggests a description for any place from the story so far and
+  your wish, or reworks the one it has. Nothing changes until you use it and save.
+- You can also choose who comes along when you travel from the map.
+- The travel list shows nearby places first.
+
+**Lore and new scenes**
+
+- Places your lorebooks put inside others appear on the right map. For lore read before this
+  version, press **Read again** on the **Map** tab. Places already on the map do not move.
+- A new scene can open somewhere new inside a place, such as the cellar of the tavern.
+
 ## 0.4.1
 
 - When the story calls a place by another name ("Old Mill", "Abandoned Mill"), the **Memory**
