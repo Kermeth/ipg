@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "purpose": "arc",
+  "app": "dev",
+  "worldId": "wld_case",
+  "msgIdx": 4,
+  "input": {
+    "PlayerName": "Aria",
+    "Wants": true,
+    "Events": [{"Text": "Mira found her brother alive at the mill.", "Importance": 9}],
+    "People": [{"Name": "Mira", "Saw": [0], "Want": "to find her brother"}]
+  },
+  "raw": "{\"people\":[{\"name\":\"Mira\",\"impact\":\"She is relieved.\",\"want_end\":{\"how\":\"achieved\",\"text\":\"Has her brother back and no longer runs.\",\"cites\":[\"E1\"]},\"want\":{\"text\":\"to find her brother\",\"cites\":[\"E1\"]}}]}",
+  "flag": {"note": "The goal ends and leaves its mark; the same goal must not come straight back.", "at": 0},
+  "want": {"people": [{"person": 0, "wantEnd": {"how": "achieved", "text": "Has her brother back and no longer runs.", "events": [0]}}]},
+  "absent": ["people.0.want"]
+}

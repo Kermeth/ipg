@@ -76,6 +76,13 @@ export function ReadNow(worldID: string): $CancellablePromise<number> {
 }
 
 /**
+ * ReopenWant undoes a goal's ending: they want it still, in place of any unpinned goal.
+ */
+export function ReopenWant(worldID: string, id: string): $CancellablePromise<$models.ArcView> {
+    return $Call.ByID(1353163933, worldID, id);
+}
+
+/**
  * Reset brings back the pure card: every change, opinion, earned tag, want and reflection of
  * the character goes (pinned rows stay when keepPinned).
  */

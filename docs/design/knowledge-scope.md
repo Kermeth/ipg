@@ -23,7 +23,7 @@ be chosen after the preview transaction ends.
 | Open journal and notes | Omitted | Included | Included |
 | Unheard story seed | Omitted | Omitted | Up to one |
 | Changes and earned tags | Own or witnessed every cause | Player perspective | Player perspective |
-| Personal views, opinions, wants | Own | Omitted | Omitted |
+| Personal views, opinions, wants, what an ended goal left | Own | Omitted | Omitted |
 
 Author-written changes and tags without causes are shared. Automatic rows
 without causes stay with their owner. A witnessed incident may explain a

@@ -63,6 +63,8 @@ type ArcPerson struct {
 	// event ID in the current scene and cannot justify a new change.
 	PriorBreach string
 	Want        string
+	// WantFixed keeps the goal as it is: pinned, or newer than the scene being read.
+	WantFixed bool `json:",omitempty"`
 	// Reflections are their latest earlier conclusions, context only.
 	Reflections []string
 	Opinions    []ArcOpinion
@@ -126,6 +128,12 @@ const (
 	ArcKindHeal   = "heal"
 )
 
+// How a goal can end.
+const (
+	WantAchieved = "achieved"
+	WantLost     = "lost"
+)
+
 // Limits on the arc pass.
 const (
 	ArcMaxTokensPer = 180
@@ -167,7 +175,15 @@ type ArcOutcome struct {
 	Toward   *ArcChange   `json:"toward,omitempty"`
 	Opinions []ArcOpinOut `json:"opinions,omitempty"`
 	Tag      *ArcTag      `json:"tag,omitempty"`
-	Want     *ArcCited    `json:"want,omitempty"`
+	// WantEnd ends the goal they had; Want is what they are after next.
+	WantEnd *ArcWantEnd `json:"wantEnd,omitempty"`
+	Want    *ArcCited   `json:"want,omitempty"`
+}
+
+// ArcWantEnd is a goal achieved or lost. Text is how that changed them, and may be empty.
+type ArcWantEnd struct {
+	ArcCited
+	How string `json:"how"`
 }
 
 // ArcCited is a text and the events it cites.
@@ -201,7 +217,7 @@ type ArcTag struct {
 
 // Empty reports whether the outcome keeps nothing.
 func (o ArcOutcome) Empty() bool {
-	return o.Reflection == nil && o.Change == nil && o.Toward == nil && len(o.Opinions) == 0 && o.Tag == nil && o.Want == nil
+	return o.Reflection == nil && o.Change == nil && o.Toward == nil && len(o.Opinions) == 0 && o.Tag == nil && o.WantEnd == nil && o.Want == nil
 }
 
 // arcIDs numbers lines (A) and rolls (D) across people, in order.
@@ -225,12 +241,32 @@ func (in ArcInput) arcIDs() (lines, rolls map[string][2]int) {
 // no grammar, Gemma 4 wrote indented JSON and ran out at 170, cutting off the last person.
 const ArcMaxTokensPerShaped = 310
 
+// Room for want_end, per person with a goal that may end.
+const (
+	arcEndTokens       = 80
+	arcEndTokensShaped = 100
+)
+
+// mayEnd reports whether this scene can end the person's goal.
+func (per ArcPerson) mayEnd() bool { return !per.Player && !per.WantFixed && per.Want != "" }
+
+// goals counts the people whose goal may end; with none, want_end is not asked for.
+func (in ArcInput) goals() int {
+	n := 0
+	for _, p := range in.People {
+		if in.Wants && p.mayEnd() {
+			n++
+		}
+	}
+	return n
+}
+
 // ArcMaxTokens is the reply length for an input.
 func ArcMaxTokens(in ArcInput) int {
 	if in.Shape {
-		return 60 + ArcMaxTokensPerShaped*len(in.People)
+		return 60 + ArcMaxTokensPerShaped*len(in.People) + arcEndTokensShaped*in.goals()
 	}
-	return 60 + ArcMaxTokensPer*len(in.People)
+	return 60 + ArcMaxTokensPer*len(in.People) + arcEndTokens*in.goals()
 }
 
 // BuildArc assembles the call and its grammar.
@@ -287,7 +323,19 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 			"overcoming it. Else null.")
 	}
 	if in.Wants {
-		rules = append(rules, "- want: what they are after now, a few words, only if this scene changed it. Else null.")
+		next := ""
+		if in.goals() > 0 {
+			rules = append(rules, "- want_end: for anyone with a \"Wants now\", where that goal stands after this scene; null for "+
+				"the others. now: first, one plain sentence comparing the goal with the events: what they wanted, and whether they "+
+				"have it yet. Then how: open = they do not have it yet and it could still happen (a promise, a plan, a clue, a "+
+				"failed attempt or partial progress leaves it open, and so does a scene about something else); achieved = an event "+
+				"shows they now have what they hoped for; lost = an event makes that impossible for good, or they gave it up "+
+				"(finding the one they sought dead, or the thing destroyed, is lost, never achieved). Most scenes leave it open. For open, text is \"\" and cites []. Otherwise text is how "+
+				"getting or losing it leaves them, one short sentence, present tense, without their name (achieved: \"Owns the boat at "+
+				"last and feels oddly restless.\" lost: \"Has stopped believing the farm can be saved.\"), not repeated in change, and cites are the events that settle it.")
+			next = " After an ending, give a new goal only if the events give them one, never the old one again."
+		}
+		rules = append(rules, "- want: what they are after now, a few words, only if this scene changed it."+next+" Else null.")
 	}
 	for _, p := range in.People {
 		if p.Player {
@@ -369,7 +417,11 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 			u.WriteString("Earned tags: " + strings.Join(tags, "; ") + "\n")
 		}
 		if in.Wants && per.Want != "" {
-			u.WriteString("Wants now: " + per.Want + "\n")
+			u.WriteString("Wants now: " + per.Want)
+			if per.WantFixed {
+				u.WriteString(" (fixed: nothing ends or changes it)")
+			}
+			u.WriteString("\n")
 		}
 		if len(per.Reflections) > 0 {
 			u.WriteString("Earlier conclusions:\n- " + strings.Join(per.Reflections, "\n- ") + "\n")
@@ -402,6 +454,7 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 // entry, and that every item is an object citing ids. Without it Gemma 4 wrote a bare list of
 // plain strings, nameless entries and no cites, which the guards rightly drop.
 func arcShape(in ArcInput) string {
+	ends := in.goals() > 0
 	var names []string
 	first, other, player := "", "", ""
 	for _, p := range in.People {
@@ -430,6 +483,9 @@ func arcShape(in ArcInput) string {
 		if in.Tags {
 			fields = append(fields, `"tag": null`)
 		}
+		if ends {
+			fields = append(fields, `"want_end": {"now": "...", "how": "open", "text": "", "cites": []}`)
+		}
 		if in.Wants {
 			fields = append(fields, `"want": `+cited)
 		}
@@ -446,6 +502,9 @@ func arcShape(in ArcInput) string {
 		if in.Tags {
 			pf = append(pf, `"tag": {"kind": "knack", "text": "...", "heals": null, "cites": ["D1", "E1"]}`)
 		}
+		if ends {
+			pf = append(pf, `"want_end": null`)
+		}
 		if in.Wants {
 			pf = append(pf, `"want": null`)
 		}
@@ -458,6 +517,9 @@ func arcShape(in ArcInput) string {
 		"- Every item that is not null is an object with its text and a cites list of ids (E for events, D for rolls), " +
 			"never a plain string, and the ids go in cites, not in the text. An item without cites is thrown away.",
 	}
+	if ends {
+		lines = append(lines, `- want_end is null or an object with now, how ("open", "achieved" or "lost"), text and cites.`)
+	}
 	if in.Tags {
 		lines = append(lines, `- tag is null or an object with kind ("knack", "scar" or "heal"), text, heals (an A id or null) and cites.`)
 	}
@@ -465,6 +527,7 @@ func arcShape(in ArcInput) string {
 }
 
 func arcGrammar(in ArcInput) string {
+	ends := in.goals() > 0
 	var names, others []string
 	for _, p := range in.People {
 		names = append(names, gbnfLiteral(`"`+p.Name+`"`))
@@ -478,6 +541,9 @@ func arcGrammar(in ArcInput) string {
 	}
 	if in.Tags {
 		person += ` "," ws "\"tag\":" ws (tag | "null")`
+	}
+	if ends {
+		person += ` "," ws "\"want_end\":" ws (ending | "null")`
 	}
 	if in.Wants {
 		person += ` "," ws "\"want\":" ws (cited | "null")`
@@ -500,12 +566,17 @@ func arcGrammar(in ArcInput) string {
 		`cid ::= "\"" [ED] [0-9] [0-9]? "\""`,
 		`aid ::= "\"A" [0-9] [0-9]? "\""`,
 		`str ::= "\"" ( [^"\\\n] | "\\" ["\\/bfnrt] )* "\""`,
-		`ws ::= [ \t\n]*`,
+		// At most one space: indented JSON spent the reply on whitespace and cut off the goal.
+		`ws ::= " "?`,
+	}
+	if ends {
+		rules = append(rules, `ending ::= "{" ws "\"now\":" ws str "," ws "\"how\":" ws ( "\"open\"" | "\"achieved\"" | "\"lost\"" ) "," ws "\"text\":" ws str "," ws "\"cites\":" ws cites ws "}"`)
 	}
 	return strings.Join(rules, "\n")
 }
 
 type rawArcCited struct {
+	How      string          `json:"how"`
 	Basis    string          `json:"basis"`
 	Text     string          `json:"text"`
 	Replaces json.RawMessage `json:"replaces"`
@@ -557,6 +628,7 @@ type rawArcPerson struct {
 	Toward     *rawArcCited  `json:"toward_player"`
 	Opinions   []rawArcCited `json:"opinions"`
 	Tag        *rawArcCited  `json:"tag"`
+	WantEnd    *rawArcCited  `json:"want_end"`
 	Want       *rawArcCited  `json:"want"`
 }
 
@@ -655,6 +727,21 @@ func ParseArc(answer string, in ArcInput) ArcResult {
 				live = append(live, t)
 			}
 		}
+		if c := rp.WantEnd; c != nil && in.Wants && per.mayEnd() {
+			evs, _ := cite(c)
+			how := strings.ToLower(strings.TrimSpace(c.How))
+			if len(evs) > 0 && (how == WantAchieved || how == WantLost) {
+				// The ending stands without a usable sentence; it only leaves no change.
+				t := clean(c, MaxArcText)
+				if t != "" && SimilarThread(t, live) {
+					t = ""
+				}
+				o.WantEnd = &ArcWantEnd{ArcCited: ArcCited{Text: t, Events: evs}, How: how}
+				if t != "" {
+					live = append(live, t)
+				}
+			}
+		}
 		if c := rp.Change; c != nil && !per.Player {
 			evs, _ := cite(c)
 			rep := lineRef(c.Replaces, lineIDs, p)
@@ -695,7 +782,7 @@ func ParseArc(answer string, in ArcInput) ArcResult {
 		if c := rp.Tag; c != nil && in.Tags {
 			o.Tag = in.arcTag(c, p, per, lineIDs, cite)
 		}
-		if c := rp.Want; c != nil && in.Wants && !per.Player {
+		if c := rp.Want; c != nil && in.Wants && !per.Player && !per.WantFixed {
 			evs, _ := cite(c)
 			if t := clean(c, MaxWantText); t != "" && len(evs) > 0 && !SimilarThread(t, []string{per.Want}) {
 				o.Want = &ArcCited{Text: t, Events: evs}

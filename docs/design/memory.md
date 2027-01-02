@@ -159,6 +159,7 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   every cited event. The viewer is the speaker, or the player for narration and impersonation.
   Earned tags always join the strengths and weaknesses at roll time (`withEarned`). See
   [knowledge by writer](knowledge-scope.md) for the distinction between state and disclosure. On
+  A goal can also end: see [Goals that end](#goals-that-end). On
   first use a world reads only from its latest ended scene (`arc.since.<world>`); "Read earlier
   scenes" (`ArcService.ReadNow`) does the rest. `TestLiveArcAnchor` measured a distrustful
   card answering with trust 0/4 alone and 4/4 with one arc line; `prompt.TestLiveArcPrompt`
@@ -180,6 +181,33 @@ points here. `<config>` is the app's config folder (`%APPDATA%\ipg` on Windows,
   `TestMeanwhilePreemption` and `TestMeanwhileCancelDuringSave` cover both sides of the
   model call. See [off-screen actions](offstage.md) for private goals and the checks
   on what a shared request can read.
+
+## Goals that end
+
+The growth pass can end a goal as `achieved` or `lost` (`want_end`), in the same call. It is
+asked for only when someone read has a goal that may end.
+
+- **The model says where the goal stands before it decides, and `open` is an answer.** With only
+  achieved, lost or null, the local model closed goals over a promise or a clue.
+  `TestLiveArcWantEnd` checks both, in English and Spanish. Run it after changing the wording
+  (about seven minutes). On Gemma 4 26B, 33 of 33 runs were right over eleven scenes. Before
+  `open`, a Spanish promise or clue ended the goal in 4 of 6.
+- **The examples in the rule must not resemble a likely goal.** One about finding a brother was
+  copied word for word, and made finding him dead "achieved" in 2 of 3.
+- **The arc grammar allows at most one space between tokens.** Indented JSON ran out of tokens
+  before the goal, which comes last.
+- An ending cites an event its owner witnessed, or Go drops it. Text is optional: with none, or
+  with every change slot taken by the user's own lines, the goal ends without leaving a change.
+- An ending is a row of its own (kind `achieved` or `lost`) holding the goal's text, and the want is
+  `replaced_by` the pass. Deleting the pass brings the goal back. A status on the want would not.
+- The change it leaves is `about_id` its own character. That marks it private, since it gives the
+  goal away, and a later change that updates it stays private.
+- The next goal comes only from the events. With none given, they have no goal for a while.
+- Ending or replacing a goal retires every unpinned one, so an older one cannot come back.
+- `WantFixed`: a pinned goal never ends or changes. Nor does one newer than the scene being read,
+  whose text is not shown. A goal written by hand can end only from the latest ended scene.
+- `ArcService.ReopenWant` ("Still wants this") undoes an ending. The goal becomes the user's own
+  row, in place of any unpinned one. A change the user has rewritten stays.
 
 ## Recall evaluation
 

@@ -19,6 +19,10 @@ const (
 	ArcKnack   = "knack"
 	ArcScar    = "scar"
 	ArcWant    = "want"
+	// A goal that ended: a row of the pass that ended it, holding the goal's text, while the
+	// want itself is replaced by that pass. Deleting the pass then brings the goal back.
+	ArcAchieved = "achieved"
+	ArcLost     = "lost"
 )
 
 // Arc row statuses. Offered and declined are the player's earned tags only.
@@ -42,13 +46,15 @@ type ArcRow struct {
 	Kind        string `json:"kind"`
 	Text        string `json:"text"`
 	// AboutID identifies the subject of an opinion, or the player for a
-	// change recording how this character now sees them.
+	// change recording how this character now sees them. A change about the
+	// character themselves came from a goal ending, and is private to them.
 	AboutID string `json:"aboutId"`
 	// DecisionBasis is a prompt hint for player views only. The panel
 	// shows the character's own words and the events behind them.
 	DecisionBasis string `json:"-"`
 	Closeness     int    `json:"closeness"`
-	// Note is what an earned tag came from, in words (the roll).
+	// Note is what an earned tag came from, in words (the roll), or the change an ended
+	// goal left.
 	Note string `json:"note"`
 	// PassID is the pass that wrote it, "" for the user's own.
 	PassID     string `json:"passId"`
@@ -62,6 +68,13 @@ type ArcRow struct {
 
 // Live reports whether the row is in force: not replaced, and not an unanswered or declined offer.
 func (r ArcRow) Live() bool { return r.ReplacedBy == "" && r.Status == ArcLive }
+
+// Private reports whether a change is its owner's alone: how they see the player, or what a
+// goal's ending did to them. Every other change has no AboutID.
+func (r ArcRow) Private() bool { return r.Kind == ArcChange && r.AboutID != "" }
+
+// Toward reports whether a change is how its owner sees that player.
+func (r ArcRow) Toward(playerID string) bool { return r.Private() && r.AboutID == playerID }
 
 // NewArcRow is an arc row to write.
 type NewArcRow struct {
@@ -179,13 +192,15 @@ func deleteArcPasses(ctx context.Context, ex execer, worldID, cond string, args 
 	// If A was revised by B, then B by C, dropping B must leave A
 	// superseded until C goes too. Match both people, since a single pass
 	// can revise several views and retire unrelated changes at the cap.
+	// A goal has one slot per person, so its chain needs no subject.
 	if _, err := ex.ExecContext(ctx,
 		`UPDATE character_arc AS prior SET replaced_by = middle.replaced_by
 		 FROM character_arc AS middle
 		 WHERE middle.pass_id IN (SELECT id FROM arc_passes WHERE world_id = ? AND `+cond+`)
-		   AND middle.kind = 'change' AND middle.replaced_by IS NOT NULL
-		   AND prior.replaced_by = middle.pass_id AND prior.kind = 'change'
-		   AND prior.character_id = middle.character_id AND prior.about_id = middle.about_id`, all...); err != nil {
+		   AND middle.kind IN ('change', 'want') AND middle.replaced_by IS NOT NULL
+		   AND prior.replaced_by = middle.pass_id AND prior.kind = middle.kind
+		   AND prior.character_id = middle.character_id
+		   AND (middle.kind = 'want' OR prior.about_id = middle.about_id)`, all...); err != nil {
 		return fmt.Errorf("preserving later character views: %w", err)
 	}
 	if _, err := ex.ExecContext(ctx,
@@ -327,6 +342,47 @@ func (s *Store) EditArcRow(ctx context.Context, id, text string, closeness int, 
 		`UPDATE character_arc SET decision_basis = CASE WHEN text = ? THEN decision_basis ELSE '' END,
 		 text = ?, closeness = ?, pinned = ?, pass_id = NULL WHERE id = ?`,
 		text, text, closeness, pinned, id)
+}
+
+// ReopenWant undoes a goal's ending: the goal is the character's current one again, as the
+// user's own row, in place of any unpinned one they have. The change the ending left goes too,
+// unless the user has edited it.
+func (s *Store) ReopenWant(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var world, owner, kind, text, note, pass string
+	err = tx.QueryRowContext(ctx, `SELECT world_id, character_id, kind, text, note, COALESCE(pass_id, '')
+		FROM character_arc WHERE id = ?`, id).Scan(&world, &owner, &kind, &text, &note, &pass)
+	if isNoRows(err) || (err == nil && kind != ArcAchieved && kind != ArcLost) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("reading ended goal: %w", err)
+	}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`DELETE FROM character_arc WHERE id = ?`, []any{id}},
+		{`DELETE FROM character_arc WHERE character_id = ? AND kind = ? AND pass_id = ? AND about_id = character_id AND text = ?`,
+			[]any{owner, ArcChange, pass, note}},
+		// The goal as it was: kept, a later re-read of the scene would bring back a second copy.
+		{`DELETE FROM character_arc WHERE character_id = ? AND kind = ? AND replaced_by = ? AND text = ?`,
+			[]any{owner, ArcWant, pass, text}},
+		{`DELETE FROM character_arc WHERE character_id = ? AND kind = ? AND replaced_by IS NULL AND pinned = 0`,
+			[]any{owner, ArcWant}},
+	} {
+		if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {
+			return fmt.Errorf("reopening goal: %w", err)
+		}
+	}
+	if _, err := insertArcRow(ctx, tx, world, "", NewArcRow{CharacterID: owner, Kind: ArcWant, Text: text}, time.Now().Unix()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetArcStatus answers an offer. Accepting may supersede rows (replace), in the name of the

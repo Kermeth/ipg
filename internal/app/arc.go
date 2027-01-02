@@ -143,10 +143,18 @@ type arcPlan struct {
 type arcState struct {
 	changes  []store.ArcRow
 	tags     []store.ArcRow // knacks and scars
-	want     *store.ArcRow
+	wants    []store.ArcRow // every live one; a goal written by hand can sit under a newer one
 	opinions []store.ArcRow
 	declined []store.ArcRow
 	offers   []store.ArcRow
+}
+
+// want is the current goal, the newest of wants, or nil.
+func (st arcState) want() *store.ArcRow {
+	if len(st.wants) == 0 {
+		return nil
+	}
+	return &st.wants[len(st.wants)-1]
 }
 
 // arcStates groups a world's rows by character.
@@ -165,8 +173,7 @@ func arcStates(rows []store.ArcRow) map[string]arcState {
 		case r.Kind == store.ArcKnack || r.Kind == store.ArcScar:
 			st.tags = append(st.tags, r)
 		case r.Kind == store.ArcWant:
-			r := r
-			st.want = &r
+			st.wants = append(st.wants, r)
 		case r.Kind == store.ArcOpinion:
 			st.opinions = append(st.opinions, r)
 		}
@@ -291,6 +298,9 @@ func (s *ChatService) planArc(ctx context.Context, sc scene, span store.SceneSpa
 	for _, c := range sc.cast {
 		names[c.ID] = c.Name
 	}
+	isLater := func(r store.ArcRow) bool {
+		return slices.ContainsFunc(r.Causes, func(id string) bool { return later[id] })
+	}
 	for _, cd := range cands {
 		c, st := cd.c, p.state[cd.c.ID]
 		ex := func(t string) string {
@@ -309,10 +319,10 @@ func (s *ChatService) planArc(ctx context.Context, sc scene, span store.SceneSpa
 			}
 			for _, r := range st.changes {
 				line := prompt.ArcLine{Kind: prompt.ArcKindChange, Pinned: true}
-				if r.AboutID == "" || r.AboutID == sc.player.ID {
+				if r.AboutID == "" || r.AboutID == sc.player.ID || r.AboutID == c.ID {
 					line.Text = ex(r.Text)
 					line.Pinned = r.Pinned || r.PassID == ""
-					line.Toward = r.AboutID != ""
+					line.Toward = r.Toward(sc.player.ID)
 					line.Basis = r.DecisionBasis
 				}
 				per.Lines = append(per.Lines, line)
@@ -323,15 +333,27 @@ func (s *ChatService) planArc(ctx context.Context, sc scene, span store.SceneSpa
 			// showing the text. Do the same for a different player character.
 			view := per.PlayerView(sc.player.Name)
 			for i, r := range st.changes {
-				if slices.ContainsFunc(r.Causes, func(id string) bool { return later[id] }) {
+				if isLater(r) {
 					per.Lines[i] = prompt.ArcLine{Kind: prompt.ArcKindChange, Pinned: true, Toward: i == view}
 				}
 			}
 			if view >= 0 && per.Lines[view].Basis == "breach" && !per.Lines[view].Pinned {
 				per.PriorBreach = sharedCause(st.changes[view])
 			}
-			if st.want != nil {
-				per.Want = ex(st.want.Text)
+			if want := st.want(); want != nil {
+				per.WantFixed = want.Pinned || isLater(*want)
+				if !isLater(*want) {
+					per.Want = ex(want.Text)
+				}
+				if want.PassID == "" && !per.WantFixed {
+					// A goal written by hand has no event to date it: only the latest ended
+					// scene may end it, never one from before it was written.
+					spans, err := s.st.EndedScenes(ctx, worldID)
+					if err != nil {
+						return p, codedStorageErr(err)
+					}
+					per.WantFixed = len(spans) == 0 || spans[len(spans)-1].ID != span.ID
+				}
 			}
 			if rs := reflections[c.ID]; len(rs) > 0 {
 				per.Reflections = rs[max(0, len(rs)-3):]
@@ -493,7 +515,13 @@ func (s *ChatService) arcWrite(w *store.ArcPassWrite, p arcPlan, out prompt.ArcR
 			}
 		}
 		live := len(st.changes)
-		for _, ch := range []*prompt.ArcChange{o.Toward, o.Change} {
+		// What a goal's ending did to them is a change of their own, about themselves.
+		var ending *prompt.ArcChange
+		if o.WantEnd != nil && o.WantEnd.Text != "" {
+			ending = &prompt.ArcChange{ArcCited: o.WantEnd.ArcCited, Replaces: -1}
+		}
+		endNote := ""
+		for _, ch := range []*prompt.ArcChange{o.Toward, ending, o.Change} {
 			if ch == nil {
 				continue
 			}
@@ -501,6 +529,9 @@ func (s *ChatService) arcWrite(w *store.ArcPassWrite, p arcPlan, out prompt.ArcR
 			if ch == o.Toward {
 				row.AboutID = sc.player.ID
 				row.DecisionBasis = ch.Basis
+			}
+			if ch == ending || (ch == o.Change && ch.Replaces >= 0 && p.lines[o.Person][ch.Replaces].AboutID == c.ID) {
+				row.AboutID = c.ID // private, and still so when a later change updates it
 			}
 			switch {
 			case ch.Replaces >= 0:
@@ -515,6 +546,9 @@ func (s *ChatService) arcWrite(w *store.ArcPassWrite, p arcPlan, out prompt.ArcR
 				live++
 			}
 			w.Rows = append(w.Rows, row)
+			if ch == ending {
+				endNote = ch.Text
+			}
 		}
 		for _, op := range o.Opinions {
 			about := p.people[op.Of]
@@ -549,11 +583,19 @@ func (s *ChatService) arcWrite(w *store.ArcPassWrite, p arcPlan, out prompt.ArcR
 				}
 			}
 		}
+		if end, want := o.WantEnd, st.want(); end != nil && want != nil {
+			w.Rows = append(w.Rows, store.NewArcRow{CharacterID: c.ID, Kind: end.How, Text: want.Text, Note: endNote, Causes: causes(end.Events)})
+		}
+		if o.WantEnd != nil || o.Want != nil {
+			// All of them: an older one left live would come back once this one is gone.
+			for _, old := range st.wants {
+				if !old.Pinned {
+					w.Replaces = append(w.Replaces, old.ID)
+				}
+			}
+		}
 		if wt := o.Want; wt != nil {
 			w.Rows = append(w.Rows, store.NewArcRow{CharacterID: c.ID, Kind: store.ArcWant, Text: wt.Text, Causes: causes(wt.Events)})
-			if st.want != nil && st.want.PassID != "" {
-				w.Replaces = append(w.Replaces, st.want.ID)
-			}
 		}
 		if n := len(w.Rows) + len(w.Reflections) + len(w.Replaces); n > before {
 			names = append(names, c.Name)
@@ -623,8 +665,9 @@ func (s *ChatService) loadArcLook(ctx context.Context, sc scene, viewer, self st
 func (l arcLook) sees(r store.ArcRow) bool {
 	// A view can carry forward an earlier breach even when the new cause
 	// is public. Witnessing the latest act alone doesn't reveal that history.
-	if r.Kind == store.ArcChange && r.AboutID != "" {
-		return r.CharacterID == l.self && r.AboutID == l.player
+	// What a goal's ending did to someone gives away the goal, so it is private too.
+	if r.Private() {
+		return r.CharacterID == l.self && (r.Toward(l.player) || r.AboutID == l.self)
 	}
 	if r.CharacterID == l.self {
 		return true
@@ -655,13 +698,13 @@ func (l arcLook) dress(pc prompt.Character, c store.Character) prompt.Character 
 		if !l.sees(r) {
 			continue
 		}
-		if r.AboutID != "" && pc.PlayerView == "" {
+		if r.Toward(l.player) && pc.PlayerView == "" {
 			pc.PlayerView = r.Text
 			pc.DecisionBasis = r.DecisionBasis
 		}
 		if r.Pinned {
 			pinned = append(pinned, r.Text)
-		} else if r.AboutID != "" {
+		} else if r.Toward(l.player) {
 			view = append(view, r.Text)
 		} else {
 			rest = append(rest, r.Text)
@@ -671,8 +714,8 @@ func (l arcLook) dress(pc prompt.Character, c store.Character) prompt.Character 
 	// Watching the same incident does not tell another writer what its
 	// owner now thinks or wants. Scene suggestions use sees separately.
 	if c.ID == l.self {
-		if st.want != nil {
-			pc.Want = st.want.Text
+		if want := st.want(); want != nil {
+			pc.Want = want.Text
 		}
 		for _, o := range st.opinions {
 			if n := l.names[o.AboutID]; n != "" {

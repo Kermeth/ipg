@@ -219,3 +219,36 @@ func TestArcOffersAndReset(t *testing.T) {
 		t.Fatalf("reset keeping pinned = %+v", rows)
 	}
 }
+
+// Goal A gives way to B, and B ends later: dropping B's pass must not bring A back.
+func TestArcCorrectingAnIntermediateGoal(t *testing.T) {
+	st := openTest(t)
+	ctx := t.Context()
+	w := newWorld(t, st)
+	mira := must(st.CreateCharacter(ctx, w.ID, CharacterFields{Name: "Mira"}, ""))
+	first := must(st.OpenScene(ctx, w.ID))
+	second := must(st.StartScene(ctx, w.ID, ""))
+	a := must(st.AddArcRow(ctx, w.ID, NewArcRow{CharacterID: mira.ID, Kind: ArcWant, Text: "goal A"}))
+	must(st.SaveArcPass(ctx, w.ID, ArcPassWrite{SceneID: first.ID, Replaces: []string{a},
+		Rows: []NewArcRow{{CharacterID: mira.ID, Kind: ArcWant, Text: "goal B"}}}))
+	var b string
+	for _, r := range must(st.ArcRows(ctx, w.ID)) {
+		if r.Text == "goal B" {
+			b = r.ID
+		}
+	}
+	must(st.SaveArcPass(ctx, w.ID, ArcPassWrite{SceneID: second.ID, Replaces: []string{b},
+		Rows: []NewArcRow{{CharacterID: mira.ID, Kind: ArcLost, Text: "goal B"}}}))
+	if err := st.DeleteArcPass(ctx, w.ID, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(st.LiveWants(ctx, w.ID)); len(got) != 0 {
+		t.Errorf("an old goal came back: %v", got)
+	}
+	if err := st.DeleteArcPass(ctx, w.ID, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(st.LiveWants(ctx, w.ID)); got[mira.ID] != "goal A" {
+		t.Errorf("with both gone = %v", got)
+	}
+}
