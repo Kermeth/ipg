@@ -27,6 +27,7 @@ player can write one by hand.
   Go can accept one event about the owner with just that witness,
   an importance of at most five and `persist=false`. No moves, rumours,
   inventory changes, relationship scores or completion of the goal.
+  Only a played scene can end a goal ([memory](memory.md#goals-that-end)).
 - The result is a normal memory with origin `meanwhile` and kind `action`.
   Further steps for this character wait for a later chat or manual event
   they witnessed. Another generated action, reflection or summary cannot

@@ -38,10 +38,12 @@ type ArcView struct {
 	CharacterID string `json:"characterId"`
 	// Live is in force; Earlier was replaced; Offers wait for the user (the player's tags);
 	// Declined were turned down.
-	Live        []ArcEntry      `json:"live"`
-	Earlier     []ArcEntry      `json:"earlier"`
-	Offers      []ArcEntry      `json:"offers"`
-	Declined    []ArcEntry      `json:"declined"`
+	Live     []ArcEntry `json:"live"`
+	Earlier  []ArcEntry `json:"earlier"`
+	Offers   []ArcEntry `json:"offers"`
+	Declined []ArcEntry `json:"declined"`
+	// Goals are those achieved or lost, newest first.
+	Goals       []ArcEntry      `json:"goals"`
 	Reflections []ArcReflection `json:"reflections"`
 }
 
@@ -80,7 +82,7 @@ func (in ArcRowInput) normalise() (ArcRowInput, error) {
 func (s *ArcService) View(ctx context.Context, worldID, characterID string) (ArcView, error) {
 	st := s.chat.st
 	v := ArcView{CharacterID: characterID, Live: []ArcEntry{}, Earlier: []ArcEntry{}, Offers: []ArcEntry{},
-		Declined: []ArcEntry{}, Reflections: []ArcReflection{}}
+		Declined: []ArcEntry{}, Goals: []ArcEntry{}, Reflections: []ArcReflection{}}
 	rows, err := st.ArcRows(ctx, worldID)
 	if err != nil {
 		return v, codedStorageErr(err)
@@ -104,8 +106,15 @@ func (s *ArcService) View(ctx context.Context, worldID, characterID string) (Arc
 	for _, c := range cast {
 		names[c.ID] = c.Name
 	}
+	// A goal that ended is listed once, as its ending.
+	ended := map[[2]string]bool{}
 	for _, r := range rows {
-		if r.CharacterID != characterID {
+		if r.CharacterID == characterID && endedGoal(r) {
+			ended[[2]string{r.PassID, r.Text}] = true
+		}
+	}
+	for _, r := range rows {
+		if r.CharacterID != characterID || (r.Kind == store.ArcWant && ended[[2]string{r.ReplacedBy, r.Text}]) {
 			continue
 		}
 		e := ArcEntry{ArcRow: r, About: names[r.AboutID], CauseTexts: []string{}}
@@ -115,6 +124,8 @@ func (s *ArcService) View(ctx context.Context, worldID, characterID string) (Arc
 			}
 		}
 		switch {
+		case endedGoal(r):
+			v.Goals = append([]ArcEntry{e}, v.Goals...)
 		case r.Status == store.ArcDeclined:
 			v.Declined = append(v.Declined, e)
 		case r.ReplacedBy != "":
@@ -218,6 +229,21 @@ func (s *ArcService) Save(ctx context.Context, worldID, id string, in ArcRowInpu
 		return ArcView{}, err
 	}
 	if err := s.chat.st.EditArcRow(ctx, id, in.Text, in.Closeness, in.Pinned); err != nil {
+		return ArcView{}, codedStorageErr(err)
+	}
+	return s.View(ctx, worldID, c)
+}
+
+// endedGoal reports whether the row records a goal achieved or lost.
+func endedGoal(r store.ArcRow) bool { return r.Kind == store.ArcAchieved || r.Kind == store.ArcLost }
+
+// ReopenWant undoes a goal's ending: they want it still, in place of any unpinned goal.
+func (s *ArcService) ReopenWant(ctx context.Context, worldID, id string) (ArcView, error) {
+	c, err := s.owner(ctx, worldID, id)
+	if err != nil {
+		return ArcView{}, err
+	}
+	if err := s.chat.st.ReopenWant(ctx, id); err != nil {
 		return ArcView{}, codedStorageErr(err)
 	}
 	return s.View(ctx, worldID, c)

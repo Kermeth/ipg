@@ -87,7 +87,8 @@
   }
 
   const live = $derived(view?.live ?? []);
-  const empty = $derived(!!view && live.length === 0 && (view.reflections ?? []).length === 0 && (view.offers ?? []).length === 0);
+  const goals = $derived(view?.goals ?? []);
+  const empty = $derived(!!view && live.length === 0 && goals.length === 0 && (view.reflections ?? []).length === 0 && (view.offers ?? []).length === 0);
 </script>
 
 <div class="panel">
@@ -122,6 +123,20 @@
 
   {#if (view?.offers ?? []).length > 0}
     <p class="hint">{t('arc.offersWaiting', { n: view?.offers?.length ?? 0 })}</p>
+  {/if}
+
+  {#if goals.length > 0}
+    <details open>
+      <summary>{t('arc.goals', { n: goals.length })}</summary>
+      {#each goals as e (e.id)}
+        <div class="line goal">
+          <span class="kind" class:good={e.kind === 'achieved'} class:bad={e.kind === 'lost'}>{label(e)}</span>
+          <span class="text grow" title={(e.causeTexts ?? []).map(shown).join('\n')}>{shown(e.text)}</span>
+          <button class="btn small ghost" title={t('arc.reopenHint')}
+            onclick={() => act(() => ArcService.ReopenWant(worldId, e.id))}>{t('arc.reopen')}</button>
+        </div>
+      {/each}
+    </details>
   {/if}
 
   {#if (view?.reflections ?? []).length > 0}
@@ -194,6 +209,10 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
+  }
+
+  .goal {
+    margin-block-start: 0.4rem;
   }
 
   .grow {

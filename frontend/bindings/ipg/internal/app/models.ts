@@ -110,13 +110,15 @@ export interface ArcEntry {
 
     /**
      * AboutID identifies the subject of an opinion, or the player for a
-     * change recording how this character now sees them.
+     * change recording how this character now sees them. A change about the
+     * character themselves came from a goal ending, and is private to them.
      */
     "aboutId": string;
     "closeness": number;
 
     /**
-     * Note is what an earned tag came from, in words (the roll).
+     * Note is what an earned tag came from, in words (the roll), or the change an ended
+     * goal left.
      */
     "note": string;
 
@@ -174,6 +176,11 @@ export interface ArcView {
     "earlier": ArcEntry[] | null;
     "offers": ArcEntry[] | null;
     "declined": ArcEntry[] | null;
+
+    /**
+     * Goals are those achieved or lost, newest first.
+     */
+    "goals": ArcEntry[] | null;
     "reflections": ArcReflection[] | null;
 }
 

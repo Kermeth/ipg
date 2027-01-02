@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "purpose": "arc",
+  "app": "dev",
+  "worldId": "wld_case",
+  "msgIdx": 4,
+  "input": {
+    "PlayerName": "Aria",
+    "Wants": true,
+    "Events": [
+      {"Text": "Mira swept the shop.", "Importance": 2},
+      {"Text": "Aria found Mira's brother at the mill.", "Importance": 9}
+    ],
+    "People": [{"Name": "Mira", "Saw": [0], "Want": "to find her brother"}]
+  },
+  "raw": "{\"people\":[{\"name\":\"Mira\",\"impact\":\"nothing much\",\"want_end\":{\"how\":\"achieved\",\"text\":\"Is at peace.\",\"cites\":[\"E2\"]},\"want\":null}]}",
+  "flag": {"note": "Mira was not there when he was found, so for her the goal is still open.", "at": 0},
+  "absent": ["people"]
+}

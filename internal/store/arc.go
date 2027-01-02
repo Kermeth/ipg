@@ -19,6 +19,10 @@ const (
 	ArcKnack   = "knack"
 	ArcScar    = "scar"
 	ArcWant    = "want"
+	// A goal that ended: a row of the pass that ended it, holding the goal's text, while the
+	// want itself is replaced by that pass. Deleting the pass then brings the goal back.
+	ArcAchieved = "achieved"
+	ArcLost     = "lost"
 )
 
 // Arc row statuses. Offered and declined are the player's earned tags only.
@@ -42,13 +46,15 @@ type ArcRow struct {
 	Kind        string `json:"kind"`
 	Text        string `json:"text"`
 	// AboutID identifies the subject of an opinion, or the player for a
-	// change recording how this character now sees them.
+	// change recording how this character now sees them. A change about the
+	// character themselves came from a goal ending, and is private to them.
 	AboutID string `json:"aboutId"`
 	// DecisionBasis is a prompt hint for player views only. The panel
 	// shows the character's own words and the events behind them.
 	DecisionBasis string `json:"-"`
 	Closeness     int    `json:"closeness"`
-	// Note is what an earned tag came from, in words (the roll).
+	// Note is what an earned tag came from, in words (the roll), or the change an ended
+	// goal left.
 	Note string `json:"note"`
 	// PassID is the pass that wrote it, "" for the user's own.
 	PassID     string `json:"passId"`
@@ -327,6 +333,47 @@ func (s *Store) EditArcRow(ctx context.Context, id, text string, closeness int, 
 		`UPDATE character_arc SET decision_basis = CASE WHEN text = ? THEN decision_basis ELSE '' END,
 		 text = ?, closeness = ?, pinned = ?, pass_id = NULL WHERE id = ?`,
 		text, text, closeness, pinned, id)
+}
+
+// ReopenWant undoes a goal's ending: the goal is the character's current one again, as the
+// user's own row, in place of any unpinned one they have. The change the ending left goes too,
+// unless the user has edited it.
+func (s *Store) ReopenWant(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var world, owner, kind, text, note, pass string
+	err = tx.QueryRowContext(ctx, `SELECT world_id, character_id, kind, text, note, COALESCE(pass_id, '')
+		FROM character_arc WHERE id = ?`, id).Scan(&world, &owner, &kind, &text, &note, &pass)
+	if isNoRows(err) || (err == nil && kind != ArcAchieved && kind != ArcLost) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("reading ended goal: %w", err)
+	}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`DELETE FROM character_arc WHERE id = ?`, []any{id}},
+		{`DELETE FROM character_arc WHERE character_id = ? AND kind = ? AND pass_id = ? AND about_id = character_id AND text = ?`,
+			[]any{owner, ArcChange, pass, note}},
+		// The goal as it was: kept, a later re-read of the scene would bring back a second copy.
+		{`DELETE FROM character_arc WHERE character_id = ? AND kind = ? AND replaced_by = ? AND text = ?`,
+			[]any{owner, ArcWant, pass, text}},
+		{`DELETE FROM character_arc WHERE character_id = ? AND kind = ? AND replaced_by IS NULL AND pinned = 0`,
+			[]any{owner, ArcWant}},
+	} {
+		if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {
+			return fmt.Errorf("reopening goal: %w", err)
+		}
+	}
+	if _, err := insertArcRow(ctx, tx, world, "", NewArcRow{CharacterID: owner, Kind: ArcWant, Text: text}, time.Now().Unix()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetArcStatus answers an offer. Accepting may supersede rows (replace), in the name of the
