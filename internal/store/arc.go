@@ -69,6 +69,13 @@ type ArcRow struct {
 // Live reports whether the row is in force: not replaced, and not an unanswered or declined offer.
 func (r ArcRow) Live() bool { return r.ReplacedBy == "" && r.Status == ArcLive }
 
+// Private reports whether a change is its owner's alone: how they see the player, or what a
+// goal's ending did to them. Every other change has no AboutID.
+func (r ArcRow) Private() bool { return r.Kind == ArcChange && r.AboutID != "" }
+
+// Toward reports whether a change is how its owner sees that player.
+func (r ArcRow) Toward(playerID string) bool { return r.Private() && r.AboutID == playerID }
+
 // NewArcRow is an arc row to write.
 type NewArcRow struct {
 	CharacterID   string
@@ -185,13 +192,15 @@ func deleteArcPasses(ctx context.Context, ex execer, worldID, cond string, args 
 	// If A was revised by B, then B by C, dropping B must leave A
 	// superseded until C goes too. Match both people, since a single pass
 	// can revise several views and retire unrelated changes at the cap.
+	// A goal has one slot per person, so its chain needs no subject.
 	if _, err := ex.ExecContext(ctx,
 		`UPDATE character_arc AS prior SET replaced_by = middle.replaced_by
 		 FROM character_arc AS middle
 		 WHERE middle.pass_id IN (SELECT id FROM arc_passes WHERE world_id = ? AND `+cond+`)
-		   AND middle.kind = 'change' AND middle.replaced_by IS NOT NULL
-		   AND prior.replaced_by = middle.pass_id AND prior.kind = 'change'
-		   AND prior.character_id = middle.character_id AND prior.about_id = middle.about_id`, all...); err != nil {
+		   AND middle.kind IN ('change', 'want') AND middle.replaced_by IS NOT NULL
+		   AND prior.replaced_by = middle.pass_id AND prior.kind = middle.kind
+		   AND prior.character_id = middle.character_id
+		   AND (middle.kind = 'want' OR prior.about_id = middle.about_id)`, all...); err != nil {
 		return fmt.Errorf("preserving later character views: %w", err)
 	}
 	if _, err := ex.ExecContext(ctx,

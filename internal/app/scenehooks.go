@@ -232,9 +232,9 @@ func (s *ChatService) sceneHookCands(ctx context.Context, sc scene, look arcLook
 		}
 		st := look.states[c.ID]
 		lately := visibleLately(look, st)
-		if st.want != nil && look.sees(*st.want) {
-			h := prompt.SceneHook{Key: "want:" + st.want.ID, Kind: prompt.HookWant, Label: st.want.Text, People: []string{c.Name},
-				Facts: []string{c.Name + " wants " + st.want.Text + "."}}
+		if want := st.want(); want != nil && look.sees(*want) {
+			h := prompt.SceneHook{Key: "want:" + want.ID, Kind: prompt.HookWant, Label: want.Text, People: []string{c.Name},
+				Facts: []string{c.Name + " wants " + want.Text + "."}}
 			for _, l := range lately {
 				h.Facts = append(h.Facts, c.Name+" lately: "+l)
 			}
@@ -243,7 +243,7 @@ func (s *ChatService) sceneHookCands(ctx context.Context, sc scene, look arcLook
 		ts := stateOf(sc.states, c.ID)
 		var toward *store.ArcRow
 		for i := len(st.changes) - 1; i >= 0; i-- {
-			if r := st.changes[i]; r.AboutID == sc.player.ID && look.sees(r) {
+			if r := st.changes[i]; r.Toward(sc.player.ID) && look.sees(r) {
 				toward = &st.changes[i]
 				break
 			}

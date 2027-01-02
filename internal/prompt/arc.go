@@ -322,19 +322,17 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 			"that mattered. kind heal retires one of their scars (its id in heals) when an event shows them "+
 			"overcoming it. Else null.")
 	}
-	if in.goals() > 0 {
-		rules = append(rules, "- want_end: for anyone with a \"Wants now\", where that goal stands after this scene; null for "+
-			"the others. now: first, one plain sentence comparing the goal with the events: what they wanted, and whether they "+
-			"have it yet. Then how: open = they do not have it yet and it could still happen (a promise, a plan, a clue, a "+
-			"failed attempt or partial progress leaves it open, and so does a scene about something else); achieved = an event "+
-			"shows they now have what they hoped for; lost = an event makes that impossible for good, or they gave it up "+
-			"(finding the one they sought dead, or the thing destroyed, is lost, never achieved). Most scenes leave it open. For open, text is \"\" and cites []. Otherwise text is how "+
-			"getting or losing it leaves them, one short sentence, present tense, without their name (achieved: \"Owns the boat at "+
-			"last and feels oddly restless.\" lost: \"Has stopped believing the farm can be saved.\"), not repeated in change, and cites are the events that settle it.")
-	}
 	if in.Wants {
 		next := ""
 		if in.goals() > 0 {
+			rules = append(rules, "- want_end: for anyone with a \"Wants now\", where that goal stands after this scene; null for "+
+				"the others. now: first, one plain sentence comparing the goal with the events: what they wanted, and whether they "+
+				"have it yet. Then how: open = they do not have it yet and it could still happen (a promise, a plan, a clue, a "+
+				"failed attempt or partial progress leaves it open, and so does a scene about something else); achieved = an event "+
+				"shows they now have what they hoped for; lost = an event makes that impossible for good, or they gave it up "+
+				"(finding the one they sought dead, or the thing destroyed, is lost, never achieved). Most scenes leave it open. For open, text is \"\" and cites []. Otherwise text is how "+
+				"getting or losing it leaves them, one short sentence, present tense, without their name (achieved: \"Owns the boat at "+
+				"last and feels oddly restless.\" lost: \"Has stopped believing the farm can be saved.\"), not repeated in change, and cites are the events that settle it.")
 			next = " After an ending, give a new goal only if the events give them one, never the old one again."
 		}
 		rules = append(rules, "- want: what they are after now, a few words, only if this scene changed it."+next+" Else null.")
@@ -456,6 +454,7 @@ func BuildArc(in ArcInput) ([]llm.Message, string) {
 // entry, and that every item is an object citing ids. Without it Gemma 4 wrote a bare list of
 // plain strings, nameless entries and no cites, which the guards rightly drop.
 func arcShape(in ArcInput) string {
+	ends := in.goals() > 0
 	var names []string
 	first, other, player := "", "", ""
 	for _, p := range in.People {
@@ -484,7 +483,7 @@ func arcShape(in ArcInput) string {
 		if in.Tags {
 			fields = append(fields, `"tag": null`)
 		}
-		if in.goals() > 0 {
+		if ends {
 			fields = append(fields, `"want_end": {"now": "...", "how": "open", "text": "", "cites": []}`)
 		}
 		if in.Wants {
@@ -503,7 +502,7 @@ func arcShape(in ArcInput) string {
 		if in.Tags {
 			pf = append(pf, `"tag": {"kind": "knack", "text": "...", "heals": null, "cites": ["D1", "E1"]}`)
 		}
-		if in.goals() > 0 {
+		if ends {
 			pf = append(pf, `"want_end": null`)
 		}
 		if in.Wants {
@@ -518,7 +517,7 @@ func arcShape(in ArcInput) string {
 		"- Every item that is not null is an object with its text and a cites list of ids (E for events, D for rolls), " +
 			"never a plain string, and the ids go in cites, not in the text. An item without cites is thrown away.",
 	}
-	if in.goals() > 0 {
+	if ends {
 		lines = append(lines, `- want_end is null or an object with now, how ("open", "achieved" or "lost"), text and cites.`)
 	}
 	if in.Tags {
@@ -528,6 +527,7 @@ func arcShape(in ArcInput) string {
 }
 
 func arcGrammar(in ArcInput) string {
+	ends := in.goals() > 0
 	var names, others []string
 	for _, p := range in.People {
 		names = append(names, gbnfLiteral(`"`+p.Name+`"`))
@@ -542,7 +542,7 @@ func arcGrammar(in ArcInput) string {
 	if in.Tags {
 		person += ` "," ws "\"tag\":" ws (tag | "null")`
 	}
-	if in.goals() > 0 {
+	if ends {
 		person += ` "," ws "\"want_end\":" ws (ending | "null")`
 	}
 	if in.Wants {
@@ -569,7 +569,7 @@ func arcGrammar(in ArcInput) string {
 		// At most one space: indented JSON spent the reply on whitespace and cut off the goal.
 		`ws ::= " "?`,
 	}
-	if in.goals() > 0 {
+	if ends {
 		rules = append(rules, `ending ::= "{" ws "\"now\":" ws str "," ws "\"how\":" ws ( "\"open\"" | "\"achieved\"" | "\"lost\"" ) "," ws "\"text\":" ws str "," ws "\"cites\":" ws cites ws "}"`)
 	}
 	return strings.Join(rules, "\n")

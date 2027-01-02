@@ -179,12 +179,8 @@ func TestEarlierSceneCannotEndALaterGoal(t *testing.T) {
 		must(t, err)
 		f.model.picks = []string{`{"people":[{"name":"Mira","want_end":{"how":"lost","text":"Gives up.","cites":["E1"]},"want":{"text":"to leave town","cites":["E1"]}}]}`}
 		must(t, f.chat.readArc(f.ctx, w, spans[0]))
-		if !byHand {
-			for _, m := range f.model.lastRequest()["messages"].([]any) {
-				if strings.Contains(m.(map[string]any)["content"].(string), "open a bakery") {
-					t.Error("the earlier scene learned of a later goal")
-				}
-			}
+		if !byHand && strings.Contains(f.model.lastPrompt(), "open a bakery") {
+			t.Error("the earlier scene learned of a later goal")
 		}
 		v, err := arcs.View(f.ctx, w, mira)
 		must(t, err)
